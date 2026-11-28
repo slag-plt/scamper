@@ -15,9 +15,16 @@ export type AstSnapshot =
 export function snapshotOf(src: string): AstSnapshot {
   const { program, diagnostics } = tokenizeAndParse(src)
   if (program === undefined) {
+    const first = diagnostics.at(0)
+    const begin = first?.range?.begin
+    // Worded as the output pane words a location.
+    const where =
+      begin === undefined || begin.line < 0
+        ? ''
+        : ` (line ${String(begin.line)}, column ${String(begin.col)})`
     return {
       kind: 'error',
-      message: diagnostics[0]?.message ?? 'The program could not be parsed.',
+      message: `${first?.message ?? 'The program could not be parsed.'}${where}`,
     }
   }
   const nodes = buildAstTree(program, src)

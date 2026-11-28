@@ -382,8 +382,9 @@ const panelLabels = computed<Record<PanelId, string>>(() => ({
 
 /**
  * Neither the trace, the REPL nor the syntax tree exists until it has been
- * asked for, and the output pane does not exist in the notebook: there the output is under the
- * cell that produced it, and a pane beside it would be the same run twice.
+ * asked for, and the output pane does not exist in the notebook: there the
+ * output is under the cell that produced it, and a pane beside it would be the
+ * same run twice.
  */
 const presentPanels = computed<PanelId[]>(() => [
   'editor',
@@ -643,16 +644,22 @@ function handleAstClose() {
   panels.focusPanel('editor')
 }
 
-// A snapshot's ranges point into the file it was taken of, so it cannot outlive
-// that file: opening another retakes it, or closes it if there is no program.
-watch(currentFile, () => {
+/**
+ * Moves an open syntax tree onto the file that has just been opened: retaken
+ * from it, or closed when it is not a program. A snapshot's ranges point into
+ * the file it was taken of, so it cannot outlive that file.
+ *
+ * Called once the file has loaded rather than on every change of name, since
+ * a rename or an upload passes through no file at all on its way.
+ */
+function moveAstToOpenFile() {
   if (syntaxTree.snapshot.value === null) return
   if (isRunnableFile.value && isEditorLoaded()) {
     syntaxTree.take(editor().getDoc())
   } else {
     syntaxTree.close()
   }
-})
+}
 
 // ---------- file drawer ----------
 
@@ -1058,6 +1065,7 @@ async function switchToFile(filename: string): Promise<void> {
   await populateFileDrawer()
   startAutosaving()
   isLoadingFile = false
+  moveAstToOpenFile()
   // With live evaluation on, the file that has just been opened shows its
   // output at once rather than an empty pane waiting for a keystroke. Last of
   // all, because this checks `canRun`, which refuses while a file is loading.
@@ -1381,6 +1389,8 @@ function closeOpenFile() {
   live.cancel()
   examples.cancel()
   session.resetOutput()
+  // Its ranges were into the file that has gone.
+  syntaxTree.close()
   isDirty.value = false
 }
 
@@ -2006,9 +2016,9 @@ onUnmounted(() => {
       />
       <!-- Editor, output, trace, REPL and syntax tree are all panels: the
            editor and the output are docked side by side by default with the
-           others floating over them, and any of them can be docked, tabbed or floated
-           from there. Too narrow to float anything and the dock tabs them all
-           together instead. -->
+           others floating over them, and any of them can be docked, tabbed or
+           floated from there. Too narrow to float anything and the dock tabs
+           them all together instead. -->
       <div ref="contentAreaRef" class="content-area">
         <PanelDock
           :labels="panelLabels"

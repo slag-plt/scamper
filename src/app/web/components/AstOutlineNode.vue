@@ -55,14 +55,16 @@ function arrowTarget(key: string): number[] | null | undefined {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  // Alt+Left is the browser's Back, and the others belong to someone else too.
+  if (event.altKey || event.ctrlKey || event.metaKey) return
   const target = arrowTarget(event.key)
   if (target === undefined) return
   // Claimed even when there is nowhere to go, so the arrow never scrolls the
   // panel out from under the node instead.
   event.preventDefault()
   if (target === null) return
-  const tree = (event.currentTarget as HTMLElement).closest('[role="tree"]')
-  tree
+  const outline = (event.currentTarget as HTMLElement).closest('[data-ast-outline]')
+  outline
     ?.querySelector<HTMLElement>(`[data-ast-path="${pathKey(target)}"]`)
     ?.focus()
 }
@@ -79,7 +81,7 @@ function onKeydown(event: KeyboardEvent) {
       @click="emit('select', node.range)"
       @keydown="onKeydown"
     >{{ node.label }}</button>
-    <div v-if="node.children.length > 0" role="group">
+    <div v-if="node.children.length > 0">
       <AstOutlineNode
         v-for="(child, i) in node.children"
         :key="i"

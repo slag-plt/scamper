@@ -101,7 +101,8 @@ function literal(value: L.Value, range: L.Range, src: string): Shape {
   if (U.isNull(value)) return leaf('Null', 'null', 'null', range)
   // Only an erroneous parse leaves a void literal, and that never reaches here.
   if (U.isVoid(value)) return leaf('Void', 'void', 'void', range)
-  const text = src.slice(range.begin.idx, range.end.idx + 1)
+  // A string can span lines, but a label is one line.
+  const text = src.slice(range.begin.idx, range.end.idx + 1).replace(/\s+/g, ' ')
   const kind = U.isNumber(value)
     ? 'number'
     : U.isString(value)
@@ -176,6 +177,8 @@ function expShape(e: Exp, src: string): Shape {
       ])
     case 'let':
       return form('Let', 'the let', e.range, [
+        // A member is named by its role ("binding 1 of the let"), so a
+        // binding's own ref only goes into its short name, "a binding of x".
         ...numberedMembers(
           'binding',
           e.bindings.map(({ pat, value }) =>

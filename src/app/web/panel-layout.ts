@@ -2,10 +2,10 @@
  * Where the IDE's panels are.
  *
  * The editor, the output, the step trace, the REPL and the syntax tree are the
- * same kind of thing: a panel, which is either floating over the pane or docked into one of
- * two slots. "Tabbed" is not a third case -- a panel is tabbed when it shares a
- * slot with another, which is a fact about the slot. Making it its own case
- * would let the two disagree.
+ * same kind of thing: a panel, which is either floating over the pane or
+ * docked into one of two slots. "Tabbed" is not a third case -- a panel is
+ * tabbed when it shares a slot with another, which is a fact about the slot.
+ * Making it its own case would let the two disagree.
  *
  * Everything here is pure data and pure functions over it. The reactive
  * wrapper, the persistence and the DOM all live elsewhere (see

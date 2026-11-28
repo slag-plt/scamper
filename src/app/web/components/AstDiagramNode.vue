@@ -67,10 +67,6 @@ li:last-child::after {
   border-top: none;
 }
 
-li:last-child::before {
-  border-right: 1px solid var(--border);
-}
-
 li:only-child::before,
 li:only-child::after {
   display: none;

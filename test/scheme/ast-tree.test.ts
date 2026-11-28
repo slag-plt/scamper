@@ -137,6 +137,46 @@ describe('buildAstTree', () => {
     ])
   })
 
+  test('the statements the other test leaves out', () => {
+    const src = `
+      (import image img)
+      (import "lib.scm")
+      (define-export y 1)
+      (export y)`
+    expect(outline(treeOf(src))).toEqual([
+      'Import image as img',
+      'Import "lib.scm"',
+      'Define-export',
+      '  Name y',
+      '  Number 1',
+      'Export',
+      '  Name y',
+    ])
+    expect(treeOf(src)[2].name).toBe('the definition of y')
+  })
+
+  test('literal patterns, and a binding that destructures', () => {
+    const src = `
+      (match v [1 "one"] [#t "yes"] [_ "other"])
+      (let ([(cons h t) lst]) h)`
+    const [match, letForm] = treeOf(src)
+    expect(match.children.slice(1).map((c) => c.children[0].label)).toEqual([
+      'Number 1',
+      'Boolean #t',
+      'Wildcard',
+    ])
+    const [binding] = letForm.children
+    expect(binding.short).toBe('a binding')
+    expect(binding.children[0].name).toBe(
+      'the cons pattern in the pattern of binding 1 of the let',
+    )
+  })
+
+  test('a string over several lines is labelled on one', () => {
+    const [display] = treeOf('(display "two\n   lines")')
+    expect(display.children[0].label).toBe('String "two lines"')
+  })
+
   test('each node covers the source it stands for', () => {
     const [define] = treeOf(SQUARE)
     const [name, lambda] = define.children

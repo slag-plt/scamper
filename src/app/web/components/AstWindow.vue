@@ -57,7 +57,11 @@ const INSTRUCTIONS =
         </button>
       </div>
       <div class="ast-status">
-        <em v-if="isStale">(Out of sync with the code)</em>
+        <!-- A live region from the start, so the note is announced when it
+             appears rather than found only by someone who happens past it. -->
+        <span class="ast-stale" role="status">
+          <em v-if="isStale">(Out of sync with the code)</em>
+        </span>
         <button
           type="button"
           class="icon-button fa-solid fa-rotate-right"
@@ -76,7 +80,15 @@ const INSTRUCTIONS =
         <h2 class="ast-heading" tabindex="0" :aria-label="INSTRUCTIONS">
           Abstract Syntax Tree
         </h2>
-        <div class="ast-outline" role="tree" aria-label="Abstract syntax tree">
+        <!-- A group rather than a tree: its nodes are buttons that announce
+             their own level and position, where a tree would need treeitems
+             and the navigation keys that come with them. -->
+        <div
+          class="ast-outline"
+          role="group"
+          aria-label="Abstract syntax tree"
+          data-ast-outline
+        >
           <AstOutlineNode
             v-for="(node, i) in snapshot.nodes"
             :key="i"
@@ -139,7 +151,8 @@ const INSTRUCTIONS =
   font-size: var(--text-sm);
 }
 
-.ast-status em {
+.ast-stale {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
