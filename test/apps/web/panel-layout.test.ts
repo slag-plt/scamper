@@ -71,7 +71,7 @@ describe('normalize', () => {
     checkInvariants(l)
     // The duplicate is collapsed, and the absent ones are appended in the
     // default's priority order rather than the canonical one.
-    expect(l.recency).toEqual(['output', 'repl', 'trace', 'editor'])
+    expect(l.recency).toEqual(['output', 'ast', 'repl', 'trace', 'editor'])
   })
 
   test('a nonsense placement falls back to that panel default', () => {
@@ -236,6 +236,7 @@ describe('presence', () => {
       'output',
       'trace',
       'repl',
+      'ast',
     ])
   })
 

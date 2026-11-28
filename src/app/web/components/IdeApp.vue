@@ -26,6 +26,7 @@ import { FormatModeKey } from '../../../scheme/ast-components/format-mode'
 import IdeMenuBar from './IdeMenuBar.vue'
 import TraceWindow from './TraceWindow.vue'
 import ReplWindow from './ReplWindow.vue'
+import AstWindow from './AstWindow.vue'
 import IdeHeader from './IdeHeader.vue'
 import ResultsPane from './ResultsPane.vue'
 import CodeMirrorEditor from './CodeMirrorEditor.vue'
@@ -41,13 +42,14 @@ import {
 import { useExampleChecks } from '../composables/use-example-checks'
 import { canStepEntry, useRepl, type ReplEntry } from '../composables/use-repl'
 import { useNotebook } from '../composables/use-notebook'
+import { useSyntaxTree } from '../composables/use-syntax-tree'
 import NotebookView from './NotebookView.vue'
 import { fileView } from '../view-prefs'
 import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
 import { providePanels } from '../composables/use-panels'
 import type { PanelId } from '../panel-layout'
 import Scamper from '../../../scamper'
-import { ScamperError, type Value } from '../../../lpm'
+import { ScamperError, type Range, type Value } from '../../../lpm'
 import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
 import * as FS from '../../../fs'
 import {
@@ -227,6 +229,10 @@ const examples = useExampleChecks()
 // at all is whether a session is open.
 const repl = useRepl()
 
+// The syntax tree panel: a snapshot of the file's AST, taken when asked for.
+// Like the REPL, the panel exists only while there is a snapshot to show.
+const syntaxTree = useSyntaxTree()
+
 const session = provideScamperSession(runTarget, {
   editor,
   onRunScheduled: () => {
@@ -371,18 +377,21 @@ const panelLabels = computed<Record<PanelId, string>>(() => ({
   output: 'Output',
   trace: 'Step',
   repl: 'REPL',
+  ast: 'Syntax Tree',
 }))
 
 /**
- * Neither the trace nor the REPL exists until it has been asked for, and the
- * output pane does not exist in the notebook: there the output is under the
- * cell that produced it, and a pane beside it would be the same run twice.
+ * Neither the trace, the REPL nor the syntax tree exists until it has been
+ * asked for, and the output pane does not exist in the notebook: there the
+ * output is under the cell that produced it, and a pane beside it would be the
+ * same run twice.
  */
 const presentPanels = computed<PanelId[]>(() => [
   'editor',
   ...(isNotebook.value ? [] : (['output'] as const)),
   ...(trace.value === null ? [] : (['trace'] as const)),
   ...(repl.session.value === null ? [] : (['repl'] as const)),
+  ...(syntaxTree.snapshot.value === null ? [] : (['ast'] as const)),
 ])
 
 const panels = providePanels({ isCompact, present: presentPanels })
@@ -584,10 +593,11 @@ function handleReplClose() {
   panels.focusPanel('editor')
 }
 
-/** The dock's tab strip closes by id, since two of the panels can be closed. */
+/** The dock's tab strip closes by id, since three of the panels can be closed. */
 function handlePanelClose(id: PanelId) {
   if (id === 'trace') handleTraceClose()
   if (id === 'repl') handleReplClose()
+  if (id === 'ast') handleAstClose()
 }
 
 function handleTraceClose() {
@@ -596,6 +606,59 @@ function handleTraceClose() {
   // -- along with the panel itself, so focus has to be handed somewhere. The
   // editor is where someone closing a trace is going back to.
   panels.focusPanel('editor')
+}
+
+// ---------- the syntax tree ----------
+
+/**
+ * Opens the syntax tree panel on the file as it stands, or brings it forward
+ * with a fresh snapshot if it is already open.
+ */
+function handleShowAst() {
+  if (!isRunnableFile.value || !isEditorLoaded()) return
+  syntaxTree.take(editor().getDoc())
+  panels.reveal('ast')
+  panels.focusPanel('ast')
+}
+
+function handleAstRefresh() {
+  if (!isEditorLoaded()) return
+  syntaxTree.take(editor().getDoc())
+}
+
+/**
+ * Selects the code a node stands for and moves to it, as the original viewer
+ * did. In the notebook the editor is hidden, so this only moves the caret.
+ */
+function handleAstSelect(range: Range) {
+  if (!isEditorLoaded()) return
+  // A range's end is inclusive; a selection's is not.
+  editor().selectRange(range.begin.idx, range.end.idx + 1)
+  panels.reveal('editor')
+  void nextTick(() => { editor().focus() })
+}
+
+function handleAstClose() {
+  syntaxTree.close()
+  // As with the trace: the control that was clicked goes away with the panel.
+  panels.focusPanel('editor')
+}
+
+/**
+ * Moves an open syntax tree onto the file that has just been opened: retaken
+ * from it, or closed when it is not a program. A snapshot's ranges point into
+ * the file it was taken of, so it cannot outlive that file.
+ *
+ * Called once the file has loaded rather than on every change of name, since
+ * a rename or an upload passes through no file at all on its way.
+ */
+function moveAstToOpenFile() {
+  if (syntaxTree.snapshot.value === null) return
+  if (isRunnableFile.value && isEditorLoaded()) {
+    syntaxTree.take(editor().getDoc())
+  } else {
+    syntaxTree.close()
+  }
 }
 
 // ---------- file drawer ----------
@@ -878,6 +941,8 @@ function makeDirty() {
   // The REPL is not re-seeded by an edit -- it is scratch work, not a view of
   // the file -- so all it can do is say that what it started from has moved on.
   repl.noteEdit()
+  // Nor is the syntax tree, which would be rebuilt under someone navigating it.
+  syntaxTree.noteEdit()
   // The notebook *is* a view of the file, so an edit is something it has to
   // mark up. Its cells are re-taken at the start of the run this edit
   // schedules, not here: cells coming and going under the caret while someone
@@ -1000,6 +1065,7 @@ async function switchToFile(filename: string): Promise<void> {
   await populateFileDrawer()
   startAutosaving()
   isLoadingFile = false
+  moveAstToOpenFile()
   // With live evaluation on, the file that has just been opened shows its
   // output at once rather than an empty pane waiting for a keystroke. Last of
   // all, because this checks `canRun`, which refuses while a file is loading.
@@ -1323,6 +1389,8 @@ function closeOpenFile() {
   live.cancel()
   examples.cancel()
   session.resetOutput()
+  // Its ranges were into the file that has gone.
+  syntaxTree.close()
   isDirty.value = false
 }
 
@@ -1930,6 +1998,7 @@ onUnmounted(() => {
         :is-stepping="isCollectingTrace"
         :step-statement="handleStepStatement"
         :open-repl="handleOpenRepl"
+        :show-ast="handleShowAst"
         :preferences="handlePreferences"
         :about="handleAbout"
         :whats-new="handleWhatsNew"
@@ -1943,16 +2012,17 @@ onUnmounted(() => {
         @toggle-sidebar="toggleSidebar"
         @step-statement="handleStepStatement"
         @open-repl="handleOpenRepl"
+        @show-ast="handleShowAst"
       />
-      <!-- Editor, output, trace and REPL are all panels: the editor and the
-           output are docked side by side by default with the other two
-           floating over them, and any of them can be docked, tabbed or floated
-           from there. Too narrow to float anything and the dock tabs them all
-           together instead. -->
+      <!-- Editor, output, trace, REPL and syntax tree are all panels: the
+           editor and the output are docked side by side by default with the
+           others floating over them, and any of them can be docked, tabbed or
+           floated from there. Too narrow to float anything and the dock tabs
+           them all together instead. -->
       <div ref="contentAreaRef" class="content-area">
         <PanelDock
           :labels="panelLabels"
-          :closeable="['trace', 'repl']"
+          :closeable="['trace', 'repl', 'ast']"
           @close="handlePanelClose"
         >
           <PanelFrame id="editor" :title="panelLabels.editor">
@@ -2004,6 +2074,20 @@ onUnmounted(() => {
               @interrupt="repl.interrupt"
               @restart="() => void handleReplRestart()"
               @step="(entry: ReplEntry) => void handleStepReplEntry(entry)"
+            />
+          </PanelFrame>
+          <PanelFrame
+            v-if="syntaxTree.snapshot.value !== null"
+            id="ast"
+            title="Syntax Tree"
+            closeable
+            @close="handleAstClose"
+          >
+            <AstWindow
+              :snapshot="syntaxTree.snapshot.value"
+              :is-stale="syntaxTree.isStale.value"
+              @select="handleAstSelect"
+              @refresh="handleAstRefresh"
             />
           </PanelFrame>
         </PanelDock>

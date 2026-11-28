@@ -15,6 +15,7 @@ Paths in the tree below are relative to `test/`.
         - `test-utils.ts` — shared parsing helpers
     - `literals.test.ts` — literal tokens: numbers, strings, chars, identifiers
     - `ast.test.ts` — AST helpers such as `expToString`
+    - `ast-tree.test.ts` — the syntax tree panel's model: each node's label, name, and range, and the prose description
     - `sugarer.test.ts` — desugaring of sugared forms
     - `expansion.test.ts` — expansion of each sugared form at the AST level
     - `scope.test.ts` — scope-checking behavior; the specs are skipped or expected to fail, since scope checking is not yet wired into the compile pipeline

@@ -147,6 +147,18 @@ export function createCodeMirrorEditorAdapter(
       view.dispatch({ selection: { anchor: at } })
     },
 
+    /**
+     * Selects `[from, to)` and scrolls it into view: how the syntax tree panel
+     * shows the code a node stands for.
+     */
+    selectRange(from: number, to: number) {
+      const clamp = (i: number) => Math.max(0, Math.min(i, view.state.doc.length))
+      view.dispatch({
+        selection: { anchor: clamp(from), head: clamp(to) },
+        scrollIntoView: true,
+      })
+    },
+
     getCursorLoc() {
       const idx = view.state.selection.main.from
       const { line, columnOffset } = lineColumnAt(view.state.doc, idx)
