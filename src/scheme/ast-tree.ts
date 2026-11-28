@@ -101,8 +101,11 @@ function literal(value: L.Value, range: L.Range, src: string): Shape {
   if (U.isNull(value)) return leaf('Null', 'null', 'null', range)
   // Only an erroneous parse leaves a void literal, and that never reaches here.
   if (U.isVoid(value)) return leaf('Void', 'void', 'void', range)
-  // A string can span lines, but a label is one line.
-  const text = src.slice(range.begin.idx, range.end.idx + 1).replace(/\s+/g, ' ')
+  // A string can span lines, but a label is one line. Only the breaks are
+  // folded: "a  b" and "a b" are different strings and must look it.
+  const text = src
+    .slice(range.begin.idx, range.end.idx + 1)
+    .replace(/\s*\n\s*/g, ' ')
   const kind = U.isNumber(value)
     ? 'number'
     : U.isString(value)

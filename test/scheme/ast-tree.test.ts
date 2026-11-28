@@ -177,6 +177,12 @@ describe('buildAstTree', () => {
     expect(display.children[0].label).toBe('String "two lines"')
   })
 
+  test('spaces inside a string are kept', () => {
+    // Otherwise "x  y" and "x y" would be two strings that look the same.
+    const [display] = treeOf('(display "x  y")')
+    expect(display.children[0].label).toBe('String "x  y"')
+  })
+
   test('each node covers the source it stands for', () => {
     const [define] = treeOf(SQUARE)
     const [name, lambda] = define.children
