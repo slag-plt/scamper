@@ -1058,6 +1058,9 @@ async function switchToFile(filename: string): Promise<void> {
   } catch (e) {
     reportError(e, (message) => `${message}\n\n${e instanceof Error ? (e.stack ?? '') : ''}`)
   }
+  // At once, not after the listing below: until then it would show the old
+  // file's tree over the new one, and a click would select the wrong code.
+  moveAstToOpenFile()
 
   session.resetOutput()
   config.lastOpenedFilename = currentFile.value
@@ -1065,7 +1068,6 @@ async function switchToFile(filename: string): Promise<void> {
   await populateFileDrawer()
   startAutosaving()
   isLoadingFile = false
-  moveAstToOpenFile()
   // With live evaluation on, the file that has just been opened shows its
   // output at once rather than an empty pane waiting for a keystroke. Last of
   // all, because this checks `canRun`, which refuses while a file is loading.

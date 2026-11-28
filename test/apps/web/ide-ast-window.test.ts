@@ -77,9 +77,11 @@ describe('IDE syntax tree window', () => {
     return queryByRole(panel(), 'group', { name: 'Abstract syntax tree' })
   }
 
-  /** What the window's live regions are saying. */
+  /** What the window's live regions are saying, leaving out the silent ones. */
   function statuses(): string[] {
-    return getAllByRole(panel(), 'status').map((s) => s.textContent.trim())
+    return getAllByRole(panel(), 'status')
+      .map((s) => s.textContent.trim())
+      .filter((text) => text !== '')
   }
 
   /** Opens `filename` from the file drawer. */
@@ -252,7 +254,7 @@ describe('IDE syntax tree window', () => {
     const wrapper = await mountIde()
     try {
       await showTree()
-      expect(statuses()).toEqual([''])
+      expect(statuses()).toEqual([])
 
       await edit('(+ 1 2)')
       // Said in a live region, so a screen reader hears it.
@@ -262,7 +264,7 @@ describe('IDE syntax tree window', () => {
 
       getByRole(panel(), 'button', { name: 'Refresh syntax tree' }).click()
       await flushPromises()
-      expect(statuses()).toEqual([''])
+      expect(statuses()).toEqual([])
       expect(queryByRole(panel(), 'button', { name: /^Define/ })).toBeNull()
       expect(node('Application, Level 1, item 1 of 1')).toBeTruthy()
     } finally {
@@ -278,6 +280,30 @@ describe('IDE syntax tree window', () => {
       const said = statuses().join(' ')
       expect(said).toContain('The syntax tree needs a program that parses')
       expect(said).toMatch(/\(line 2, column \d+\)/)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('a parse error found by Refresh is said in a region already there', async () => {
+    // A live region inserted along with its text is often not announced, so
+    // the error has to arrive in one that was on the page before it.
+    const wrapper = await mountIde()
+    try {
+      await showTree()
+      const before = getAllByRole(panel(), 'status')
+      await edit('(define)')
+      getByRole(panel(), 'button', { name: 'Refresh syntax tree' }).click()
+      await flushPromises()
+
+      const after = getAllByRole(panel(), 'status')
+      expect(after).toHaveLength(before.length)
+      after.forEach((region, i) => {
+        expect(region).toBe(before[i])
+      })
+      expect(statuses().join(' ')).toContain(
+        'The syntax tree needs a program that parses',
+      )
     } finally {
       wrapper.unmount()
     }
@@ -318,6 +344,32 @@ describe('IDE syntax tree window', () => {
       await open('b.scm')
       expect(node('Application, Level 1, item 1 of 1')).toBeTruthy()
       expect(queryByRole(panel(), 'button', { name: /^Define/ })).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('the tree moves as soon as the new file is in, not after the listing', async () => {
+    // Until it moves, a click would select a range of the old file in the new.
+    await fs.saveFile('b.scm', '(+ 1 2)')
+    const wrapper = await mountIde()
+    try {
+      await showTree()
+      let release = () => {
+        /* replaced below */
+      }
+      const list = fs.getFileList.bind(fs)
+      vi.spyOn(fs, 'getFileList').mockImplementation(async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return list()
+      })
+      await open('b.scm')
+      // The file list is still loading here.
+      expect(node('Application, Level 1, item 1 of 1')).toBeTruthy()
+      release()
+      await flushPromises()
     } finally {
       wrapper.unmount()
     }

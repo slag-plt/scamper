@@ -73,10 +73,14 @@ const INSTRUCTIONS =
     </div>
 
     <div class="ast-body">
-      <p v-if="snapshot.kind === 'error'" class="ast-error" role="status">
-        The syntax tree needs a program that parses: {{ snapshot.message }}
-      </p>
-      <template v-else-if="mode === 'outline'">
+      <!-- Always present, like the out-of-sync note, so an error that Refresh
+           brings is announced rather than silently replacing the tree. -->
+      <div role="status">
+        <p v-if="snapshot.kind === 'error'" class="ast-error">
+          The syntax tree needs a program that parses: {{ snapshot.message }}
+        </p>
+      </div>
+      <template v-if="snapshot.kind === 'tree' && mode === 'outline'">
         <h2 class="ast-heading" tabindex="0" :aria-label="INSTRUCTIONS">
           Abstract Syntax Tree
         </h2>
@@ -108,7 +112,7 @@ const INSTRUCTIONS =
           {{ snapshot.description }}
         </div>
       </template>
-      <div v-else class="ast-diagram">
+      <div v-else-if="snapshot.kind === 'tree'" class="ast-diagram">
         <div v-for="(node, i) in snapshot.nodes" :key="i" class="tree">
           <ul>
             <AstDiagramNode :node="node" />
