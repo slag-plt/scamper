@@ -37,6 +37,7 @@ const emit = defineEmits<{
   toggleSidebar: []
   stepStatement: []
   openRepl: []
+  showAst: []
 }>()
 
 const session = useScamperSession()
@@ -224,6 +225,16 @@ function searchOpenWindow(searchTerm: string) {
         aria-label="Open a REPL"
         :disabled="!canRun"
         @click="emit('openRepl')"
+      ></button>
+      <!-- The file as a tree, in its own window: an outline a screen reader
+           can walk, with a written description, and a diagram. -->
+      <button
+        type="button"
+        class="icon-button fa-solid fa-tree"
+        title="Show the syntax tree of this file"
+        aria-label="Show syntax tree"
+        :disabled="!canRun"
+        @click="emit('showAst')"
       ></button>
       <!-- A query is shown inline in the source, which the notebook is not
            showing, so there is nowhere to put one there (#410). -->

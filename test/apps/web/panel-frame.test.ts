@@ -24,6 +24,7 @@ const LABELS: Record<PanelId, string> = {
   output: 'Output',
   trace: 'Step',
   repl: 'REPL',
+  ast: 'Syntax Tree',
 }
 
 /** Counts mounts, so a remount shows up as a number rather than a guess. */

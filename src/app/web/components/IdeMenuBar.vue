@@ -85,6 +85,8 @@ const props = defineProps<{
   stepStatement?: () => void
   /** Opens a REPL seeded from the open file (#399). */
   openRepl?: () => void
+  /** Opens the syntax tree panel on the open file. */
+  showAst?: () => void
   /** Opens the preferences pane (#497). */
   preferences?: () => void
   about?: () => void
@@ -340,6 +342,13 @@ const viewMenu = computed<MenuItem[]>(() => {
       // none (#385).
       disabled: !s.loaded || !s.isScamper,
       run: () => { toggleFileView() },
+    },
+    // Another way of looking at the program, though in a window of its own
+    // rather than in place of the source.
+    {
+      label: 'Syntax Tree',
+      disabled: !s.loaded || !s.isScamper,
+      run: () => props.showAst?.(),
     },
     { separator: true },
     {

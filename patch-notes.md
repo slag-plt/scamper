@@ -27,6 +27,8 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- The new tree button shows your program's syntax tree in its own window, as an outline you can explore with the arrow keys or a screen reader, with a written description, or as a diagram.
+
 # 4.10.0
 
 - New predicates: (member? v lst) returns #t iff v is in lst; (true? v) and (false? v) return #t iff v is #t and #f, respectively.

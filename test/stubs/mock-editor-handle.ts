@@ -19,9 +19,12 @@ export const mockEditorHandle: {
   cursorPath: string[]
   /** The `@example` marks the IDE last asked the editor to draw (issue #374). */
   exampleMarks: ExampleOutcome[]
+  /** The range the IDE last asked the editor to select, half-open. */
+  selection: { from: number; to: number } | null
 } = {
   adapter: null,
   commands: [],
   cursorPath: [],
   exampleMarks: [],
+  selection: null,
 }

@@ -72,6 +72,9 @@ const adapter = makeMockCodeMirrorEditorAdapter(
     setExampleMarks(outcomes) {
       mockEditorHandle.exampleMarks = [...outcomes]
     },
+    selectRange(from: number, to: number) {
+      mockEditorHandle.selection = { from, to }
+    },
     status: () => ({
       // The real editor's no-file state is read-only, and the menus grey
       // themselves out from this, so the stub keeps that tie. An internal file
@@ -92,6 +95,7 @@ onMounted(() => {
   mockEditorHandle.adapter = adapter
   mockEditorHandle.commands.length = 0
   mockEditorHandle.exampleMarks = []
+  mockEditorHandle.selection = null
   reportCursor()
 })
 

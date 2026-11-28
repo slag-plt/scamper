@@ -37,6 +37,9 @@ export function makeMockCodeMirrorEditorAdapter(
     setCursor: () => {
       /* noop; a test that cares overrides this */
     },
+    selectRange: () => {
+      /* noop; a test that cares overrides this */
+    },
     coordsAtIdx: () => null,
     focus: record('focus'),
     status: () => ({
