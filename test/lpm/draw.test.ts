@@ -170,3 +170,62 @@ describe('labels', () => {
     expect(drawing.textContent).toContain('empty struct')
   })
 })
+
+describe('fixed since the draw branch', () => {
+  test('a pair with a null half draws both halves', () => {
+    const drawing = show(drawPairHTML(U.mkPair(null, 1), '0', IMG))
+    expect(byId('7:0:0 val').ariaLabel).toBe(
+      'non-list pair element 1 contains null',
+    )
+    expect(byId('7:0:1 val').ariaLabel).toBe(
+      'non-list pair element 2 contains 1',
+    )
+    expect(drawing.textContent).toContain('null')
+  })
+
+  test('a vector slot holding null says so', () => {
+    const drawing = show(drawVectorHTML([null], '0', IMG))
+    expect(drawing.textContent).toContain('null')
+  })
+
+  test("a struct's strings are shown as text, not read as markup", () => {
+    const drawing = show(
+      drawStructHTML(U.mkStruct('note', ['body'], ['<b>hi</b>']), '0', IMG),
+    )
+    expect(drawing.querySelector('b')).toBeNull()
+    expect(drawing.textContent).toContain('"<b>hi</b>"')
+  })
+
+  test('the arrow keys reach a leaf drawn for a constructor', () => {
+    const leaf = runtime_mkCtorFn('leaf', [])
+    show(drawStructHTML(U.mkStruct('node', ['left'], [leaf]), '0', IMG))
+    byId('7:0:0 val').focus()
+    press('ArrowRight')
+    expect(focused()).toBe('7:0:0:0 val')
+    press('ArrowLeft')
+    expect(focused()).toBe('7:0:0 val')
+  })
+
+  // Otherwise a panel holding the drawing scrolls as well, which on top of
+  // focus moving reads as a jump.
+  test('an arrow key that moves focus is not also left to scroll', () => {
+    show(drawListHTML(U.mkList(1, 2), '0', IMG))
+    const box = byId('7:0:0 val')
+    box.focus()
+    const right = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      bubbles: true,
+      cancelable: true,
+    })
+    box.dispatchEvent(right)
+    expect(right.defaultPrevented).toBe(true)
+    // There is nothing above a list's first cell, so up is left alone.
+    const up = new KeyboardEvent('keydown', {
+      key: 'ArrowUp',
+      bubbles: true,
+      cancelable: true,
+    })
+    byId('7:0:0 next').dispatchEvent(up)
+    expect(up.defaultPrevented).toBe(false)
+  })
+})

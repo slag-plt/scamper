@@ -34,8 +34,8 @@ function isAtom(v: L.Value): v is Atom {
   )
 }
 
-/** How an atom is written in a drawing: a string in quotes, the rest as is. */
-function atomText(v: Atom): string {
+/** How an atom or null is written in a drawing: a string in quotes, the rest as is. */
+function atomText(v: Atom | null): string {
   return typeof v === 'string' ? `"${v}"` : String(v)
 }
 
@@ -147,7 +147,7 @@ export function drawVectorHTML(
     box.tabIndex = 0
     box.id = `${imgID}:${ancestor}:${i} val`
     box.addEventListener('keydown', (event) => {
-      keyHandler(event.key, box, 'vector')
+      if (keyHandler(event.key, box, 'vector')) event.preventDefault()
     })
     label(box, `vector index ${i} contains ${describe(e, 'vector')}`)
     col.appendChild(box)
@@ -165,7 +165,7 @@ export function drawVectorHTML(
     col.appendChild(val)
 
     // creates the box containing the value in the element
-    if (isAtom(e)) {
+    if (U.isNull(e) || isAtom(e)) {
       const val2 = document.createElement('div')
       val2.className = 'val-box'
       val2.textContent = atomText(e)
@@ -223,12 +223,13 @@ function listHeight(list: L.List): number {
  *        element and down into one; a struct's go down to the next field and
  *        right into one; a list's alternate between a cell's value and its
  *        pointer to the next cell.
+ * @returns whether focus moved, so the key can be kept from scrolling too.
  */
 function keyHandler(
   key: string,
   box: HTMLElement,
   mode: 'vector' | 'list' | 'struct',
-) {
+): boolean {
   const loc = box.id
   const path = loc.substring(0, loc.lastIndexOf(' '))
   const parentPath = loc.substring(0, loc.lastIndexOf(':'))
@@ -243,10 +244,12 @@ function keyHandler(
   const find = (id: string) => document.getElementById(id)
   const isStruct = (el: HTMLElement | null) =>
     el?.className.includes('struct') ?? false
+  let moved = false
   /** Focuses `id`, if there is such a box; @returns whether there was. */
   const go = (id: string) => {
     const el = find(id)
     el?.focus()
+    moved ||= el !== null
     return el !== null
   }
   // Up out of a value goes to whatever holds it, unless that is a struct's
@@ -288,6 +291,7 @@ function keyHandler(
       if (!go(`${path} val`)) goIfStruct(parent)
     }
   }
+  return moved
 }
 
 /**
@@ -326,7 +330,7 @@ export function drawListHTML(
       const box = document.createElement('div')
       box.tabIndex = 0
       box.addEventListener('keydown', (event) => {
-        keyHandler(event.key, box, 'list')
+        if (keyHandler(event.key, box, 'list')) event.preventDefault()
       })
       if (j === 0) {
         box.id = `${imgID}:${ancestor}:${i} val`
@@ -378,10 +382,7 @@ export function drawListHTML(
     col.appendChild(val)
     const val2 = document.createElement('div')
     val2.className = 'val-box'
-    if (U.isNull(el)) {
-      val2.textContent = 'null'
-      col.appendChild(val2)
-    } else if (isAtom(el)) {
+    if (U.isNull(el) || isAtom(el)) {
       val2.textContent = atomText(el)
       col.appendChild(val2)
     } else {
@@ -462,7 +463,7 @@ export function drawPairHTML(
     box.id = `${imgID}:${ancestor}:${k} val`
     box.tabIndex = 0
     box.addEventListener('keydown', (event) => {
-      keyHandler(event.key, box, 'vector')
+      if (keyHandler(event.key, box, 'vector')) event.preventDefault()
     })
     label(box, `non-list pair element ${k + 1} contains ${describe(e, 'pair')}`)
     col.appendChild(box)
@@ -503,21 +504,14 @@ export function drawPairHTML(
     const val2 = document.createElement('div')
     val2.className = 'val-box'
     // creates the box containing the value in the element
-    if (isAtom(e)) {
+    if (U.isNull(e) || isAtom(e)) {
       val2.textContent = atomText(e)
       col.appendChild(val2)
-    } else if (U.isList(e)) {
-      col.appendChild(drawListHTML(e, `${ancestor}:${k}`, imgID))
     } else {
       const nested = drawNested(e, `${ancestor}:${k}`, imgID)
       if (nested) col.appendChild(nested)
     }
-    if (U.isNull(e)) {
-      val2.textContent = 'null'
-      col.appendChild(val2)
-    } else {
-      div.appendChild(col)
-    }
+    div.appendChild(col)
   }
   return div
 }
@@ -580,7 +574,7 @@ export function drawStructHTML(
     box.className = isLast ? 'struct-box struct-box-last' : 'struct-box'
     box.tabIndex = 0
     label(box, `struct ${field} contains ${describe(t, 'struct')}`)
-    box.innerHTML = field + '      '
+    box.textContent = field
     row.appendChild(box)
 
     const nextArrow = document.createElement('div')
@@ -596,17 +590,10 @@ export function drawStructHTML(
 
     let HTMLVal = document.createElement('div') // div to hold element to be drawn
     let tHeight = 0
-    if (U.isNull(t)) {
+    if (U.isNull(t) || isAtom(t)) {
       const val2 = document.createElement('div')
       val2.className = 'val-box'
-      val2.style.paddingTop = '5px'
-      val2.innerHTML = 'null'
-      HTMLVal = val2
-      tHeight = 50
-    } else if (isAtom(t)) {
-      const val2 = document.createElement('div')
-      val2.className = 'val-box'
-      val2.innerHTML = atomText(t)
+      val2.textContent = atomText(t)
       val2.style.paddingTop = '5px'
       val2.style.whiteSpace = 'noWrap'
       HTMLVal = val2
@@ -624,19 +611,22 @@ export function drawStructHTML(
       HTMLVal = drawStructHTML(t, `${ancestor}:${i}`, imgID)
       tHeight = structHeight(t) + 50
     } else if (U.structFnRoleOf(t) === 'constructor') {
-      // leaf node
+      // leaf node, a child of the field so that right and left reach it
       const leaf = document.createElement('div')
       leaf.className = 'struct-box'
       leaf.tabIndex = 0
       label(leaf, 'empty value')
-      leaf.id = `${imgID}:${ancestor}:0`
-      leaf.innerHTML = 'empty struct'
+      leaf.id = `${imgID}:${ancestor}:${i}:0 val`
+      leaf.textContent = 'empty struct'
+      leaf.addEventListener('keydown', (event) => {
+        if (keyHandler(event.key, leaf, 'struct')) event.preventDefault()
+      })
       HTMLVal = leaf
       tHeight = 50
     }
     box.style.marginBottom = `${tHeight}px`
     box.addEventListener('keydown', (event) => {
-      keyHandler(event.key, box, 'struct')
+      if (keyHandler(event.key, box, 'struct')) event.preventDefault()
     })
 
     row.appendChild(HTMLVal)
