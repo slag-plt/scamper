@@ -5,6 +5,7 @@ import {
   drawStructHTML,
   drawVectorHTML,
 } from '../../src/lpm/renderers/draw'
+import { runtime_mkCtorFn } from '../../src/js/runtime'
 import type { Value } from '../../src/lpm/lang'
 import * as U from '../../src/lpm/util'
 import { byId } from '../dom'
@@ -123,5 +124,49 @@ describe('drawing a struct', () => {
     expect(focused()).toBe('7:0:0:0 val')
     press('ArrowLeft')
     expect(focused()).toBe('7:0:0 val')
+  })
+})
+
+describe('labels', () => {
+  test('a box names the kind of value it holds, "another" for its own', () => {
+    show(drawVectorHTML([[1], U.mkList(1), 'hi', U.mkPair(1, 2)], '0', IMG))
+    expect(byId('7:0:0 val').ariaLabel).toBe(
+      'vector index 0 contains another vector',
+    )
+    expect(byId('7:0:1 val').ariaLabel).toBe('vector index 1 contains a list')
+    expect(byId('7:0:2 val').ariaLabel).toBe(
+      'vector index 2 contains a string hi',
+    )
+    expect(byId('7:0:3 val').ariaLabel).toBe('vector index 3 contains a pair')
+  })
+
+  // A student building a tree often writes the leaf's constructor where its
+  // value belongs, so the drawing shows it as the leaf they meant.
+  test('a struct constructor is an empty struct, any other function a procedure', () => {
+    const leaf = runtime_mkCtorFn('leaf', [])
+    show(
+      drawListHTML(
+        U.mkList(leaf, (x: Value) => x),
+        '0',
+        IMG,
+      ),
+    )
+    expect(byId('7:0:0 val').ariaLabel).toBe(
+      'list pair 0, first element contains an empty struct',
+    )
+    expect(byId('7:0:1 val').ariaLabel).toBe(
+      'list pair 1, first element contains a procedure',
+    )
+  })
+
+  test('a struct field holding a constructor is drawn as a leaf', () => {
+    const leaf = runtime_mkCtorFn('leaf', [])
+    const drawing = show(
+      drawStructHTML(U.mkStruct('node', ['left'], [leaf]), '0', IMG),
+    )
+    expect(byId('7:0:0 val').ariaLabel).toBe(
+      'struct left contains an empty struct',
+    )
+    expect(drawing.textContent).toContain('empty struct')
   })
 })

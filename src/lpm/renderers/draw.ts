@@ -1,16 +1,97 @@
+/**
+ * Box-and-pointer drawings of Scamper values: lists, pairs, vectors and
+ * structs, nested to any depth, each box labelled for a screen reader and
+ * reachable with the arrow keys.
+ *
+ * Every box a reader can land on has an id `<drawing>:<path> <slot>`.
+ * `<drawing>` is unique to one drawing; `<path>` is the indices down from its
+ * root, so `0:2:1` is element 1 of element 2; `<slot>` is `val` for a box
+ * holding a value and `next` for a list cell's pointer. The arrow keys move by
+ * computing the id to go to (see keyHandler), so the two change together.
+ *
+ * A note for whoever picks this up: bringing the branch up to date with main
+ * (November 2026) left out the experiments nothing called. They are for the
+ * renderer that will let a student choose a visualization, and all are at
+ * commit a99675e (`git show a99675e:<path>`):
+ * + src/lpm/renderers/vue/components/ListDrawer.vue and DrawStrategy in
+ *   src/lpm/renderers/vue.ts, a list drawn in text, `[ 1 ][ ―]―▶`;
+ * + DrawStart in src/lpm/trace.ts, src/lpm/DrawStartRenderer.vue and
+ *   src/lpm/renderers/vue/DrawValueRenderer.vue;
+ * + the stack visualizer at the end of Thread.draw() in src/lpm/thread.ts,
+ *   which drew the current frame's top value while stepping.
+ */
 import * as L from '../lang'
 import * as U from '../util'
+import TextRenderer from './text'
 import './draw.css'
+
+/** A value drawn as text in its box rather than as boxes of its own. */
+type Atom = string | number | boolean
+
+function isAtom(v: L.Value): v is Atom {
+  return (
+    typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+  )
+}
+
+/** How an atom is written in a drawing: a string in quotes, the rest as is. */
+function atomText(v: Atom): string {
+  return typeof v === 'string' ? `"${v}"` : String(v)
+}
+
+/** Gives `el` its screen reader text, as both its label and its description. */
+function label(el: HTMLElement, text: string) {
+  el.setAttribute('aria-label', text)
+  el.setAttribute('aria-description', text)
+}
+
+/** The kinds of value that hold others, and so are drawn as boxes. */
+type Container = 'list' | 'pair' | 'vector' | 'struct'
+
+/**
+ * What a box holding `v` is said to contain, for its label.
+ *
+ * @param within the kind of value the box belongs to, so that one nested in
+ *        its own kind is "another" of them.
+ */
+function describe(v: L.Value, within: Container): string {
+  const kind = (k: Container) => (k === within ? `another ${k}` : `a ${k}`)
+  if (U.isNull(v)) return 'null'
+  if (U.isList(v)) return kind('list')
+  if (U.isPair(v)) return kind('pair')
+  if (U.isArray(v)) return kind('vector')
+  if (U.isString(v)) return `a string ${v}`
+  if (U.isStruct(v)) return kind('struct')
+  if (U.isVoid(v)) return 'void'
+  // A constructor where its struct belongs: a leaf of a tree, in a student's
+  // eyes, so it is drawn as one (see drawStructHTML).
+  if (U.structFnRoleOf(v) === 'constructor') return 'an empty struct'
+  if (U.isFunction(v)) return 'a procedure'
+  return isAtom(v) ? String(v) : TextRenderer.render(v)
+}
+
+/**
+ * Draws `v` if it holds other values, which every container draws the same
+ * way; an atom, null or anything else is left to the container to show.
+ */
+function drawNested(
+  v: L.Value,
+  ancestor: string,
+  imgID: number,
+): HTMLDivElement | undefined {
+  if (U.isNull(v)) return undefined
+  if (U.isList(v)) return drawListHTML(v, ancestor, imgID)
+  if (U.isPair(v)) return drawPairHTML(v, ancestor, imgID)
+  if (U.isArray(v)) return drawVectorHTML(v, ancestor, imgID)
+  if (U.isStruct(v)) return drawStructHTML(v, ancestor, imgID)
+  return undefined
+}
 
 function vectorHeight(vec: L.Vector, index = 0): number {
   let height = 1
   for (let i = index; i < vec.length; i++) {
     const e = vec[i]
-    if (
-      typeof e === 'string' ||
-      typeof e === 'number' ||
-      typeof e === 'boolean'
-    ) {
+    if (isAtom(e)) {
       height = height + 1
     } else if (U.isList(e)) {
       height = height + listHeight(e) + 1
@@ -25,20 +106,28 @@ function vectorHeight(vec: L.Vector, index = 0): number {
   return height + 3
 }
 
+/**
+ * Draws a vector as a row of numbered boxes, each with an arrow down to the
+ * value it holds.
+ *
+ * @param ancestor the path to this vector, and `imgID` the drawing it is part
+ *        of; both are for the recursion, so a caller drawing a value of its
+ *        own leaves them out.
+ */
 export function drawVectorHTML(
   vector: L.Vector,
   ancestor = '0',
   imgID: number = Math.random(),
 ): HTMLDivElement {
-  //Container for html elements
+  // Container for html elements
   const div = document.createElement('div')
   div.ariaLabel = 'object type vector'
   div.tabIndex = 0
   div.style.position = 'relative'
 
-  //loops through the vector, making the visualization pieces for each element
+  // loops through the vector, making the visualization pieces for each element
   vector.forEach((e: L.Value, i: number) => {
-    //container for all the html elements for one vector element
+    // container for all the html elements for one vector element
     const col = document.createElement('div')
     col.className = 'vector-style'
     if (i > 0) {
@@ -47,51 +136,23 @@ export function drawVectorHTML(
     }
     col.style.left = `${30 * i}px`
 
-    //creates the box elements of the vector
+    // creates the box elements of the vector
     const box = document.createElement('div')
     const index = document.createElement('div')
-    const indexVal = i
     index.className = 'index-box'
-    index.textContent = indexVal + ''
+    index.textContent = String(i)
     index.setAttribute('aria-hidden', 'true')
     col.appendChild(index)
     box.className = 'vector-box'
     box.tabIndex = 0
-    box.id = `${imgID}:` + ancestor + ':' + i + ' val'
-    box.addEventListener('keydown', (e) => {
-      keyHandler(e.key, box, 'vector')
+    box.id = `${imgID}:${ancestor}:${i} val`
+    box.addEventListener('keydown', (event) => {
+      keyHandler(event.key, box, 'vector')
     })
-    if (U.isNull(e)) {
-      box.ariaDescription = `vector index ${indexVal} contains null`
-      box.ariaLabel = `vector index ${indexVal} contains null`
-    } else if (U.isList(e)) {
-      box.ariaDescription = `vector index ${indexVal} contains a list`
-      box.ariaLabel = `vector index ${indexVal} contains a list`
-    } else if (U.isPair(e)) {
-      box.ariaDescription = `vector index ${indexVal} contains a pair`
-      box.ariaLabel = `vector index ${indexVal} contains a pair`
-    } else if (U.isArray(e)) {
-      box.ariaDescription = `vector index ${indexVal} contains another vector`
-      box.ariaLabel = `vector index ${indexVal} contains another vector`
-    } else if (U.isString(e)) {
-      box.ariaDescription = `vector index ${indexVal} contains string ${e.toString()}`
-      box.ariaLabel = `vector index ${indexVal} contains string ${e.toString()}`
-    } else if (U.isStruct(e)) {
-      box.ariaDescription = `vector index ${indexVal} contains struct` //
-      box.ariaLabel = `vector index ${indexVal} contains struct` //
-    } else if (U.isVoid(e)) {
-      box.ariaDescription = `vector index ${indexVal} contains void` //
-      box.ariaLabel = `vector index ${indexVal} contains void` //
-    } else if (e.toString().includes('L.mkStruct(t, fieldNames, args);')) {
-      box.ariaDescription = `vector index ${indexVal} contains empty struct` //
-      box.ariaLabel = `vector index ${indexVal} contains empty struct` //
-    } else {
-      box.ariaDescription = `vector index ${indexVal} contains ${e}`
-      box.ariaLabel = `vector index ${indexVal} contains ${e}`
-    }
+    label(box, `vector index ${i} contains ${describe(e, 'vector')}`)
     col.appendChild(box)
 
-    //creates the arrow element for the vector
+    // creates the arrow element for the vector
     for (let j = 0; j < vectorHeight(vector, i + 1) - 3; j++) {
       const arrow = document.createElement('div')
       arrow.className = 'vec-arrow'
@@ -103,28 +164,15 @@ export function drawVectorHTML(
     val.setAttribute('aria-hidden', 'true')
     col.appendChild(val)
 
-    //creates the box containing the value in the element
-    const val2 = document.createElement('div')
-    val2.className = 'val-box'
-    if (
-      typeof e === 'string' ||
-      typeof e === 'number' ||
-      typeof e === 'boolean'
-    ) {
-      if (typeof e === 'string') {
-        val2.textContent = '"' + e + '"'
-      } else {
-        val2.textContent = e + ''
-      }
+    // creates the box containing the value in the element
+    if (isAtom(e)) {
+      const val2 = document.createElement('div')
+      val2.className = 'val-box'
+      val2.textContent = atomText(e)
       col.appendChild(val2)
-    } else if (U.isList(e)) {
-      col.appendChild(drawListHTML(e, ancestor + `:${Number(i)}`, imgID))
-    } else if (U.isPair(e)) {
-      col.appendChild(drawPairHTML(e, ancestor + `:${Number(i)}`, imgID))
-    } else if (U.isArray(e)) {
-      col.appendChild(drawVectorHTML(e, ancestor + `:${Number(i)}`, imgID))
-    } else if (U.isStruct(e)) {
-      col.appendChild(drawStructHTML(e, ancestor + `:${Number(i)}`, imgID))
+    } else {
+      const nested = drawNested(e, `${ancestor}:${i}`, imgID)
+      if (nested) col.appendChild(nested)
     }
 
     div.appendChild(col)
@@ -132,380 +180,227 @@ export function drawVectorHTML(
   return div
 }
 
-function lengthList(lst: L.List | null, count = 0) {
-  if (lst === null) {
-    return 0
+function listHeight(list: L.List): number {
+  if (list === null) {
+    return 1
   }
-  if (lst.tail === null) {
-    return count + 1
-  } else {
-    count = count + 1
-    return lengthList(lst.tail, count)
-  }
-}
-
-function listHeight(list: L.List | null): number {
   let height = 0
-  if (U.isList(list)) {
-    if (list === null) {
-      return 1
+  const head = list.head
+  if (list.tail === null) {
+    if (isAtom(head)) {
+      height = height + 2
+    } else if (U.isList(head)) {
+      height = height + listHeight(head) + 1
+    } else if (U.isPair(head)) {
+      height = height + pairHeight(head)
+    } else if (U.isArray(head)) {
+      height = height + vectorHeight(head)
+    } else if (U.isStruct(head)) {
+      height = height + structHeight(head) + 3
     }
-    const head = list.head
-    if (list.tail === null) {
-      if (
-        typeof head === 'string' ||
-        typeof head === 'number' ||
-        typeof head === 'boolean'
-      ) {
-        height = height + 2 //1
-      } else if (U.isList(head)) {
-        height = height + listHeight(head) + 1
-      } else if (U.isPair(head)) {
-        height = height + pairHeight(head)
-      } else if (U.isArray(head)) {
-        height = height + vectorHeight(head)
-      } else if (U.isStruct(head)) {
-        height = height + structHeight(head)
-        height = height + 3
-      }
-    } else {
-      if (
-        typeof head === 'string' ||
-        typeof head === 'number' ||
-        typeof head === 'boolean'
-      ) {
-        height = height + listHeight(list.tail) + 1
-      } else if (U.isList(head)) {
-        height = height + listHeight(head) + listHeight(list.tail) //1
-      } else if (U.isPair(head)) {
-        height = height + pairHeight(head) + listHeight(list.tail) //1
-      } else if (U.isArray(head)) {
-        height = height + vectorHeight(head) - 1 + listHeight(list.tail)
-      } else if (U.isStruct(head)) {
-        height = height + structHeight(head) + listHeight(list.tail)
-        height = height + 3
-      }
+  } else {
+    if (isAtom(head)) {
+      height = height + listHeight(list.tail) + 1
+    } else if (U.isList(head)) {
+      height = height + listHeight(head) + listHeight(list.tail)
+    } else if (U.isPair(head)) {
+      height = height + pairHeight(head) + listHeight(list.tail)
+    } else if (U.isArray(head)) {
+      height = height + vectorHeight(head) - 1 + listHeight(list.tail)
+    } else if (U.isStruct(head)) {
+      height = height + structHeight(head) + listHeight(list.tail) + 3
     }
   }
   return height + 1
 }
 
-function keyHandler(key: any, box: HTMLElement, mode: string) {
-  let loc = box.id
-  //handles checks when key is pressed in a vector
+/**
+ * Where an arrow key goes from `box`, by the ids described at the top of this
+ * file.
+ *
+ * @param mode how the box's drawing is laid out: a vector's boxes (and a
+ *        pair's, which are drawn as a vector of two) go right to the next
+ *        element and down into one; a struct's go down to the next field and
+ *        right into one; a list's alternate between a cell's value and its
+ *        pointer to the next cell.
+ */
+function keyHandler(
+  key: string,
+  box: HTMLElement,
+  mode: 'vector' | 'list' | 'struct',
+) {
+  const loc = box.id
+  const path = loc.substring(0, loc.lastIndexOf(' '))
+  const parentPath = loc.substring(0, loc.lastIndexOf(':'))
+  const index = Number(
+    loc.substring(loc.lastIndexOf(':') + 1, loc.lastIndexOf(' ')),
+  )
+  const child = `${path}:0 val`
+  const parent = `${parentPath} val`
+  const sibling = (offset: number, slot: 'val' | 'next') =>
+    `${parentPath}:${index + offset} ${slot}`
+
+  const find = (id: string) => document.getElementById(id)
+  const isStruct = (el: HTMLElement | null) =>
+    el?.className.includes('struct') ?? false
+  /** Focuses `id`, if there is such a box; @returns whether there was. */
+  const go = (id: string) => {
+    const el = find(id)
+    el?.focus()
+    return el !== null
+  }
+  // Up out of a value goes to whatever holds it, unless that is a struct's
+  // field, which right and left move in and out of instead.
+  const goUnlessStruct = (id: string) => {
+    if (!isStruct(find(id))) go(id)
+  }
+  const goIfStruct = (id: string) => {
+    if (isStruct(find(id))) go(id)
+  }
+
   if (mode === 'vector') {
-    if (key === 'ArrowDown') {
-      loc = `${loc.substring(0, loc.lastIndexOf(' '))}:0 val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowUp') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))} val`
-      if (
-        document.getElementById(loc) &&
-        !document.getElementById(loc)?.className.includes('struct')
-      ) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowRight') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))}:${Number(loc.substring(loc.lastIndexOf(':') + 1, loc.lastIndexOf(' '))) + 1} val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowLeft') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))}:${Number(loc.substring(loc.lastIndexOf(':') + 1, loc.lastIndexOf(' '))) - 1} val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      } else {
-        loc = `${loc.substring(0, loc.lastIndexOf(':'))} val`
-        if (
-          document.getElementById(loc)?.className.includes('struct')
-        ) {
-          document.getElementById(loc)?.focus()
-        }
-      }
+    if (key === 'ArrowDown') go(child)
+    else if (key === 'ArrowUp') goUnlessStruct(parent)
+    else if (key === 'ArrowRight') go(sibling(1, 'val'))
+    else if (key === 'ArrowLeft') {
+      if (!go(sibling(-1, 'val'))) goIfStruct(parent)
     }
-    //handles checks in a list when in the first element of a list pair
   } else if (mode === 'struct') {
-    if (key === 'ArrowDown') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))}:${Number(loc.substring(loc.lastIndexOf(':') + 1, loc.lastIndexOf(' '))) + 1} val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowUp') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))}:${Number(loc.substring(loc.lastIndexOf(':') + 1, loc.lastIndexOf(' '))) - 1} val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      } else {
-        loc = `${loc.substring(0, loc.lastIndexOf(':'))} val`
-        if (
-          document.getElementById(loc) &&
-          !document.getElementById(loc)?.className.includes('struct')
-        ) {
-          document.getElementById(loc)?.focus()
-        }
-      }
-    } else if (key === 'ArrowRight') {
-      loc = `${loc.substring(0, loc.lastIndexOf(' '))}:0 val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowLeft') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))} val`
-      if (
-        document.getElementById(loc)?.className.includes('struct')
-      ) {
-        document.getElementById(loc)?.focus()
-      }
+    if (key === 'ArrowDown') go(sibling(1, 'val'))
+    else if (key === 'ArrowUp') {
+      if (!go(sibling(-1, 'val'))) goUnlessStruct(parent)
+    } else if (key === 'ArrowRight') go(child)
+    else if (key === 'ArrowLeft') goIfStruct(parent)
+  } else if (loc.endsWith(' val')) {
+    // the first box of a list cell, holding its element
+    if (key === 'ArrowDown') go(child)
+    else if (key === 'ArrowUp') goUnlessStruct(parent)
+    else if (key === 'ArrowRight') go(`${path} next`)
+    else if (key === 'ArrowLeft') {
+      if (!go(sibling(-1, 'next'))) goIfStruct(parent)
     }
-    //handles checks in a list when in the first element of a list pair
-  } else if (loc.includes('val')) {
-    if (key === 'ArrowDown') {
-      loc = `${loc.substring(0, loc.lastIndexOf(' '))}:0 val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)!.focus()
-      }
-    } else if (key === 'ArrowUp') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))} val`
-      if (
-        document.getElementById(loc) &&
-        !document.getElementById(loc)?.className.includes('struct')
-      ) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowRight') {
-      loc = `${loc.substring(0, loc.lastIndexOf(' '))} next`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowLeft') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))}:${Number(loc.substring(loc.lastIndexOf(':') + 1, loc.lastIndexOf(' '))) - 1} next`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      } else {
-        loc = `${loc.substring(0, loc.lastIndexOf(':'))} val`
-        if (
-          document.getElementById(loc)?.className.includes('struct')
-        ) {
-          document.getElementById(loc)?.focus()
-        }
-      }
-    }
-    //handles checks in a list if in the second element of a list pair
-  } else if (loc.includes('next')) {
-    if (key === 'ArrowDown') {
-      loc = `${loc.substring(0, loc.lastIndexOf(' '))}:0 val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowUp') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))} val`
-      if (
-        document.getElementById(loc) &&
-        !document.getElementById(loc)?.className.includes('struct')
-      ) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowRight') {
-      loc = `${loc.substring(0, loc.lastIndexOf(':'))}:${Number(loc.substring(loc.lastIndexOf(':') + 1, loc.lastIndexOf(' '))) + 1} val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      }
-    } else if (key === 'ArrowLeft') {
-      loc = `${loc.substring(0, loc.lastIndexOf(' '))} val`
-      if (document.getElementById(loc)) {
-        document.getElementById(loc)?.focus()
-      } else {
-        loc = `${loc.substring(0, loc.lastIndexOf(':'))} val`
-        if (
-          document.getElementById(loc)?.className.includes('struct')
-        ) {
-          document.getElementById(loc)?.focus()
-        }
-      }
+  } else if (loc.endsWith(' next')) {
+    // the second box of a list cell, pointing to the next one
+    if (key === 'ArrowDown') go(child)
+    else if (key === 'ArrowUp') goUnlessStruct(parent)
+    else if (key === 'ArrowRight') go(sibling(1, 'val'))
+    else if (key === 'ArrowLeft') {
+      if (!go(`${path} val`)) goIfStruct(parent)
     }
   }
 }
 
-//if variable is given a default value, should always be called with default value outside of the function
+/**
+ * Draws a list as a chain of cells, each a box for its element and a box
+ * pointing to the next cell, the last pointing to null.
+ *
+ * @param ancestor the path to this list, and `imgID` the drawing it is part
+ *        of; both are for the recursion, so a caller drawing a value of its
+ *        own leaves them out.
+ */
 export function drawListHTML(
-  list: L.List | null,
+  list: L.List,
   ancestor = '0',
   imgID: number = Math.random(),
 ): HTMLDivElement {
-  //declares overall html object to be appended to page
+  // declares overall html object to be appended to page
   const div = document.createElement('div')
   div.ariaDescription = 'object type list'
   div.tabIndex = 0
   div.style.position = 'relative'
 
-  if (U.isList(list)) {
-    const len = lengthList(list)
+  // loops through the list creating pairs and arrows for each element
+  for (let cell = list, i = 0; cell !== null; cell = cell.tail, i++) {
+    const isLast = cell.tail === null
+    // creates the container for the individual list element and the sub
+    // element that contains the list pair
+    const col = document.createElement('div')
+    col.className = 'vector-style'
+    if (i > 0) col.style.position = 'absolute'
+    col.style.left = `${105 * i}px`
+    const top = document.createElement('div')
+    top.className = 'list-style'
 
-    //loops through the list creating pairs and arrows for each element
-    for (let i = 0; i < len; i++) {
-      //creates the container for the individual list element and the sub element that contains the list pair
-      const col = document.createElement('div')
-      col.className = 'vector-style'
-      if (i > 0) col.style.position = 'absolute'
-      col.style.left = `${105 * i}px`
-      const top = document.createElement('div')
-      top.className = 'list-style'
-
-      //creates the list pair elements
-      for (let j = 0; j < 2; j++) {
-        const box = document.createElement('div')
-        box.tabIndex = 0
-        box.addEventListener('keydown', (e) => {
-          keyHandler(e.key, box, 'list')
-        })
-        if (j === 0) {
-          box.id = `${imgID}:${ancestor}:${i} val`
-          if (U.isNull(list!.head)) {
-            box.ariaDescription = `list pair ${i}, first element contains null`
-            box.ariaLabel = `list pair ${i}, first element contains null`
-          } else if (U.isList(list!.head)) {
-            box.ariaDescription = `list pair ${i}, first element contains another list`
-            box.ariaLabel = `list pair ${i}, first element contains another list`
-          } else if (U.isPair(list!.head)) {
-            box.ariaDescription = `list pair ${i}, first element contains a pair`
-            box.ariaLabel = `list pair ${i}, first element contains a pair`
-          } else if (U.isArray(list!.head)) {
-            box.ariaDescription = `list pair ${i}, first element contains a vector`
-            box.ariaLabel = `list pair ${i}, first element contains a vector`
-          } else if (U.isString(list!.head)) {
-            box.ariaDescription = `list pair ${i}, first element contains a string ${list!.head.toString()}`
-            box.ariaLabel = `list pair ${i}, first element contains a string ${list!.head.toString()}`
-          } else if (U.isStruct(list!.head)) {
-            box.ariaDescription = `list pair ${i}, first element contains a struct` //
-            box.ariaLabel = `list pair ${i}, first element contains a struct` //
-          } else if (U.isVoid(list!.head)) {
-            box.ariaDescription = `list pair ${i}, first element contains a void` //
-            box.ariaLabel = `list pair ${i}, first element contains a void` //
-          } else if (
-            list!.head.toString().includes('L.mkStruct(t, fieldNames, args);')
-          ) {
-            box.ariaDescription = `list pair ${i}, first element contains an empty struct` //
-            box.ariaLabel = `list pair ${i}, first element contains an empty struct` //
-          } else {
-            box.ariaDescription = `list pair ${i}, first element contains ${list!.head}`
-            box.ariaLabel = `list pair ${i}, first element contains ${list!.head}`
-          }
-        } else {
-          box.id = `${imgID}:${ancestor}:${i} next`
-          box.style.marginLeft = '-2px'
-          box.ariaDescription = `list pair ${i}, second element contains a list pair`
-          box.ariaLabel = `list pair ${i}, second element contains a list pair`
-        }
-        if (i === len - 1 && j === 1) {
-          box.className = 'null-box'
-          box.style.marginLeft = '-2px'
-          box.ariaDescription = `list pair ${i}, second element contains null`
-          box.ariaLabel = `list pair ${i}, second element contains null`
-        } else {
-          box.className = 'list-box'
-        }
-        top.appendChild(box)
-      }
-
-      //creates the arrow pointing to the next list element, if there is one
-      if (i !== len - 1) {
-        const nextArrow = document.createElement('div')
-        nextArrow.className = 'list-arrow'
-        const arrowHead = document.createElement('div')
-        arrowHead.className = 'arrow-box'
-        arrowHead.textContent = '▶'
-        top.appendChild(nextArrow)
-        top.appendChild(arrowHead)
-      }
-      col.appendChild(top)
-
-      if (list!.tail !== null) {
-        //creates the arrow pointing to the contained element
-        for (let j = 0; j < listHeight(list!.tail); j++) {
-          const arrow = document.createElement('div')
-          arrow.className = 'list-arrow-down'
-          col.appendChild(arrow)
-        }
+    // creates the list pair elements
+    for (let j = 0; j < 2; j++) {
+      const box = document.createElement('div')
+      box.tabIndex = 0
+      box.addEventListener('keydown', (event) => {
+        keyHandler(event.key, box, 'list')
+      })
+      if (j === 0) {
+        box.id = `${imgID}:${ancestor}:${i} val`
+        label(
+          box,
+          `list pair ${i}, first element contains ${describe(cell.head, 'list')}`,
+        )
       } else {
-        const arrow = document.createElement('div')
-        arrow.className = 'list-arrow-down'
-        col.appendChild(arrow)
+        box.id = `${imgID}:${ancestor}:${i} next`
+        box.style.marginLeft = '-2px'
+        label(box, `list pair ${i}, second element contains a list pair`)
       }
-
-      //creates the container for the value contained in the first element of a list pair
-      const el = list!.head
-      const val = document.createElement('div')
-      val.className = 'val-box'
-      val.textContent = '▼'
-      col.appendChild(val)
-      const val2 = document.createElement('div')
-      val2.className = 'val-box'
-      if (U.isNull(el)) {
-        val2.textContent = 'null'
-        col.appendChild(val2)
-      } else if (
-        typeof el === 'string' ||
-        typeof el === 'number' ||
-        typeof el === 'boolean'
-      ) {
-        if (typeof el === 'string') {
-          val2.textContent = '"' + el + '"'
-        } else {
-          val2.textContent = el + ''
-        }
-        col.appendChild(val2)
-      } else if (el !== null && U.isList(el)) {
-        col.appendChild(drawListHTML(el, ancestor + `:${Number(i)}`, imgID))
-      } else if (U.isPair(el)) {
-        col.appendChild(drawPairHTML(el, ancestor + `:${Number(i)}`, imgID))
-      } else if (U.isArray(el)) {
-        col.appendChild(drawVectorHTML(el, ancestor + `:${Number(i)}`, imgID))
-      } else if (U.isStruct(el)) {
-        col.appendChild(drawStructHTML(el, ancestor + `:${Number(i)}`, imgID))
+      if (isLast && j === 1) {
+        box.className = 'null-box'
+        box.style.marginLeft = '-2px'
+        label(box, `list pair ${i}, second element contains null`)
+      } else {
+        box.className = 'list-box'
       }
-
-      //iterates the list
-      list = list!.tail
-      div.appendChild(col)
+      top.appendChild(box)
     }
+
+    // creates the arrow pointing to the next list element, if there is one
+    if (!isLast) {
+      const nextArrow = document.createElement('div')
+      nextArrow.className = 'list-arrow'
+      const arrowHead = document.createElement('div')
+      arrowHead.className = 'arrow-box'
+      arrowHead.textContent = '▶'
+      top.appendChild(nextArrow)
+      top.appendChild(arrowHead)
+    }
+    col.appendChild(top)
+
+    // creates the arrow pointing to the contained element
+    const arrows = isLast ? 1 : listHeight(cell.tail)
+    for (let j = 0; j < arrows; j++) {
+      const arrow = document.createElement('div')
+      arrow.className = 'list-arrow-down'
+      col.appendChild(arrow)
+    }
+
+    // creates the container for the value contained in the first element of a
+    // list pair
+    const el = cell.head
+    const val = document.createElement('div')
+    val.className = 'val-box'
+    val.textContent = '▼'
+    col.appendChild(val)
+    const val2 = document.createElement('div')
+    val2.className = 'val-box'
+    if (U.isNull(el)) {
+      val2.textContent = 'null'
+      col.appendChild(val2)
+    } else if (isAtom(el)) {
+      val2.textContent = atomText(el)
+      col.appendChild(val2)
+    } else {
+      const nested = drawNested(el, `${ancestor}:${i}`, imgID)
+      if (nested) col.appendChild(nested)
+    }
+
+    div.appendChild(col)
   }
   return div
 }
-/*
-  Catppuccin for VSCode 
-by Catppuccin
-  Omni Theme 
-by Rocketseat
-  Panda Theme 
-by Panda Theme
-  Monokai Night Theme 
-by Fabio Spampinato
-  Rosé Pine
-by Rosé Pine
-  Pink-Cat-Boo Theme
-by Fiona Fan
-  Black
-by Jaakko
-  Lunar Pink Theme
-by Nícolas D. Schmidt
-  Synthwave x Fluoromachine
-by webrender
-  Nebula Pandas
-by GokturkSM
-  */
 
 function pairHeight(pair: L.Pair) {
   let height = 3
   const fst = pair.fst
   const snd = pair.snd
 
-  //height of pair.snd
-  if (
-    typeof snd === 'string' ||
-    typeof snd === 'number' ||
-    typeof snd === 'boolean'
-  ) {
+  // height of pair.snd
+  if (isAtom(snd)) {
     height = height + 1
   } else if (U.isList(snd)) {
     height = height + listHeight(snd) + 1
@@ -517,12 +412,8 @@ function pairHeight(pair: L.Pair) {
     height = height + structHeight(snd)
   }
 
-  //height of pair.fst
-  if (
-    typeof fst === 'string' ||
-    typeof fst === 'number' ||
-    typeof fst === 'boolean'
-  ) {
+  // height of pair.fst
+  if (isAtom(fst)) {
     height = height + 1
   } else if (U.isList(fst)) {
     height = height + listHeight(fst) + 1
@@ -537,114 +428,50 @@ function pairHeight(pair: L.Pair) {
   return height
 }
 
+/**
+ * Draws a pair that is not a list as two boxes side by side, each with an
+ * arrow down to its half.
+ *
+ * @param ancestor the path to this pair, and `imgID` the drawing it is part
+ *        of; both are for the recursion, so a caller drawing a value of its
+ *        own leaves them out.
+ */
 export function drawPairHTML(
   pair: L.Pair,
   ancestor = '0',
   imgID: number = Math.random(),
 ): HTMLDivElement {
-  //Container for html elements
+  // Container for html elements
   const div = document.createElement('div')
   div.ariaLabel = 'object type pair'
   div.tabIndex = 0
   div.style.position = 'relative'
 
-  //loops through the pair, making the visualization pieces for each element
+  // loops through the pair, making the visualization pieces for each element
   for (let k = 0; k < 2; k++) {
-    //container for all the html elements for one pair element
+    const e = k === 0 ? pair.fst : pair.snd
+    // container for all the html elements for one pair element
     const col = document.createElement('div')
     col.className = 'vector-style'
     if (k > 0) col.style.position = 'absolute'
     col.style.left = `${30 * k}px`
-    //col.style.top = '20px'
 
-    //creates the elements for the box elements of the pair
+    // creates the elements for the box elements of the pair
     const box = document.createElement('div')
     box.className = 'vector-box'
-    box.id = `${imgID}:` + ancestor + ':' + k + ' val'
-    //box.role = 'img'
+    box.id = `${imgID}:${ancestor}:${k} val`
     box.tabIndex = 0
-    box.addEventListener('keydown', (e) => {
-      keyHandler(e.key, box, 'vector')
+    box.addEventListener('keydown', (event) => {
+      keyHandler(event.key, box, 'vector')
     })
-    if (k > 0) {
-      if (U.isNull(pair.snd)) {
-        box.ariaDescription = 'non-list pair element 2 contains null'
-        box.ariaLabel = 'non-list pair element 2 contains null'
-      } else if (U.isList(pair.snd)) {
-        box.ariaDescription = 'non-list pair element 2 contains list'
-        box.ariaLabel = 'non-list pair element 2 contains list'
-      } else if (U.isPair(pair.snd)) {
-        box.ariaDescription = 'non-list pair element 2 contains another pair'
-        box.ariaLabel = 'non-list pair element 2 contains another pair'
-      } else if (U.isArray(pair.snd)) {
-        box.ariaDescription = 'non-list pair element 2 contains vector'
-        box.ariaLabel = 'non-list pair element 2 contains vector'
-      } else if (U.isString(pair.snd)) {
-        box.ariaDescription = `non-list pair element 2 contains string ${pair.snd.toString()}`
-        box.ariaLabel = `non-list pair element 2 contains string ${pair.snd.toString()}`
-      } else if (U.isStruct(pair.snd)) {
-        box.ariaDescription = 'non-list pair element 2 contains struct'
-        box.ariaLabel = 'non-list pair element 2 contains struct'
-      } else if (U.isVoid(pair.snd)) {
-        box.ariaDescription = 'non-list pair element 2 contains void'
-        box.ariaLabel = 'non-list pair element 2 contains void'
-      } else if (
-        pair.snd.toString().includes('L.mkStruct(t, fieldNames, args);')
-      ) {
-        box.ariaDescription = 'non-list pair element 2 contains empty struct'
-        box.ariaLabel = 'non-list pair element 2 contains empty struct'
-      } else {
-        box.ariaDescription = `non-list pair element 2 contains ${pair.snd}`
-        box.ariaLabel = `non-list pair element 2 contains ${pair.snd}`
-      }
-
-      // box.ariaDescription = `non-list pair element 2, second element contains ${k === 0? pair.fst : pair.snd}`
-      // box.ariaLabel = `non-list pair element 2, second element contains ${k === 0? pair.fst : pair.snd}`
-    } else {
-      if (U.isNull(pair.fst)) {
-        box.ariaDescription = 'non-list pair element 1 contains null'
-        box.ariaLabel = 'non-list pair element 1 contains null'
-      } else if (U.isList(pair.fst)) {
-        box.ariaDescription = 'non-list pair element 1 contains list'
-        box.ariaLabel = 'non-list pair element 1 contains list'
-      } else if (U.isPair(pair.fst)) {
-        box.ariaDescription = 'non-list pair element 1 contains another pair'
-        box.ariaLabel = 'non-list pair element 1 contains another pair'
-      } else if (U.isArray(pair.fst)) {
-        box.ariaDescription = 'non-list pair element 1 contains vector'
-        box.ariaLabel = 'non-list pair element 1 contains vector'
-      } else if (U.isString(pair.fst)) {
-        box.ariaDescription = `non-list pair element 1 contains string ${pair.fst.toString()}`
-        box.ariaLabel = `non-list pair element 1 contains string ${pair.fst.toString()}`
-      } else if (U.isStruct(pair.fst)) {
-        box.ariaDescription = 'non-list pair element 1 contains struct'
-        box.ariaLabel = 'non-list pair element 1 contains struct'
-      } else if (U.isVoid(pair.fst)) {
-        box.ariaDescription = 'non-list pair element 1 contains void'
-        box.ariaLabel = 'non-list pair element 1 contains void'
-      } else if (
-        pair.fst.toString().includes('L.mkStruct(t, fieldNames, args);')
-      ) {
-        box.ariaDescription = 'non-list pair element 1 contains empty struct'
-        box.ariaLabel = 'non-list pair element 1 contains empty struct'
-      } else {
-        box.ariaDescription = `non-list pair element 1 contains ${pair.fst}`
-        box.ariaLabel = `non-list pair element 1 contains ${pair.fst}`
-      }
-
-      // box.ariaDescription = `non-list pair element 1, first element contains ${k === 0? pair.fst : pair.snd}`
-      // box.ariaLabel = `non-list pair element 1, first element contains ${k === 0? pair.fst : pair.snd}`
-    }
+    label(box, `non-list pair element ${k + 1} contains ${describe(e, 'pair')}`)
     col.appendChild(box)
-    const snd = pair.snd
 
+    // the first half's arrow runs past the second half's drawing
+    const snd = pair.snd
     let height = 1
     if (k === 0) {
-      if (
-        typeof snd === 'string' ||
-        typeof snd === 'number' ||
-        typeof snd === 'boolean'
-      ) {
+      if (isAtom(snd)) {
         height = height + 1
       } else if (U.isList(snd)) {
         height = height + listHeight(snd) + 1
@@ -659,43 +486,31 @@ export function drawPairHTML(
       }
     }
 
-    //creates the arrow element for the pair
+    // creates the arrow element for the pair
     for (let j = 0; j < height; j++) {
       const arrow = document.createElement('div')
       arrow.className = 'list-arrow-down'
       col.appendChild(arrow)
     }
 
-    const e = k === 0 ? pair.fst : pair.snd
     const val = document.createElement('div')
     val.className = 'val-box'
     val.textContent = '▼\n'
-    if (e === pair.snd) {
+    if (k === 1) {
       col.style.marginLeft = '-2px'
     }
     col.appendChild(val)
     const val2 = document.createElement('div')
     val2.className = 'val-box'
-    //creates the box containing the value in the element
-    if (
-      typeof e === 'string' ||
-      typeof e === 'number' ||
-      typeof e === 'boolean'
-    ) {
-      if (typeof e === 'string') {
-        val2.textContent = '"' + e + '"'
-      } else {
-        val2.textContent = e + ''
-      }
+    // creates the box containing the value in the element
+    if (isAtom(e)) {
+      val2.textContent = atomText(e)
       col.appendChild(val2)
     } else if (U.isList(e)) {
-      col.appendChild(drawListHTML(e, ancestor + `:${Number(k)}`, imgID))
-    } else if (U.isPair(e)) {
-      col.appendChild(drawPairHTML(e, ancestor + `:${Number(k)}`, imgID))
-    } else if (U.isArray(e)) {
-      col.appendChild(drawVectorHTML(e, ancestor + `:${Number(k)}`, imgID))
-    } else if (U.isStruct(e)) {
-      col.appendChild(drawStructHTML(e, ancestor + `:${Number(k)}`, imgID))
+      col.appendChild(drawListHTML(e, `${ancestor}:${k}`, imgID))
+    } else {
+      const nested = drawNested(e, `${ancestor}:${k}`, imgID)
+      if (nested) col.appendChild(nested)
     }
     if (U.isNull(e)) {
       val2.textContent = 'null'
@@ -709,34 +524,33 @@ export function drawPairHTML(
 
 function structHeight(struct: L.Struct): number {
   let height = 1
-  let count = 0
-  for (let thing in struct) {
-    thing = struct[thing]
-
-    if (count > 1) {
-      if (
-        typeof thing === 'string' ||
-        typeof thing === 'number' ||
-        typeof thing === 'boolean'
-      ) {
-        height = height + 4
-      } else if (U.isList(thing)) {
-        height = height + listHeight(thing)
-      } else if (U.isPair(thing)) {
-        height = height + pairHeight(thing)
-      } else if (U.isArray(thing)) {
-        height = height + vectorHeight(thing)
-      } else if (U.isStruct(thing)) {
-        height = height + structHeight(thing)
-      } else {
-        height = height + 3
-      }
+  for (const field of U.getFieldsOfStruct(struct)) {
+    const v = struct[field]
+    if (isAtom(v)) {
+      height = height + 4
+    } else if (U.isList(v)) {
+      height = height + listHeight(v)
+    } else if (U.isPair(v)) {
+      height = height + pairHeight(v)
+    } else if (U.isArray(v)) {
+      height = height + vectorHeight(v)
+    } else if (U.isStruct(v)) {
+      height = height + structHeight(v)
+    } else {
+      height = height + 3
     }
-    count = count + 1
   }
   return height
 }
 
+/**
+ * Draws a struct as a column of boxes named for its fields, each with an
+ * arrow right to the value it holds.
+ *
+ * @param ancestor the path to this struct, and `imgID` the drawing it is part
+ *        of; both are for the recursion, so a caller drawing a value of its
+ *        own leaves them out.
+ */
 export function drawStructHTML(
   struct: L.Struct,
   ancestor = '0',
@@ -744,152 +558,91 @@ export function drawStructHTML(
 ): HTMLDivElement {
   const div = document.createElement('div')
   div.tabIndex = 0
-
   const col = document.createElement('div')
-  //col.style.width = '';
-  ///col.style.left = `${30}px`
-  const col2 = document.createElement('div')
-  col2.style.margin = '-3'
-  //col.style.position = 'absolute'
-  col2.style.left = '30px'
 
-  let countThings = 0
-  const numberOfElements = Object.keys(struct).length
+  const fields = U.getFieldsOfStruct(struct)
+  fields.forEach((field, i) => {
+    const isLast = i === fields.length - 1
+    const row = document.createElement('div')
+    row.style.left = '30px'
+    row.style.display = 'flex'
+    row.style.flexDirection = 'row'
 
-  for (const thing in struct) {
-    countThings++
-    if (countThings > 2) {
-      const row = document.createElement('div')
-      row.id = 'struct-row' + countThings
-      row.style.left = '30px'
-      row.style.display = 'flex'
-      row.style.flexDirection = 'row'
-
-      if (countThings !== numberOfElements) {
-        const line = document.createElement('div')
-        line.className = 'struct-line'
-        row.appendChild(line)
-      }
-
-      const t = struct[thing]
-      const s = thing.toString() + '      '
-
-      const box = document.createElement('div')
-      box.id = `${imgID}:` + ancestor + ':' + `${countThings - 3} val`
-      box.className = 'struct-box'
-      box.tabIndex = 0
-      if (U.isNull(t)) {
-        box.ariaDescription = `struct ${thing} contains null`
-        box.ariaLabel = `struct ${thing} contains null`
-      } else if (U.isList(t)) {
-        box.ariaDescription = `struct ${thing} contains list`
-        box.ariaLabel = `struct ${thing} contains list`
-      } else if (U.isPair(t)) {
-        box.ariaDescription = `struct ${thing} contains pair`
-        box.ariaLabel = `struct ${thing} contains pair`
-      } else if (U.isArray(t)) {
-        box.ariaDescription = `struct ${thing} contains vector`
-        box.ariaLabel = `struct ${thing} contains vector`
-      } else if (U.isString(t)) {
-        box.ariaDescription = `struct ${thing} contains string ${t.toString()}`
-        box.ariaLabel = `struct ${thing} contains string ${t.toString()}`
-      } else if (U.isStruct(t)) {
-        box.ariaDescription = `struct ${thing} contains struct`
-        box.ariaLabel = `struct ${thing} contains struct`
-      } else if (U.isVoid(t)) {
-        box.ariaDescription = `struct ${thing} contains void` //
-        box.ariaLabel = `struct ${thing} contains void` //
-      } else if (t.toString().includes('L.mkStruct(t, fieldNames, args);')) {
-        box.ariaDescription = `struct ${thing} contains empty struct`
-        box.ariaLabel = `struct ${thing} contains empty struct`
-      } else {
-        box.ariaDescription = `struct ${thing} contains ${t}`
-        box.ariaLabel = `struct ${thing} contains ${t}`
-      }
-      if (countThings === numberOfElements) {
-        box.style.borderLeft = '6px solid black'
-      } else {
-        //box.style.marginBottom = '50px'
-      }
-      box.innerHTML = s
-
-      row.appendChild(box)
-
-      const nextArrow = document.createElement('div')
-      nextArrow.className = 'list-arrow'
-      const arrowHead = document.createElement('div')
-      arrowHead.className = 'arrow-box'
-      arrowHead.textContent = '▶'
-      const miniDiv = document.createElement('div')
-      miniDiv.className = 'list-style'
-      miniDiv.appendChild(nextArrow)
-      miniDiv.appendChild(arrowHead)
-      row.appendChild(miniDiv)
-
-      let HTMLVal = document.createElement('div') // div to hold element to be drawn
-      let tHeight = 0
-      if (U.isNull(t)) {
-        const val2 = document.createElement('div')
-        val2.className = 'val-box'
-        val2.style.paddingTop = '5px'
-        val2.innerHTML = 'null'
-        HTMLVal = val2
-        tHeight = 50
-      } else if (
-        typeof t === 'string' ||
-        typeof t === 'number' ||
-        typeof t === 'boolean'
-      ) {
-        const val2 = document.createElement('div')
-        val2.className = 'val-box'
-        val2.innerHTML = t.toString()
-        if (typeof t === 'string') {
-          val2.innerHTML = '"' + t + '"'
-        }
-        val2.style.paddingTop = '5px'
-        val2.style.whiteSpace = 'noWrap'
-        HTMLVal = val2
-        tHeight = 50
-      } else if (U.isList(t)) {
-        HTMLVal = drawListHTML(t, ancestor + `:${countThings - 3}`, imgID)
-        tHeight = listHeight(t) + 50
-      } else if (U.isPair(t)) {
-        HTMLVal = drawPairHTML(t, ancestor + `:${countThings - 3}`, imgID)
-        tHeight = pairHeight(t) + 50
-      } else if (U.isArray(t)) {
-        HTMLVal = drawVectorHTML(t, ancestor + `:${countThings - 3}`, imgID)
-        tHeight = vectorHeight(t) + 50
-      } else if (U.isStruct(t)) {
-        HTMLVal = drawStructHTML(t, ancestor + `:${countThings - 3}`, imgID)
-        tHeight = structHeight(t) + 50
-      } else if (t.toString().includes('L.mkStruct(t, fieldNames, args);')) {
-        //leaf node
-        const box = document.createElement('div')
-        box.id = 'empty struct'
-        box.className = 'struct-box'
-
-        box.tabIndex = 0
-        box.ariaDescription = 'empty value'
-        box.ariaLabel = 'empty value'
-        box.id = `${imgID}:${ancestor}:0`
-
-        box.innerHTML = 'empty struct'
-        HTMLVal = box
-        tHeight = 50
-      }
-      box.style.marginBottom = `${tHeight}px`
-      box.addEventListener('keydown', (e) => {
-        keyHandler(e.key, box, 'struct')
-      })
-
-      row.appendChild(HTMLVal)
-      col.appendChild(row)
+    if (!isLast) {
+      const line = document.createElement('div')
+      line.className = 'struct-line'
+      row.appendChild(line)
     }
-  }
 
-  //col.style.borderLeft = '2px solid black
+    const t = struct[field]
+    const box = document.createElement('div')
+    box.id = `${imgID}:${ancestor}:${i} val`
+    box.className = isLast ? 'struct-box struct-box-last' : 'struct-box'
+    box.tabIndex = 0
+    label(box, `struct ${field} contains ${describe(t, 'struct')}`)
+    box.innerHTML = field + '      '
+    row.appendChild(box)
+
+    const nextArrow = document.createElement('div')
+    nextArrow.className = 'list-arrow'
+    const arrowHead = document.createElement('div')
+    arrowHead.className = 'arrow-box'
+    arrowHead.textContent = '▶'
+    const miniDiv = document.createElement('div')
+    miniDiv.className = 'list-style'
+    miniDiv.appendChild(nextArrow)
+    miniDiv.appendChild(arrowHead)
+    row.appendChild(miniDiv)
+
+    let HTMLVal = document.createElement('div') // div to hold element to be drawn
+    let tHeight = 0
+    if (U.isNull(t)) {
+      const val2 = document.createElement('div')
+      val2.className = 'val-box'
+      val2.style.paddingTop = '5px'
+      val2.innerHTML = 'null'
+      HTMLVal = val2
+      tHeight = 50
+    } else if (isAtom(t)) {
+      const val2 = document.createElement('div')
+      val2.className = 'val-box'
+      val2.innerHTML = atomText(t)
+      val2.style.paddingTop = '5px'
+      val2.style.whiteSpace = 'noWrap'
+      HTMLVal = val2
+      tHeight = 50
+    } else if (U.isList(t)) {
+      HTMLVal = drawListHTML(t, `${ancestor}:${i}`, imgID)
+      tHeight = listHeight(t) + 50
+    } else if (U.isPair(t)) {
+      HTMLVal = drawPairHTML(t, `${ancestor}:${i}`, imgID)
+      tHeight = pairHeight(t) + 50
+    } else if (U.isArray(t)) {
+      HTMLVal = drawVectorHTML(t, `${ancestor}:${i}`, imgID)
+      tHeight = vectorHeight(t) + 50
+    } else if (U.isStruct(t)) {
+      HTMLVal = drawStructHTML(t, `${ancestor}:${i}`, imgID)
+      tHeight = structHeight(t) + 50
+    } else if (U.structFnRoleOf(t) === 'constructor') {
+      // leaf node
+      const leaf = document.createElement('div')
+      leaf.className = 'struct-box'
+      leaf.tabIndex = 0
+      label(leaf, 'empty value')
+      leaf.id = `${imgID}:${ancestor}:0`
+      leaf.innerHTML = 'empty struct'
+      HTMLVal = leaf
+      tHeight = 50
+    }
+    box.style.marginBottom = `${tHeight}px`
+    box.addEventListener('keydown', (event) => {
+      keyHandler(event.key, box, 'struct')
+    })
+
+    row.appendChild(HTMLVal)
+    col.appendChild(row)
+  })
+
   div.appendChild(col)
-  div.appendChild(col2)
-
   return div
 }

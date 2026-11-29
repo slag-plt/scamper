@@ -1,28 +1,33 @@
+/*
+ * Box-and-pointer drawings (see draw.ts). Lines are drawn in the text color
+ * and a focused box is filled with it, so a drawing reads in either theme.
+ */
+
 .vector-box {
   width: 30px;
   height: 30px;
   padding: 5px;
-  border: 2px solid black;
+  border: 2px solid var(--fg);
   margin: 0px;
   box-sizing: border-box;
 }
 
 .vector-box:focus {
-  background: black;
+  background: var(--fg);
 }
 
 .list-box {
   width: 30px;
   height: 30px;
   padding: 5px;
-  border: 2px solid black;
+  border: 2px solid var(--fg);
   margin: 0px;
   box-sizing: border-box;
   display: inline-block;
 }
 
 .list-box:focus-within {
-  background-color: black;
+  background-color: var(--fg);
 }
 
 .null-box {
@@ -32,11 +37,11 @@
   background: linear-gradient(
     to bottom right,
     transparent calc(50% - 1px),
-    black calc(50% - 1px),
-    black 50%,
+    var(--fg) calc(50% - 1px),
+    var(--fg) 50%,
     transparent 50%
   );
-  border: 2px solid black;
+  border: 2px solid var(--fg);
   margin: 0px;
   box-sizing: border-box;
   display: inline-block;
@@ -46,11 +51,11 @@
   background: linear-gradient(
     to bottom right,
     transparent calc(50% - 1px),
-    white calc(50% - 1px),
-    white 50%,
+    var(--bg) calc(50% - 1px),
+    var(--bg) 50%,
     transparent 50%
   );
-  background-color: black;
+  background-color: var(--fg);
 }
 
 .val-box {
@@ -96,7 +101,7 @@
 .vec-arrow {
   width: 1px;
   height: 30px;
-  border: 2px solid black;
+  border: 2px solid var(--fg);
   margin-left: 12px;
   margin-right: 13px;
   padding: 1px;
@@ -108,7 +113,7 @@
 .list-arrow-down {
   width: 1px;
   height: 30px;
-  border: 2px solid black;
+  border: 2px solid var(--fg);
   margin-left: 14px;
   margin-right: 14px;
   margin-top: 0;
@@ -119,7 +124,7 @@
 .list-arrow {
   width: 30px;
   height: 2px;
-  border: 2px solid black;
+  border: 2px solid var(--fg);
   margin-bottom: 0px;
   margin-top: 14px;
   box-sizing: border-box;
@@ -140,7 +145,7 @@
 }
 
 .struct-box {
-  border: 2px solid black;
+  border: 2px solid var(--fg);
   padding: 5px;
   width: 50px;
   height: 50px;
@@ -150,12 +155,17 @@
 }
 
 .struct-box:focus-within {
-  background-color: black;
-  color: white;
+  background-color: var(--fg);
+  color: var(--bg);
+}
+
+/* The last field closes the struct's spine, drawn by .struct-line. */
+.struct-box-last {
+  border-left: 6px solid var(--fg);
 }
 
 .struct-line {
-  border: 3px solid black;
+  border: 3px solid var(--fg);
   width: 0px;
   margin-right: -5px;
   margin-top: 3px;
