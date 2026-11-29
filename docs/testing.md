@@ -33,6 +33,7 @@ Paths in the tree below are relative to `test/`.
     - `util.test.ts` — LPM utility functions
     - `lang.test.ts` — core LPM constructs: values, modules, environments
     - `fiber.test.ts` — fiber execution
+    - `draw.test.ts` — the box-and-pointer drawings: each box's id and label, the arrow keys that walk them, and the environment drawing's Ctrl+J/Ctrl+U jumps
 + `libs/` — one `.test.ts` per module of `src/js/`
     - `prelude`, `rex`, `data`, `runtime`, `test`, `canvas`, `image`, `lab`, and `html` have real coverage
     - `audio.test.ts`, `music.test.ts`, and `reactive.test.ts` are `test.todo` stubs, pending a browser-API mocking strategy
