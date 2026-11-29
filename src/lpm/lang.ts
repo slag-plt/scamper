@@ -1,4 +1,5 @@
 import { Range } from './range.js'
+import { ICE, ScamperError } from './error.js'
 
 ///// Runtime values ///////////////////////////////////////////////////////////
 
@@ -14,87 +15,483 @@ export type Id = string
 /** Indices provide "fast names" of objects, in particular locals, at runtime. */
 export type Idx = number
 
-/** Environments are scoped collections of variable bindings. */
+/**
+ * Environments are collections of variable bindings. The overall runtime
+ * environment captures three different scopes:
+ *
+ * + `imports`: the collection of imported module names
+ * + `topLevel`: the collection of top-level (module-level) bindings
+ * + `locals`: the collection of local bindings
+ *
+ * When resolving a (simple) variable name, we search in order of increasing
+ * scope: local, top-level, and then imports.
+ *
+ * Environments are also _immutable_: operations return new environments rather
+ * mutating the current environment.
+ */
+/**
+ * Sentinel for a local binding that has been declared (its name is in scope)
+ * but not yet assigned -- the transient state of a `let` binding whose value is
+ * still being evaluated. Looking one up is a "referenced before defined"
+ * runtime error; a thunk that captured the scope sees the value once filled.
+ */
+export const HOLE: unique symbol = Symbol('hole')
+
+/** A local binding scope: names to values (or HOLE while still unassigned). */
+export type Scope = Map<string, Value | typeof HOLE>
+
+// A closure test local to this module (util.ts's isClosure would be circular).
+// Used by extendWithQualifiedImport to pick out the closures to re-home.
+function isClosureValue(v: Value): v is Closure {
+  return (
+    v !== null &&
+    typeof v === 'object' &&
+    (v as Partial<TaggedObject>)[scamperTag] === 'closure'
+  )
+}
+
 export class Env {
-  bindings: Map<string, Value>
-  parent?: Env
+  /** A mapping of unqualified imported modules to their bound libraries */
+  private imports: Map<string, Module>
+  /**
+   * A mapping of qualified imports: each module's alias to its library. Kept
+   * separate from `imports` because these are reachable *only* through a
+   * qualified name (`alias.member`, see lookup), never flattened into scope.
+   */
+  private qualified: Map<string, Module>
+  /** A mapping of top-level (module-level) bindings */
+  private topLevel: Map<string, Value>
+  /** A stack of local binding scopes; the last element is the innermost. */
+  private locals: Scope[]
+  /**
+   * `imports`' values, newest first: what step 3 of lookup scans. Memoized
+   * because every name that resolves to a library -- which is most of them, the
+   * whole standard library included -- reaches that step, and rebuilding the
+   * list there made two arrays per variable reference (#730). Safe to hold
+   * because `imports` is never mutated in place: extendImports builds a new Map
+   * for a new Env.
+   */
+  private importsReversed?: Module[]
 
-  constructor(parent?: Env) {
-    this.bindings = new Map()
-    this.parent = parent
+  /** Constructs a new environemnt from the given maps */
+  constructor(
+    imports: Map<string, Module>,
+    topLevel: Map<string, Value>,
+    locals: Scope[],
+    qualified = new Map<string, Module>(),
+  ) {
+    this.imports = imports
+    this.topLevel = topLevel
+    this.locals = locals
+    this.qualified = qualified
   }
 
-  get(name: string): Value | undefined {
-    return this.bindings.has(name) ?
-      this.bindings.get(name) : this.parent?.get(name)
+  /** The empty environment */
+  static empty: Env = new Env(new Map(), new Map(), [])
+
+  /** `imports`' libraries, most recently imported first. Memoized; see the field. */
+  private importsNewestFirst(): Module[] {
+    this.importsReversed ??= [...this.imports.values()].reverse()
+    return this.importsReversed
   }
 
-  set(name: string, value: Value): void {
-    this.bindings.set(name, value)
-  }
-
-  has(name: string): boolean {
-    return this.bindings.has(name) ||
-      ((this.parent === undefined) ? false : this.parent.has(name))
-  }
-
-  extend(...bindings: [string, Value][]): Env {
-    const ret = new Env(this)
-    for (const [name, value] of bindings) {
-      ret.set(name, value)
+  /**
+   * @param name the (simple) name of the variable to look up
+   * @return the value bound to this variable name or undefined if it does not
+   *         exist
+   */
+  /**
+   * Resolve a name without throwing: a found slot (which may be a HOLE for an
+   * as-yet-unassigned local), or not-found. Used by get() and by the raiser,
+   * which must tolerate holes.
+   */
+  lookup(
+    name: string,
+  ):
+    | { found: true; slot: Value | typeof HOLE; local: boolean }
+    | { found: false } {
+    // 0. A qualified name (`alias.member`) resolves *only* through a qualified
+    // import's alias -- it is never a local, a top-level binding, or an
+    // unqualified import (binders can't be qualified). The scheme grammar admits
+    // exactly one separator, so split on the first one.
+    const dot = name.indexOf('.')
+    if (dot >= 0) {
+      const module = this.qualified.get(name.slice(0, dot))
+      const member = name.slice(dot + 1)
+      if (module?.bindings.has(member)) {
+        return { found: true, slot: module.bindings.get(member), local: false }
+      }
+      return { found: false }
     }
-    return ret
+    // 1. Local scopes, innermost (most recently pushed) first
+    for (let i = this.locals.length - 1; i >= 0; i--) {
+      const scope = this.locals[i]
+      if (scope.has(name)) {
+        return { found: true, slot: scope.get(name), local: true }
+      }
+    }
+    // 2. Top-level scope
+    if (this.topLevel.has(name)) {
+      return { found: true, slot: this.topLevel.get(name), local: false }
+    }
+    // 3. Imported modules, most recent imports first
+    for (const library of this.importsNewestFirst()) {
+      if (library.bindings.has(name)) {
+        return { found: true, slot: library.bindings.get(name), local: false }
+      }
+    }
+    return { found: false }
   }
 
-  without(...names: string[]): Env {
-    const ret = new Env(this.parent?.without(...names))
-    for (const [name, value] of this.bindings) {
-      if (!names.includes(name)) {
-        ret.set(name, value)
+  /**
+   * Whether `name` resolves to a *local* binding (a parameter, or a `let`'s)
+   * rather than to a top-level, imported, or qualified one. Library code uses
+   * this to tell a function it named itself from one its caller handed it
+   * (see VarHandler).
+   */
+  isLocal(name: string): boolean {
+    const r = this.lookup(name)
+    return r.found && r.local
+  }
+
+  /**
+   * @param name the (simple) name of the variable to look up
+   * @return the value bound to this variable name
+   */
+  get(name: string): Value {
+    const r = this.lookup(name)
+    if (!r.found) {
+      throw new ScamperError(
+        'Runtime',
+        `Attempted to look up variable "${name}" but it is not bound in this environment!`,
+      )
+    }
+    if (r.slot === HOLE) {
+      throw new ScamperError(
+        'Runtime',
+        `Variable "${name}" is referenced before it is defined`,
+      )
+    }
+    return r.slot
+  }
+
+  /**
+   * @param exports when given, only these top-level names are included (a
+   *   module exports only what it declares -- see Fiber.getModule); when
+   *   omitted, every top-level binding is included.
+   * @return the top-level bindings of this environment as a Module
+   */
+  getTopLevelAsModule(exports?: Set<string>): Module {
+    const ret = new Module()
+    for (const [name, value] of this.topLevel) {
+      if (exports === undefined || exports.has(name)) {
+        ret.registerValue(name, value)
       }
     }
     return ret
   }
 
-  pop(): Env {
-    return this.parent === undefined ? new Env() : this.parent
+  /**
+   * @return all in-scope local bindings flattened into one map (innermost
+   *         scope wins). Used to snapshot a closure's captured environment.
+   */
+  getLocals(): Map<string, Value> {
+    const flat = new Map<string, Value>()
+    for (const scope of this.locals) {
+      for (const [name, slot] of scope) {
+        if (slot !== HOLE) flat.set(name, slot)
+      }
+    }
+    return flat
+  }
+
+  /**
+   * @return the local scope stack by reference (a shallow copy of the array;
+   *         the scope objects are shared). Closures capture this so that a
+   *         binding filled after the closure is created -- letrec -- is visible.
+   */
+  getScopes(): Scope[] {
+    return [...this.locals]
+  }
+
+  /**
+   * Push a fresh innermost scope declaring each of `names` as a HOLE (in scope
+   * but unassigned). `assign` later fills the holes. Used by `let`.
+   */
+  declareScope(names: string[]): Env {
+    const scope: Scope = new Map(names.map((n) => [n, HOLE]))
+    return new Env(this.imports, this.topLevel, [...this.locals, scope], this.qualified)
+  }
+
+  /**
+   * Fill a declared binding in place, mutating the scope object so that any
+   * closure that captured it sees the value. Assigns to the innermost scope
+   * that declares `name`.
+   */
+  assign(name: string, value: Value): void {
+    for (let i = this.locals.length - 1; i >= 0; i--) {
+      if (this.locals[i].has(name)) {
+        this.locals[i].set(name, value)
+        return
+      }
+    }
+    throw new ICE('Env.assign', `assigned undeclared local "${name}"`)
+  }
+
+  /** Replace the local scope stack wholesale (used to build a callee frame). */
+  withLocalScopes(scopes: Scope[]): Env {
+    return new Env(this.imports, this.topLevel, scopes, this.qualified)
+  }
+
+  /**
+   * @param name the (simple) name of the variable to look up
+   * @return true iff the variable is bound in this environment
+   */
+  has(name: string): boolean {
+    return this.lookup(name).found
+  }
+
+  extendWithImport(name: string, lib: Module): Env {
+    // Always re-home: a module's closures must resolve their free names against
+    // the module's own scope, never the importer's. Re-homing used to be
+    // skipped when a module exported everything (every builtin library), on the
+    // reasoning that the injected exports already covered every sibling -- but
+    // lookup consults the importer's top level *before* its imports, so a user
+    // `(define car 5)` captured the prelude's own internal calls to `car`.
+    return new Env(
+      this.extendImports(name, this.rehomeExports(lib, name)),
+      this.topLevel,
+      this.locals,
+      this.qualified,
+    )
+  }
+
+  /**
+   * Import `lib` under the qualified name `alias`: its exports become reachable
+   * only as `alias.member` (see lookup), never injected unqualified into scope.
+   * Its closures are re-homed (rehomeExports) so their siblings and contract
+   * predicates still resolve even though the module's names aren't in scope.
+   */
+  extendWithQualifiedImport(alias: string, lib: Module): Env {
+    return new Env(
+      this.imports,
+      this.topLevel,
+      this.locals,
+      new Map([...this.qualified, [alias, this.rehomeExports(lib, alias)]]),
+    )
+  }
+
+  /**
+   * Re-homes `lib`'s closures so their free top-level names resolve against the
+   * module's FULL top-level bindings (private helpers included), layered over
+   * this base env (which carries the standard library) -- never the importer's
+   * own top-level scope. applyFn uses that `home` instead of the fiber env, so a
+   * module's exported function can still call its private helpers, while a user
+   * define can't shadow the module's internals.
+   *
+   * @return a Module exposing only `lib`'s exported subset (their re-homed
+   *   versions). `importKey` keys the home env's self-import (arbitrary).
+   */
+  private rehomeExports(lib: Module, importKey: string): Module {
+    // The module's full top-level bindings; falls back to the exported set for a
+    // Module carrying no separate full snapshot (then there are no privates).
+    const all = lib.allBindings ?? lib.bindings
+    // `home` imports the (about-to-be-filled) re-homed full module, so a sibling
+    // -- exported or private -- resolves to a re-homed closure too, keeping the
+    // resolution chain within the module. Its top-level map is empty so the
+    // importer's own defines can't shadow the module's internals.
+    const rehomedAll = new Module()
+    const home = new Env(
+      this.extendImports(importKey, rehomedAll),
+      new Map(),
+      this.locals,
+      this.qualified,
+    )
+    // Memo tables for the walk below, keyed on the original object: a scope
+    // shared between two closures stays shared afterwards (letrec relies on
+    // that -- see ClsHandler), and a closure reachable from its own captured
+    // locals terminates rather than recurring forever.
+    const rehomedClosures = new Map<Closure, Closure>()
+    const rehomedScopes = new Map<Scope, Scope>()
+
+    /**
+     * Re-homes every closure a scope holds, leaving other values alone.
+     *
+     * @returns a copy of `scope`, or the copy already made for it. HOLEs are
+     *   carried across as-is -- an unassigned binding has no closure to re-home
+     *   and must stay unassigned.
+     */
+    const rehomeScope = (scope: Scope): Scope => {
+      const seen = rehomedScopes.get(scope)
+      if (seen !== undefined) {
+        return seen
+      }
+      // Registered before its contents are filled in, so a scope that reaches
+      // itself resolves to this copy instead of recurring.
+      const copy: Scope = new Map()
+      rehomedScopes.set(scope, copy)
+      for (const [name, slot] of scope) {
+        copy.set(name, slot === HOLE ? slot : rehomeValue(slot))
+      }
+      return copy
+    }
+
+    /**
+     * Gives `value` the module's `home` if it is a closure that has none, and
+     * does the same to every closure reachable through its captured scopes.
+     *
+     * That reach is the point: a closure the module never bound by name can
+     * still need the module's scope. A contract-wrapped export is a wrapper
+     * closing over the original function (see scheme/contract.ts), and it is
+     * the original -- reachable through the wrapper's locals and its
+     * contractTarget -- whose body holds the module's calls to its siblings and
+     * to the standard library. Without this, every documented library function
+     * resolved those against whatever env happened to be running instead.
+     *
+     * @returns `value` unchanged if it is not a closure, else a re-homed copy
+     *   (or the copy already made for it).
+     */
+    const rehomeValue = (value: Value): Value => {
+      if (!isClosureValue(value)) {
+        return value
+      }
+      const seen = rehomedClosures.get(value)
+      if (seen !== undefined) {
+        return seen
+      }
+      // `value.home ?? home`, not `home`: a closure that already carries one
+      // belongs to another module -- a module can capture a closure from a
+      // module it imported, and that closure must keep resolving against its
+      // own. Only a closure with no home yet is claimed, which is exactly the
+      // case this walk exists for (the contract wrapper's inner closure, born
+      // at library load with no home at all).
+      const copy: Closure = { ...value, home: value.home ?? home }
+      rehomedClosures.set(value, copy)
+      copy.locals = value.locals.map(rehomeScope)
+      // The wrapped original is reachable twice over: through the wrapper's
+      // locals (just re-homed) and, since #476, directly as contractTarget --
+      // which is the one a library-internal call applies. The memo above makes
+      // this the same copy rather than a second one.
+      if (copy.contractTarget !== undefined) {
+        copy.contractTarget = rehomeValue(copy.contractTarget)
+      }
+      return copy
+    }
+
+    for (const [name, value] of all) {
+      rehomedAll.registerValue(name, rehomeValue(value))
+    }
+    // Expose only the exported names (their re-homed versions) to the importer.
+    // N.B., keyed on `has`, not on a non-undefined value: `void` *is*
+    // undefined, so testing the value would silently drop it from the module.
+    const exported = new Module()
+    for (const name of lib.bindings.keys()) {
+      if (rehomedAll.bindings.has(name)) {
+        exported.registerValue(name, rehomedAll.bindings.get(name))
+      }
+    }
+    return exported
+  }
+
+  extendWithTopLevel(...bindings: [string, Value][]): Env {
+    return new Env(
+      this.imports,
+      this.extendBindings(this.topLevel, bindings),
+      this.locals,
+      this.qualified,
+    )
+  }
+
+  /** Push a new innermost local scope containing `locals`. */
+  extendWithLocals(...locals: [string, Value][]): Env {
+    return this.pushScope(locals)
+  }
+
+  /** Push a new innermost local scope with the given bindings. */
+  pushScope(bindings: [string, Value][]): Env {
+    return new Env(
+      this.imports,
+      this.topLevel,
+      [...this.locals, new Map(bindings)],
+      this.qualified,
+    )
+  }
+
+  /** Drop the innermost local scope (inverse of {@link pushScope}). */
+  popScope(): Env {
+    return new Env(this.imports, this.topLevel, this.locals.slice(0, -1), this.qualified)
+  }
+
+  extendImports(name: string, lib: Module) {
+    return new Map([...this.imports, [name, lib]])
+  }
+
+  extendBindings(old: Map<string, Value>, newBindings: [string, Value][]) {
+    return new Map([...old, ...newBindings])
+  }
+
+  /** Replace all local scopes with a single scope holding `locals`. */
+  extendReplacingLocals(...locals: [string, Value][]): Env {
+    return new Env(this.imports, this.topLevel, [new Map(locals)], this.qualified)
+  }
+
+  /** Collapse the local scopes into one, dropping the named bindings. */
+  withoutLocals(...names: string[]): Env {
+    const kept = [...this.getLocals()].filter(([x]) => !names.includes(x))
+    return new Env(this.imports, this.topLevel, [new Map(kept)], this.qualified)
   }
 }
 
-/** A library is a collection of importable top-level definitions. */
-export class Library {
-  lib: [string, Value][]
-  initializer: Function | undefined
+/** A module is a collection of importable top-level definitions. */
+export class Module {
+  /** The module's exported bindings -- what an importer sees. */
+  bindings: Map<string, Value>
+  /**
+   * The module's FULL top-level bindings, including non-exported private
+   * helpers. Used only to re-home the module's closures so their internal
+   * references resolve (see Env.rehomeExports); the importer never sees these.
+   * Undefined ⇒ treat as equal to `bindings` (the module has no privates).
+   */
+  allBindings?: Map<string, Value>
 
-  constructor(initializer?: Function) {
-    this.lib = []
-    this.initializer = initializer
+  constructor() {
+    this.bindings = new Map()
   }
 
   registerValue(name: string, v: Value) {
     if (typeof v === 'function') {
       Object.defineProperty(v, 'name', { value: name })
     }
-    this.lib.push([name, v])
+    this.bindings.set(name, v)
   }
 
-  static fromLibs(...libs: Library[]): Library {
-    const initializer = async () => {
-      for (const lib of libs) {
-        if (lib.initializer !== undefined) {
-          await lib.initializer()
-        }
-      }
-    }
-    const ret = new Library(initializer)
-    for (const lib of libs) {
-      for (const [name, value] of lib.lib) {
+  static fromLibs(...mods: Module[]): Module {
+    const ret = new Module()
+    for (const lib of mods) {
+      for (const [name, value] of lib.bindings) {
         ret.registerValue(name, value)
       }
     }
     return ret
   }
 }
+
+/**
+ * Where a piece of running code came from.
+ *
+ * + `user` -- the program the student is running.
+ * + `import` -- a file they imported (`(import "helpers.scm")`).
+ * + `builtin` -- a builtin library, loaded by src/lib/index.ts.
+ *
+ * Two things read it. It seeds a frame's `hidden` flag, so a reduction trace
+ * steps *over* (not into) a call into anything that is not `user`: the call
+ * reduces atomically, tail calls and all, and its internals stay hidden (see
+ * Frame.hidden, which is what src/scheme/trace.ts actually tests). And only
+ * `builtin` code skips a contract check on the library functions it names (see
+ * VarHandler): an imported file is stepped over just the same, but it is still
+ * the student's own code, so its mistakes must still be caught.
+ */
+export type CodeOrigin = 'user' | 'import' | 'builtin'
 
 /** Tagged objects are Scamper values with a queryable runtime identity. */
 export interface TaggedObject {
@@ -103,33 +500,56 @@ export interface TaggedObject {
 
 /** A closure is a tagged object that bundles a function with its captured environment. */
 export interface Closure extends TaggedObject {
-  [scamperTag]: 'closure',
-  params: Id[],
-  code: Blk,
-  env: Env,
+  [scamperTag]: 'closure'
+  params: Id[]
+  code: Blk
+  // The captured local scope stack, by reference: a binding filled after this
+  // closure is created (letrec) is visible through the shared scope objects.
+  locals: Scope[]
+  restParam?: string
   // N.B., call is required so that Javascript code can call Scamper closures similarly
   // to Javascript functions. Since closures are generated during runtime, the underlying
   // Machine can be referenced by call to perform evaluation.
   call: (...args: Value[]) => Value
-  name?: Id,
+  name?: Id
+  // The derived form this closure's lambda was written as, copied from the
+  // `cls` op that built it, so a trace showing the closure sugars back to what
+  // the student wrote -- `#(* % 2)` rather than `(lambda (%1) (* %1 2))`.
+  provenance?: Provenance
+  // Where this closure's code came from; 'user' when omitted. See CodeOrigin.
+  origin?: CodeOrigin
+  // The imported file this closure was written in, if any (see Frame.modName).
+  // Undefined for the program's own closures -- the file the editor is showing
+  // -- and for the standard library's, which report their caller's site.
+  modName?: string
+  // The value this closure checks the contract of, when it is a contract
+  // wrapper generated from a docstring (see src/scheme/contract.ts). Library
+  // code naming the function gets this instead, skipping the checks (see
+  // VarHandler) -- they exist to describe a *student's* mistake at their own
+  // call site, and re-running them on every internal step of `map` buys
+  // nothing.
+  contractTarget?: Value
+  // The environment this closure resolves its free top-level names against,
+  // instead of the running fiber's env (applyFn). Set only for closures of a
+  // module imported under a qualified name (see extendWithQualifiedImport): that
+  // module's bindings are NOT injected into the importing scope, so its own
+  // functions -- and the contract predicates they reference -- must resolve
+  // their siblings here. Undefined for ordinary closures, which resolve
+  // dynamically against the fiber's top-level env so that top-level forward
+  // references / letrec keep working.
+  home?: Env
 }
 
 /** A char is a tagged object that captures a single character (a one-character string). */
 export interface Char extends TaggedObject {
-  [scamperTag]: 'char',
-  value: string
-}
-
-/** A symbol is a tagged object representing an identifier. */
-export interface Sym extends TaggedObject {
-  [scamperTag]: 'sym',
+  [scamperTag]: 'char'
   value: string
 }
 
 // NOTE: to maximize interoperability, a struct is an object with at least
 // a ##scamperTag## and ##kind## field. The rest of the fields are the fields of the
 // the struct.
-// 
+//
 // An invariant of a Scamper struct is that the order of arguments of a struct's
 // constructor is the property order of the corresponding object, i.e., the
 // order in which the fields are defined.
@@ -137,9 +557,9 @@ export interface Sym extends TaggedObject {
 // Additionally, fields denoted with ##...## are considered _internal_ fields that
 // are not part of the struct's arguments.
 export interface Struct extends TaggedObject {
-  [scamperTag]: 'struct',
-  [structKind]: string,
-  [key: string]: any,
+  [scamperTag]: 'struct'
+  [structKind]: string
+  [key: string]: Value
   [key: number]: never
 }
 
@@ -147,15 +567,20 @@ export interface Struct extends TaggedObject {
 export type Vector = Value[]
 
 /** A Scamper function is either a closure or a raw Javascript function. */
-export type ScamperFn = Closure | Function
+export type JsFunction = (...args: Value[]) => Value
+export type ScamperFn = Closure | JsFunction
 
-/** Calls a ScamperFn function with the provided arguments */
-export function callScamperFn(fn: ScamperFn, ...args: Value[]): any {
-  if (typeof fn === 'function') {
-    return fn(...args)
-  } else {
-    return fn.call(...args)
-  }
+/**
+ * Calls a ScamperFn function with the provided arguments
+ * @deprecated We will disallow Javascript code from calling Scamper code
+ *             in the near future. Code that uses callScamperFn will need
+ *             to be rewritten in Scamper.
+ */
+export function callScamperFn(_fn: ScamperFn, ..._args: Value[]): Value {
+  throw new ScamperError(
+    'Runtime',
+    'Javascript library functions can no longer call Scamper functions',
+  )
 }
 
 /** Raw Javascript values are any Javascript object. */
@@ -163,8 +588,15 @@ export type Raw = object
 
 /** Values are the core datatype manipulated by LPM programs. */
 export type Value =
-  number | boolean | string | null | undefined |
-  Vector | TaggedObject | ScamperFn | Raw
+  | number
+  | boolean
+  | string
+  | null
+  | undefined
+  | Vector
+  | TaggedObject
+  | ScamperFn
+  | Raw
 
 // N.B., We follow Clojure's lead and distinguish between pairs and lists
 // explicitly. While they are defined as algebraic datatypes, pairs and lists
@@ -174,9 +606,9 @@ export type Value =
  * A pair is an algebraic datatype with a first and second component.
  */
 export interface Pair extends Struct {
-  [scamperTag]: 'struct',
-  [structKind]: 'pair',
-  fst: Value,
+  [scamperTag]: 'struct'
+  [structKind]: 'pair'
+  fst: Value
   snd: Value
 }
 
@@ -185,9 +617,9 @@ export interface Pair extends Struct {
  * with a head and tail. The tail, itself, must be a list.
  */
 export interface Cons extends Struct {
-  [scamperTag]: 'struct',
-  [structKind]: 'cons',
-  head: Value,
+  [scamperTag]: 'struct'
+  [structKind]: 'cons'
+  head: Value
   tail: List
 }
 
@@ -196,27 +628,206 @@ export type List = null | Cons
 
 ///// The Little Pattern Machine language //////////////////////////////////////
 
-export interface Lit { tag: 'lit', value: Value, range: Range }
-export interface Var { tag: 'var', name: string, range: Range }
-export interface Ctor { tag: 'ctor', name: string, fields: string[], range: Range }
-export interface Cls { tag: 'cls', params: string[], body: Blk, name?: string, range: Range }
-export interface Ap { tag: 'ap', numArgs: number, range: Range }
-export interface Match { tag: 'match', branches: [Pat, Blk][], range: Range }
-export interface Raise { tag: 'raise', msg: string, range: Range }
-export interface PopS { tag: 'pops' }
-export interface PopV { tag: 'popv' }
-export type Ops = Lit | Var | Ctor | Cls | Ap | Match | Raise | PopS | PopV
+// Records that a node was inserted by expanding a derived form (expansion.ts):
+// codegen copies it from the AST onto the op, raise copies it back, and sugaring
+// uses it to recover the derived form exactly (no heuristics). Undefined on
+// nodes that came straight from the parser. `anon-fn` tags the `lambda` an
+// anonymous function `#(...)` expands to, so sugaring can recover the `#(...)`.
+export type Provenance =
+  | 'and'
+  | 'or'
+  | 'begin'
+  | 'cond'
+  // Tags the innermost `if` of a `cond` that ends in an `[else ...]` clause --
+  // the one whose else-branch is that clause's body rather than the next clause
+  // or the fall-through error. Sugaring needs the two told apart, since an else
+  // body may itself be a `cond` (#639).
+  | 'cond-else'
+  | 'anon-fn'
+  // Tags the `(vector ...)` a vector literal `[...]` expands to, and the
+  // `(##mkObj## ...)` a map literal `{...}` expands to, so sugaring recovers
+  // the bracket/brace form exactly.
+  | 'vector-lit'
+  | 'obj-lit'
+  // Tags the (define ...) and (export ...) that a (define-export ...) expands
+  // to, so sugaring can recover the define-export exactly (see sugar.ts). This
+  // one only ever tags statements (Define/Export), never an LPM op.
+  | 'define-export'
+
+export interface Lit {
+  tag: 'lit'
+  value: Value
+  range: Range
+  provenance?: Provenance
+}
+export interface Var {
+  tag: 'var'
+  name: string
+  range: Range
+}
+export interface Cls {
+  tag: 'cls'
+  params: string[]
+  body: Blk
+  name?: string
+  range: Range
+  restParam?: string
+  provenance?: Provenance
+}
+export interface Ap {
+  tag: 'ap'
+  numArgs: number
+  range: Range
+  provenance?: Provenance
+}
+// `match` tests one branch per step, to keep the work quantum small: `idx`
+// says which branch to test next, and a branch that fails to match re-enters
+// at `idx + 1`. As with `Let.idx` it is threaded through fresh op copies and
+// never mutated in place, because a compiled program is shared by every run,
+// every call and every fiber in the session -- a cursor written onto the op
+// would outlive the match that moved it.
+export interface Match {
+  tag: 'match'
+  branches: [Pat, Blk][]
+  range: Range
+  // The branch to test next; 0 on the initial run.
+  idx: number
+}
+// `let` is letrec: a single scope holds every binder, declared as HOLEs, then
+// filled left-to-right as the value sub-blocks evaluate (each may reference any
+// binder -- a still-HOLE one is a "referenced before defined" error unless
+// deferred in a thunk). `idx` counts the bindings already assigned and is
+// threaded through fresh op copies (never mutated in place), so recursion
+// through a binding value is re-entrancy-safe. codegen emits a trailing
+// `pop-scope`. `if`/`match` linearize their core forms directly too; `match` is
+// likewise followed by a `pop-scope`.
+export interface Let {
+  tag: 'let'
+  bindings: { pat: Pat; value: Blk; failMsg?: string }[]
+  body: Blk
+  range: Range
+  // Number of bindings already assigned; 0 on the initial (declaring) run.
+  idx: number
+  provenance?: Provenance
+}
+export interface If {
+  tag: 'if'
+  thenB: Blk
+  elseB: Blk
+  range: Range
+  provenance?: Provenance
+}
+// N.B., what the surface `??` lowers to: executing it raises "Hole encountered
+// in program!" at `range`. Nothing makes it lazy: an op in a branch that is not
+// taken is simply never executed, which is the whole of why a hole costs
+// nothing until reached. Unrelated to the HOLE sentinel above, which marks an
+// unassigned binder rather than a place in the program. It is an op rather than
+// a call to a primitive so that a hole is atomic -- its error names the hole's
+// own source range, and a reduction trace never shows a function behind it.
+export interface Hole {
+  tag: 'hole'
+  range: Range
+}
+export interface PopScope {
+  tag: 'pop-scope'
+  range: Range
+}
+export interface ApSpread {
+  tag: 'ap-spread'
+  range: Range
+}
+// N.B., push-handler/pop-handler bracket the guarded thunk in `with-handler`'s
+// closure body. push-handler installs the handler (recording the frame/value-
+// stack depth to unwind to); on a raised ScamperError the fiber unwinds to that
+// depth and applies the handler (see Fiber.handleError). pop-handler is the
+// normal-completion path: it uninstalls the handler and drops the (now-unused)
+// handler value, leaving the guarded result on the stack. That with-handler's
+// arguments are procedures is enforced by its prelude contract, before
+// push-handler runs -- replacing the old check-fn op.
+export interface PushHandler {
+  tag: 'push-handler'
+  range: Range
+}
+export interface PopHandler {
+  tag: 'pop-handler'
+  range: Range
+}
+
+export type Ops =
+  | Lit
+  | Var
+  | Cls
+  | Ap
+  | Match
+  | Let
+  | If
+  | Hole
+  | PopScope
+  | ApSpread
+  | PushHandler
+  | PopHandler
 export type Blk = Ops[]
 
-export interface Disp { tag: 'disp', expr: Blk, range: Range }
-export interface Import { tag: 'import', name: string, range: Range }
-export interface Define { tag: 'define', name: string, expr: Blk, range: Range }
-export interface StmtExp { tag: 'stmtexp', expr: Blk, range: Range }
-export type Stmt = Disp | Import | Define | StmtExp
+export interface Disp {
+  tag: 'disp'
+  expr: Blk
+  range: Range
+}
+export interface Import {
+  tag: 'import'
+  name: string
+  kind: 'builtin' | 'file'
+  range: Range
+  // When set, the module is imported under this qualified name (alias): its
+  // bindings are reachable only as `alias.<name>` (via Env's qualified map),
+  // not injected unqualified. Absent for the plain (import m) form.
+  alias?: string
+}
+export interface Define {
+  tag: 'define'
+  name: string
+  expr: Blk
+  range: Range
+}
+export interface StmtExp {
+  tag: 'stmtexp'
+  expr: Blk
+  range: Range
+}
+// Records names the running module exports (see Fiber). A module exports only
+// the names its export statements name; a program with none exports nothing.
+export interface Export {
+  tag: 'export'
+  names: string[]
+  range: Range
+}
+export type Stmt = Disp | Import | Define | StmtExp | Export
 export type Prog = Stmt[]
 
-export interface PWild { tag: 'pwild', range: Range }
-export interface PLit { tag: 'plit', value: Value, range: Range }
-export interface PVar { tag: 'pvar', name: string, range: Range }
-export interface PCtor { tag: 'pctor', name: string, args: Pat[], range: Range }
-export type Pat = PWild | PLit | PVar | PCtor
+export interface PWild {
+  tag: 'pwild'
+  range: Range
+}
+export interface PLit {
+  tag: 'plit'
+  value: Value
+  range: Range
+}
+export interface PVar {
+  tag: 'pvar'
+  name: string
+  range: Range
+}
+export interface PCtor {
+  tag: 'pctor'
+  name: string
+  args: Pat[]
+  range: Range
+}
+/** A vector pattern: matches an array of exactly `args.length` elements. */
+export interface PVec {
+  tag: 'pvec'
+  args: Pat[]
+  range: Range
+}
+export type Pat = PWild | PLit | PVar | PCtor | PVec

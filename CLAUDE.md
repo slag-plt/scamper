@@ -4,75 +4,171 @@ This file provides guidance to LLM agents when working with code in this reposit
 
 ## Project Overview
 
-**Scamper** is a mini-Scheme implementation designed for teaching multimedia programming on the web. It provides a complete web-based programming environment with IDE, documentation viewer, and various runner interfaces.
+**Scamper** is a mini-Scheme implementation designed for teaching multimedia programming on the web. It provides a complete web-based programming environment with IDE, documentation viewer, command-line runner, and an embeddable widget.
+
+## Tech Stack
++ Host language: Typescript
++ Scripting languages: Python (large scripts) and Bash (simple scripts)
++ Package manager: Node
++ Build system: Vite
++ Build system and package manager: Node
++ Source language: R7RS Small Scheme with extensions drawn from Racket and Clojure
++ UI frameworks: Vue and Codemirror (text editor)
++ Scamper support libraries
+    - Lezer (parsing)
+    - Chart.js (data charts)
+    - Papaparse (CSV parsing)
+    - Webaudiofont (web audio management)
++ Linting: ESLint
 
 ## Development Commands
 
-### Essential Commands
-- `npm install` - Install dependencies  
-- `npm run dev` - Start Vite development server for local development
-- `npm run build` - Full production build (TypeScript compilation + Vite build)
-- `npm test` - Run all Jest tests
-- `npm run deploy` - Deploy to production server (requires Mac/Linux and compsci host)
-- `npm run clean` - Remove dist directory
+Scamper has three different entry points, differing only in where a user's files live.
+The IDE decides at startup by fetching `/config.json`—absent means browser storage, present means the server it names—so one build serves all three.
 
-### Testing
-- Tests are located in `/test/` directory with `.test.ts` extension
-- Jest runs in jsdom environment with TypeScript support
-- Key test files: `libs.test.ts`, `prelude.test.ts`, `runtime.test.ts`, `lpm/machine.test.ts`
-- Individual test files can be run with: `npm test -- <filename>`
+1.  **Static** (`npm run dev`, `npm run build`): front end alone, files in OPFS.
+    No server.
+    Most work needs only this.
+2.  **In-memory** (`npm run dev:memory`): both halves wired together, back end holding everything in memory with no accounts.
+    For work on the API, `src/fs/`, or history without Docker.
+3.  **Full stack** (`scripts/server/server-up`): MariaDB + the API + Caddy serving the built front end and proxying `/api` to it, all one origin.
+    The real deployment; its interface is the bash scripts, which are the *administrator's* tools rather than build steps.
+
+### Building
+
++ `npm install`: installs dependencies
++ `npm run dev`: arrangement 1—front end only, files in the browser
++ `npm run dev:memory`: arrangement 2—front end *and* the `server/` back end, wired together. The back end runs in memory with no sign-in unless `DATABASE_URL` is set (`SCAMPER_SERVER_PORT` moves it off 3000)
++ `npm run dev:server`: starts the `server/` back end alone, watching for changes (`PORT` overrides its port)
++ `npm run build`: full production build (compilation + bundling) into `dist/`, via `scripts/build`. Two Vite builds: the site, and then `dist/scamper-embed-<version>.js`—the reading widget as a single self-contained file (`vite.config.embed.ts`), which is what a reading on another site includes. A `scamper-embed.js` beside it imports that one, keeping the unversioned URL a deployment served before (#704). See `docs/embedding.md`
++ `npm run preview`: serves the built `dist/` locally, i.e. arrangement 1 as deployed
++ `npm run clean`: cleans the build
++ `npm run deploy`: deploys the *front end* to the production server (requires Unix and `compsci` host)
++ `npm run deploy:server-url -- <url>`: points every deployed version at the given file server by writing the site-root `config.json` (no argument clears it, putting everyone back on local storage)
+
+**A server on a different origin from the front end is not supported**, deliberately: it would mean CORS, `SameSite=None` cookies, a CSRF check on the file routes to replace what `SameSite=Lax` gives for free, and exposure to browsers restricting third-party cookies.
+
+### The file server
+
++ `scripts/server/server-up [--build]`: runs the whole app via `docker compose` — MariaDB, the API, and Caddy serving the built front end while proxying `/api` — applying migrations first, then waits until it answers. This is also how it is deployed; there is no deploy script for it. Needs a `.env` (see `.env.example`). `--build` is required after any change to `server/` *or* the front end, since the images hold copies of both. Flags pass through to `compose up`, which is what a deployment uses: `--pull always --no-build` runs the images CI published instead of building on the host
++ `scripts/server/server-sync`: the same thing under cron — pulls the repository and the images, and deploys only when one of them moved, so a release reaches the server on its own. Silent when there is nothing to do; a pinned `SCAMPER_TAG` turns it off and is also the rollback
++ `scripts/server/web-update`: rebuilds and swaps *only* the front-end container, leaving the API and database running. Use this for a front-end patch on a machine that can build; a host that pulls does `docker compose pull web && docker compose up -d --no-deps web` instead. `server-up --build` recreates everything, migrations included
++ `scripts/server/server-down [--wipe]`: stops it. The database survives; `--wipe` destroys it, after a typed confirmation
++ `scripts/server/server-dump [file]`: dumps the whole database to `dumps/scamper-<timestamp>.sql`
++ `scripts/server/user-{add,list,info,rename,chpwd,delete}`: account management, each running `server/src/admin.ts` inside the container. There is no sign-up, so `user-add` is the only way in. `BETTER_AUTH_URL` in `.env` must match the origin the browser is on, port included, or sign-in fails with `Invalid origin`
++ `npm run db:migrate --workspace @scamper/server`: creates BetterAuth's tables. Only needed when running the server *without* Docker — compose does it
++ `npm run account -- <command>`: the same account commands, for a database reachable from the host (i.e. no Docker). Against the compose stack its port is deliberately unpublished, so use the scripts above
++ `npm run start:server`: runs the back end without watching, as the container does
++ CI (`.github/workflows/node.js.yml`) builds `scamper-{web,server,migrate}` and pushes them to ghcr.io from every green main, tagged `latest` and by commit; a commit that changes `package.json`'s version is also tagged with it and moves `release`. `SCAMPER_TAG` in `.env` chooses which a host follows — `release` (the default) deploys on version bumps only, `latest` on every merge, a version pins. Compose still builds any service whose tag is missing locally, so development is unaffected
++ `SCAMPER_TRUSTED_ORIGINS` in `.env`: further origins allowed to sign in, comma-separated. Empty in a real deployment; locally it lets `npm run dev -- --mode server` on :5173 sign in to the compose stack without editing `BETTER_AUTH_URL`
+
+### Validation
+
++ `npm run validate`: runs the full validation process (test, typecheck, lint)
++ `npm run test`: runs the full test suite
++ `npm run typecheck`: runs the typechecker 
++ `npm run typecheck:server`: runs the typechecker over the `server/` workspace
++ `npm run typecheck:test`: runs the typechecker over `test/`, under the same `strict` settings as `src/`. Blocking in `npm run validate` since #509, so a fixture that has drifted from the interface it is testing fails the build -- including one in a browser spec, which nothing else in `validate` runs. Run it alone only after `npm run generate`, which `validate` has already done by this point
++ `npm run lint`: runs the linter. **It fails on a single warning** (`--max-warnings 0`): every rule here is a warning by design, since `eslint-plugin-only-warn` is what the config loads, so this is what makes any of them binding. A warning that is genuinely wanted -- a guard the types cannot see, a deliberate `any` at a boundary -- is disabled on the line with the reason beside it, never left to accumulate
++ `npm run lint:fix`: automatically fixes simple linter errors
++ **`npm run validate` must be clean before a pull request is *opened*.** CI runs exactly it (`npm ci && npm run validate`), and `build (22.x)` is a required check, so a pull request opened red cannot merge. Pushing a branch is free -- the workflow triggers only on a pull request and on main, so a branch with no pull request runs no CI at all. Open one when the work is ready, not to store it
++ `npm run validate` does not start a server. The compose stack -- migrations, account creation, sign-in, saving a file -- is covered only by the `server-smoke` job in CI, which is the one thing that exercises `better-auth migrate`. A change to `server/`, `docker-compose.yml`, or the BetterAuth dependency is not verified until that job is green
++ Dependabot alerts: check `.dependency.scope` before anything else. Most are `development`-scope alerts against the `@better-auth/cli` subtree, which the serving image does not contain. See `docs/dependencies.md` before silencing one
+
+### Releases
+
++ A release is a commit on main that changes `version` in `package.json`; that is what deploys to a server and what decides the patch notes a student is shown. Ordinary merges deploy nowhere. See `docs/releasing.md`
++ Cut one with `npm version <patch|minor|major> --workspaces --include-workspace-root --no-git-tag-version`, which writes `package.json`, `server/package.json`, and `package-lock.json`. The `version` job checks that they agree, that the version rose, and that a minor or major release has an entry in `patch-notes.md`
++ A release is previewed before it lands. The release pull request carries a release-candidate version (`4.4.0-rc.1`), and the `preview` job publishes a client-side-only build of it to GitHub Pages at `slag-plt.github.io/scamper/<version>/`, commenting the URL. `version` deliberately fails while the version carries an `-rc` suffix, so dropping it is what makes the pull request mergeable and a candidate never reaches main
+
+### Patch notes
+
+**Every pull request that changes user-facing functionality adds exactly one
+line to the patch notes** in `patch-notes.md` at the repository root, under the
+`# next` heading at the top. Notes are written as the work lands rather than
+gathered at release time, and `# next` is where they accumulate, so no pull
+request has to decide which release it belongs to.
+
++ Work a student cannot see adds no line -- a refactor, a test, a CI or tooling change, contributor documentation. Say so in the pull request instead, so the omission reads as a decision rather than an oversight
++ One line per PR, and one sentence per line. It summarises the change; it is not a changelog of the commits in it
++ Write it for a student, in terms of what they will notice, not how it was built. `patch-notes.md` is what the IDE shows them on their first load of a new version
++ The format is the whole specification: `# <version>` starts an entry, `- <text>` is a note, `> <text>` under a heading is an optional headline, and everything else is ignored. `.gitattributes` merges this file with `merge=union`, so concurrent pull requests add their lines side by side instead of conflicting; a bullet is a whole line, so there is no punctuation two appends could collide over. Nothing may depend on the order of notes within an entry, since the merge decides it
++ **A note's text is not Markdown**, despite the file's name: `PatchNotesModal.vue` renders it with `{{ item }}`, so a code span or link would be shown to a student verbatim. Name procedures bare; `test/regressions/patch-notes-plain-text.test.ts` pins this
++ `src/app/web/patch-notes.ts` parses that file and is not where notes are edited
++ **Do not bump `package.json`, and do not rename `# next`.** Both belong to the release pull request, which renames it to the version it is cutting and leaves a fresh empty one behind; see `docs/releasing.md`. Nothing reaches a student before then, since `compareVersions` reads `next` as NaN and `patchNotesSince` never returns it
 
 ## Architecture Overview
 
-### Core Language Pipeline
-1. **Lexing/Reading** (`src/scheme/reader.ts`) - S-expression parsing
-2. **AST Parsing** (`src/scheme/ast.ts`) - Convert to abstract syntax tree
-3. **Macro Expansion** (`src/scheme/expansion.ts`) - Expand Scheme macros
-4. **Scope Checking** (`src/scheme/scope.ts`) - Variable resolution
-5. **Code Generation** (`src/scheme/codegen.ts`) - Lower to LPM bytecode
-6. **Execution** (`src/lpm/`) - Language Processing Machine runtime
+### Source Tree Layout
 
-### Key Source Directories
-- `src/scheme/` - Scheme language implementation (parser, AST, codegen, etc.)
-- `src/lpm/` - LPM runtime execution engine
-- `src/lib/` - Built-in libraries (multimedia, audio, canvas, image, reactive, etc.)
-- `src/web/` - Web interface components (IDE, file system, runners)
-- `src/codemirror/` - Code editor integration with Scheme syntax highlighting
-- `src/docs/` - Documentation generation system
++ `scripts/` — Standalone Node/bash scripts for parser generation, deployment, and build validation that live outside the Vite pipeline.
++ `public/` — Static assets (CSS, fonts, images) copied as-is into every build output.
++ `src/` — All application and language-implementation source code.
+  - `src/app/` — The end-user apps, one folder each:
+    - `src/app/cli/` — Node-based command-line entry point for running Scamper programs outside the browser.
+    - `src/app/docs/` — Vue app rendering the searchable API/library documentation site (`docs.html`).
+    - `src/app/files/` — The browser-storage rescue page (#130), at `files.html`: it lists everything in OPFS, downloads it, and deletes it, so a student wedged by an oversized file need not clear the site's data. Reachable **by URL only** — nothing in the IDE links to it, deliberately. See `docs/browser-files.md`.
+    - `src/app/search/` — Only `search.html`, a redirect. Search was its own app until #403 folded it into the docs page; the URL stays so older links keep working.
+    - `src/app/web/` — Browser-facing UI: the IDE and its Vue components.
+      - `src/app/web/embed/` — The transcript widget a reading embeds (#375): a `.scamper-transcript` block becomes its code interleaved with its output. See `docs/embedding.md`.
+      - The notebook view (#410) is the open file shown as its forms, each with what it printed underneath. It is a *view* of the document the editor holds, never a second copy: `notebook-cells.ts` splits the file by the parser's own statement ranges, `composables/use-notebook.ts` keeps those cells and the document in step and writes every edit through, and `notebook-display.ts` files a run's output under the cell that produced it. Nothing is stored in a `.scm` file to make one, so the file's own spacing survives. `view-prefs.ts` decides which of the two views is on screen.
+      - The syntax tree panel is a snapshot of the open file's AST, retaken on Refresh: `src/scheme/ast-tree.ts` gives each node a label and a spoken name, and `AstWindow.vue` draws it as an outline a screen reader can walk with the arrow keys, with a prose description, or as a diagram. Ported from the 2025 viewer at commit 9bc46ae3.
+  - `src/fs/` — File system abstraction (browser OPFS, Node on the CLI, the Scamper server when logged in) used to load and save Scamper source files. `src/fs/index.ts` pairs a file system with its history as one `Backend`, so the two can never be mismatched.
+  - `src/history/` — A file's save history (#42), as an interface with two backings: `flat-file.ts` keeps snapshots in a `.{filename}.history` blob beside the file, `server.ts` keeps one row per snapshot in the database. `policy.ts` decides when a save is worth recording and is shared with `server/`.
+  - `src/js/` — The JavaScript "native" package: one folder per library that Scamper's standard library binds to via `js-var`.
+  - `src/lib/` — The Scamper-language standard library (`.scm` sources) plus the loader that compiles and registers them at startup.
+  - `src/lpm/` — The Little Pattern Machine bytecode runtime: fibers, scheduler, stack frames, and the handlers that execute compiled programs.
+  - `src/scheme/` — The Scheme language front end: reader, AST, macro expansion, scope checking, and codegen down to LPM bytecode.
++ `gradescope/` — The Gradescope autograder harness (#404): `setup.sh`, `run_autograder`, and an example `autograder.scm` that an instructor zips and uploads. Not a build script; see `docs/gradescope.md`.
++ `server/` — The Scamper file server: an npm workspace with its own `package.json` and `tsconfig.json`, holding the back end that serves a user's files (issue #357). Kept in this repo rather than a separate one so the `FS` contract in `src/fs/fs.ts` has a single definition and both sides of a change land in one PR. ESLint enforces the boundary: `src/` may not import `server/src/`, and `server/` may import *types* from `src/` but *values* only from the two shared contracts, `src/fs/fs.ts` and `src/history/policy.ts`. The server's DOM-free `tsconfig.json` backstops it, turning any stray browser import into a typecheck error.
++ `samples/` — Scamper in action (#405): `showcase.scm` for the language, `libs.scm` for the libraries, and `reading.html` embedding two readings on one page. Development artifacts rather than build inputs — nothing here ships — and `test/samples/` runs all three so they cannot go stale.
++ `test/` — Vitest test suites
 
-### Main Classes
-- `Scamper` class in `scamper.ts` - Main orchestrator for compilation and execution
+## Compilation Pipeline
 
-### Web Interfaces (Multiple Entry Points)
-- `ide.html` - Full IDE with split-pane editor and output
-- `runner.html` - Simple program runner  
-- `docs.html` - Documentation viewer
-- `web.html` - Alternative web interface
-- `index.html` - File chooser/main entry point
+`src/scamper.ts` and its singleton `Scamper` object is the entry point for all Scamper language services.
 
-## Library Development
+### Front-end
 
-Built-in libraries are in `/src/lib/`. Each library exports a mapping of `[string, any][]` from Scamper identifiers to values/functions.
+1. **Parsing** (`src/scheme/syntax.grammar` and `lezer-bridge.ts`): handled by Lezer
+2. **AST definitions** (`src/scheme/ast.ts`)
+3. **AST expansion** (`src/expansion.ts`)
+4. **Scope checking** (`src/scope.ts`)
 
-### Type Mappings
-- JavaScript primitives map directly: `boolean`, `number`, `string`, `null` (null), `undefined` (void), `Array` (vector)
-- Scamper objects use `##scamperTag##` fields: pairs, lists, structs, closures, wrapped JS functions
+### Back-end
 
-### Key Utilities
-- `ScamperError` in `lang.ts` - Primary exception type for libraries
-- `callScamperFn()` in `lpm` - Invoke higher-order functions
-- Library registration in `builtin.ts` for import statements
+The back-end of Scamper is the Little Pattern Machine (LPM), a stack-based virtual machine. The machine manages
+Scamper programs as a collection of fibers of execution.
 
-## Build Configuration
+1. **Bytecode definitions** (`src/lpm/lang.ts`): LPM values, runtime structures, and the bytecode language
+2. **Fibers** (`src/lpm/fiber.ts`)
+3. **Opcode execution** (`src/lpm/handlers`)
+4. **Output system** (`src/lpm/output`): definitions of output and error channels with implementations for text and web-based rendering
+5. **Rendering system** (`src/lpm/renderers`): definitions of specific renderers of LPM values
 
-- **Vite** (main build tool) with TypeScript compilation
-- **Multi-entry build** creates versioned assets for each interface
-- **ES2023 target** with strict TypeScript configuration
-- **Source maps** generated for both JS and TS
-- Output: `dist/` for web assets, `types/` for TypeScript declarations
+### Apps
 
-## Current Development
++ `src/app/web`: the main web IDE
++ `src/app/cli`: the command-line driver for console-based execution of Scamper programs
++ `src/app/docs`: the standard library documentation pages 
++ `src/app/search`: the standard library search page
++ `src/app/files`: the browser-storage rescue page, at `files.html` (e.g. `http://localhost:5173/files.html`). Not linked from anywhere in the UI — the URL is the only way in
 
-- Active branch: `lpm` (Little Pattern Machine development)
-- Version: 3.0.0
-- Key changes appear to be in the LPM runtime system
+## Design Notes
+
++ Scamper is maintained by undergraduate research students, so favor simpler designs as long as they do not cause significant headaches.
++ Additionally, readable design is paramount; when writing code, if there are design choices to be made, favor consulting the user when possible.
++ As much as possible, the codebase is meant to be written in a pure, functional style. The exception is when performance is necessary, and then effects are intentionally scoped as local as possible.
++ Use standard Typescript/Javadoc docstrings for function level comments with the following conventions:
+    - Use standard tags, e.g., @param and @returns, when possible.
+    - If a parameter's use is obvious from its name, the @param tag can be elided.
+    - The different parts of a docstring should be short and to the point, appropriate for viewing in a tooltip.
++ Text that lives in an artifact whether in code comments, docstrings, commit messages, etc., should be concise and to the point; a few sentences or bullets rather than paragraphs.
++ When leaving messages and comments in Git and Github (e.g., commits, issues, and pull requests), do not include a postamble marker that Claude created the message/comment or a link to the Claude code transcript. Instead. leave a message "_(Co-created with Claude Code)_" at the end of the message/comment.
+
+## Process Management
+
++ Scamper issues are filled in Github (https://github.com/slag-plt/scamper/issues)
+    - Bugs are marked with the "Bug" type.
+    - Features are marked with the "Feature" type.
+    - Issues that are blocked, awaiting user input, are marked with the "investigation" or "blocked" label.

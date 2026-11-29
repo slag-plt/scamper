@@ -1,6 +1,7 @@
-import * as LPM from ".."
-import HtmlRenderer from "../renderers/html.js"
-import { OutputChannel, ErrorChannel } from "./channel.js"
+import * as LPM from '..'
+import HtmlRenderer from '../renderers/html.js'
+import { drawsNothing } from '../renderers/index.js'
+import { OutputChannel, ErrorChannel } from './channel.js'
 
 // import hljs from 'highlight.js'
 
@@ -22,16 +23,20 @@ import { OutputChannel, ErrorChannel } from "./channel.js"
 //   return ret
 // }
 
-export function renderToOutput(output: HTMLElement, v: any) {
-  const div = document.createElement("div")
-  div.classList.add("scamper-output")
+export function renderToOutput(output: HTMLElement, v: LPM.Value) {
+  // Nothing to show needs nothing to show it in. `.scamper-output` is a block a
+  // page gives spacing to, so wrapping a void would leave an empty gap in the
+  // transcript where the word `void` used to be (#635).
+  if (drawsNothing(v)) return
+  const div = document.createElement('div')
+  div.classList.add('scamper-output')
   div.appendChild(HtmlRenderer.render(v))
   output.appendChild(div)
 }
 
 export class HTMLDisplay implements OutputChannel, ErrorChannel {
   levels: HTMLElement[]
-  #totalSends = 0
+  private _totalSends = 0
 
   constructor(root: HTMLElement) {
     this.levels = [root]
@@ -39,7 +44,7 @@ export class HTMLDisplay implements OutputChannel, ErrorChannel {
 
   send(v: LPM.Value): void {
     renderToOutput(this.levels[this.levels.length - 1], v)
-    this.#totalSends++
+    this._totalSends++
   }
 
   report(err: LPM.ScamperError): void {
@@ -47,17 +52,18 @@ export class HTMLDisplay implements OutputChannel, ErrorChannel {
   }
 
   pushLevel(...attrs: string[]) {
-    const elt = document.createElement("div")
+    const elt = document.createElement('div')
     // HACK: if we're pushing a trace block, infuse it with an onclick to
     // collapse its enclosing trace-block, if it has one.
-    if (attrs.includes("trace")) {
-      elt.addEventListener("click", (_e) => {
+    if (attrs.includes('trace')) {
+      elt.addEventListener('click', (_e) => {
         for (const child of elt.children) {
           if (
+            // eslint-disable-next-line no-restricted-syntax -- a click listener on an element this class made with document.createElement, so a DOM is the precondition for the line running at all; a guard would be dead code.
             child instanceof HTMLElement &&
-            child.classList.contains("trace-block")
+            child.classList.contains('trace-block')
           ) {
-            child.classList.toggle("collapsed")
+            child.classList.toggle('collapsed')
           }
         }
       })
@@ -69,13 +75,13 @@ export class HTMLDisplay implements OutputChannel, ErrorChannel {
 
   popLevel() {
     if (this.levels.length === 1) {
-      throw new Error("Cannot pop the root level")
+      throw new Error('Cannot pop the root level')
     }
     this.levels.pop()
   }
 
   get totalSends() {
-    return this.#totalSends
+    return this._totalSends
   }
 }
 

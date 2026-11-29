@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest'
-import { runProgram } from '../harness.js'
+import { runProgram } from './harness.js'
 
 // Adapted froM: https://eikmeier.sites.grinnell.edu/csc-151-fall-2025/readings/regexp.html
 
-test('string', () => {
-  expect(runProgram(`
+test('string', async () => {
+  expect(await runProgram(`
     (import rex)
     (define hello (rex-string "hello"))
     (rex-matches? hello "hello")
@@ -17,8 +17,8 @@ test('string', () => {
   ])
 })
 
-test('repeat', () => {
-  expect(runProgram(`
+test('repeat', async () => {
+  expect(await runProgram(`
     (import rex)
     (define hellos (rex-repeat (rex-string "hello")))
     (rex-matches? hellos "hello")
@@ -35,8 +35,8 @@ test('repeat', () => {
   ])
 })
 
-test('repeat0', () => {
-  expect(runProgram(`
+test('repeat0', async () => {
+  expect(await runProgram(`
     (import rex)
     (define hellos0 (rex-repeat-0 (rex-string "hello")))
     (rex-matches? hellos0 "hello")
@@ -51,8 +51,8 @@ test('repeat0', () => {
   ])
 })
 
-test('concat', () => {
-  expect(runProgram(`
+test('concat', async () => {
+  expect(await runProgram(`
     (import rex)
     (define hello-echo (rex-concat (rex-string "hello") (rex-repeat-0 (rex-string "o"))))
     (rex-matches? hello-echo "hello")
@@ -67,8 +67,8 @@ test('concat', () => {
   ])
 })
 
-test('repeat combination', () => {
-  expect(runProgram(`
+test('repeat combination', async () => {
+  expect(await runProgram(`
     (import rex)
     (define hello-echo (rex-concat (rex-string "hello") (rex-repeat-0 (rex-string "o"))))
     (define remaining-hellos (rex-repeat-0 (rex-concat (rex-string " ") hello-echo)))
@@ -89,8 +89,8 @@ test('repeat combination', () => {
   ])
 })
 
-test('any-char', () => {
-  expect(runProgram(`
+test('any-char', async () => {
+  expect(await runProgram(`
     (import rex)
     (rex-matches? (rex-any-char) "a")
     (rex-matches? (rex-any-char) "+")
@@ -102,8 +102,8 @@ test('any-char', () => {
   ])
 })
 
-test('any-char and repeat', () => {
-  expect(runProgram(`
+test('any-char and repeat', async () => {
+  expect(await runProgram(`
     (import rex)
     (define sr (rex-concat (rex-string "s")
                           (rex-repeat-0 (rex-any-char))
@@ -126,8 +126,8 @@ test('any-char and repeat', () => {
   ])
 })
 
-test('char types', () => {
-  expect(runProgram(`
+test('char types', async () => {
+  expect(await runProgram(`
     (import rex)
     (define lowercase (rex-char-range #\\a #\\z))
     (define vowel (rex-char-set "aeiou"))
@@ -150,8 +150,8 @@ test('char types', () => {
   ])
 })
 
-test('double vowel', () => {
-  expect(runProgram(`
+test('double vowel', async () => {
+  expect(await runProgram(`
     (import rex)
     (define lowercase (rex-char-range #\\a #\\z))
     (define vowel (rex-char-set "aeiou"))
@@ -168,8 +168,8 @@ test('double vowel', () => {
   ])
 })
 
-test('empty', () => {
-  expect(runProgram(`
+test('empty', async () => {
+  expect(await runProgram(`
     (import rex)
     (rex-matches? (rex-empty) "")
     (rex-matches? (rex-empty) "hello")
@@ -179,8 +179,23 @@ test('empty', () => {
   ])
 })
 
-test('find-matches', () => {
-  expect(runProgram(`
+test('none', async () => {
+  expect(await runProgram(`
+    (import rex)
+    (rex-matches? (rex-none) "")
+    (rex-matches? (rex-none) "hello")
+    (rex-none)
+    (rex->string (rex-none))
+  `)).toEqual([
+    '#f',
+    '#f',
+    '(rex-none)',
+    '"(?!)"'
+  ])
+})
+
+test('find-matches', async () => {
+  expect(await runProgram(`
     (import rex)
     (define lowercase (rex-char-range #\\a #\\z))
     (define vowel (rex-char-set "aeiou"))
@@ -192,8 +207,8 @@ test('find-matches', () => {
   ])
 })
 
-test('splitter', () => {
-  expect(runProgram(`
+test('splitter', async () => {
+  expect(await runProgram(`
     (import rex)
     (define splitter
       (rex-concat (rex-char-set ",;")
@@ -207,8 +222,8 @@ test('splitter', () => {
   ])
 })
 
-test('display', () => {
-  expect(runProgram(`
+test('display', async () => {
+  expect(await runProgram(`
     (import rex)
     (define lowercase (rex-char-range #\\a #\\z))
     (define vowel (rex-char-set "aeiou"))
@@ -228,8 +243,8 @@ test('display', () => {
   ])
 })
 
-test('rex->string', () => {
-  expect(runProgram(`
+test('rex->string', async () => {
+  expect(await runProgram(`
     (import rex)
     (define lowercase (rex-char-range #\\a #\\z))
     (define vowel (rex-char-set "aeiou"))
@@ -246,5 +261,116 @@ test('rex->string', () => {
     '"[aeiou]"',
     '"(?:[a-z])*[aeiou][aeiou](?:[a-z])*"',
     '"[,;] (?:and )?"'
+  ])
+})
+
+test('rex?', async () => {
+  expect(await runProgram(`
+    (import rex)
+    (rex? (rex-string "a"))
+    (rex? (rex-any-char))
+    (rex? (rex-empty))
+    (rex? "a")
+    (rex? 5)
+    (rex? (list 1 2 3))
+  `)).toEqual([
+    '#t',
+    '#t',
+    '#t',
+    '#f',
+    '#f',
+    '#f'
+  ])
+})
+
+test('any-of', async () => {
+  expect(await runProgram(`
+    (import rex)
+    (define pet (rex-any-of (rex-string "cat") (rex-string "dog") (rex-string "bird")))
+    (rex-matches? pet "cat")
+    (rex-matches? pet "dog")
+    (rex-matches? pet "bird")
+    (rex-matches? pet "cow")
+    (rex-matches? pet "catdog")
+    (rex->string pet)
+  `)).toEqual([
+    '#t',
+    '#t',
+    '#t',
+    '#f',
+    '#f',
+    '"(?:cat|dog|bird)"'
+  ])
+})
+
+test('regex', async () => {
+  expect(await runProgram(`
+    (import rex)
+    (define color (regex "colou?r"))
+    (rex-matches? color "color")
+    (rex-matches? color "colour")
+    (rex-matches? color "colouur")
+    (rex->string color)
+  `)).toEqual([
+    '#t',
+    '#t',
+    '#f',
+    '"colou?r"'
+  ])
+})
+
+// regex/rex-char-range don't validate their contents up front, so a bad
+// pattern only surfaces once something forces it through JS's RegExp -- so the
+// error is reported at the rex-matches? call, not where the pattern was built.
+// Ranges are stripped here; the `regex` case pins them in
+// test/regressions/native-raw-error-call-range.test.ts.
+test('regex bad pattern', async () => {
+  expect(await runProgram(`
+    (import rex)
+    (define bad (regex "["))
+    (rex->string bad)
+    (rex-matches? bad "a")
+  `)).toEqual([
+    '"["',
+    'Runtime error: Unexpected error in Javascript function call: SyntaxError: Invalid regular expression: /^[$/: Unterminated character class'
+  ])
+})
+
+test('char-range reversed', async () => {
+  expect(await runProgram(`
+    (import rex)
+    (define bad (rex-char-range #\\z #\\a))
+    (rex->string bad)
+    (rex-matches? bad "m")
+  `)).toEqual([
+    '"[z-a]"',
+    'Runtime error: Unexpected error in Javascript function call: SyntaxError: Invalid regular expression: /^[z-a]$/: Range out of order in character class'
+  ])
+})
+
+test('bad combinator arguments', async () => {
+  expect(await runProgram(`
+    (import rex)
+    (rex-repeat "hello")
+    (rex-concat (rex-string "a") "b")
+    (rex-optional 5)
+    (rex-any-of (rex-string "a") "b")
+  `)).toEqual([
+    'Runtime error: (rex-repeat) expected a rex as the first argument, received string',
+    'Runtime error: (rex-concat) expected every value of xs to be a rex, but at least one was not',
+    'Runtime error: (rex-optional) expected a rex as the first argument, received number',
+    'Runtime error: (rex-any-of) expected every value of xs to be a rex, but at least one was not'
+  ])
+})
+
+test('no matches', async () => {
+  expect(await runProgram(`
+    (import rex)
+    (define digits (rex-repeat (rex-char-range #\\0 #\\9)))
+    (rex-find-matches digits "hello world")
+    (rex-split-string digits "hello world")
+  `)).toEqual([
+    'null',
+    '(list "hello world")'
   ])
 })

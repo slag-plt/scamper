@@ -1,12 +1,17 @@
-import { expect, test } from "vitest"
-import { runProgram } from "../harness.js"
+import { expect, test } from 'vitest'
+import { runProgram } from '../harness.js'
 
 // https://github.com/slag-plt/scamper/issues/138
 // https://github.com/slag-plt/scamper/issues/176
 
-test("fold-arguments", () => {
+// `fold`, `fold-left`, and `fold-right` are now reimplemented in Scamper
+// (src/lib/prelude.scm), so they drive the user-supplied combiner via
+// ordinary Scamper application rather than the disabled callScamperFn.
+// fold-left/fold-right follow SRFI-1: the combiner takes the current element
+// first and the accumulated value second.
+test('fold-arguments', async () => {
   expect(
-    runProgram(`
+    await runProgram(`
   (fold-left string-append "" (list "!" "%" "#" "@"))
   (fold-right string-append "" (list "!" "%" "#" "@"))
 
@@ -61,13 +66,13 @@ test("fold-arguments", () => {
   ).toEqual([
     '"@#%!"',
     '"!%#@"',
-    "#t",
-    "#t",
-    "(list 5 4 3 2 1)",
-    "#t",
-    "3",
-    "7",
-    "(list 1 2 3 4 5)",
-    "(list 2 4)",
+    '#t',
+    '#t',
+    '(list 5 4 3 2 1)',
+    '#t',
+    '3',
+    '7',
+    '(list 1 2 3 4 5)',
+    '(list 2 4)',
   ])
 })

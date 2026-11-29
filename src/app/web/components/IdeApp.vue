@@ -1,0 +1,2300 @@
+<script setup lang="ts">
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
+import * as SingleInstance from '../single-instance'
+import {
+  LEGACY_CONFIG_FILENAME,
+  MAX_RECENT_FILES,
+  readStoredConfig,
+  writeStoredConfig,
+  type Config,
+} from '../ide-config'
+import PanelDock from './PanelDock.vue'
+import PanelFrame from './PanelFrame.vue'
+import IdeSidebar from './IdeSidebar.vue'
+import { showHiddenFiles } from '../file-prefs'
+import { formatMode } from '../editor-prefs'
+import { FormatModeKey } from '../../../scheme/ast-components/format-mode'
+import IdeMenuBar from './IdeMenuBar.vue'
+import TraceWindow from './TraceWindow.vue'
+import ReplWindow from './ReplWindow.vue'
+import AstWindow from './AstWindow.vue'
+import IdeHeader from './IdeHeader.vue'
+import ResultsPane from './ResultsPane.vue'
+import CodeMirrorEditor from './CodeMirrorEditor.vue'
+import IdeStatusBar from './IdeStatusBar.vue'
+import type { CursorStatus } from '../codemirror/enclosing-form'
+import { provideEditor } from '../composables/editor-context'
+import type { ResultsPaneType } from '../composables/use-results-pane'
+import { provideScamperSession } from '../composables/use-scamper-session'
+import {
+  useLiveEvaluation,
+  type LiveStatus,
+} from '../composables/use-live-evaluation'
+import { useExampleChecks } from '../composables/use-example-checks'
+import { canStepEntry, useRepl, type ReplEntry } from '../composables/use-repl'
+import { useNotebook } from '../composables/use-notebook'
+import { useSyntaxTree } from '../composables/use-syntax-tree'
+import NotebookView from './NotebookView.vue'
+import { fileView } from '../view-prefs'
+import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
+import { providePanels } from '../composables/use-panels'
+import type { PanelId } from '../panel-layout'
+import Scamper from '../../../scamper'
+import { ScamperError, type Range, type Value } from '../../../lpm'
+import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
+import * as FS from '../../../fs'
+import {
+  FileEntry,
+  fileKindOf,
+  isBinaryName,
+  isHiddenName,
+  isImageName,
+  isUserFile,
+} from '../../../fs/fs'
+import { FileSession } from '../file-session'
+import { appShortcut } from '../edit-commands'
+import { archiveFilename, buildArchive } from '../archive'
+import QueryGhostLine from './query/QueryGhostLine.vue'
+import ExpandedQueryModal from './query/ExpandedQueryModal.vue'
+import ModalHost from './ModalHost.vue'
+import {
+  modalAlert,
+  modalConfirm,
+  modalPrompt,
+} from '../composables/use-modals'
+import PatchNotesModal from './PatchNotesModal.vue'
+import PreferencesModal from './PreferencesModal.vue'
+import FileHistoryModal from './FileHistoryModal.vue'
+import SignInModal from './SignInModal.vue'
+import { restart, serverSession, usesServerFiles } from '../server-session'
+import { signInWithPassword, signOut } from '../auth-client'
+import * as Connectivity from '../connectivity'
+import { isNotSignedIn } from '../../../fs/session'
+import { isUnreachable } from '../../../fs/unreachable'
+import { importLocalFiles, localFileNames } from '../local-import'
+import type { History, HistoryFile, SnapshotRef } from '../../../history'
+import {
+  compareVersions,
+  NEXT_RELEASE,
+  patchNotes,
+  patchNotesFor,
+  patchNotesSince,
+  type PatchNote,
+} from '../patch-notes'
+
+// ---------- config ----------
+
+const OTHER_INSTANCE_MESSAGE =
+  'Another instance of Scamper is open. Please close that instance and try again.'
+
+const DEFAULT_CONFIG: Config = {
+  lastOpenedFilename: null,
+  lastVersionAccessed: '0.0.0',
+  localFilesOffered: false,
+  recentFiles: [],
+}
+
+const appVersion = `(${APP_VERSION})`
+
+// ---------- mutable IDE state (non-reactive where not needed in template) ----
+
+let fs: FS.t | null = null
+let fileHistory: History | null = null
+let fileSession: FileSession | null = null
+let config: Config = { ...DEFAULT_CONFIG }
+let isLoadingFile = false
+// Unsubscribes the connection watcher; null until the IDE mounts.
+let stopWatchingConnection: (() => void) | null = null
+
+// ---------- reactive state ----------
+
+const currentFile = ref<string | null>(null)
+const isDirty = ref(false)
+const files = ref<FileEntry[]>([])
+// Recently opened files that still exist and aren't the one already open.
+const recentFiles = ref<string[]>([])
+const isSidebarVisible = ref(true)
+
+// The trace window: the statement being stepped, its reductions, and where in
+// them the window is. Null until the Step button opens one.
+const trace = ref<{
+  source: string
+  steps: Value[]
+  truncated: boolean
+} | null>(null)
+const traceIndex = ref(0)
+// Collecting a trace runs the program, which takes a moment on a long one.
+const isCollectingTrace = ref(false)
+
+// Narrower than this and a window floating over the code has nowhere to float,
+// so the two share the pane through tabs instead. Measured on the pane rather
+// than the viewport: opening the file drawer takes 250px off it, and that
+// counts just as much as a smaller screen does.
+const COMPACT_PANE_WIDTH = 700
+const contentAreaRef = ref<HTMLElement | null>(null)
+const isCompact = ref(false)
+const isLoading = ref(true)
+const loadingContent = ref('Loading Scamper...')
+const cursorStatus = ref<CursorStatus>({ line: 1, column: 1, path: [] })
+// Whether there is a statement to step. The status bar already tracks the form
+// the cursor is inside, and an empty path means it is inside none -- a blank
+// line, or the space between two statements.
+const canStep = computed(() => cursorStatus.value.path.length > 0)
+const patchNotesToShow = ref<PatchNote[]>([])
+const showPatchNotes = ref(false)
+/** Whether the preferences pane is showing (#497). */
+const showPreferences = ref(false)
+const showHistory = ref(false)
+const historyFiles = ref<HistoryFile[]>([])
+const historyFile = ref('')
+const historySnapshots = ref<SnapshotRef[]>([])
+const historyContents = ref<string | null>(null)
+// The selected version's contents, fetched only when a version is picked. A
+// history may hold fifty versions of a file; the browser needs one at a time.
+const historySelected = ref<string | null>(null)
+
+// ---------- signing in to the file server (#357) ----------
+
+// Null where the deployment advertises no server, which is the common case and
+// the one where none of this appears.
+const fileServer = serverSession()
+const signInMethods = fileServer?.methods ?? { password: false }
+const hasServer = fileServer !== null
+const canSignIn = signInMethods.password
+// Whether *this tab's* files are the server's. A signed-out user on a
+// server-backed deployment keeps their files in the browser, so the server
+// going away costs them nothing and must not block anything.
+const filesOnServer = usesServerFiles()
+const connection = Connectivity.connection
+const signedInAs = ref<string | null>(fileServer?.user?.email ?? null)
+const showSignIn = ref(false)
+const signInBusy = ref(false)
+const signInError = ref<string | null>(null)
+// Set when a session ended mid-edit rather than the user asking to sign in.
+// Dismissing then has to restart, because the file system this tab is holding
+// answers 401 to everything and there is no way back to it without a session.
+const sessionLapsed = ref(false)
+
+// ---------- editor context + child component refs ----------
+
+// The output and step panes lay a trace out with the setting the reformat
+// command uses, so a file and a trace can never disagree (see format-mode.ts).
+provide(FormatModeKey, formatMode)
+
+const editor = provideEditor()
+const resultsRef = shallowRef<ResultsPaneType | null>(null)
+
+// ---------- the notebook view (#410) ----------
+
+// A second view of the file the editor holds, not a second copy of it: its
+// cells are stretches of that document. See composables/use-notebook.ts.
+const notebook = useNotebook(editor)
+
+/** True when the file is being shown as a notebook rather than as source. */
+const isNotebook = computed(
+  () =>
+    fileView.value === 'notebook' &&
+    currentFile.value !== null &&
+    // A notebook is a program's forms, so only a program has one. Anything
+    // else -- a text file, a CSV, an image -- is shown as itself (#385).
+    fileKindOf(currentFile.value) === 'scamper',
+)
+
+/**
+ * Where a run's output goes: the output pane, or the notebook, which shows it
+ * under the cell that produced it instead.
+ */
+const runTarget = computed<ResultsPaneType | null>(() =>
+  isNotebook.value ? notebook : resultsRef.value,
+)
+
+
+// ---------- example checks (#374) ----------
+
+const examples = useExampleChecks()
+
+// ---------- the REPL (#399) ----------
+
+// Scratch work beside the file: seeded from it once, its own program after
+// that. Declared here, above the panels, because whether the REPL panel exists
+// at all is whether a session is open.
+const repl = useRepl()
+
+// The syntax tree panel: a snapshot of the file's AST, taken when asked for.
+// Like the REPL, the panel exists only while there is a snapshot to show.
+const syntaxTree = useSyntaxTree()
+
+const session = provideScamperSession(runTarget, {
+  editor,
+  onRunScheduled: () => {
+    isDirty.value = false
+  },
+  // Examples are checked once the run they are about is over (issue #374), so
+  // they inherit live evaluation's "a moment after you stop typing" rather
+  // than adding a timer of their own.
+  onRunSettled: (src) => {
+    void examples.runChecks(src)
+  },
+})
+const { queries, expandedQueryId } = session
+
+// The marks are drawn from whatever the last sweep found; an empty list is how
+// they are cleared.
+watch(examples.outcomes, (outcomes) => {
+  if (!isEditorLoaded()) return
+  editor().setExampleMarks(outcomes)
+})
+
+// Turning it off should take the marks away rather than leave the last sweep's
+// on screen; turning it on checks the file as it stands.
+watch(checkExamples, (on) => {
+  if (on) {
+    void examples.runChecks(editor().getDoc())
+  } else {
+    examples.cancel()
+  }
+})
+
+// ---------- live evaluation (#378) ----------
+
+/**
+ * True while a run that live evaluation started is being scheduled (#378).
+ *
+ * A run nobody asked for fills the output pane without bringing it forward: on
+ * the tabbed layout that would take the person off the code they are in the
+ * middle of writing, and a window they minimized should stay minimized. A run
+ * they *did* ask for still reveals it, which is the watcher further down.
+ */
+let isLiveRunStarting = false
+
+const live = useLiveEvaluation({
+  run: async () => {
+    isLiveRunStarting = true
+    try {
+      await session.execute()
+      // Held until the reveal watcher has seen this run, since that is what
+      // the flag is there to tell it.
+      await nextTick()
+    } finally {
+      isLiveRunStarting = false
+    }
+  },
+  stopRun: () => { session.stopRun() },
+  currentRunId: () => session.currentRun.value,
+  // A run of its own would tear down the one the trace is collecting, and
+  // there is nothing to run before a file is open or while one is loading.
+  canRun: () =>
+    currentFile.value !== null &&
+    // Only a Scamper program runs: a text file is not a program, and a binary
+    // one never reaches the editor at all (#385).
+    fileKindOf(currentFile.value) === 'scamper' &&
+    !isLoadingFile &&
+    !isCollectingTrace.value &&
+    isEditorLoaded(),
+  reportTimeout: (limitMs) => {
+    // Wherever this run's output was going: in the notebook there is no output
+    // pane to say it in, and a program stopped with nothing said is a program
+    // that looks like it did nothing.
+    runTarget.value?.display?.report(
+      new ScamperError(
+        'Runtime',
+        `This program was still running after ${(limitMs / 1000).toString()} seconds, so live evaluation stopped it. ` +
+          `Press ${appShortcut.run} to run it without a time limit.`,
+      ),
+    )
+  },
+})
+
+/**
+ * The cells are of a particular file: opening another, or turning the view on,
+ * is the moment to take the split. After that the notebook keeps up with the
+ * document by itself, since it re-splits at the start of every run.
+ *
+ * Turning the view on also runs the file, for the same reason opening one does
+ * (#378): a notebook of empty cells says nothing about the program, and the
+ * output it wants is under the cells rather than in the pane the last run went
+ * to. `runNow` refuses by itself where a run cannot happen -- with live
+ * evaluation off it does nothing, and the cells fill when Run is pressed.
+ */
+watch(
+  [isNotebook, currentFile],
+  ([showing], [wasShowing]) => {
+    if (!showing || !isEditorLoaded()) return
+    notebook.refresh()
+    // Only on the way in. A file switch runs the new file by itself.
+    if (wasShowing !== true) void live.runNow()
+  },
+  { immediate: true },
+)
+
+// Turning it on should show something rather than waiting for the next
+// keystroke, so the file runs at once; turning it off drops a run the last
+// keystroke had scheduled. `runNow` refuses by itself where a run cannot
+// happen, so there is nothing to check here.
+watch(liveEvaluation, (on) => {
+  if (on) {
+    void live.runNow()
+  } else {
+    live.cancel()
+  }
+})
+
+// An edit made while a trace was being collected found the gate shut, and
+// nothing schedules a run twice: the trace finishing is the moment that edit
+// can have the run it never got. Treated as an edit landing now rather than run
+// outright, so it still coalesces with typing that is still going on.
+watch(isCollectingTrace, (collecting) => {
+  if (!collecting && isDirty.value) live.noteEdit()
+})
+
+/**
+ * What the header's Run control shows about live evaluation.
+ *
+ * "Running" is the live run's id still being the run in flight, rather than
+ * anything the composable is told: a live run that ends on its own tells it
+ * nothing, and a *manual* run started in between must not be animated as a
+ * live one.
+ */
+const liveStatus = computed<LiveStatus>(() => {
+  if (!liveEvaluation.value) return 'off'
+  const liveRun = live.liveRunId.value
+  if (liveRun !== null && session.currentRun.value === liveRun) return 'running'
+  return live.pending.value ? 'pending' : 'idle'
+})
+
+/** What each panel is called, wherever it needs a name. */
+const panelLabels = computed<Record<PanelId, string>>(() => ({
+  editor: isNotebook.value ? 'Notebook' : 'Source',
+  output: 'Output',
+  trace: 'Step',
+  repl: 'REPL',
+  ast: 'Syntax Tree',
+}))
+
+/**
+ * Neither the trace, the REPL nor the syntax tree exists until it has been
+ * asked for, and the output pane does not exist in the notebook: there the
+ * output is under the cell that produced it, and a pane beside it would be the
+ * same run twice.
+ */
+const presentPanels = computed<PanelId[]>(() => [
+  'editor',
+  ...(isNotebook.value ? [] : (['output'] as const)),
+  ...(trace.value === null ? [] : (['trace'] as const)),
+  ...(repl.session.value === null ? [] : (['repl'] as const)),
+  ...(syntaxTree.snapshot.value === null ? [] : (['ast'] as const)),
+])
+
+const panels = providePanels({ isCompact, present: presentPanels })
+
+/**
+ * Float/Dock for each panel, for the View menu.
+ *
+ * Every panel has these on its own chrome too -- a floating one on its title
+ * bar, a tabbed one on its slot's strip. A panel alone in its slot has
+ * neither, which in the default arrangement is both the code and the output,
+ * so the menu is the surface that can always reach all three.
+ *
+ * Empty while the pane is compact: everything is tabbed there by necessity, and
+ * offering to float something that cannot float would be a lie.
+ */
+const panelPlacement = computed(() =>
+  isCompact.value
+    ? []
+    : presentPanels.value.map((id) => ({
+        label: panelLabels.value[id],
+        floating: panels.effective.value.placement[id].kind === 'floating',
+        toggle: () => {
+          if (panels.effective.value.placement[id].kind === 'floating') {
+            panels.dock(id)
+          } else {
+            panels.float(id)
+          }
+          panels.focusPanel(id)
+        },
+      })),
+)
+
+// Running with the output tucked away would show the person nothing at all, so
+// starting a run brings the window back. One verb for both layouts: floating,
+// it un-minimizes and raises; tabbed, fronting the panel *is* selecting its
+// tab. This used to have to branch on isCompact.
+//
+// A live run is the exception -- see `isLiveRunStarting`.
+watch(
+  () => session.currentRun.value,
+  (run) => {
+    if (run !== null && !isLiveRunStarting) panels.reveal('output')
+  },
+)
+
+// Arriving at the tabbed layout, start on the code: that is what someone came
+// to write, and unlike the floating window the output would otherwise be
+// covering all of it. Something already running is the exception.
+watch(isCompact, (compact) => {
+  if (compact && session.currentRun.value === null) panels.reveal('editor')
+})
+
+/**
+ * The floating windows currently tucked away, for the taskbar to offer back.
+ * Every minimizable window belongs here -- one that minimizes with nothing
+ * listing it has simply vanished.
+ */
+const minimizedWindows = computed(() =>
+  panels.minimized.value.map((id) => ({ id, label: panelLabels.value[id] })),
+)
+
+/** Brings a minimized window back, without disturbing the others. */
+function restoreWindow(id: PanelId) {
+  panels.reveal(id)
+  // The taskbar button just clicked is the thing that disappears, so focus has
+  // to be handed to the window it restored.
+  panels.focusPanel(id)
+}
+
+/**
+ * Opens the trace window on the statement the cursor is in.
+ *
+ * The whole program runs to get there -- the statement usually leans on what
+ * the ones before it defined -- but only its own reductions are kept.
+ */
+async function handleStepStatement() {
+  if (isCollectingTrace.value || !isEditorLoaded()) return
+  if (!(await requireServer('Stepping a statement'))) return
+  isCollectingTrace.value = true
+  try {
+    const collected = await Scamper.getInstance().traceStatement({
+      src: editor().getDoc(),
+      cursorLoc: editor().getCursorLoc(),
+      err: new SimpleErrorChannel(),
+      maxSteps: traceStepLimit.value,
+    })
+    if (collected === null) {
+      await modalAlert({
+        title: 'Nothing to step',
+        message:
+          'Put the cursor inside a statement to step through it. If the ' +
+          'program does not compile, fix that first.',
+      })
+      return
+    }
+    trace.value = collected
+    traceIndex.value = 0
+    panels.reveal('trace')
+  } catch (e) {
+    reportError(e, (message) => `Could not step that statement: ${message}`)
+  } finally {
+    isCollectingTrace.value = false
+  }
+}
+
+/**
+ * Opens the trace window on a REPL entry (#424).
+ *
+ * Unlike stepping in the editor, nothing has to be re-run to get there: an
+ * entry is one statement, and it is replayed in the top level it was
+ * originally evaluated in, which the entry has been holding since it ran. So a
+ * name redefined at the prompt since does not change what the trace shows.
+ */
+async function handleStepReplEntry(entry: ReplEntry) {
+  if (isCollectingTrace.value) return
+  // The window offers this only where it applies, but the guard is what makes
+  // the non-null environment below a fact rather than a hope.
+  if (!canStepEntry(entry) || entry.env === null) return
+  // Replaying the entry runs it again, and an entry can import -- which reaches
+  // the file system, the server's when the files are.
+  if (!(await requireServer('Stepping an entry'))) return
+  isCollectingTrace.value = true
+  try {
+    const collected = await Scamper.getInstance().traceReplEntry({
+      src: entry.source,
+      env: entry.env,
+      err: new SimpleErrorChannel(),
+      maxSteps: traceStepLimit.value,
+    })
+    if (collected === null) {
+      await modalAlert({
+        title: 'Nothing to step',
+        message: 'That entry has no statement to step through.',
+      })
+      return
+    }
+    trace.value = collected
+    traceIndex.value = 0
+    panels.reveal('trace')
+  } catch (e) {
+    reportError(e, (message) => `Could not step that statement: ${message}`)
+  } finally {
+    isCollectingTrace.value = false
+  }
+}
+
+/** Opens the preferences pane (#497). */
+function handlePreferences() {
+  showPreferences.value = true
+}
+
+/**
+  * Opens the REPL on the file as it stands (#399).
+  *
+  * The file runs first, for what it defines rather than what it prints, and the
+  * session carries on from there. It is scratch work from that moment on: the
+  * file can be edited, re-run, or closed without the REPL noticing, and nothing
+  * typed into the REPL reaches the file.
+  */
+async function handleOpenRepl() {
+  if (!isEditorLoaded()) return
+  // A REPL is already open: bring it forward rather than seeding a new one.
+  // Asking for a REPL when there is one means "show me it", and the transcript
+  // is the person's work -- Restart is how it is deliberately thrown away.
+  if (repl.session.value !== null) {
+    panels.reveal('repl')
+    panels.focusPanel('repl')
+    return
+  }
+  // Running the file can reach the file system -- a local import, the file
+  // library -- which is the server's when the files are.
+  if (!(await requireServer('Opening a REPL'))) return
+  panels.reveal('repl')
+  try {
+    await repl.open(currentFile.value, editor().getDoc())
+  } catch (e) {
+    reportError(e, (message) => `Could not open a REPL: ${message}`)
+    repl.close()
+  }
+}
+
+/** Throws the transcript away and re-seeds from the file as it is now. */
+async function handleReplRestart() {
+  if (!isEditorLoaded()) return
+  // Re-seeding runs the file again, so it reaches the file system exactly as
+  // opening one does.
+  if (!(await requireServer('Restarting a REPL'))) return
+  try {
+    await repl.open(currentFile.value, editor().getDoc())
+  } catch (e) {
+    reportError(e, (message) => `Could not restart the REPL: ${message}`)
+    repl.close()
+  }
+}
+
+function handleReplClose() {
+  repl.close()
+  // As with the trace: the control that was clicked goes away with the panel.
+  panels.focusPanel('editor')
+}
+
+/** The dock's tab strip closes by id, since three of the panels can be closed. */
+function handlePanelClose(id: PanelId) {
+  if (id === 'trace') handleTraceClose()
+  if (id === 'repl') handleReplClose()
+  if (id === 'ast') handleAstClose()
+}
+
+function handleTraceClose() {
+  trace.value = null
+  // Closing removes the control that was clicked -- the tab's × or the window's
+  // -- along with the panel itself, so focus has to be handed somewhere. The
+  // editor is where someone closing a trace is going back to.
+  panels.focusPanel('editor')
+}
+
+// ---------- the syntax tree ----------
+
+/**
+ * Opens the syntax tree panel on the file as it stands, or brings it forward
+ * with a fresh snapshot if it is already open.
+ */
+function handleShowAst() {
+  if (!isRunnableFile.value || !isEditorLoaded()) return
+  syntaxTree.take(editor().getDoc())
+  panels.reveal('ast')
+  panels.focusPanel('ast')
+}
+
+function handleAstRefresh() {
+  if (!isEditorLoaded()) return
+  syntaxTree.take(editor().getDoc())
+}
+
+/**
+ * Selects the code a node stands for and moves to it, as the original viewer
+ * did. In the notebook the editor is hidden, so this only moves the caret.
+ */
+function handleAstSelect(range: Range) {
+  if (!isEditorLoaded()) return
+  // A range's end is inclusive; a selection's is not.
+  editor().selectRange(range.begin.idx, range.end.idx + 1)
+  panels.reveal('editor')
+  void nextTick(() => { editor().focus() })
+}
+
+function handleAstClose() {
+  syntaxTree.close()
+  // As with the trace: the control that was clicked goes away with the panel.
+  panels.focusPanel('editor')
+}
+
+/**
+ * Moves an open syntax tree onto the file that has just been opened: retaken
+ * from it, or closed when it is not a program. A snapshot's ranges point into
+ * the file it was taken of, so it cannot outlive that file.
+ *
+ * Called once the file has loaded rather than on every change of name, since
+ * a rename or an upload passes through no file at all on its way.
+ */
+function moveAstToOpenFile() {
+  if (syntaxTree.snapshot.value === null) return
+  if (isRunnableFile.value && isEditorLoaded()) {
+    syntaxTree.take(editor().getDoc())
+  } else {
+    syntaxTree.close()
+  }
+}
+
+// ---------- file drawer ----------
+
+async function populateFileDrawer() {
+  if (!fs) throw new Error('FileSystem not initialized')
+  const allFiles = await fs.getFileList()
+  // Directories are never listed either way; "hidden" is only about the dotted
+  // names an app keeps for itself (#178).
+  files.value = showHiddenFiles.value
+    ? allFiles.filter((entry) => !entry.isDirectory)
+    : allFiles.filter(isUserFile)
+  syncRecentFiles()
+}
+
+// Turning it on has to reveal what is already there, rather than waiting for
+// the next thing that happens to repopulate the drawer.
+watch(showHiddenFiles, () => {
+  void populateFileDrawer()
+})
+
+/**
+ * Whether the open file is one Scamper keeps for itself, and so is shown
+ * rather than edited (#178).
+ */
+const isCurrentFileReadOnly = computed(
+  () => currentFile.value !== null && isHiddenName(currentFile.value),
+)
+
+/** Moves `filename` to the front of the recent list, trimming it to length. */
+function noteRecentFile(filename: string) {
+  // An internal file is something to look at, not part of the student's work
+  // (#178); it should not spend one of the five remembered slots, nor become
+  // what a later build reopens on startup.
+  if (isHiddenName(filename)) return
+  config.recentFiles = [
+    filename,
+    ...config.recentFiles.filter((f) => f !== filename),
+  ].slice(0, MAX_RECENT_FILES)
+  saveConfig()
+  syncRecentFiles()
+}
+
+/**
+ * Republishes the recent list for the File menu, dropping the file already
+ * open and any that no longer exist -- renamed, deleted, or belonging to an
+ * account this browser is now signed out of. A menu item that opens nothing
+ * would be worse than a shorter menu.
+ */
+function syncRecentFiles() {
+  const present = new Set(files.value.map((f) => f.name))
+  recentFiles.value = config.recentFiles.filter(
+    (name) => name !== currentFile.value && present.has(name),
+  )
+}
+
+// ---------- config persistence ----------
+
+function saveConfig() {
+  writeStoredConfig(config)
+}
+
+/**
+ * Reads the config an older build kept in the file system, removing it so this
+ * happens once. Without it, every existing user would look brand new.
+ * @returns the stored config, or null if there wasn't one
+ */
+async function takeLegacyConfig(): Promise<Partial<Config> | null> {
+  if (!fs) return null
+  try {
+    if (!(await fs.fileExists(LEGACY_CONFIG_FILENAME))) return null
+    const raw = await fs.loadFile(LEGACY_CONFIG_FILENAME)
+    await fs.deleteFile(LEGACY_CONFIG_FILENAME)
+    return JSON.parse(raw) as Partial<Config>
+  } catch {
+    // A leftover we can't read is one we can do without.
+    return null
+  }
+}
+
+async function loadConfig() {
+  const stored = readStoredConfig() ?? (await takeLegacyConfig())
+  config =
+    stored === null
+      ? // A brand-new user starts already "caught up" to the current version,
+        // so they aren't greeted with a backlog of patch notes.
+        { ...DEFAULT_CONFIG, lastVersionAccessed: APP_VERSION }
+      : // Merge over the defaults so a config written by an older build
+        // (missing a newer field) still loads with sane values.
+        { ...DEFAULT_CONFIG, ...stored }
+  saveConfig()
+}
+
+// Records the current version as seen so its patch notes aren't shown again.
+// Only ever moves forward, so running an older build never rewinds the seen
+// version (which would re-show notes on a later re-upgrade).
+function markVersionSeen() {
+  if (compareVersions(config.lastVersionAccessed, APP_VERSION) < 0) {
+    config.lastVersionAccessed = APP_VERSION
+    saveConfig()
+  }
+}
+
+// Shows patch notes for any versions the user hasn't seen yet. The version is
+// recorded as seen as soon as the notes are shown (not on dismissal), so a user
+// who closes the tab without clicking through still isn't shown them again.
+function showPatchNotesIfNeeded() {
+  const unseen = patchNotesSince(config.lastVersionAccessed, APP_VERSION)
+  markVersionSeen()
+  if (unseen.length > 0) {
+    patchNotesToShow.value = unseen
+    showPatchNotes.value = true
+  }
+}
+
+/**
+ * Signs out, then restarts onto local storage.
+ *
+ * Matters most on a shared machine: without this a student cannot hand the
+ * browser to the next person without leaving their files reachable. The save
+ * first is deliberate -- signing out is not a reason to lose the last edit.
+ */
+async function handleSignOut() {
+  if (fileServer === null) return
+  await saveCurrentFile()
+  await signOut(fileServer.client)
+  restart()
+}
+
+function openSignIn() {
+  signInError.value = null
+  sessionLapsed.value = false
+  showSignIn.value = true
+}
+
+/**
+ * Closes the sign-in dialog. After a lapsed session that means restarting: this
+ * tab holds a file system that answers 401 to everything, and starting over
+ * lands on local storage, which at least works.
+ */
+function closeSignIn() {
+  showSignIn.value = false
+  if (sessionLapsed.value) restart()
+}
+
+async function handleSignInPassword(email: string, password: string) {
+  if (fileServer === null) return
+  signInBusy.value = true
+  signInError.value = await signInWithPassword(
+    fileServer.client,
+    email,
+    password,
+  )
+  signInBusy.value = false
+  // The backend is chosen at startup, so start over rather than swapping the
+  // file system out from under an open file. See server-session.ts.
+  if (signInError.value === null) restart()
+}
+
+/**
+ * Offers to copy this browser's files into the account, once per browser.
+ *
+ * Signing in swaps the file system, so anything saved here before there was an
+ * account stops being listed -- which reads as loss even though nothing was
+ * lost. Asked once and remembered either way: a student who says no should not
+ * be asked again every time they open Scamper.
+ */
+async function offerLocalFiles() {
+  if (fileServer?.user == null || config.localFilesOffered || !fs) return
+
+  const names = await localFileNames()
+  // Nothing to carry across, so nothing to ask about -- but record the offer as
+  // made, since asking later would be about files from some other session.
+  if (names.length === 0) {
+    config.localFilesOffered = true
+    saveConfig()
+    return
+  }
+
+  const count = names.length.toString()
+  const them = names.length === 1 ? 'it' : 'them'
+  const files = names.length === 1 ? 'file' : 'files'
+  const wanted = await modalConfirm({
+    title: 'Copy your files into your account?',
+    message:
+      `You have ${count} ${files} saved in this browser from before you ` +
+      `signed in. Copy ${them} into your account so ${them} follow you ` +
+      `between computers?\n\nThe ${files} in this browser stay where they are.`,
+    confirmLabel: 'Copy',
+    cancelLabel: 'Not now',
+  })
+
+  // Recorded before the copy: if it fails, the answer to a repeated prompt on
+  // every load is no better, and the files are still in the browser either way.
+  config.localFilesOffered = true
+  saveConfig()
+  if (!wanted) return
+
+  try {
+    const result = await importLocalFiles(fs)
+    await populateFileDrawer()
+    if (result.renamed.length > 0) {
+      const renamed = result.renamed
+        .map((entry) => `${entry.from} -> ${entry.to}`)
+        .join('\n')
+      await modalAlert({
+        title: 'Some copies were renamed',
+        message:
+          `Copied ${result.copied.length.toString()} files. Your account ` +
+          `already had these names, so the copies came in as:\n\n${renamed}`,
+      })
+    }
+  } catch (e) {
+    reportError(e, (message) => `Could not copy your browser's files: ${message}`)
+  }
+}
+
+/**
+ * Shows this release's notes on request (Help > What's New), rather than only
+ * once on first opening a new version. Falls back to the newest release that
+ * has any, so the menu item is never a dead end on a version that shipped
+ * without notes.
+ */
+async function handleWhatsNew() {
+  const forThisVersion = patchNotesFor(APP_VERSION)
+  const notes =
+    forThisVersion.length > 0
+      ? forThisVersion
+      : patchNotes
+          // The accumulating entry describes a release nobody has cut, so it
+          // is not a fallback -- it is not news yet.
+          .filter((n) => n.version !== NEXT_RELEASE)
+          .sort((a, b) => compareVersions(b.version, a.version))
+          .slice(0, 1)
+  if (notes.length === 0) {
+    await modalAlert({
+      title: "What's New",
+      message: 'This version of Scamper has no release notes.',
+    })
+    return
+  }
+  patchNotesToShow.value = notes
+  showPatchNotes.value = true
+}
+
+/** Help > About Scamper: what this is and which version is running. */
+async function handleAbout() {
+  await modalAlert({
+    title: 'About Scamper',
+    message:
+      `Scamper ${APP_VERSION}\n\n` +
+      'A mini-Scheme for teaching multimedia programming on the web, ' +
+      'maintained by the Systems, Languages, and Automated Generation lab ' +
+      'at Grinnell College.\n\n' +
+      'github.com/slag-plt/scamper',
+  })
+}
+
+function handlePatchNotesClose() {
+  showPatchNotes.value = false
+  patchNotesToShow.value = []
+}
+
+// ---------- autosave ----------
+
+function startAutosaving() {
+  fileSession?.startAutosave()
+}
+
+function stopAutosaving() {
+  fileSession?.stopAutosave()
+}
+
+// ---------- dirty tracking ----------
+
+function makeDirty() {
+  isDirty.value = true
+  session.invalidateAllQueries()
+  live.noteEdit()
+  // The REPL is not re-seeded by an edit -- it is scratch work, not a view of
+  // the file -- so all it can do is say that what it started from has moved on.
+  repl.noteEdit()
+  // Nor is the syntax tree, which would be rebuilt under someone navigating it.
+  syntaxTree.noteEdit()
+  // The notebook *is* a view of the file, so an edit is something it has to
+  // mark up. Its cells are re-taken at the start of the run this edit
+  // schedules, not here: cells coming and going under the caret while someone
+  // is typing is nobody's idea of an editor.
+  notebook.noteEdit()
+}
+
+function handleCursorChange(status: CursorStatus) {
+  cursorStatus.value = status
+}
+
+// ---------- file operations ----------
+
+function isEditorLoaded(): boolean {
+  try {
+    return editor().isLoaded()
+  } catch {
+    return false
+  }
+}
+
+async function saveCurrentFile() {
+  if (!fileSession || isLoadingFile) return
+  await fileSession.save()
+}
+
+// Keeps the reactive `currentFile` ref (read by the template) in sync with the
+// file session's notion of the open file (used by its race-safe save/delete).
+function setCurrentFile(filename: string | null) {
+  currentFile.value = filename
+  fileSession?.setCurrentFile(filename)
+}
+
+/**
+ * Whether the open file is something Run can actually run (#385): a Scamper
+ * program, rather than a text file or an image.
+ */
+const isRunnableFile = computed(
+  () =>
+    currentFile.value !== null && fileKindOf(currentFile.value) === 'scamper',
+)
+
+/**
+ * The open file when it holds bytes rather than text, and the object URL its
+ * picture is drawn from if it is an image (#385).
+ *
+ * Null whenever the editor holds the open file, which is the ordinary case.
+ */
+const binaryFile = ref<{ name: string; url: string | null } | null>(null)
+
+/** Releases the object URL backing the shown picture, if there is one. */
+function releaseBinaryFile() {
+  if (binaryFile.value?.url != null) URL.revokeObjectURL(binaryFile.value.url)
+  binaryFile.value = null
+}
+
+/**
+ * Opens a binary file: selected in the drawer and shown, but never loaded into
+ * the editor (#385).
+ *
+ * `initializeDummyDoc` leaves the editor reporting itself unloaded, and that is
+ * already the guard everything needs -- `FileSession.save` bails on it, so
+ * autosave cannot write a decoded image back over the original, and `canRun`
+ * checks it too. No new guards, and no way to forget one.
+ */
+async function openBinaryFile(filename: string) {
+  if (!fs || !fileSession) return
+  // Saves and closes whatever was open, exactly as a switch to a text file
+  // does -- but without loading this one, which has no text to load.
+  await fileSession.leaveCurrentFile()
+  editor().initializeDummyDoc()
+  releaseBinaryFile()
+  setCurrentFile(filename)
+  isDirty.value = false
+
+  let url: string | null = null
+  if (isImageName(filename)) {
+    try {
+      const bytes = await fs.loadBytes(filename)
+      url = URL.createObjectURL(new Blob([bytes]))
+    } catch (e) {
+      reportError(e, (message) => `Could not open ${filename}: ${message}`)
+    }
+  }
+  binaryFile.value = { name: filename, url }
+}
+
+async function switchToFile(filename: string): Promise<void> {
+  if (!fs || !fileSession) return
+  isLoadingFile = true
+  stopAutosaving()
+  session.stopAll()
+  // A run scheduled by the last keystroke, and any example marks, are about
+  // the file being left.
+  live.cancel()
+  examples.cancel()
+
+  try {
+    if (isBinaryName(filename)) {
+      await openBinaryFile(filename)
+    } else {
+      releaseBinaryFile()
+      // Forces a save of the outgoing file before loading the new one so a
+      // quick edit is never lost on switch (issue #238). The guarded
+      // saveCurrentFile() would no-op here because isLoadingFile is already set.
+      const src = await fileSession.switchTo(filename)
+      currentFile.value = filename
+      editor().initializeDoc(src, {
+        readOnly: isHiddenName(filename),
+        filename,
+      })
+    }
+  } catch (e) {
+    reportError(e, (message) => `${message}\n\n${e instanceof Error ? (e.stack ?? '') : ''}`)
+  }
+  // At once, not after the listing below: until then it would show the old
+  // file's tree over the new one, and a click would select the wrong code.
+  moveAstToOpenFile()
+
+  session.resetOutput()
+  config.lastOpenedFilename = currentFile.value
+  if (currentFile.value !== null) noteRecentFile(currentFile.value)
+  await populateFileDrawer()
+  startAutosaving()
+  isLoadingFile = false
+  // With live evaluation on, the file that has just been opened shows its
+  // output at once rather than an empty pane waiting for a keystroke. Last of
+  // all, because this checks `canRun`, which refuses while a file is loading.
+  await live.runNow()
+}
+
+/**
+ * Reports an error to the person, telling the two recoverable ones apart from a
+ * fault.
+ *
+ * A session can end mid-edit -- it expires, or an administrator resets the
+ * password -- and the answer to that is to sign in again, not an error screen
+ * over the editor. A server that cannot be reached is the same kind of thing:
+ * wifi drops, laptops sleep, servers restart during a deploy, and none of that
+ * is a reason to take the editor away from someone who is in the middle of
+ * writing a program.
+ *
+ * @returns true iff the error was handled here
+ */
+function reportError(error: unknown, describe: (message: string) => string): boolean {
+  if (isNotSignedIn(error)) {
+    sessionLapsed.value = true
+    signInError.value =
+      'Your session ended, so that save did not reach the server. Sign in to carry on.'
+    showSignIn.value = true
+    return true
+  }
+  if (isUnreachable(error)) {
+    // The request that just failed is better evidence than any heartbeat, so
+    // the indicator flips now rather than up to a beat later.
+    Connectivity.reportUnreachable()
+    void announceOffline()
+    return true
+  }
+  if (error instanceof Error) {
+    displayError(describe(error.message))
+    return true
+  }
+  return false
+}
+
+// Set while the offline notice is on screen, so a burst of failures -- an
+// autosave and a file listing landing together -- produces one dismissable
+// modal rather than a queue of identical ones.
+let offlineAnnounced = false
+
+/**
+ * Says the server has gone away, once per outage, in a modal that closes.
+ *
+ * The warning about keeping the tab open is load-bearing: offline edits are
+ * held in the editor and nowhere else. Mirroring a user's files client-side so
+ * file operations keep working is issue #364; storing just the open buffer is
+ * #363.
+ */
+async function announceOffline(): Promise<void> {
+  if (offlineAnnounced) return
+  offlineAnnounced = true
+  await modalAlert({
+    title: 'Scamper is offline',
+    message:
+      'Scamper cannot reach the server, so your files are out of reach for ' +
+      'the moment.\n\nYou can keep writing and running code, and you can ' +
+      'download the file you have open to keep a copy of it. Saving resumes ' +
+      'on its own once the connection comes back — but until then, keep this ' +
+      'tab open, because changes made while offline are not stored anywhere ' +
+      'else.',
+  })
+}
+
+/**
+ * Refuses an action that needs the file server while it is out of reach.
+ *
+ * Dismissable, and it stops the action rather than letting it half-happen:
+ * offline there is nowhere to write, so a delete that "succeeded" locally would
+ * be a lie the next listing corrects.
+ *
+ * @param action what was being attempted, e.g. "Renaming a file"
+ * @returns true iff the action may go ahead
+ */
+async function requireServer(action: string): Promise<boolean> {
+  if (!filesOnServer || connection.value === 'online') return true
+  await modalAlert({
+    title: 'Scamper is offline',
+    message:
+      `${action} needs the Scamper server, which cannot be reached right ` +
+      'now. Check your connection and try again — your open file is still ' +
+      'here in the editor.',
+  })
+  return false
+}
+
+function displayError(error: string) {
+  loadingContent.value = error
+  isLoading.value = true
+}
+
+// ---------- header event handlers ----------
+
+function toggleSidebar() {
+  isSidebarVisible.value = !isSidebarVisible.value
+}
+
+// ---------- sidebar event handlers ----------
+
+async function handleCreate() {
+  if (!(await requireServer('Creating a file'))) return
+  const filename = await modalPrompt({
+    title: 'New file',
+    message: 'Enter a file name for your new program.',
+  })
+  if (filename === null) return
+  if (await fs?.fileExists(filename)) {
+    await modalAlert({ message: `File ${filename} already exists!` })
+  } else if (isBinaryName(filename)) {
+    // There is nothing sensible to put in an empty PNG, and the editor could
+    // not open it afterwards. Uploading one is the way to get one (#385).
+    await modalAlert({
+      message: `Scamper cannot create ${filename}: files of that kind have to be uploaded.`,
+    })
+  } else {
+    // A Scheme comment only makes sense in a Scheme file; anything else starts
+    // empty rather than with a stray semicolon (#385).
+    await fs?.saveFile(
+      filename,
+      fileKindOf(filename) === 'scamper' ? `; ${filename}` : '',
+    )
+    await switchToFile(filename)
+  }
+}
+
+/**
+ * Writes an uploaded file to storage, as bytes or as text according to its name.
+ *
+ * Both upload paths -- the picker and the drop target -- go through here, so
+ * neither can be the one that still decodes an image as UTF-8. That is what
+ * upload did before #385, which quietly destroyed every binary file it took.
+ */
+async function writeUpload(target: FS.t, filename: string, file: File) {
+  if (isBinaryName(filename)) {
+    await target.saveBytes(filename, new Uint8Array(await file.arrayBuffer()))
+  } else {
+    await target.saveFile(filename, await file.text())
+  }
+}
+
+/**
+ * Asks for a file and uploads it. The picker is made here rather than kept in
+ * the markup because two places offer an upload -- the drawer and the File
+ * menu -- and one transient input is simpler than a hidden one per caller.
+ */
+function handlePickUpload() {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.addEventListener('change', () => {
+    const file = input.files?.[0]
+    if (file) void handleUploadFile(file)
+  })
+  input.click()
+}
+
+async function handleUploadFile(file: File) {
+  if (!fs || !fileSession) return
+  if (!(await requireServer('Uploading a file'))) return
+  const filename = file.name
+  if (await fs.fileExists(filename)) {
+    const ok = await modalConfirm({
+      title: 'Overwrite file',
+      message: `File "${filename}" already exists. Do you want to overwrite it?`,
+      confirmLabel: 'Overwrite',
+    })
+    if (!ok) return
+    // Serialize the overwrite against any in-flight save so the writable is
+    // closed before the file is removed (see file-session.ts).
+    await fileSession.deleteFile(filename, { replacing: true })
+  }
+  await writeUpload(fs, filename, file)
+  setCurrentFile(null)
+  await switchToFile(filename)
+}
+
+async function handleFileDrop(droppedFiles: FileList) {
+  if (!fs || !fileSession) return
+  if (!(await requireServer('Uploading files'))) return
+  stopAutosaving()
+  for (const file of droppedFiles) {
+    try {
+      const filename = file.name
+      if (await fs.fileExists(filename)) {
+        const ok = await modalConfirm({
+          title: 'Overwrite file',
+          message: `File "${filename}" already exists. Do you want to overwrite it?`,
+          confirmLabel: 'Overwrite',
+        })
+        if (!ok) continue
+        // Serialize the overwrite against any in-flight save (see above).
+        await fileSession.deleteFile(filename, { replacing: true })
+      }
+      await writeUpload(fs, filename, file)
+      setCurrentFile(null)
+      await switchToFile(filename)
+    } catch (e) {
+      if (e instanceof Error)
+        displayError(`Failed to upload file "${file.name}": ${e.message}`)
+    }
+  }
+}
+
+/**
+ * Saves the open file now, rather than waiting for the next autosave tick.
+ *
+ * Scamper saves on its own, so this exists because File > Save is where a
+ * student will look when they want to be sure -- and because `save` declines
+ * silently when there is nowhere to write, which for an action someone
+ * deliberately picked should say so instead.
+ */
+async function handleSave() {
+  if (!fileSession || currentFile.value === null) return
+  if (!(await requireServer('Saving a file'))) return
+  await fileSession.save({ force: true })
+}
+
+/**
+ * Asks before a rename destroys the recoverable history of a deleted file that
+ * used to hold `name`.
+ * @returns true if the rename should go ahead
+ */
+async function confirmDiscardingHistory(name: string): Promise<boolean> {
+  if (!fileHistory) return true
+  const existing = await fileHistory.index(name)
+  if (existing.deletedAt === undefined || existing.snapshots.length === 0) {
+    return true
+  }
+  return modalConfirm({
+    title: 'Discard saved history',
+    message:
+      `A deleted file named "${name}" still has ${existing.snapshots.length.toString()} ` +
+      'saved versions you could recover. Using that name discards them.',
+    confirmLabel: 'Rename anyway',
+    danger: true,
+  })
+}
+
+async function handleRename(from: string) {
+  if (!fileSession) return
+  if (!(await requireServer('Renaming a file'))) return
+  const newName = await modalPrompt({
+    title: 'Rename file',
+    message: `Enter a new filename for ${from}`,
+    defaultValue: from,
+  })
+  if (newName === null || newName === from) return
+  if (await fs?.fileExists(newName)) {
+    await modalAlert({ message: `File ${newName} already exists!` })
+  } else {
+    // A deleted file's history is kept under its old name so it can be
+    // recovered (#42), and renaming onto that name overwrites it. Ask first,
+    // the way an upload asks before overwriting a file -- silently discarding
+    // the one thing that made a deleted file recoverable is the worst
+    // outcome here.
+    if (!(await confirmDiscardingHistory(newName))) return
+    const wasOpen = from === currentFile.value
+    try {
+      // N.B., renaming closes the fs worker's handle to the file, so an open
+      // one is loaded fresh afterwards. The session serializes against any
+      // in-flight save first.
+      await fileSession.renameFile(from, newName)
+    } catch (e) {
+      if (e instanceof Error) displayError(e.message)
+      return
+    }
+    if (wasOpen) {
+      setCurrentFile(null)
+      await switchToFile(newName)
+    } else {
+      await populateFileDrawer()
+      // The rename stopped autosave to serialize against an in-flight save;
+      // nothing about the open file changed, so put it back.
+      startAutosaving()
+    }
+  }
+}
+
+async function handleDelete(target: string) {
+  if (!fileSession) return
+  if (!(await requireServer('Deleting a file'))) return
+  const ok = await modalConfirm({
+    title: 'Delete file',
+    message: `Are you sure you want to delete ${target}?`,
+    confirmLabel: 'Delete',
+    danger: true,
+  })
+  if (!ok) return
+  const wasOpen = target === currentFile.value
+  try {
+    // The session stops autosave and awaits any in-flight save before removing
+    // the file, so an open OPFS writable can't block the delete (issue #184).
+    await fileSession.deleteFile(target)
+  } catch (e) {
+    if (e instanceof Error) displayError(`Failed to delete ${target}: ${e.message}`)
+    return
+  }
+  // Deleting some other file leaves the editor alone: what is open is still
+  // open, and stopping its run would be a surprise.
+  if (wasOpen) closeOpenFile()
+  await populateFileDrawer()
+  startAutosaving()
+}
+
+/**
+ * Returns the IDE to its no-file state: nothing open, an empty editor, and no
+ * run left over from the file that was. Shared by delete and File > Close File,
+ * which differ only in whether the file itself survives.
+ */
+function closeOpenFile() {
+  setCurrentFile(null)
+  releaseBinaryFile()
+  editor().initializeDummyDoc()
+  config.lastOpenedFilename = null
+  saveConfig()
+  session.stopAll()
+  live.cancel()
+  examples.cancel()
+  session.resetOutput()
+  // Its ranges were into the file that has gone.
+  syntaxTree.close()
+  isDirty.value = false
+}
+
+/** Closes the open file, saving it first so nothing typed is lost. */
+async function handleCloseFile() {
+  if (currentFile.value === null) return
+  // Best effort, exactly like the download: offline this declines by itself
+  // rather than refusing to close, since the file stays on disk either way.
+  await saveCurrentFile()
+  closeOpenFile()
+}
+
+/**
+ * Copies `source` to a name the user picks.
+ * @param options.open whether to switch to the copy (File > Save As) or leave
+ *        the current file open (the drawer's Duplicate).
+ * @param options.title what the prompt calls itself.
+ */
+async function copyFileTo(
+  source: string,
+  options: { open: boolean; title: string },
+) {
+  if (!fs || !fileSession) return
+  if (!(await requireServer(options.title))) return
+  // The editor holds the newest contents of the open file; any other file is
+  // read from storage. A binary file is never in the editor, so it is always
+  // copied byte for byte (#385).
+  const contents = isBinaryName(source)
+    ? await fs.loadBytes(source)
+    : source === currentFile.value && isEditorLoaded()
+      ? editor().getDoc()
+      : await fs.loadFile(source)
+
+  const newName = await modalPrompt({
+    title: options.title,
+    message: `Enter a name for the copy of ${source}`,
+    defaultValue: suggestCopyName(source),
+  })
+  if (newName === null || newName === source) return
+  if (await fs.fileExists(newName)) {
+    await modalAlert({ message: `File ${newName} already exists!` })
+    return
+  }
+  // Writing over a deleted file's name discards the history that made it
+  // recoverable, the same way a rename onto it would (#42).
+  if (!(await confirmDiscardingHistory(newName))) return
+
+  try {
+    if (typeof contents === 'string') {
+      await fs.saveFile(newName, contents)
+    } else {
+      await fs.saveBytes(newName, contents)
+    }
+  } catch (e) {
+    reportError(e, (message) => `Could not copy ${source}: ${message}`)
+    return
+  }
+  if (options.open) {
+    await switchToFile(newName)
+  } else {
+    await populateFileDrawer()
+  }
+}
+
+/**
+ * Suggests "foo-copy.scm" for "foo.scm", so the prompt opens on a name that is
+ * already free rather than on one that is taken.
+ */
+function suggestCopyName(source: string): string {
+  const dot = source.lastIndexOf('.')
+  return dot <= 0
+    ? `${source}-copy`
+    : `${source.slice(0, dot)}-copy${source.slice(dot)}`
+}
+
+function handleSaveAs() {
+  const file = currentFile.value
+  if (file === null) return
+  // Scamper autosaves, so the original is already up to date on disk and "save
+  // as" is really "make a copy and work on that" -- which is what it does.
+  void copyFileTo(file, { open: true, title: 'Save as' })
+}
+
+function handleDuplicate(target: string) {
+  void copyFileTo(target, { open: false, title: 'Duplicate file' })
+}
+
+// How long a generated object URL is kept alive after its download starts.
+// Generous on purpose: the cost of holding a zip a few seconds too long is a
+// little memory, while releasing it too early loses the download.
+const DOWNLOAD_URL_LIFETIME_MS = 10_000
+
+/** Hands `href` to the browser as a download named `filename`. */
+function startDownload(filename: string, href: string) {
+  const a = document.createElement('a')
+  a.href = href
+  a.target = '_blank'
+  a.download = filename
+  a.click()
+}
+
+/** Hands `contents` to the browser as a download named `filename`. */
+function startTextDownload(filename: string, contents: string) {
+  startDownload(
+    filename,
+    'data:attachment/text;charset=utf-8,' + encodeURIComponent(contents),
+  )
+}
+
+/**
+ * Downloads `target`: the open file as it appears in the editor, any other file
+ * as it is stored.
+ *
+ * The open file comes from the editor rather than from storage, which differs
+ * in two ways and both are improvements. Online it hands over what the student
+ * is looking at instead of the last version that reached the server -- which is
+ * what "download" was always taken to mean. Offline it works at all: everything
+ * else that touches a file is refused, so this is the only way to get work off a
+ * machine that cannot save. A stopgap until a signed-in user's files are
+ * mirrored locally (#364), and deliberately not extended to the zip export or to
+ * the other files here, both of which have to read storage and so genuinely need
+ * the server.
+ */
+async function handleDownload(target: string) {
+  // A binary file is never in the editor, so it always comes from storage --
+  // and as bytes, since encoding one into a text data: URL would hand over a
+  // broken file (#385).
+  if (isBinaryName(target)) {
+    if (!fs) return
+    if (!(await requireServer('Downloading a file'))) return
+    try {
+      const url = URL.createObjectURL(new Blob([await fs.loadBytes(target)]))
+      startDownload(target, url)
+      // Freed on the next turn of the loop: revoking it before the synthetic
+      // click has been serviced would cancel the download it names.
+      setTimeout(() => { URL.revokeObjectURL(url) }, 0)
+    } catch (e) {
+      reportError(e, (message) => `Could not download ${target}: ${message}`)
+    }
+    return
+  }
+
+  if (target !== currentFile.value || !isEditorLoaded()) {
+    if (!fs) return
+    if (!(await requireServer('Downloading a file'))) return
+    try {
+      startTextDownload(target, await fs.loadFile(target))
+    } catch (e) {
+      reportError(e, (message) => `Could not download ${target}: ${message}`)
+    }
+    return
+  }
+  // Best effort, so the copy kept on the server matches the copy taken away.
+  // It declines by itself while offline -- which is the case this exists for.
+  await saveCurrentFile()
+  startTextDownload(target, editor().getDoc())
+}
+
+// An archive can take a moment to build, and the button stays clickable while
+// it does; the flag keeps a second click from starting a second export.
+let isArchiving = false
+
+// Downloads every file in the drawer as one zip archive (issue #42).
+async function handleArchive() {
+  if (!fs || isArchiving) return
+  if (!(await requireServer('Exporting your files'))) return
+  const ok = await modalConfirm({
+    title: 'Export files',
+    message: 'Download all of your files as a zip archive?',
+    confirmLabel: 'Download',
+  })
+  if (!ok) return
+  isArchiving = true
+  try {
+    // Pause autosave and let any in-flight write settle before reading every
+    // file, the same way the other file operations serialize against the
+    // session (see file-session.ts). Saving first also puts the edits still
+    // sitting in the editor into the archive.
+    stopAutosaving()
+    await saveCurrentFile()
+    const url = URL.createObjectURL(await buildArchive(fs))
+    startDownload(archiveFilename(), url)
+    // The browser takes its own reference to the blob shortly after the click,
+    // not during it, so revoking immediately can cancel the download. Hold the
+    // URL well past that point, then let the blob go.
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url)
+    }, DOWNLOAD_URL_LIFETIME_MS)
+  } catch (e) {
+    await modalAlert({
+      title: 'Export failed',
+      message: `Your files could not be exported.\n\n${e instanceof Error ? e.message : String(e)}`,
+    })
+  } finally {
+    isArchiving = false
+    startAutosaving()
+  }
+}
+
+// Opens the file's saved history (issue #42). Browsing deliberately saves
+// nothing: the editor's contents are shown as their own "current" row, so
+// recording them here would only add an entry identical to it. Restoring is
+// what pins state, since that is when there is something to lose.
+async function handleHistory(target?: string) {
+  if (!fileHistory) return
+  if (!(await requireServer('Browsing file history'))) return
+  const histories = await fileHistory.list()
+  // A named file is the one whose menu this was opened from; otherwise the
+  // toolbar button opens on whatever is being edited.
+  const focus = target ?? currentFile.value
+  // A file with nothing recorded yet still belongs in the picker: it is the
+  // one the student is looking at.
+  historyFiles.value =
+    focus !== null && !histories.some((h) => h.filename === focus)
+      ? [{ filename: focus }, ...histories]
+      : histories
+  if (historyFiles.value.length === 0) {
+    await modalAlert({
+      title: 'File history',
+      message: 'No file has a saved history yet.',
+    })
+    return
+  }
+  // Deleting a file leaves nothing open, which is precisely when a student
+  // reaches for the history -- so fall back to the first file that has one.
+  await showHistoryOf(focus ?? historyFiles.value[0].filename)
+  showHistory.value = true
+}
+
+/** Loads `filename`'s history into the modal. */
+async function showHistoryOf(filename: string) {
+  if (!fileHistory) return
+  historyFile.value = filename
+  historySelected.value = null
+  let snapshots: SnapshotRef[]
+  try {
+    snapshots = (await fileHistory.index(filename)).snapshots
+  } catch {
+    snapshots = []
+  }
+  // The picker may have moved on while this read was in flight -- arrowing
+  // through a <select> fires one change per key. The newest selection wins,
+  // not the read that happens to finish last, or the modal would show one
+  // file's versions under another file's name and restore them onto it.
+  if (historyFile.value !== filename) return
+  historySnapshots.value = snapshots
+  // Only the open file has a "current" version to compare against; another
+  // file's history is browsed on its own.
+  historyContents.value =
+    filename === currentFile.value && isEditorLoaded() ? editor().getDoc() : null
+}
+
+/**
+ * Loads the contents of the version the browser just selected. Guarded the same
+ * way `showHistoryOf` is: arrowing down the list fires one change per key, and
+ * the newest pick has to win rather than whichever read lands last.
+ */
+async function handleSelectSnapshot(snapshot: SnapshotRef | null) {
+  if (!fileHistory || snapshot === null) {
+    historySelected.value = null
+    return
+  }
+  const filename = historyFile.value
+  historySelected.value = null
+  let contents: string | null
+  try {
+    contents = await fileHistory.read(filename, snapshot.id)
+  } catch {
+    contents = null
+  }
+  if (historyFile.value !== filename) return
+  historySelected.value = contents
+}
+
+function handleHistoryClose() {
+  showHistory.value = false
+  historyFiles.value = []
+  historySnapshots.value = []
+  historySelected.value = null
+}
+
+// Restores a snapshot by editing the document rather than reloading it, so the
+// restore is undoable and keeps the cursor. Both the version being left and the
+// one being restored are pinned in the history, so a restore never costs the
+// student the state they were in.
+async function handleRestoreSnapshot(snapshot: SnapshotRef) {
+  if (!fs || !fileSession || !fileHistory) return
+  // The modal is only opened while the server is reachable, but it stays open
+  // across a drop -- so the click that restores has to check again.
+  if (!(await requireServer('Restoring a saved version'))) return
+  const filename = historyFile.value
+
+  try {
+    // Read before closing rather than trusting the preview to have loaded: the
+    // button is live as soon as a version is picked, and a snapshot can age out
+    // of a long history between listing it and restoring it.
+    const contents = await fileHistory.read(filename, snapshot.id)
+    handleHistoryClose()
+    if (contents === null) {
+      await modalAlert({
+        title: 'Restore failed',
+        message: 'That saved version is no longer available.',
+      })
+      return
+    }
+
+    if (filename !== currentFile.value) {
+      // Recovering another file, possibly one that was deleted: write it back
+      // and open it, so the student lands in what they recovered. Saving marks
+      // its history as no longer deleted.
+      //
+      // Pin what the file holds first, exactly as the open-file branch below
+      // does. A save inside the merge window reaches disk without becoming a
+      // snapshot, so without this the overwrite could take those contents off
+      // both disk and timeline. A deleted file has nothing to pin.
+      if (await fs.fileExists(filename)) {
+        await fileHistory.record(filename, await fs.loadFile(filename), new Date(), {
+          force: true,
+        })
+      }
+      await fs.saveFile(filename, contents)
+      await switchToFile(filename)
+      await fileSession.save({ force: true })
+      return
+    }
+
+    if (!isEditorLoaded()) return
+    await fileSession.save({ force: true })
+    // That pin is what makes a restore safe to undo, and offline it does not
+    // happen: `save` declines silently when there is nowhere to write (see
+    // file-session.ts). Replacing the document anyway would trade the student's
+    // unsaved work for an old version that cannot be written back either, so
+    // check again in the gap the save just opened.
+    if (!(await requireServer('Restoring a saved version'))) return
+    editor().replaceDoc(contents)
+    await fileSession.save({ force: true })
+  } catch (e) {
+    // Reaches here when the server goes away mid-restore, which reportError
+    // turns into the dismissable offline notice rather than an error screen.
+    reportError(e, (message) => `Could not restore that version: ${message}`)
+  }
+}
+
+async function handleSelectFile(filename: string) {
+  if (isLoadingFile) return
+  // Switching forces a save of the outgoing file first (#238), which offline
+  // cannot happen -- so the edit sitting in the editor would be dropped on the
+  // way to a file that then fails to load. Refuse both halves at once.
+  if (!(await requireServer('Opening another file'))) return
+  await switchToFile(filename)
+}
+
+// ---------- page lifecycle handlers ----------
+
+async function handleVisibilityChange() {
+  if (document.visibilityState === 'hidden') {
+    await saveCurrentFile()
+    saveConfig()
+  }
+}
+
+async function handlePageHide() {
+  await saveCurrentFile()
+  saveConfig()
+  // The page may be frozen for the back/forward cache rather than destroyed,
+  // so hand the lock back and re-acquire if we are restored. Pairing the two
+  // is correct whether or not a frozen page keeps its lock.
+  SingleInstance.releaseLock()
+}
+
+async function handlePageShow(e: PageTransitionEvent) {
+  // Only a bfcache restore needs this; a fresh load acquires in onMounted.
+  if (!e.persisted) return
+  if (!(await SingleInstance.acquireLock())) {
+    displayError(OTHER_INSTANCE_MESSAGE)
+  }
+}
+
+async function handleBeforeUnload(e: BeforeUnloadEvent) {
+  await saveCurrentFile()
+  saveConfig()
+  if (isDirty.value) {
+    e.preventDefault()
+  }
+}
+
+/**
+ * The three commands that need a keystroke the editor cannot provide.
+ *
+ * All are handled at the window in the capture phase, and all preventDefault:
+ *
+ * - Mod+S. Scamper autosaves, but a student's reflex is to press it anyway, and
+ *   unbound it fires the browser's "Save Page As" -- a download dialog for the
+ *   IDE itself. That is the whole reason this exists.
+ * - Mod+Enter. The conventional "run" chord in a web REPL. Capture-phase,
+ *   because CodeMirror's defaultKeymap binds it to insertBlankLine and would
+ *   otherwise get it first when the caret is in the editor.
+ * - Mod+, opens the preferences pane (#497). Capture-phase for the same reason
+ *   as the others: the comma would otherwise be typed into the editor.
+ *
+ * Not bound: zoom. Mod+= / Mod+- / Mod+0 are the browser's own, and taking them
+ * for the editor's font size would stop a student zooming the page -- which on
+ * a projector or a small laptop is the thing they actually want. View > Zoom is
+ * there for the editor.
+ */
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+  // Not while a dialog is up. These are captured at the window, so without
+  // this Ctrl+Enter runs the program behind an open prompt and Ctrl+S "saves"
+  // in the middle of typing a filename.
+  if (document.querySelector('dialog[open]') !== null) return
+  if (e.key === 's' && !e.shiftKey) {
+    e.preventDefault()
+    void handleSave()
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    void session.execute()
+  } else if (e.key === ',') {
+    e.preventDefault()
+    handlePreferences()
+  }
+}
+
+// Stable wrapper refs so removeEventListener can match the same function objects.
+const visibilityChangeWrapper = () => {
+  void handleVisibilityChange()
+}
+const pageHideWrapper = () => {
+  void handlePageHide()
+}
+const pageShowWrapper = (e: PageTransitionEvent) => {
+  void handlePageShow(e)
+}
+const beforeUnloadWrapper = (e: BeforeUnloadEvent) => {
+  void handleBeforeUnload(e)
+}
+
+// ---------- lifecycle ----------
+
+onMounted(async () => {
+  await FS.initialize()
+  fs = FS.getFS()
+  fileHistory = FS.getHistory()
+  fileSession = new FileSession(
+    fs,
+    fileHistory,
+    { getDoc: () => editor().getDoc(), isEditorLoaded },
+    {
+      onSaveError: (error) => {
+        reportError(error, (message) => message)
+      },
+      // Offline, autosave declines rather than stopping: the timer keeps
+      // ticking and starts writing again by itself once the server answers.
+      canSave: () => !filesOnServer || connection.value === 'online',
+    },
+  )
+
+  // A reconnect is the moment the editor's contents and the server's copy
+  // diverge the most, so save at once rather than waiting for the next tick.
+  stopWatchingConnection = Connectivity.onConnectionChange((state) => {
+    if (state !== 'online') return
+    offlineAnnounced = false
+    void saveCurrentFile()
+  })
+
+  const obtainedLock = await SingleInstance.acquireLock()
+  if (!obtainedLock) {
+    loadingContent.value = OTHER_INSTANCE_MESSAGE
+    return
+  }
+
+  // visibilitychange is a document event; pagehide/pageshow fire at the window
+  // and never reach a document listener.
+  document.addEventListener('visibilitychange', visibilityChangeWrapper)
+  window.addEventListener('pagehide', pageHideWrapper)
+  window.addEventListener('pageshow', pageShowWrapper)
+  window.addEventListener('beforeunload', beforeUnloadWrapper)
+  window.addEventListener('keydown', handleGlobalKeydown, { capture: true })
+
+  await loadConfig()
+
+  // Everything that reaches for the file system is inside the try, because
+  // startup is the one moment where an unreachable server used to be fatal:
+  // these run before `isLoading` is cleared, so a rejection here left the
+  // loading screen up forever with nothing said -- the exact dead end the
+  // offline state exists to replace. The IDE opens instead, empty and honest.
+  try {
+    await populateFileDrawer()
+
+    if (config.lastOpenedFilename !== null) {
+      if (await fs.fileExists(config.lastOpenedFilename)) {
+        // TODO: re-enable once we have a better handle on large-file loading
+        // await switchToFile(config.lastOpenedFilename)
+      } else {
+        config.lastOpenedFilename = null
+      }
+    }
+  } catch (e) {
+    reportError(e, (message) => `Could not list your files: ${message}`)
+    // An unreachable server is not a fault: fall through, open the IDE, and let
+    // the heartbeat pick things up when it returns. Anything else is real, and
+    // `displayError` has put it on the loading screen -- so stop here rather
+    // than clearing that screen on the next line.
+    if (!isUnreachable(e)) return
+  }
+
+  isLoading.value = false
+  Scamper.getInstance().calibrateScheduler()
+
+  showPatchNotesIfNeeded()
+  await offerLocalFiles()
+})
+
+let paneObserver: ResizeObserver | null = null
+
+onMounted(() => {
+  const el = contentAreaRef.value
+  if (el === null) return
+  const measure = () => {
+    // A width of zero means the pane has not been laid out yet, not that it is
+    // narrow -- so hold the wide layout rather than flashing the tabs up and
+    // taking them away again on the next frame.
+    const width = el.clientWidth
+    isCompact.value = width > 0 && width < COMPACT_PANE_WIDTH
+  }
+  paneObserver = new ResizeObserver(measure)
+  paneObserver.observe(el)
+  measure()
+})
+
+onUnmounted(() => {
+  paneObserver?.disconnect()
+  stopAutosaving()
+  stopWatchingConnection?.()
+  Connectivity.stop()
+  session.stopAll()
+  // The REPL's handlers outlive its entries by design -- a timer an entry
+  // started keeps firing -- so the window going away has to be what ends them.
+  repl.close()
+  document.removeEventListener('visibilitychange', visibilityChangeWrapper)
+  window.removeEventListener('pagehide', pageHideWrapper)
+  window.removeEventListener('pageshow', pageShowWrapper)
+  SingleInstance.releaseLock()
+  window.removeEventListener('beforeunload', beforeUnloadWrapper)
+  window.removeEventListener('keydown', handleGlobalKeydown, { capture: true })
+})
+</script>
+
+<template>
+  <div class="ide-app">
+    <!-- The first thing Tab reaches: the file drawer and the menu bar sit
+         between the top of the page and the editor, and a keyboard user who
+         came here to write code should not have to walk past them. -->
+    <a class="skip-link" href="#panel-editor" @click="panels.reveal('editor')">
+      Skip to the editor
+    </a>
+    <aside v-show="isSidebarVisible" class="sidebar-wrapper" aria-label="Files">
+      <IdeSidebar
+        :files="files"
+        :current-file="currentFile"
+        :has-server="hasServer"
+        :can-sign-in="canSignIn"
+        :signed-in-as="signedInAs"
+        :connection="connection"
+        :sign-in="openSignIn"
+        :sign-out="handleSignOut"
+        :create="handleCreate"
+        :rename="handleRename"
+        :duplicate="handleDuplicate"
+        :delete-file="handleDelete"
+        :download="handleDownload"
+        :archive="handleArchive"
+        :history="handleHistory"
+        :select-file="handleSelectFile"
+        :upload="handlePickUpload"
+        :file-drop="handleFileDrop"
+      />
+    </aside>
+    <main class="ide-main">
+      <IdeMenuBar
+        :version="appVersion"
+        :current-file="currentFile"
+        :has-server="hasServer"
+        :can-sign-in="canSignIn"
+        :signed-in-as="signedInAs"
+        :is-sidebar-visible="isSidebarVisible"
+        :is-notebook="isNotebook"
+        :recent-files="recentFiles"
+        :create="handleCreate"
+        :upload="handlePickUpload"
+        :save="handleSave"
+        :save-as="handleSaveAs"
+        :close-file="handleCloseFile"
+        :rename="handleRename"
+        :delete-file="handleDelete"
+        :download="handleDownload"
+        :archive="handleArchive"
+        :history="handleHistory"
+        :select-file="handleSelectFile"
+        :sign-in="openSignIn"
+        :sign-out="handleSignOut"
+        :panel-placement="panelPlacement"
+        :toggle-sidebar="toggleSidebar"
+        :can-step="canStep"
+        :is-stepping="isCollectingTrace"
+        :step-statement="handleStepStatement"
+        :open-repl="handleOpenRepl"
+        :show-ast="handleShowAst"
+        :preferences="handlePreferences"
+        :about="handleAbout"
+        :whats-new="handleWhatsNew"
+      />
+      <IdeHeader
+        :can-step="canStep"
+        :is-stepping="isCollectingTrace"
+        :live-status="liveStatus"
+        :can-run="isRunnableFile"
+        :is-notebook="isNotebook"
+        @toggle-sidebar="toggleSidebar"
+        @step-statement="handleStepStatement"
+        @open-repl="handleOpenRepl"
+        @show-ast="handleShowAst"
+      />
+      <!-- Editor, output, trace, REPL and syntax tree are all panels: the
+           editor and the output are docked side by side by default with the
+           others floating over them, and any of them can be docked, tabbed or
+           floated from there. Too narrow to float anything and the dock tabs
+           them all together instead. -->
+      <div ref="contentAreaRef" class="content-area">
+        <PanelDock
+          :labels="panelLabels"
+          :closeable="['trace', 'repl', 'ast']"
+          @close="handlePanelClose"
+        >
+          <PanelFrame id="editor" :title="panelLabels.editor">
+            <!-- The editor is not unmounted for the notebook: it holds the
+                 document the notebook is a view of, and everything else in the
+                 IDE reaches the open file through it. -->
+            <div v-show="!isNotebook" class="view-holder">
+              <CodeMirrorEditor
+                :binary-file="binaryFile"
+                @dirty="makeDirty"
+                @cursor-change="handleCursorChange"
+              />
+            </div>
+            <NotebookView v-if="isNotebook" :notebook="notebook" />
+          </PanelFrame>
+          <PanelFrame v-if="!isNotebook" id="output" title="Output">
+            <ResultsPane ref="resultsRef" :is-dirty="isDirty" />
+          </PanelFrame>
+          <PanelFrame
+            v-if="trace !== null"
+            id="trace"
+            title="Step"
+            closeable
+            @close="handleTraceClose"
+          >
+            <TraceWindow
+              v-model:index="traceIndex"
+              :source="trace.source"
+              :steps="trace.steps"
+              :truncated="trace.truncated"
+            />
+          </PanelFrame>
+          <PanelFrame
+            v-if="repl.session.value !== null"
+            id="repl"
+            title="REPL"
+            closeable
+            @close="handleReplClose"
+          >
+            <ReplWindow
+              :entries="repl.entries.value"
+              :banner="repl.banner.value"
+              :is-busy="repl.isBusy.value"
+              :is-stale="repl.isStale.value"
+              :is-stepping="isCollectingTrace"
+              :context="repl.context.value"
+              :history="repl.history.value"
+              @submit="(text: string) => void repl.submit(text)"
+              @interrupt="repl.interrupt"
+              @restart="() => void handleReplRestart()"
+              @step="(entry: ReplEntry) => void handleStepReplEntry(entry)"
+            />
+          </PanelFrame>
+          <PanelFrame
+            v-if="syntaxTree.snapshot.value !== null"
+            id="ast"
+            title="Syntax Tree"
+            closeable
+            @close="handleAstClose"
+          >
+            <AstWindow
+              :snapshot="syntaxTree.snapshot.value"
+              :is-stale="syntaxTree.isStale.value"
+              @select="handleAstSelect"
+              @refresh="handleAstRefresh"
+            />
+          </PanelFrame>
+        </PanelDock>
+        <!-- Outside the dock rather than inside it. In the dock it shared a
+             corner and a z-index with the windows it lists, so a window could
+             cover its own way back. Here that is impossible, and the dock
+             shrinks by the strip's height so clamp() keeps windows above it. -->
+        <div v-if="minimizedWindows.length > 0" class="window-taskbar">
+          <button
+            v-for="window in minimizedWindows"
+            :key="window.id"
+            type="button"
+            class="taskbar-button"
+            :data-panel-taskbar="window.id"
+            @click="restoreWindow(window.id)"
+          >
+            <i class="fa-solid fa-window-maximize" aria-hidden="true"></i>
+            {{ window.label }}
+          </button>
+        </div>
+      </div>
+      <IdeStatusBar
+        :line="cursorStatus.line"
+        :column="cursorStatus.column"
+        :path="cursorStatus.path"
+        :read-only="isCurrentFileReadOnly"
+      />
+    </main>
+  </div>
+  <div v-show="isLoading" class="loading">
+    <div class="loading-content">{{ loadingContent }}</div>
+  </div>
+  <QueryGhostLine
+    v-for="[line, qs] in queries"
+    :key="line"
+    :line="line"
+    :queries="qs"
+  />
+  <ExpandedQueryModal
+    v-if="expandedQueryId !== null"
+    :query-id="expandedQueryId"
+  />
+  <SignInModal
+    :open="showSignIn"
+    :methods="signInMethods"
+    :busy="signInBusy"
+    :error="signInError"
+    @password="handleSignInPassword"
+    @close="closeSignIn"
+  />
+  <ModalHost />
+  <PatchNotesModal
+    :open="showPatchNotes"
+    :notes="patchNotesToShow"
+    @close="handlePatchNotesClose"
+  />
+  <PreferencesModal :open="showPreferences" @close="showPreferences = false" />
+  <FileHistoryModal
+    v-if="showHistory"
+    :open="showHistory"
+    :files="historyFiles"
+    :filename="historyFile"
+    :snapshots="historySnapshots"
+    :current-contents="historyContents"
+    :selected-contents="historySelected"
+    @close="handleHistoryClose"
+    @select="showHistoryOf"
+    @select-snapshot="handleSelectSnapshot"
+    @restore="handleRestoreSnapshot"
+  />
+</template>
+
+<style scoped>
+.ide-app {
+  display: flex;
+  flex-direction: row;
+  height: 100%;
+}
+
+/*
+ * Off-screen until focused, which is the standard shape: it must be the first
+ * tab stop, and it must not be visible chrome the rest of the time.
+ */
+.skip-link {
+  position: absolute;
+  left: var(--space-md);
+  top: var(--space-md);
+  z-index: var(--z-scrim);
+  padding: var(--space-md) var(--space-lg);
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: none;
+}
+
+.sidebar-wrapper {
+  width: 250px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border-muted);
+}
+
+.ide-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.content-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The dock takes the space the taskbar strip does not. */
+.content-area > .dock {
+  flex: 1;
+  min-height: 0;
+}
+
+/*
+ * Holds the editor while the notebook is on screen instead of it.
+ *
+ * `v-show` rather than `v-if`, so the editor keeps the document, its undo
+ * history and its place in the file while someone works in the notebook -- and
+ * so the adapter the rest of the IDE talks through never goes away. The
+ * wrapper is what `v-show` needs: the editor component has more than one root
+ * node.
+ */
+.view-holder {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.view-holder > :deep(.codemirror-editor) {
+  flex: 1;
+  min-height: 0;
+}
+
+/*
+ * Where minimized windows wait.
+ *
+ * A strip below the dock rather than an overlay inside it. Inside, it shared
+ * both a corner and a z-index with the windows it lists, so a window could
+ * cover its own way back; out here that cannot happen, it needs no z-index at
+ * all, and the dock shrinks by its height so clamp() keeps windows clear of it.
+ */
+.window-taskbar {
+  flex-shrink: 0;
+  display: flex;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-md);
+  background: var(--surface-muted);
+  border-top: 1px solid var(--border);
+}
+
+.taskbar-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-lg);
+  font: inherit;
+  font-size: var(--text-md);
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+
+.taskbar-button:hover {
+  background: var(--surface-hover);
+}
+
+.loading {
+  position: fixed;
+  /* Above every piece of chrome -- the menu bar (3), the header (2), floating
+     windows and the taskbar (4), and the popup menus (20) -- since none of them
+     create a stacking context, so a lower value would leave them clickable
+     through the scrim. */
+  z-index: var(--z-scrim);
+  padding-top: 100px;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background-color: var(--overlay);
+}
+
+.loading-content {
+  background-color: var(--modal-bg);
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--modal-border);
+  width: 80%;
+}
+</style>

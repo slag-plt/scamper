@@ -1,0 +1,238 @@
+<!--
+The patch notes students are shown the first time they open a new version of
+Scamper (issue #306). This file is the data; src/app/web/patch-notes.ts only
+parses it.
+
+The format is the whole specification:
+
+  - `# <version>` starts an entry. `# next` is the one notes accumulate
+    under before a release has been named.
+  - `> <text>` directly under a heading is that release's optional headline.
+  - `- <text>` is one note. One per pull request, one sentence, written for
+    a student in terms of what they will notice.
+
+Anything else -- blank lines, this comment -- is ignored, so there is no
+punctuation to get wrong. That is the point: .gitattributes merges this file
+by union so concurrent pull requests append side by side, and a bullet cannot
+collide into a syntax error the way an array element could.
+
+Despite the .md name, THE TEXT OF A NOTE IS NOT MARKDOWN. PatchNotesModal.vue
+renders each one with `{{ item }}`, plain-text interpolation with no Markdown
+pass, so a code span or a link would be shown to students verbatim, backticks
+and all -- which is what happened to the 4.1.1 notes. Name procedures bare.
+test/regressions/patch-notes-plain-text.test.ts pins this.
+
+Order does not matter within an entry. See docs/releasing.md.
+-->
+
+# next
+
+# 4.11.0
+
+- The new tree button shows your program's syntax tree in its own window, as an outline you can explore with the arrow keys or a screen reader, with a written description, or as a diagram.
+
+# 4.10.0
+
+- New predicates: (member? v lst) returns #t iff v is in lst; (true? v) and (false? v) return #t iff v is #t and #f, respectively.
+
+# 4.9.0
+
+- Map display syntax is now unified with literal syntax, ex. {"a" 1 "b" 2}, and make-hash takes a variable number of arguments, interpreted as key-value pairs.
+- Enhanced checks to determine if a value binding is a function for the purposes of docstring warnings.
+- New predicate and helper procedures: (non pred) negates pred; (vector-of pred) checks whether its input is a vector whose elements satisfy pred; (vector-copy ...) creates a copy of (a part of) the input vector; (cons? v) asks whether a value is a non-empty list.
+- Updated reported location of error messages in guards of derived conditional expressions.
+- Fixed a bug where the output of mutating functions (e.g., mutating vector) did not correctly report pre- and post-update contents.
+- The color documentation now warns that darkgray is lighter than gray, as CSS defines it, and points to dimgray for a gray that really is darker.
+- A trace no longer skips the step where a call becomes its value, which it used to do for procedures that take optional arguments, such as substring and most of the image shapes.
+- A trace of a program that reads a file now shows the step where the read becomes the file's contents, instead of jumping straight to the final answer.
+- You may now use British names for colors (e.g., grey, dimgrey and lightgrey work wherever gray, dimgray and lightgray do).
+- When a guard is not a boolean, the error now names the form you actually wrote — and, or, cond — instead of blaming if, which you never wrote.
+- A cond whose guard is not a boolean now underlines only the clause at fault instead of the whole form, and the same narrowing applies to the operands of and and or.
+
+# 4.8.2
+
+- Programs that work pixel by pixel, such as those using pixel-map, now run noticeably faster.
+
+# 4.8.1
+
+> Reactive animations run smoothly and stay responsive.
+
+- Animations made with reactive-canvas no longer flicker; each frame now appears all at once.
+- A reactive program that cannot keep up with its timer, the mouse, or a held key no longer falls further and further behind; it skips ahead instead of replaying everything it missed, so clicks and key presses still land promptly.
+
+# 4.8.0
+
+> Clearer errors when a number is out of range, and two new procedures.
+
+- random now reports an error if the count is not positive, since there is nothing to choose from.
+- An error about a map key that is not a string no longer begins with a strange internal name.
+- Importing two libraries that share a function, such as canvas and image, no longer warns that a variable is already defined.
+- The new string-titlecase capitalizes the first letter of every word in a string and lower-cases the rest.
+- id is now available, the identity function, which returns whatever value you give it, for when you need a function that leaves its input alone.
+- reduce-left now passes the combining function the accumulated value first and the current element second, matching reduce, so reduce-left of - over 1, 2 and 3 is -4 rather than 2.
+- repeat now reports an error when given a negative count, instead of reporting a confusing Javascript error.
+- list-ref now reports an error when given a negative index, instead of quietly answering the first element.
+- Ctrl-I now re-indents your file on Windows and Linux, where it had been selecting code instead.
+- A struct constructor that takes one field now says "expects 1 argument" instead of "expects 1 arguments".
+
+# 4.7.0
+
+- tally and tally-value are now available, counting how many elements of a list pass a test or how many are equal to a given value.
+- andmap and ormap are now available, answering whether a test holds for every element of a list or for at least one, and they stop as soon as the answer is known.
+- reduce-left is now available, combining a list from the left starting with its first element and passing the combining function the current element first, the way fold-left does.
+- make-list, make-vector and make-string now report an error when given a negative length, instead of quietly answering an empty result.
+- string->number now takes an optional base, so string->number of "ff" with base 16 is 255 and "1010" with base 2 is 10.
+- The documentation for - and / now explains that a single argument gives the negation or the reciprocal.
+- The function that squares a number is now called sqr, so it no longer clashes with the square that draws a shape from the image library.
+- New eq? and eqv? predicates tell whether two values are the very same object, so two separately created reference cells, vectors, or maps can now be told apart.
+- The language reference now explains that a hole is written with exactly two question marks, and that reaching one points at where you wrote it.
+- Importing two libraries no longer warns that js-var is already defined.
+- Ctrl+; (Cmd+; on a Mac) now adds one semicolon to the front of each selected line and Ctrl+Shift+; takes one away, so you can build up and peel back a two- or three-semicolon comment a layer at a time; Ctrl+/ still toggles as before.
+- Code in a reading's hidden preamble no longer shows up in the transcript alongside its output.
+- The empty list now shows as null in an embedded reading, matching the editor and the command line.
+- An error about calling a function with the wrong number of arguments now names the function and says at least when the function accepts more.
+
+# 4.6.0
+
+- error now reports an error when given more than a message, instead of quietly ignoring the extra values.
+- else is now part of the cond form itself and may only be a cond's last clause, so defining it as a name is reported right where you wrote it instead of breaking every later cond.
+- integer->char now reports an error when given a number that is not a character's code, instead of reporting a confusing Javascript error.
+- substring now reports an error when its start or end is outside the string, or its start comes after its end, instead of quietly trimming the indices or swapping them.
+- char-upcase, char-downcase and char-foldcase now leave a character alone when its other case is more than one character, so (char-upcase #\ß) is #\ß rather than a two-letter character no other procedure understood.
+- max and min now require at least one number, so (max) reports a plain arity error at your own line instead of quietly answering -Infinity.
+- A character like #\zzz that names no character, or a string escape Scamper does not support, is now reported as an ordinary error pointing at it instead of stopping the program with no message.
+- A statement that produces nothing, such as vector-set!, no longer leaves an empty gap under it in the notebook view or in a reading.
+- Copying the REPL transcript no longer writes the word void for a statement that showed you nothing.
+- The comparisons =, <, >, <= and >= still take any number of arguments but now need at least two, as do the character and string comparisons, so (< x) reports an arity error instead of quietly answering #t.
+- An error from a struct's accessor or constructor now names that accessor or constructor even when map, filter, sort, or fold is what called it, instead of naming a helper from inside Scamper's library that you never wrote.
+- An error about a wrong argument now names the procedure you called, so (not 1) reports not rather than the bare error it used to report, and the name in the message is one you can look up.
+- An error about a list now says what the list should hold, so a chart given a list of strings reports expected a list of numbers, and the messages from hsv, tag-set-children! and a bubble chart now name the value that was actually wrong.
+# 4.5.0
+
+- An error inside a file you imported now says which file it is in, instead of pointing at a spot in the file you have open.
+- string-ref now reports an error when given an index outside the string, instead of returning a nonsense character.
+- The number comparisons =, <, >, <= and >= now take any number of arguments, so (< 1 2 3) works the way it already did for characters and strings.
+- pixel-map now reports an error when the function you give it does not return a color, instead of quietly producing a blank canvas.
+- Stopping a program during an import now stops the imported file too, so it can no longer report an error after the run was cancelled.
+- Pressing stop while a program is loading an imported file now really stops it, instead of running that file and carrying on past the import.
+- A trace of a define now finishes at the value it binds, and a lambda shows as a step of its own instead of being skipped entirely.
+- Selecting text no longer hides the highlight on the line your selection ends on.
+- You can now ask whether a value is a function with function?, the same question procedure? answers, under the name the readings use.
+- The rex library is clearer at its edges: rex-none names the pattern that matches nothing and is what an empty rex-any-of or rex-char-set gives you, and rex-char-set now takes characters like ^ and - literally instead of as regular expression syntax.
+- The documentation search now finds a function from part of its name, so searching for image-save finds image-save!, and what you typed in full comes first.
+- You can now use l-s and r-s to make a one-argument procedure out of a two-argument one by fixing its left or right argument, so (r-s expt 2) squares a number and (r-s > 2) tests for greater than 2.
+- You can now use add1, sub1, increment, and decrement to add or subtract one, which saves writing a lambda when you pass one of them to map or compose.
+- An error about the wrong number of arguments to a function you passed to map, fold, or filter now points at your own line instead of a line inside Scamper's library.
+- Calling range or vector-range with no arguments now reports a plain arity error at your own code instead of a message from inside the library.
+- Giving sample-node a list instead of a vector now says so, rather than reporting a confusing Javascript error.
+- rex-any-of with no regexes now matches nothing at all, instead of matching the empty string everywhere.
+- Pressing stop now stops a program that is waiting on a file or an image, instead of letting it continue once the file finishes loading.
+- cons now documents that its second argument must be a list, and reports a non-list one in the same words as every other wrong argument.
+- The trace step limit now tops out at a number the page can actually survive, and Preferences says how long a large one takes, so raising it can no longer lose your tab.
+- An HTML element now prints as [HTMLElement] instead of [Blob: {}] when a program's output is shown as text, such as on the command line or in a copied transcript.
+- Type errors now always say which argument was wrong, and call a number that is not whole a floating point number.
+- A struct accessor or constructor given the wrong value now underlines that call and names itself, instead of blaming the function that contains it.
+- An error raised by a procedure you passed to vector-map, vector-for-each, or compose now points at your own line instead of a line inside Scamper's library.
+- Pressing stop during an import no longer prints the import's error afterwards.
+- A statement whose value is void, such as one calling vector-set! or ref-set!, now shows nothing in the output pane instead of printing the word void.
+- Greyscaling and averaging colors now give whole-numbered components instead of values like 31.999999999999996.
+- Giving a plot or dataset function the wrong kind of argument now says which type it expected, rather than reporting a confusing Javascript error.
+- any-of, all-of, on-timer and tag-set-children! now say so when given the wrong kind of value, instead of failing later or not at all.
+- The documentation for rex-concat and rex-any-of now names the same parameter as their signatures.
+- ignore now actually hides the value it swallows, so it no longer splits the output across two lines when it appears inside a larger value.
+- The special forms are now described on the Language Reference page under the Help menu, instead of appearing in the function documentation as odd names ending in a sun symbol that could be called and gave wrong answers.
+
+# 4.4.0
+
+- Stepping a statement that never finishes now stops after a set number of steps and tells you so, instead of freezing the page — set that number under Preferences in the Edit menu.
+- Every library now says what it is for: the documentation page shows a line about the module you are looking at, and hovering over an import tells you what you just imported.
+- You can now step through anything you have typed in the REPL, using the button that appears on it or by right-clicking it.
+- Restarting the REPL now keeps the commands you have typed, so the up arrow still brings them back.
+- with-dash now works: passing it a list of dash lengths draws a dashed shape instead of raising an error.
+- regex is now called with just a pattern, as (regex "colou?r"), rather than requiring a second argument that was never used.
+- canvas-get-pixel now works on a canvas — it used to report that it expected a drawing, which is the one thing it cannot take.
+- Rotating a drawing that is already rotated no longer adds extra blank margin — two 30-degree turns now measure the same as a single 60-degree turn.
+- A pattern match that fails once no longer breaks itself for the rest of the session.
+- set-maximum-recursion-depth! now really does raise the recursion limit, so a program that stopped with a max call stack depth error can be given more room — up to 200,000 — instead of the call quietly doing nothing.
+- Stepping through a program no longer shows a stray step from inside a built-in function that calls a function of yours.
+- Stopping a program, or having a trace cut short at the step limit, no longer leaves the page sluggish.
+- A trace that stops at the step limit no longer cuts short the program running beside it, or ends in an internal error.
+- A match that runs out of cases now tells you where it is, instead of reporting "Inexhaustive pattern match failure" with no location to look at.
+- (string) with no characters now gives you the empty string and (append) with no lists gives you the empty list, instead of an internal error message or nothing at all.
+- Preferences, in the Edit menu or on Ctrl+, (Cmd+, on a Mac), gathers every Scamper setting in one place and explains what each one costs — including how deep your programs may recurse, which until now you could only ask for from inside a program, and only until the next run.
+- The REPL now has a Copy button that puts the whole transcript on your clipboard, and dragging across several entries finally highlights as you go.
+- If Scamper ever gets stuck — a file too big to open, or an editor that will not start — the new page at files.html lists everything stored in your browser so you can download what you want to keep and delete what is in the way, without losing the rest of your work.
+- The documentation for apply☀︎ used to name two argument types that do not exist, which made the docs page describe it wrongly; it now lists them correctly, as a procedure and a list.
+- The docs now show wn, hn, qn, en, sn, tn, and percussion as the values they are rather than as functions to call, so the page no longer tells you to write (qn), and they show the first function that compose, o, any-of, and all-of require.
+- Stepping through a program is about twice as fast, so a trace appears sooner.
+- (-) and (/) with no numbers now tell you they need at least one instead of reporting an internal error, and beside, above and overlay with no images now give an empty image that no longer makes the picture around it disappear.
+- (compose) and (o) with no functions now give you back a function that leaves its argument alone, and (any-of) and (all-of) with no predicates give you one that always answers #f and #t, instead of an arity error.
+- A let binding whose value does not fit its pattern now points at the binding that failed, instead of reporting the mismatch with no location to look at.
+- When a built-in function stops with an unexpected internal error — a bad regex pattern, say — the error now points at your call instead of at a line inside Scamper's own libraries.
+- You can now write ?? on its own, without parentheses, wherever you have not written an expression yet: Scamper complains only if it actually reaches one, and points at the ?? it reached instead of reporting a type error.
+- The image library gains polygons, diamonds, wedges, right triangles and equilateral triangles, procedures for asking a shape what it is and how big it is, and a description you can give any image — which is what a screen reader now reads out, made up for you if you do not write one.
+
+# 4.3.0
+
+- pixel-map, map, filter, fold-right, and reduce-right now work on large images and long lists instead of stopping with a max call stack depth error.
+- Suggestions no longer pop up on their own as you type — press Ctrl+Space for completions and Ctrl+Shift+Space for a function's parameters, or turn on Suggest as You Type in the Edit menu.
+- font now takes its family, bold, and italic arguments optionally, so (font "Arial") works, font and text now report a bad argument instead of quietly ignoring it, and canvas-text! now accepts a font at all.
+- The line width of outlined-circle is now optional and defaults to 1, as (outlined-circle 30 "red"), like every other outlined shape.
+- The documentation for rotate no longer warns that it is buggy — the off-centre turn it described was fixed some releases ago, so the note was simply out of date.
+- Color swatches now label themselves in plain black or white, chosen for readability, instead of a computed color that could be hard to read on transparent or vivid colors.
+- Documenting a constant in your own file, as name: predicate, no longer warns that the docstring is attached to something that is not a function.
+- all-color-names is now called with no arguments, as (all-color-names), rather than requiring a meaningless one.
+- An image you have uploaded can now be read straight into a program with (image-load "cat.png"), and a canvas written back out with (image-save! canvas "out.png").
+- Programs now run several times faster — pixel-map over a photograph finishes in seconds rather than half a minute — and an error raised inside a built-in function now underlines the call you wrote instead of reporting no location at all.
+
+# 4.2.0
+
+- A test in a reading page now looks green when it passes and red when it fails, instead of looking the same either way, and values it prints are in the same typewriter face as the code above them.
+- A separator at the very start or end of a string no longer leaves an empty string behind in the result of string-split, so (string-split "snicker snack" "ck") gives you two pieces rather than three.
+- The second argument to substring is now optional, so (substring "alphabetical" 5) gives you "betical" instead of an error.
+- circle, solid-circle, and outlined-circle now take the diameter rather than the radius, so (solid-circle 100 "red") is the same size as (solid-square 100 "red"); double the number in a drawing you already have to keep it the size it was.
+- An outlined shape can now say how wide to draw its outline and is no longer cut off at its edges; outlined-circle now requires that width, as (outlined-circle 30 "red" 10), while every other shape takes it optionally.
+- The empty string now prints as "" rather than as #t, and the string "value" now prints as itself.
+
+# 4.1.1
+
+- The Run button no longer shows square corners poking out of it when you hover over it.
+- A program that has finished is no longer sometimes treated as still running, which could leave the Run button stuck on Stop or stop the rest of a reading page from running.
+- The documentation now lists null, which was missing from it, and shows a constant such as pi as a value rather than as a function you would call.
+- On the documentation page, setting a filter to "and" without ticking anything in it no longer wipes out your search results.
+- Choosing a file in a reading page's example now runs the code that was waiting for it, instead of doing nothing.
+- A colour name written with capitals, such as (color-name->rgb "RED"), now gives you that colour instead of quietly giving you nothing.
+- When assoc-ref cannot find a key, it now shows you the key it looked for rather than a piece of jargon.
+- Saving a file in Safari now works instead of failing with a message about createWritable, so you can use Scamper there without signing in.
+
+# 4.1.0
+
+- Your file can now be shown as a notebook: each definition or expression in its own box, with what it printed underneath, and the comments between them as formatted text.
+- The output now opens in a pane beside your code rather than in a window floating over it.
+- The separate run window has been removed.
+- The View menu can now show the internal files Scamper keeps, such as saved file histories, which open read-only.
+- Pressing Run on a file with no code in it no longer fails silently.
+- Audio pipelines now accept a sample, so a sample-node can drive one.
+- Your file now runs by itself when you open it and a moment after you stop typing; the Run button says "Autorun" while it does, and Run > Live Evaluation turns it off.
+- Scamper now indents your code as you type, re-indents or reformats a whole file to the standard style, and wraps long expressions in the output instead of running them off the edge.
+- An @example line in a docstring now gets a checkmark when your code agrees with it and a cross when it does not; Run > Check Examples turns this off.
+- Files that are not Scamper programs now open properly: plain text without the Scheme squiggles, Markdown and CSV with their own colouring, images as a picture, and other files with a note instead of gibberish.
+- A string containing a newline or a tab now prints as "a\nb" on one line instead of breaking across two.
+- Reformatting your file now keeps the blank lines you left between paragraphs of comments.
+- Scamper examples can now be embedded in a web page as a live transcript, so a reading can show code beside what it produces.
+- A struct or define-export now appears once above its output instead of being repeated for every definition it stands for.
+- A REPL window opens on your file so you can try things against its definitions one line at a time, without changing the file; it offers the same completions and documentation as the editor, including the names your file and your earlier lines defined.
+- Searching for a function now happens on the documentation page itself, which looks like the rest of Scamper rather than a separate page of its own.
+- A comment block at the top of your file no longer runs into the documentation on the first function below it, so that function keeps its checked examples and argument checks.
+- A reactive canvas or container can subscribe to more than one event again, so a program can react to a timer, the mouse, and the keyboard at the same time.
+- Pictures, charts, and compositions in an embedded reading now appear as themselves rather than as the text of the expression that made them.
+- A new gradescope library turns your test results into the file Gradescope reads, so an instructor can autograde Scamper work with the same tests you write.
+
+# 4.0.0
+
+> AY 2026–2027 release
+
+- Major updates to Scamper for the 26–27 academic year!
+- Scamper is now backed by a server for cloud-based file sharing. See the current CSC 151 instructor for an account.
+- The UI has been overhauled to better reflect the feature set of a modern IDE.
+- Both the language and libraries have been revised heavily. See the documentation for relevant updates.
