@@ -1,6 +1,6 @@
-import * as L from "./lang"
-import * as U from "./util"
-import '../../public/css/styles.css'
+import * as L from "../lang"
+import * as U from "../util"
+import "./draw.css"
 
 function vectorHeight(vec: L.Vector, index = 0): number {
     let height = 1;
