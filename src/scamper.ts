@@ -61,8 +61,14 @@ interface RunRequest {
   id: SchedulerId
   done: Promise<void>
 }
-export interface DisplayRequest extends RunRequest {
+/**
+ * A handle on the IDE's run. `done` resolves to the program's final top-level
+ * environment once it has finished, which is what the Environment panel draws.
+ */
+export interface DisplayRequest {
+  id: SchedulerId
   tracing: boolean
+  done: Promise<Env>
 }
 export type QueryRequest = RunRequest
 
@@ -568,7 +574,7 @@ export default class Scamper {
     // Mirrors the same guard in runFiberOnScheduler.
     if (fiber.isDone()) {
       this.endRun(id)
-      return { id, tracing: traced, done: Promise.resolve() }
+      return { id, tracing: traced, done: Promise.resolve(fiber.topLevelEnv) }
     }
     const { promise, resolve } = deferred()
     this.scheduler.schedule({
@@ -600,7 +606,11 @@ export default class Scamper {
         resolve()
       },
     })
-    return { id, tracing: traced, done: promise }
+    return {
+      id,
+      tracing: traced,
+      done: promise.then(() => fiber.topLevelEnv),
+    }
   }
 
   /**

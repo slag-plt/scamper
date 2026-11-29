@@ -27,6 +27,7 @@ import IdeMenuBar from './IdeMenuBar.vue'
 import TraceWindow from './TraceWindow.vue'
 import ReplWindow from './ReplWindow.vue'
 import AstWindow from './AstWindow.vue'
+import EnvironmentWindow from './EnvironmentWindow.vue'
 import IdeHeader from './IdeHeader.vue'
 import ResultsPane from './ResultsPane.vue'
 import CodeMirrorEditor from './CodeMirrorEditor.vue'
@@ -43,6 +44,7 @@ import { useExampleChecks } from '../composables/use-example-checks'
 import { canStepEntry, useRepl, type ReplEntry } from '../composables/use-repl'
 import { useNotebook } from '../composables/use-notebook'
 import { useSyntaxTree } from '../composables/use-syntax-tree'
+import { useEnvironment } from '../composables/use-environment'
 import NotebookView from './NotebookView.vue'
 import { fileView } from '../view-prefs'
 import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
@@ -233,6 +235,10 @@ const repl = useRepl()
 // Like the REPL, the panel exists only while there is a snapshot to show.
 const syntaxTree = useSyntaxTree()
 
+// The environment panel: what the last run defined. Unlike the syntax tree it
+// follows the runs, so it is fed from the session below, panel open or not.
+const environment = useEnvironment()
+
 const session = provideScamperSession(runTarget, {
   editor,
   onRunScheduled: () => {
@@ -241,8 +247,11 @@ const session = provideScamperSession(runTarget, {
   // Examples are checked once the run they are about is over (issue #374), so
   // they inherit live evaluation's "a moment after you stop typing" rather
   // than adding a timer of their own.
-  onRunSettled: (src) => {
+  onRunSettled: (src, env) => {
     void examples.runChecks(src)
+    // A program that does not compile leaves the last drawing up: mid-edit,
+    // live evaluation meets one at almost every keystroke.
+    if (env !== undefined) environment.record(env)
   },
 })
 const { queries, expandedQueryId } = session
@@ -378,6 +387,7 @@ const panelLabels = computed<Record<PanelId, string>>(() => ({
   trace: 'Step',
   repl: 'REPL',
   ast: 'Syntax Tree',
+  env: 'Environment',
 }))
 
 /**
@@ -392,6 +402,7 @@ const presentPanels = computed<PanelId[]>(() => [
   ...(trace.value === null ? [] : (['trace'] as const)),
   ...(repl.session.value === null ? [] : (['repl'] as const)),
   ...(syntaxTree.snapshot.value === null ? [] : (['ast'] as const)),
+  ...(environment.isOpen.value ? (['env'] as const) : []),
 ])
 
 const panels = providePanels({ isCompact, present: presentPanels })
@@ -598,6 +609,7 @@ function handlePanelClose(id: PanelId) {
   if (id === 'trace') handleTraceClose()
   if (id === 'repl') handleReplClose()
   if (id === 'ast') handleAstClose()
+  if (id === 'env') handleEnvironmentClose()
 }
 
 function handleTraceClose() {
@@ -640,6 +652,22 @@ function handleAstSelect(range: Range) {
 
 function handleAstClose() {
   syntaxTree.close()
+  // As with the trace: the control that was clicked goes away with the panel.
+  panels.focusPanel('editor')
+}
+
+// ---------- the environment ----------
+
+/** Opens the environment panel, or brings it forward if it is already open. */
+function handleShowEnvironment() {
+  if (!isRunnableFile.value) return
+  environment.open()
+  panels.reveal('env')
+  panels.focusPanel('env')
+}
+
+function handleEnvironmentClose() {
+  environment.close()
   // As with the trace: the control that was clicked goes away with the panel.
   panels.focusPanel('editor')
 }
@@ -1063,6 +1091,8 @@ async function switchToFile(filename: string): Promise<void> {
   moveAstToOpenFile()
 
   session.resetOutput()
+  // The last run was of the file that has gone, as its output was.
+  environment.forget()
   config.lastOpenedFilename = currentFile.value
   if (currentFile.value !== null) noteRecentFile(currentFile.value)
   await populateFileDrawer()
@@ -1393,6 +1423,7 @@ function closeOpenFile() {
   session.resetOutput()
   // Its ranges were into the file that has gone.
   syntaxTree.close()
+  environment.forget()
   isDirty.value = false
 }
 
@@ -2001,6 +2032,7 @@ onUnmounted(() => {
         :step-statement="handleStepStatement"
         :open-repl="handleOpenRepl"
         :show-ast="handleShowAst"
+        :show-environment="handleShowEnvironment"
         :preferences="handlePreferences"
         :about="handleAbout"
         :whats-new="handleWhatsNew"
@@ -2015,16 +2047,17 @@ onUnmounted(() => {
         @step-statement="handleStepStatement"
         @open-repl="handleOpenRepl"
         @show-ast="handleShowAst"
+        @show-environment="handleShowEnvironment"
       />
-      <!-- Editor, output, trace, REPL and syntax tree are all panels: the
-           editor and the output are docked side by side by default with the
-           others floating over them, and any of them can be docked, tabbed or
-           floated from there. Too narrow to float anything and the dock tabs
-           them all together instead. -->
+      <!-- Editor, output, trace, REPL, syntax tree and environment are all
+           panels: the editor and the output are docked side by side by
+           default with the others floating over them, and any of them can be
+           docked, tabbed or floated from there. Too narrow to float anything
+           and the dock tabs them all together instead. -->
       <div ref="contentAreaRef" class="content-area">
         <PanelDock
           :labels="panelLabels"
-          :closeable="['trace', 'repl', 'ast']"
+          :closeable="['trace', 'repl', 'ast', 'env']"
           @close="handlePanelClose"
         >
           <PanelFrame id="editor" :title="panelLabels.editor">
@@ -2091,6 +2124,15 @@ onUnmounted(() => {
               @select="handleAstSelect"
               @refresh="handleAstRefresh"
             />
+          </PanelFrame>
+          <PanelFrame
+            v-if="environment.isOpen.value"
+            id="env"
+            title="Environment"
+            closeable
+            @close="handleEnvironmentClose"
+          >
+            <EnvironmentWindow :bindings="environment.bindings.value" />
           </PanelFrame>
         </PanelDock>
         <!-- Outside the dock rather than inside it. In the dock it shared a

@@ -87,6 +87,8 @@ const props = defineProps<{
   openRepl?: () => void
   /** Opens the syntax tree panel on the open file. */
   showAst?: () => void
+  /** Opens the environment panel on the last run. */
+  showEnvironment?: () => void
   /** Opens the preferences pane (#497). */
   preferences?: () => void
   about?: () => void
@@ -349,6 +351,11 @@ const viewMenu = computed<MenuItem[]>(() => {
       label: 'Syntax Tree',
       disabled: !s.loaded || !s.isScamper,
       run: () => props.showAst?.(),
+    },
+    {
+      label: 'Environment',
+      disabled: !s.loaded || !s.isScamper,
+      run: () => props.showEnvironment?.(),
     },
     { separator: true },
     {

@@ -15,6 +15,7 @@ import Scamper, {
   QUERY_EXPANDED_CHANGED,
   type QueryMap,
 } from '../../../scamper'
+import type { Env } from '../../../lpm/lang'
 import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
 import type { SchedulerId } from '../../../lpm/scheduler'
 import type { ResultsPaneType } from './use-results-pane'
@@ -28,8 +29,11 @@ export interface ScamperSessionOptions {
    * Called with the source that was run, once a run has finished on its own.
    * A run that was superseded or stopped never reaches this. What checks the
    * file's `@example` lines hangs off it (issue #374).
+   *
+   * @param env the top level the run left, which the Environment panel draws;
+   *        undefined when the program did not compile, and so never ran.
    */
-  onRunSettled?: (src: string) => void
+  onRunSettled?: (src: string, env?: Env) => void
 }
 
 /**
@@ -42,7 +46,7 @@ function createScamperSession(
   pane: Readonly<Ref<ResultsPaneType | null>>,
   editor: EditorAccessor,
   onRunScheduled?: () => void,
-  onRunSettled?: (src: string) => void,
+  onRunSettled?: (src: string, env?: Env) => void,
 ) {
   const activeRun = ref<DisplayRequest | null>(null)
   const scamper = Scamper.getInstance()
@@ -148,12 +152,12 @@ function createScamperSession(
 
     activeRun.value = run
     const runId = run.id
-    void run.done.finally(() => {
+    void run.done.then((env) => {
       // Guarded so a run that a newer one superseded says nothing: what
       // listens is about the file as it is now.
       if (activeRun.value?.id !== runId) return
       activeRun.value = null
-      onRunSettled?.(src)
+      onRunSettled?.(src, env)
     })
     onRunScheduled?.()
   }

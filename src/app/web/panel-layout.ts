@@ -1,9 +1,9 @@
 /**
  * Where the IDE's panels are.
  *
- * The editor, the output, the step trace, the REPL and the syntax tree are the
- * same kind of thing: a panel, which is either floating over the pane or
- * docked into one of two slots. "Tabbed" is not a third case -- a panel is
+ * The editor, the output, the step trace, the REPL, the syntax tree and the
+ * environment are the same kind of thing: a panel, which is either floating
+ * over the pane or docked into one of two slots. "Tabbed" is not a third case -- a panel is
  * tabbed when it shares a slot with another, which is a fact about the slot.
  * Making it its own case would let the two disagree.
  *
@@ -13,11 +13,11 @@
  * jsdom -- a place with no layout at all.
  */
 
-/** The surfaces the IDE can show. Closed on purpose: there are these five. */
-export type PanelId = 'editor' | 'output' | 'trace' | 'repl' | 'ast'
+/** The surfaces the IDE can show. Closed on purpose: there are these six. */
+export type PanelId = 'editor' | 'output' | 'trace' | 'repl' | 'ast' | 'env'
 
 /** Canonical order. It decides the order tabs appear in, and nothing else. */
-export const PANEL_IDS = ['editor', 'output', 'trace', 'repl', 'ast'] as const
+export const PANEL_IDS = ['editor', 'output', 'trace', 'repl', 'ast', 'env'] as const
 
 /** The dock's two slots, in reading order. */
 export type SlotId = 'a' | 'b'
@@ -79,12 +79,13 @@ const MAX_SPLIT = 85
  * pane beside it reads as part of the editor -- which is also where the IDE
  * put it before the dock existed.
  *
- * The trace, the REPL and the syntax tree still float: all are transient and
- * opened on demand, so they arrive as the answer to something the person just
- * asked for, and taking a third of the dock permanently for any would not pay.
+ * The trace, the REPL, the syntax tree and the environment still float: all
+ * are transient and opened on demand, so they arrive as the answer to
+ * something the person just asked for, and taking a third of the dock
+ * permanently for any would not pay.
  *
- * The recency order is ast, repl, trace, output, editor -- the reverse of the
- * canonical one. Nothing has been fronted yet at startup, so this is the
+ * The recency order is env, ast, repl, trace, output, editor -- the reverse of
+ * the canonical one. Nothing has been fronted yet at startup, so this is the
  * tie-break, and it is chosen to reproduce the precedence the IDE has always
  * used on a narrow pane: the panel most recently asked for, down to the code.
  */
@@ -95,9 +96,17 @@ export const DEFAULT_LAYOUT: PanelLayout = {
     trace: { kind: 'floating', minimized: false },
     repl: { kind: 'floating', minimized: false },
     ast: { kind: 'floating', minimized: false },
+    env: { kind: 'floating', minimized: false },
   },
-  geometry: { editor: null, output: null, trace: null, repl: null, ast: null },
-  recency: ['ast', 'repl', 'trace', 'output', 'editor'],
+  geometry: {
+    editor: null,
+    output: null,
+    trace: null,
+    repl: null,
+    ast: null,
+    env: null,
+  },
+  recency: ['env', 'ast', 'repl', 'trace', 'output', 'editor'],
   axis: 'row',
   splitPercent: DEFAULT_SPLIT,
 }
@@ -389,6 +398,7 @@ export function compact(l: PanelLayout): PanelLayout {
       trace: { kind: 'docked', slot: 'a' },
       repl: { kind: 'docked', slot: 'a' },
       ast: { kind: 'docked', slot: 'a' },
+      env: { kind: 'docked', slot: 'a' },
     },
     recency: [...shown, ...hidden],
   }
