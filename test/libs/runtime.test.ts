@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest'
 import { runProgram } from './harness.js'
+import {
+  runtime_mkCtorFn,
+  runtime_mkGetFn,
+  runtime_mkPredFn,
+} from '../../src/js/runtime'
+import { structFnRoleOf } from '../../src/lpm/util'
 
 // Tests for src/js/runtime/index.ts's helpers (runtime_mkCtorFn,
 // runtime_mkPredFn, runtime_mkGetFn, runtime_typeOf, runtime_any), exercised
@@ -105,4 +111,17 @@ test('accessing a field name absent from the struct fails', async () => {
   ).toEqual([
     'Runtime error: (foo-a) Accessor expects field a but it is not present in the given struct value',
   ])
+})
+
+// A view of the top level, the Environment panel's, leaves these out: they are
+// what `struct` defined, not what the student did. A marker rather than a
+// test of the function's source, which a production build minifies.
+test('the functions a struct form generates say what they are for', () => {
+  expect(structFnRoleOf(runtime_mkCtorFn('point', ['x', 'y']))).toBe(
+    'constructor',
+  )
+  expect(structFnRoleOf(runtime_mkPredFn('point'))).toBe('predicate')
+  expect(structFnRoleOf(runtime_mkGetFn('point', 'x'))).toBe('accessor')
+  expect(structFnRoleOf((x: number) => x + 1)).toBeUndefined()
+  expect(structFnRoleOf(5)).toBeUndefined()
 })
