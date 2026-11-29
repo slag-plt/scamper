@@ -1,0 +1,127 @@
+import { afterEach, describe, expect, test } from 'vitest'
+import {
+  drawListHTML,
+  drawPairHTML,
+  drawStructHTML,
+  drawVectorHTML,
+} from '../../src/lpm/renderers/draw'
+import type { Value } from '../../src/lpm/lang'
+import * as U from '../../src/lpm/util'
+import { byId } from '../dom'
+
+// Box-and-pointer drawings of a value (the `draw` branch). Each box a reader
+// can land on has an id of the form `<drawing>:<path> <slot>`, which is what
+// the arrow keys walk; these pin that walk down.
+
+/** The id the drawings get here, in place of their random one. */
+const IMG = 7
+
+/** Shows `el` so that focus and getElementById reach it. */
+function show(el: HTMLElement): HTMLElement {
+  document.body.appendChild(el)
+  return el
+}
+
+/** Presses `key` on whatever has focus. */
+function press(key: string) {
+  const target = document.activeElement
+  if (!(target instanceof HTMLElement)) throw new Error('expected focus')
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+}
+
+function focused(): string {
+  return document.activeElement?.id ?? ''
+}
+
+afterEach(() => {
+  document.body.replaceChildren()
+})
+
+describe('drawing a list', () => {
+  test('each cell is a pair of boxes, the last pointing to null', () => {
+    show(drawListHTML(U.mkList(1, 2, 3), '0', IMG))
+    expect(byId('7:0:0 val').className).toBe('list-box')
+    expect(byId('7:0:0 next').className).toBe('list-box')
+    expect(byId('7:0:2 next').className).toBe('null-box')
+    expect(byId('7:0:0 val').ariaLabel).toBe(
+      'list pair 0, first element contains 1',
+    )
+    expect(byId('7:0:2 next').ariaLabel).toBe(
+      'list pair 2, second element contains null',
+    )
+  })
+
+  test('the arrow keys walk along the cells and down into an element', () => {
+    show(drawListHTML(U.mkList(U.mkList(1), 2), '0', IMG))
+    byId('7:0:0 val').focus()
+    press('ArrowRight')
+    expect(focused()).toBe('7:0:0 next')
+    press('ArrowRight')
+    expect(focused()).toBe('7:0:1 val')
+    press('ArrowLeft')
+    expect(focused()).toBe('7:0:0 next')
+    press('ArrowLeft')
+    expect(focused()).toBe('7:0:0 val')
+    press('ArrowDown')
+    expect(focused()).toBe('7:0:0:0 val')
+    press('ArrowUp')
+    expect(focused()).toBe('7:0:0 val')
+  })
+})
+
+describe('drawing a vector', () => {
+  test('each slot is a box labelled with its index', () => {
+    show(drawVectorHTML([1, 2], '0', IMG))
+    expect(byId('7:0:0 val').className).toBe('vector-box')
+    expect(byId('7:0:1 val').ariaLabel).toBe('vector index 1 contains 2')
+  })
+
+  test('the arrow keys move between slots and into a nested vector', () => {
+    show(drawVectorHTML([1, [2, 3]], '0', IMG))
+    byId('7:0:0 val').focus()
+    press('ArrowRight')
+    expect(focused()).toBe('7:0:1 val')
+    press('ArrowDown')
+    expect(focused()).toBe('7:0:1:0 val')
+    press('ArrowRight')
+    expect(focused()).toBe('7:0:1:1 val')
+    press('ArrowUp')
+    expect(focused()).toBe('7:0:1 val')
+  })
+})
+
+describe('drawing a pair', () => {
+  test('its two halves are boxes a reader can move between', () => {
+    show(drawPairHTML(U.mkPair(1, 2), '0', IMG))
+    expect(byId('7:0:0 val').ariaLabel).toBe(
+      'non-list pair element 1 contains 1',
+    )
+    byId('7:0:0 val').focus()
+    press('ArrowRight')
+    expect(focused()).toBe('7:0:1 val')
+  })
+})
+
+describe('drawing a struct', () => {
+  const point = (x: Value, y: Value) => U.mkStruct('point', ['x', 'y'], [x, y])
+
+  test('each field is a box named for it', () => {
+    show(drawStructHTML(point(1, 2), '0', IMG))
+    expect(byId('7:0:0 val').textContent.trim()).toBe('x')
+    expect(byId('7:0:1 val').textContent.trim()).toBe('y')
+    expect(byId('7:0:1 val').ariaLabel).toBe('struct y contains 2')
+  })
+
+  test('down and up move between fields; right enters a field, left leaves', () => {
+    show(drawStructHTML(point(U.mkList(1), 2), '0', IMG))
+    byId('7:0:0 val').focus()
+    press('ArrowDown')
+    expect(focused()).toBe('7:0:1 val')
+    press('ArrowUp')
+    expect(focused()).toBe('7:0:0 val')
+    press('ArrowRight')
+    expect(focused()).toBe('7:0:0:0 val')
+    press('ArrowLeft')
+    expect(focused()).toBe('7:0:0 val')
+  })
+})
