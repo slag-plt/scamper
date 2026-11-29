@@ -636,3 +636,96 @@ export function drawStructHTML(
   div.appendChild(col)
   return div
 }
+
+/** The kind of value `v` is, as an environment row names it. */
+function kindOf(v: L.Value): string {
+  if (U.isNull(v)) return 'null'
+  if (isAtom(v)) return typeof v
+  if (U.isArray(v)) return 'vector'
+  if (U.isList(v)) return 'list'
+  if (U.isPair(v)) return 'pair'
+  if (U.isFunction(v)) return 'procedure'
+  if (U.isStruct(v)) return 'struct'
+  return U.typeOf(v)
+}
+
+/**
+ * Draws any value: a list, pair, vector or struct as boxes and pointers, null
+ * as a crossed-out box, and anything else as its text. What a caller with a
+ * value of its own wants, the Environment panel among them.
+ */
+export function drawValueHTML(value: L.Value): HTMLElement {
+  if (U.isNull(value)) {
+    const box = document.createElement('div')
+    box.className = 'null-box'
+    box.style.marginBottom = '5px'
+    box.tabIndex = 0
+    label(box, 'null')
+    return box
+  }
+  const drawing = drawNested(value, '0', Math.random())
+  if (drawing) return drawing
+  const text = document.createElement('div')
+  text.tabIndex = 0
+  text.textContent = isAtom(value)
+    ? atomText(value)
+    : U.isFunction(value)
+      ? 'PROCEDURE'
+      : TextRenderer.render(value)
+  return text
+}
+
+/**
+ * Draws a set of bindings, each as its name pointing to a drawing of its
+ * value, between lines marking where the environment begins and ends.
+ *
+ * Ctrl+J and Ctrl+U jump to the next and previous of those stops, from
+ * anywhere inside one, so a keyboard reader need not walk every box of a big
+ * value to get past it.
+ */
+export function drawEnvironment(bindings: [string, L.Value][]): HTMLDivElement {
+  const mainDiv = document.createElement('div')
+  if (bindings.length === 0) return mainDiv
+
+  /** A line marking one end of the environment. */
+  const marker = (text: string) => {
+    const div = document.createElement('div')
+    label(div, text)
+    div.textContent = '------------------------------~'
+    div.tabIndex = 0
+    return div
+  }
+
+  const begin = marker('Begin environment')
+  const values = bindings.map(([id, value]) => {
+    // make mini div for name and arrow
+    const miniDiv = document.createElement('div')
+    miniDiv.textContent = `${id} → `
+    miniDiv.style.whiteSpace = 'nowrap'
+
+    // A group, so that its label is read on landing anywhere inside it.
+    const row = document.createElement('div')
+    row.setAttribute('role', 'group')
+    label(row, `${id} points to ${kindOf(value)}`)
+    row.style.display = 'flex'
+    // make more space in between entries
+    row.style.marginBottom = '16px'
+    const drawing = drawValueHTML(value)
+    row.append(miniDiv, drawing)
+    mainDiv.appendChild(row)
+    return drawing
+  })
+  const end = marker('End environment')
+  mainDiv.prepend(begin)
+  mainDiv.appendChild(end)
+
+  const stops = [begin, ...values, end]
+  mainDiv.addEventListener('keydown', (event) => {
+    if (!event.ctrlKey || (event.key !== 'j' && event.key !== 'u')) return
+    // Ctrl+J and Ctrl+U are the browser's downloads and page source.
+    event.preventDefault()
+    const at = stops.findIndex((stop) => stop.contains(document.activeElement))
+    stops.at(event.key === 'j' ? at + 1 : Math.max(at - 1, 0))?.focus()
+  })
+  return mainDiv
+}

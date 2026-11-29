@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest'
 import {
+  drawEnvironment,
   drawListHTML,
   drawPairHTML,
   drawStructHTML,
@@ -8,7 +9,7 @@ import {
 import { runtime_mkCtorFn } from '../../src/js/runtime'
 import type { Value } from '../../src/lpm/lang'
 import * as U from '../../src/lpm/util'
-import { byId } from '../dom'
+import { byId, query, required } from '../dom'
 
 // Box-and-pointer drawings of a value (the `draw` branch). Each box a reader
 // can land on has an id of the form `<drawing>:<path> <slot>`, which is what
@@ -227,5 +228,82 @@ describe('fixed since the draw branch', () => {
     })
     byId('7:0:0 next').dispatchEvent(up)
     expect(up.defaultPrevented).toBe(false)
+  })
+})
+
+describe('drawing an environment', () => {
+  /** Presses Ctrl and `key`, and @returns whether the browser was stopped. */
+  function ctrl(key: string): boolean {
+    const target = document.activeElement
+    if (!(target instanceof HTMLElement)) throw new Error('expected focus')
+    const event = new KeyboardEvent('keydown', {
+      key,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    target.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  function labelOf(el: Element | null): string {
+    return el?.getAttribute('aria-label') ?? ''
+  }
+
+  test('nothing is drawn for no bindings', () => {
+    expect(drawEnvironment([]).childElementCount).toBe(0)
+  })
+
+  test('each binding is its name pointing to its value, between two markers', () => {
+    const env = show(
+      drawEnvironment([
+        ['x', 5],
+        ['s', 'hi'],
+        ['lst', U.mkList(1, 2)],
+        ['f', (v: Value) => v],
+        ['nothing', null],
+      ]),
+    )
+    const rows = [...env.children].map(labelOf)
+    expect(rows).toEqual([
+      'Begin environment',
+      'x points to number',
+      's points to string',
+      'lst points to list',
+      'f points to procedure',
+      'nothing points to null',
+      'End environment',
+    ])
+    expect(env.textContent).toContain('x → 5')
+    expect(env.textContent).toContain('s → "hi"')
+    expect(env.textContent).toContain('f → PROCEDURE')
+  })
+
+  test('Ctrl+J and Ctrl+U jump between bindings, from anywhere inside one', () => {
+    const env = show(
+      drawEnvironment([
+        ['lst', U.mkList(1, 2)],
+        ['x', 5],
+      ]),
+    )
+    // The stops: the markers, and each binding's drawing.
+    const [begin, lst, x, end] = [...env.children].map((row) =>
+      row.matches('[role=group]')
+        ? required(row.lastElementChild, 'a drawing')
+        : row,
+    )
+    if (!(begin instanceof HTMLElement)) throw new Error('expected a marker')
+    begin.focus()
+    expect(ctrl('j')).toBe(true)
+    expect(document.activeElement).toBe(lst)
+    // From a box deep in the list, the jump is still to the next binding.
+    query(lst, '.list-box').focus()
+    ctrl('j')
+    expect(document.activeElement).toBe(x)
+    ctrl('j')
+    expect(document.activeElement).toBe(end)
+    ctrl('u')
+    ctrl('u')
+    expect(document.activeElement).toBe(lst)
   })
 })
