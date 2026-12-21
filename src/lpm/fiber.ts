@@ -83,9 +83,8 @@ export const stmtValueStep: TraceStep = { tag: 'trace', stmtValue: true }
 /**
  * A step that is major only because it ended a frame (#737). Tag-identical to
  * `traceStep`, so everything that reads the tag treats the two alike; a
- * distinct object so the scheduler's per-op fast path can recognise it and
- * skip `processStepResult` on a run that is not being traced, which is the
- * only consumer these steps have.
+ * distinct object so the scheduler can recognise that its op was bookkeeping,
+ * as cheap as a minor step's, and leave the quantum's clock unread after it.
  */
 export const frameCompletedStep: TraceStep = { tag: 'trace' }
 export const minorStep: MinorStep = { tag: 'minor' }
