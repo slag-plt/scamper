@@ -75,9 +75,9 @@ export const ClsHandler: OpHandler<'cls'> = (op, currFrame) => {
     mkClosure(
       op.params,
       op.body,
-      // Capture the scope stack by reference so a binding filled after this
+      // Capture the scopes by reference so a binding filled after this
       // closure is created (letrec) is visible through the shared scopes.
-      currFrame.env.getScopes(),
+      currFrame.env.scope,
       // TODO: this dummy function should exist until we remove all calls to L.callScamperFn
       () => {
         throw new ICE('Fiber.ClsHandler', 'Closure.call was deprecated!')
@@ -312,19 +312,22 @@ export function applyFn(
         // for the native it wrapped; different site, different right answer.
         reportable(fn.name))
     }
-    const namedArgs = args.slice(0, fn.params.length)
-    const bindings = fn.params.map((p: string, i: number): [string, Value] =>
-      [p, namedArgs[i]]).concat(
-        fn.restParam ? [[fn.restParam, vectorToList(args.slice(fn.params.length))]] : [])
     // The callee sees the closure's captured scopes (shared, so letrec fills
     // are visible) with the parameters as a fresh innermost scope on top. Its
     // free top-level names resolve against the closure's `home` env when set (a
     // qualified-module closure -- see Closure.home), else the running fiber's
-    // env (so top-level forward references / letrec keep working).
-    const paramScope: Scope = new Map(bindings)
+    // env (so top-level forward references / letrec keep working). The
+    // arguments are the scope's values: `args` is this call's own array.
+    const paramScope = fn.restParam === undefined
+      ? new Scope(fn.params, args, fn.scope)
+      : new Scope(
+        [...fn.params, fn.restParam],
+        [...args.slice(0, fn.params.length), vectorToList(args.slice(fn.params.length))],
+        fn.scope,
+      )
     const newFrame = new Frame(
       fn.name ?? '##anonymous##',
-      (fn.home ?? fiber.topLevelEnv).withLocalScopes([...fn.locals, paramScope]),
+      (fn.home ?? fiber.topLevelEnv).withScope(paramScope),
       fn.code,
       // The call site rather than `range`, so a frame this call builds passes
       // the student's own call along to whatever it calls in turn -- and so an

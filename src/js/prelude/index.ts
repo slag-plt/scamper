@@ -34,7 +34,7 @@ export const prelude_error: L.JsFunction = L.nameFn('error', (msg: L.Value): L.V
 export const prelude_apply: L.Value = L.mkClosure(
   ['f', 'args'],
   [L.mkVar('f'), L.mkVar('args'), L.mkApSpread()],
-  [],
+  undefined,
   () => {
     throw new L.ICE('prelude_apply', 'apply closure.call must never be invoked')
   },
@@ -61,7 +61,7 @@ export const prelude_withHandler: L.Value = L.mkClosure(
     L.mkAp(0),
     L.mkPopHandler(),
   ],
-  [],
+  undefined,
   () => {
     throw new L.ICE('prelude_withHandler', 'closure.call must never be invoked')
   },

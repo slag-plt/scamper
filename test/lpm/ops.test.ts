@@ -166,7 +166,7 @@ describe('basic ops', () => {
       const wrapper = U.mkClosure(
         [],
         [U.mkVar('boom'), U.mkAp(0, bodyRange)],
-        [],
+        undefined,
         () => null,
         'wrapper',
         undefined,

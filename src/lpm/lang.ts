@@ -21,7 +21,7 @@ export type Idx = number
  *
  * + `imports`: the collection of imported module names
  * + `topLevel`: the collection of top-level (module-level) bindings
- * + `locals`: the collection of local bindings
+ * + `scope`: the innermost local scope, each linked to the one around it
  *
  * When resolving a (simple) variable name, we search in order of increasing
  * scope: local, top-level, and then imports.
@@ -37,8 +37,31 @@ export type Idx = number
  */
 export const HOLE: unique symbol = Symbol('hole')
 
-/** A local binding scope: names to values (or HOLE while still unassigned). */
-export type Scope = Map<string, Value | typeof HOLE>
+/** What `Env.lookupFree` gives for a name bound nowhere. */
+export const UNBOUND: unique symbol = Symbol('unbound')
+
+/**
+ * A local scope: the bindings one call, `let` or `match` makes, inside the
+ * scope it was made in. `values` is parallel to `names`, which is shared with
+ * the code that made the scope. A `let` fills its `values` in place, so a
+ * closure that captured the scope sees each binding once it is filled.
+ */
+export class Scope {
+  constructor(
+    readonly names: readonly string[],
+    readonly values: (Value | typeof HOLE)[],
+    // Set once, when the scope is made, except by Env.rehomeExports.
+    public parent: Scope | undefined,
+  ) {}
+
+  /**
+   * @returns where `name` is bound in this scope alone, or -1. A name bound
+   *   twice, `(lambda (x x) ...)`, means its last binding.
+   */
+  indexOf(name: string): number {
+    return this.names.lastIndexOf(name)
+  }
+}
 
 // A closure test local to this module (util.ts's isClosure would be circular).
 // Used by extendWithQualifiedImport to pick out the closures to re-home.
@@ -61,8 +84,8 @@ export class Env {
   private qualified: Map<string, Module>
   /** A mapping of top-level (module-level) bindings */
   private topLevel: Map<string, Value>
-  /** A stack of local binding scopes; the last element is the innermost. */
-  private locals: Scope[]
+  /** The innermost local scope, or undefined outside every one. */
+  readonly scope: Scope | undefined
   /**
    * `imports`' values, newest first: what step 3 of lookup scans. Memoized
    * because every name that resolves to a library -- which is most of them, the
@@ -77,17 +100,17 @@ export class Env {
   constructor(
     imports: Map<string, Module>,
     topLevel: Map<string, Value>,
-    locals: Scope[],
+    scope: Scope | undefined,
     qualified = new Map<string, Module>(),
   ) {
     this.imports = imports
     this.topLevel = topLevel
-    this.locals = locals
+    this.scope = scope
     this.qualified = qualified
   }
 
   /** The empty environment */
-  static empty: Env = new Env(new Map(), new Map(), [])
+  static empty: Env = new Env(new Map(), new Map(), undefined)
 
   /** `imports`' libraries, most recently imported first. Memoized; see the field. */
   private importsNewestFirst(): Module[] {
@@ -110,37 +133,47 @@ export class Env {
   ):
     | { found: true; slot: Value | typeof HOLE; local: boolean }
     | { found: false } {
+    // A qualified name (`alias.member`) is never a local: binders can't be
+    // qualified.
+    if (!name.includes('.')) {
+      // 1. Local scopes, innermost first
+      for (let s = this.scope; s !== undefined; s = s.parent) {
+        const i = s.indexOf(name)
+        if (i >= 0) {
+          return { found: true, slot: s.values[i], local: true }
+        }
+      }
+    }
+    const v = this.lookupFree(name)
+    return v === UNBOUND ? { found: false } : { found: true, slot: v, local: false }
+  }
+
+  /**
+   * @returns the value of `name` in the top level or the imports, ignoring
+   *   the local scopes, or UNBOUND.
+   */
+  lookupFree(name: string): Value | typeof UNBOUND {
     // 0. A qualified name (`alias.member`) resolves *only* through a qualified
-    // import's alias -- it is never a local, a top-level binding, or an
-    // unqualified import (binders can't be qualified). The scheme grammar admits
-    // exactly one separator, so split on the first one.
+    // import's alias -- it is never a top-level binding or an unqualified
+    // import. The scheme grammar admits exactly one separator, so split on the
+    // first one.
     const dot = name.indexOf('.')
     if (dot >= 0) {
       const module = this.qualified.get(name.slice(0, dot))
       const member = name.slice(dot + 1)
-      if (module?.bindings.has(member)) {
-        return { found: true, slot: module.bindings.get(member), local: false }
-      }
-      return { found: false }
-    }
-    // 1. Local scopes, innermost (most recently pushed) first
-    for (let i = this.locals.length - 1; i >= 0; i--) {
-      const scope = this.locals[i]
-      if (scope.has(name)) {
-        return { found: true, slot: scope.get(name), local: true }
-      }
+      return module?.bindings.has(member) ? module.bindings.get(member) : UNBOUND
     }
     // 2. Top-level scope
     if (this.topLevel.has(name)) {
-      return { found: true, slot: this.topLevel.get(name), local: false }
+      return this.topLevel.get(name)
     }
     // 3. Imported modules, most recent imports first
     for (const library of this.importsNewestFirst()) {
       if (library.bindings.has(name)) {
-        return { found: true, slot: library.bindings.get(name), local: false }
+        return library.bindings.get(name)
       }
     }
-    return { found: false }
+    return UNBOUND
   }
 
   /**
@@ -196,31 +229,26 @@ export class Env {
    *         scope wins). Used to snapshot a closure's captured environment.
    */
   getLocals(): Map<string, Value> {
+    const scopes: Scope[] = []
+    for (let s = this.scope; s !== undefined; s = s.parent) {
+      scopes.push(s)
+    }
     const flat = new Map<string, Value>()
-    for (const scope of this.locals) {
-      for (const [name, slot] of scope) {
+    for (const scope of scopes.reverse()) {
+      scope.names.forEach((name, i) => {
+        const slot = scope.values[i]
         if (slot !== HOLE) flat.set(name, slot)
-      }
+      })
     }
     return flat
-  }
-
-  /**
-   * @return the local scope stack by reference (a shallow copy of the array;
-   *         the scope objects are shared). Closures capture this so that a
-   *         binding filled after the closure is created -- letrec -- is visible.
-   */
-  getScopes(): Scope[] {
-    return [...this.locals]
   }
 
   /**
    * Push a fresh innermost scope declaring each of `names` as a HOLE (in scope
    * but unassigned). `assign` later fills the holes. Used by `let`.
    */
-  declareScope(names: string[]): Env {
-    const scope: Scope = new Map(names.map((n) => [n, HOLE]))
-    return new Env(this.imports, this.topLevel, [...this.locals, scope], this.qualified)
+  declareScope(names: readonly string[]): Env {
+    return this.withScope(new Scope(names, names.map(() => HOLE), this.scope))
   }
 
   /**
@@ -229,18 +257,22 @@ export class Env {
    * that declares `name`.
    */
   assign(name: string, value: Value): void {
-    for (let i = this.locals.length - 1; i >= 0; i--) {
-      if (this.locals[i].has(name)) {
-        this.locals[i].set(name, value)
+    for (let s = this.scope; s !== undefined; s = s.parent) {
+      const i = s.indexOf(name)
+      if (i >= 0) {
+        s.values[i] = value
         return
       }
     }
     throw new ICE('Env.assign', `assigned undeclared local "${name}"`)
   }
 
-  /** Replace the local scope stack wholesale (used to build a callee frame). */
-  withLocalScopes(scopes: Scope[]): Env {
-    return new Env(this.imports, this.topLevel, scopes, this.qualified)
+  /**
+   * @returns this environment with `scope` as its innermost local scope, in
+   *   place of the one it has (a callee's, or a closure's, for raising it).
+   */
+  withScope(scope: Scope | undefined): Env {
+    return new Env(this.imports, this.topLevel, scope, this.qualified)
   }
 
   /**
@@ -261,7 +293,7 @@ export class Env {
     return new Env(
       this.extendImports(name, this.rehomeExports(lib, name)),
       this.topLevel,
-      this.locals,
+      this.scope,
       this.qualified,
     )
   }
@@ -276,7 +308,7 @@ export class Env {
     return new Env(
       this.imports,
       this.topLevel,
-      this.locals,
+      this.scope,
       new Map([...this.qualified, [alias, this.rehomeExports(lib, alias)]]),
     )
   }
@@ -304,7 +336,7 @@ export class Env {
     const home = new Env(
       this.extendImports(importKey, rehomedAll),
       new Map(),
-      this.locals,
+      this.scope,
       this.qualified,
     )
     // Memo tables for the walk below, keyed on the original object: a scope
@@ -321,17 +353,22 @@ export class Env {
      *   carried across as-is -- an unassigned binding has no closure to re-home
      *   and must stay unassigned.
      */
-    const rehomeScope = (scope: Scope): Scope => {
+    const rehomeScope = (scope: Scope | undefined): Scope | undefined => {
+      if (scope === undefined) {
+        return undefined
+      }
       const seen = rehomedScopes.get(scope)
       if (seen !== undefined) {
         return seen
       }
       // Registered before its contents are filled in, so a scope that reaches
-      // itself resolves to this copy instead of recurring.
-      const copy: Scope = new Map()
+      // itself -- through a closure it or its parent holds -- resolves to
+      // this copy instead of recurring.
+      const copy = new Scope(scope.names, [], undefined)
       rehomedScopes.set(scope, copy)
-      for (const [name, slot] of scope) {
-        copy.set(name, slot === HOLE ? slot : rehomeValue(slot))
+      copy.parent = rehomeScope(scope.parent)
+      for (const slot of scope.values) {
+        copy.values.push(slot === HOLE ? slot : rehomeValue(slot))
       }
       return copy
     }
@@ -367,7 +404,7 @@ export class Env {
       // at library load with no home at all).
       const copy: Closure = { ...value, home: value.home ?? home }
       rehomedClosures.set(value, copy)
-      copy.locals = value.locals.map(rehomeScope)
+      copy.scope = rehomeScope(value.scope)
       // The wrapped original is reachable twice over: through the wrapper's
       // locals (just re-homed) and, since #476, directly as contractTarget --
       // which is the one a library-internal call applies. The memo above makes
@@ -397,7 +434,7 @@ export class Env {
     return new Env(
       this.imports,
       this.extendBindings(this.topLevel, bindings),
-      this.locals,
+      this.scope,
       this.qualified,
     )
   }
@@ -409,17 +446,16 @@ export class Env {
 
   /** Push a new innermost local scope with the given bindings. */
   pushScope(bindings: [string, Value][]): Env {
-    return new Env(
-      this.imports,
-      this.topLevel,
-      [...this.locals, new Map(bindings)],
-      this.qualified,
-    )
+    return this.withScope(new Scope(
+      bindings.map(([name]) => name),
+      bindings.map(([, value]) => value),
+      this.scope,
+    ))
   }
 
   /** Drop the innermost local scope (inverse of {@link pushScope}). */
   popScope(): Env {
-    return new Env(this.imports, this.topLevel, this.locals.slice(0, -1), this.qualified)
+    return this.withScope(this.scope?.parent)
   }
 
   extendImports(name: string, lib: Module) {
@@ -432,13 +468,13 @@ export class Env {
 
   /** Replace all local scopes with a single scope holding `locals`. */
   extendReplacingLocals(...locals: [string, Value][]): Env {
-    return new Env(this.imports, this.topLevel, [new Map(locals)], this.qualified)
+    return this.withScope(undefined).pushScope(locals)
   }
 
   /** Collapse the local scopes into one, dropping the named bindings. */
   withoutLocals(...names: string[]): Env {
     const kept = [...this.getLocals()].filter(([x]) => !names.includes(x))
-    return new Env(this.imports, this.topLevel, [new Map(kept)], this.qualified)
+    return this.withScope(undefined).pushScope(kept)
   }
 }
 
@@ -503,9 +539,10 @@ export interface Closure extends TaggedObject {
   [scamperTag]: 'closure'
   params: Id[]
   code: Blk
-  // The captured local scope stack, by reference: a binding filled after this
-  // closure is created (letrec) is visible through the shared scope objects.
-  locals: Scope[]
+  // The innermost local scope where the closure was made, by reference: a
+  // binding filled after this closure is created (letrec) is visible through
+  // the shared scope objects. Undefined for one made outside every scope.
+  scope: Scope | undefined
   restParam?: string
   // N.B., call is required so that Javascript code can call Scamper closures similarly
   // to Javascript functions. Since closures are generated during runtime, the underlying

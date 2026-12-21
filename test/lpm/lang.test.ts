@@ -108,7 +108,7 @@ describe('Env letrec scopes (declareScope / assign / holes)', () => {
 
   test('assign mutates the shared scope so a captured env sees the fill', () => {
     const env = Env.empty.declareScope(['x'])
-    const captured = Env.empty.withLocalScopes(env.getScopes()) // shares the scope
+    const captured = Env.empty.withScope(env.scope) // shares the scope
     env.assign('x', 7)
     expect(captured.get('x')).toBe(7)
   })

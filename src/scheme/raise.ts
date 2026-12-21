@@ -48,7 +48,7 @@ export function closureToLam(
     v.params.map((p) => A.mkId(p)),
     raiseFrame(
       [],
-      env.withLocalScopes(v.locals).withoutLocals(...excluded),
+      env.withScope(v.scope).withoutLocals(...excluded),
       v.code.toReversed(),
     ),
     undefined,

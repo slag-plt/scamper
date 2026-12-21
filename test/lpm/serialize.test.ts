@@ -123,7 +123,7 @@ describe('what is refused', () => {
 
   test.for([
     ['a native function', (x: number) => x],
-    ['a closure', L.mkClosure(['x'], [], [], () => undefined)],
+    ['a closure', L.mkClosure(['x'], [], undefined, () => undefined)],
     ['a host object', new Map()],
   ] as [string, L.Value][])('writing %s as a literal', ([, v]) => {
     expect(() => L.serializeProg(lit(v))).toThrow(L.ICE)
