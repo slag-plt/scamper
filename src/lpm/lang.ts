@@ -61,6 +61,15 @@ export class Scope {
   indexOf(name: string): number {
     return this.names.lastIndexOf(name)
   }
+
+  /**
+   * Opaque to JSON, as the `Map` it replaced was. A closure bound in a scope
+   * captures that scope, so walking it would loop, and "Not a function or
+   * closure" stringifies whatever was applied.
+   */
+  toJSON(): object {
+    return {}
+  }
 }
 
 // A closure test local to this module (util.ts's isClosure would be circular).
@@ -403,7 +412,7 @@ export class Env {
      * That reach is the point: a closure the module never bound by name can
      * still need the module's scope. A contract-wrapped export is a wrapper
      * closing over the original function (see scheme/contract.ts), and it is
-     * the original -- reachable through the wrapper's locals and its
+     * the original -- reachable through the wrapper's scope and its
      * contractTarget -- whose body holds the module's calls to its siblings and
      * to the standard library. Without this, every documented library function
      * resolved those against whatever env happened to be running instead.
@@ -429,7 +438,7 @@ export class Env {
       rehomedClosures.set(value, copy)
       copy.scope = rehomeScope(value.scope)
       // The wrapped original is reachable twice over: through the wrapper's
-      // locals (just re-homed) and, since #476, directly as contractTarget --
+      // scope (just re-homed) and, since #476, directly as contractTarget --
       // which is the one a library-internal call applies. The memo above makes
       // this the same copy rather than a second one.
       if (copy.contractTarget !== undefined) {

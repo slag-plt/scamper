@@ -176,7 +176,7 @@ type Value = number | boolean | string
 interface Closure {
   [scamperTag]: 'closure'
   // the function
-  params: Id[], restParam?: Id, code: Blk, scope?: Scope, name?: Id
+  params: Id[], restParam?: Id, code: Blk, scope: Scope | undefined, name?: Id
   call: (...args: Value[]) => Value
   // where it came from
   provenance?: Provenance, origin?: CodeOrigin, modName?: string, home?: Env
