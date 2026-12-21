@@ -575,6 +575,48 @@ export function prelude_cdr(x: L.Value): L.Value {
 // their (or/p pair? nonempty-list?) contract checks rather than leaking a raw
 // JS TypeError on a bad argument.
 
+// N.B., the natives behind map, andmap and ormap's walk over several lists at
+// once (#787), each taking the walk's list of lists. They are uncontracted, as
+// their bindings in prelude.scm are undocumented, so these guards are what a
+// direct call meets instead of a TypeError.
+
+/** @returns `lsts` as an array, raising in `who`'s name unless it is a list of lists. */
+function listsOf(lsts: L.Value, who: string): L.List[] {
+  if (L.isList(lsts)) {
+    const ls = L.listToVector(lsts)
+    if (ls.every((l) => L.isList(l))) { return ls }
+  }
+  throw new L.ScamperError('Runtime', `${who}: expected a list of lists`)
+}
+
+/** @returns `l`'s first cell, raising in `who`'s name if `l` is empty. */
+function firstCell(l: L.List, who: string): L.Cons {
+  if (l === null) {
+    throw new L.ScamperError('Runtime', `${who}: expected only non-empty lists`)
+  }
+  return l
+}
+
+/** @returns the first element of each list in `lsts`. */
+export function prelude_listsCars(lsts: L.Value): L.List {
+  return L.vectorToList(listsOf(lsts, 'lists-cars').map((l) => firstCell(l, 'lists-cars').head))
+}
+
+/** @returns each list in `lsts` without its first element. */
+export function prelude_listsCdrs(lsts: L.Value): L.List {
+  return L.vectorToList(listsOf(lsts, 'lists-cdrs').map((l) => firstCell(l, 'lists-cdrs').tail))
+}
+
+/**
+ * @returns whether the walk over `lsts` has no next element to take: some
+ *          list is empty, or there are no lists at all, which is what makes
+ *          `(map f)` total.
+ */
+export function prelude_listsDone(lsts: L.Value): boolean {
+  const ls = listsOf(lsts, 'lists-done?')
+  return ls.length === 0 || ls.some((l) => l === null)
+}
+
 // N.B., set-car! and set-cdr! are unimplemented since we only implement the
 // pure, functional subset of Scheme.
 
