@@ -446,7 +446,7 @@ It is a library binding, as `src/scheme/raise.ts:230` notes and as the grammar c
 A 200,000-deep tail loop and a 200,000-deep mutual recursion both return normally.
 
 **Non-tail recursion is capped by an explicit counter.**
-The default limit is 10,000 frames (`src/lpm/limits.ts:10`), enforced in `Fiber.pushFrame` (`src/lpm/fiber.ts:294-302`):
+The default limit is 10,000 frames (`src/lpm/limits.ts:10`), enforced in `Fiber.pushFrame` (`src/lpm/fiber.ts:307-316`):
 
 ~~~
 > (define sum (lambda (n) (if (zero? n) 0 (+ n (sum (- n 1))))))

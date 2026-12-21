@@ -261,7 +261,7 @@ The work that matters, in order of value for effort:
 1. **The scheduler** (done, #791): no `await` after a step that has nothing to emit, worth 1.16 to 1.24 times on every compute-bound program in Node (the tail loop: 3,421 to 2,783 ms) and 1.09 to 1.14 times in Chromium, whose `await` is cheaper.
    More than a third of what it still adds over a bare loop is reading the clock after every step that may have applied a native, which is what keeps a quantum short when a native is slow.
 2. **Zipper execution:** frames keeping a cursor into each block, local variables resolved to slots when a program is loaded (names kept, for tracing), array scopes, and cheaper calls, worth about 2 times more.
-   Done so far (#792): the cursors.
+   Done so far (#792): the cursors, and a step going straight to the running statement's frame.
 3. **Library calls:** one cached entry point per contract wrapper, and two-number arithmetic inline, worth 10 to 25% more.
 
 None of these changes the serialized form in `docs/lpm-format.md`: slots are computed when a program is loaded, and names stay in it.
