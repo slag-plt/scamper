@@ -189,6 +189,7 @@ interface Closure {
 
 A compiled program is a tree of blocks.
 A block (`Blk`) is a list of ops run in order, and `cls`, `if`, `let` and `match` hold their sub-expressions as nested blocks: there are no jumps.
+How a compiled program is written down, for the precompiled standard library, is specified in `docs/lpm-format.md`.
 
 A program runs as a stack of frames (`src/lpm/frame.ts`), one per call, and each frame is a *zipper* over the expression it is evaluating.
 Its value stack holds the results of the sub-expressions already evaluated, which is what lies behind the focus.
