@@ -77,15 +77,29 @@ function wrapperOf(b: DocumentedBinding, env: L.Env): L.Closure | undefined {
     : undefined
 }
 
+/**
+ * `scope` with every {@link TARGET} in it or around it bound to `v`: a copy
+ * of each scope that changes, and of those inside it, sharing the rest.
+ */
+function rebindTarget(scope: L.Scope | undefined, v: L.Value): L.Scope | undefined {
+  if (scope === undefined) return undefined
+  const parent = rebindTarget(scope.parent, v)
+  const i = scope.indexOf(TARGET)
+  if (i < 0 && parent === scope.parent) return scope
+  return new L.Scope(
+    scope.names,
+    scope.values.map((x, j) => (j === i ? v : x)),
+    parent,
+  )
+}
+
 /** `w` with the value its body calls through {@link TARGET} replaced by `v`. */
 function withBodyTarget(w: L.Closure, v: L.Value): L.Closure {
-  if (!w.locals.some((scope) => scope.has(TARGET))) {
+  const scope = rebindTarget(w.scope, v)
+  if (scope === w.scope) {
     throw new Error(`${w.name ?? '?'} has no ${TARGET} in scope`)
   }
-  const locals = w.locals.map((scope) =>
-    scope.has(TARGET) ? new Map([...scope, [TARGET, v]]) : scope,
-  )
-  return { ...w, locals }
+  return { ...w, scope }
 }
 
 /** `w` checked natively, guarding `v`. */

@@ -72,7 +72,7 @@ export const isList = (v: L.Value): v is L.List =>
 export const mkClosure = (
   params: L.Id[],
   code: L.Blk,
-  env: L.Scope[],
+  scope: L.Scope | undefined,
   call: (...args: L.Value[]) => L.Value,
   name?: L.Id,
   restParam?: string,
@@ -87,7 +87,7 @@ export const mkClosure = (
   // modName), and before a traced closure was sugared (only a derived form
   // carries a provenance); see Closure.home, Closure.modName and
   // Closure.provenance.
-): L.Closure => ({ [L.scamperTag]: 'closure', params, code, locals: env, call, name, restParam, origin, ...(home !== undefined ? { home } : {}), ...(modName !== undefined ? { modName } : {}), ...(provenance !== undefined ? { provenance } : {}) })
+): L.Closure => ({ [L.scamperTag]: 'closure', params, code, scope, call, name, restParam, origin, ...(home !== undefined ? { home } : {}), ...(modName !== undefined ? { modName } : {}), ...(provenance !== undefined ? { provenance } : {}) })
 /**
  * @param v the character's value: a string of exactly one code point.
  * @throws ICE if `v` is not one. This is the only place a char is made, so the
