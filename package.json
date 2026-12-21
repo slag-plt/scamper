@@ -98,7 +98,7 @@
     "chart.js": "^4.5.1",
     "colorsys": "^1.0.22",
     "jszip": "^3.10.1",
-    "papaparse": "^5.5.3",
+    "papaparse": "^5.7.1",
     "vue": "^3.5.32",
     "webaudiofont": "^3.0.4"
   }
