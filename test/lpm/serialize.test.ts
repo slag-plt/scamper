@@ -77,9 +77,10 @@ describe('a program survives a round trip', () => {
 
   // A student's top-level expression is a disp; only a library has stmtexp.
   test('stmtexp, ap-spread and the handler ops, which only the library emits', () => {
-    const prog: L.Prog = [L.mkStmtExp([
+    // Resolved, as a program is once loaded: a round trip resolves what it reads.
+    const prog: L.Prog = L.resolveProg([L.mkStmtExp([
       L.mkVar('f', r), L.mkVar('args', r), L.mkApSpread(r), L.mkPushHandler(r), L.mkPopHandler(r),
-    ], r)]
+    ], r)])
     expect(roundTrip(prog)).toEqual(prog)
   })
 

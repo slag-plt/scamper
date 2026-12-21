@@ -105,5 +105,5 @@ function lowerStmt(s: A.Stmt, displayStmtExpr = true): L.Stmt {
 }
 
 export function lowerProgram(prog: A.Prog, displayStmtExpr = true): L.Prog {
-  return prog.map((s) => lowerStmt(s, displayStmtExpr))
+  return L.resolveProg(prog.map((s) => lowerStmt(s, displayStmtExpr)))
 }

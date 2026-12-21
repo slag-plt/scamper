@@ -24,7 +24,8 @@ Five rules say how each field is written:
 
 1. **Ranges** are six numbers, the arguments of `rangeOf`: `[beginLine, beginCol, beginIdx, endLine, endCol, endIdx]`. `noRange` is `[-1, -1, -1, -1, -1, -1]`.
 2. **A field whose value is undefined is left out.** These are the optional fields: `provenance`, `restParam`, `name`, `alias` and `failMsg`.
-3. **`idx` is never written.** The cursor of `let` and `match` is 0 in every compiled program and reads back as 0. Writing one that is not 0, from a program that is running, is an internal error.
+3. **`idx` is never written.** The count of `let` and `match` is 0 in every compiled program, since a running one keeps its count in its frame, and reads back as 0. Writing one that is not 0, from a program that is running, is an internal error.
+   Nor is what loading a program adds to it: `depth` and `index` on `var`, and `scopeNames` on `let` (see `src/lpm/resolve.ts`). The reader works them out again.
 4. **A block** (`Blk`) is an array of ops.
 5. **A literal value** (`value` on `lit` and `plit`) is written as its own representation. Only what JSON cannot hold is escaped:
 
@@ -83,7 +84,7 @@ Five rules say how each field is written:
 
 ## Reading
 
-The reader rebuilds every node through its `mk*` constructor in `src/lpm/util.ts`.
+The reader rebuilds every node through its `mk*` constructor in `src/lpm/util.ts`, then resolves the program's locals to slots (`resolveProg`), as codegen does for a program it has just built.
 A wrong version, an unknown tag, a missing field or a malformed range is an internal error naming what it found.
 It checks shape only: its input is our own build output.
 

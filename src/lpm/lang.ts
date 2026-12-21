@@ -300,6 +300,22 @@ export class Env {
   }
 
   /**
+   * @returns the local value at `index` in the scope `depth` out from the
+   *   innermost: where resolve.ts found `name` to be bound.
+   * @throws ICE if `name` is not there, which is a bug in resolve.ts.
+   */
+  localAt(depth: number, index: number, name: string): Value | typeof HOLE {
+    let s = this.scope
+    for (let d = depth; d > 0 && s !== undefined; d--) {
+      s = s.parent
+    }
+    if (s?.names[index] !== name) {
+      throw new ICE('Env.localAt', `"${name}" is not at its resolved slot`)
+    }
+    return s.values[index]
+  }
+
+  /**
    * @returns this environment with `scope` as its innermost local scope, in
    *   place of the one it has (a callee's, or a closure's, for raising it).
    */
@@ -761,6 +777,12 @@ export interface Var {
   tag: 'var'
   name: string
   range: Range
+  // Where `name` is bound, worked out when the program is loaded (resolve.ts)
+  // and never serialized: `depth` scopes out from the innermost, at `index`
+  // in that scope, or `depth` -1 for a name no local scope binds. Undefined
+  // in an op nothing has resolved, which is looked up by name.
+  depth?: number
+  index?: number
 }
 export interface Cls {
   tag: 'cls'
@@ -807,6 +829,10 @@ export interface Let {
   // Number of bindings already assigned; 0 on the initial (declaring) run.
   idx: number
   provenance?: Provenance
+  // Every binding's pattern variables, in order: the names of the scope the
+  // `let` makes (see letScopeNames). Set when the program is loaded
+  // (resolve.ts) and never serialized.
+  scopeNames?: readonly string[]
 }
 export interface If {
   tag: 'if'

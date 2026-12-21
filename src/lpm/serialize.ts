@@ -10,6 +10,7 @@ import * as L from './lang.js'
 import { ICE } from './error.js'
 import { Range, mkLoc, mkRange } from './range.js'
 import * as U from './util.js'
+import { resolveProg } from './resolve.js'
 
 /** The version of the serialized form. Raise it on any change to an op, a field or an encoding. */
 export const LPM_FORMAT_VERSION = 1
@@ -324,5 +325,6 @@ export function deserializeProg(text: string): L.Prog {
   if (o.lpm !== LPM_FORMAT_VERSION) {
     throw new ICE(where, `expected LPM format version ${String(LPM_FORMAT_VERSION)}, found ${show(o.lpm)}; a stale precompiled library is rebuilt by npm run generate`)
   }
-  return list(o, 'prog').map(readStmt)
+  // Loaded, so resolved, as a program codegen has just built is.
+  return resolveProg(list(o, 'prog').map(readStmt))
 }
