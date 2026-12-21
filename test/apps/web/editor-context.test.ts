@@ -1,6 +1,6 @@
 import { shallowRef } from 'vue'
 import { describe, expect, test } from 'vitest'
-import { Loc } from '../../../src/lpm'
+import { mkLoc } from '../../../src/lpm'
 import type { CodeMirrorEditorAdapter } from '../../../src/app/web/composables/codemirror-editor-adapter'
 import { makeMockCodeMirrorEditorAdapter } from '../../stubs/mock-code-mirror-editor-adapter'
 
@@ -42,7 +42,7 @@ describe('editor context', () => {
         adapter.getDoc = () => ''
         adapter.isLoaded = () => false
       },
-      getCursorLoc: () => new Loc(1, 2, 3),
+      getCursorLoc: () => mkLoc(1, 2, 3),
     })
     ctx.register(adapter)
 
@@ -51,7 +51,7 @@ describe('editor context', () => {
     expect(ctx.editor().getDoc()).toBe('world')
     ctx.editor().initializeDummyDoc()
     expect(ctx.editor().getDoc()).toBe('')
-    expect(ctx.editor().getCursorLoc()).toEqual(new Loc(1, 2, 3))
+    expect(ctx.editor().getCursorLoc()).toEqual(mkLoc(1, 2, 3))
 
     ctx.unregister(adapter)
     expect(() => ctx.editor()).toThrow('Editor is not ready')
@@ -61,11 +61,11 @@ describe('editor context', () => {
     const ctx = createTestEditorContext()
     const first = makeMockCodeMirrorEditorAdapter({
       getDoc: () => 'first',
-      getCursorLoc: () => new Loc(0, 0, 0),
+      getCursorLoc: () => mkLoc(0, 0, 0),
     })
     const second = makeMockCodeMirrorEditorAdapter({
       getDoc: () => 'second',
-      getCursorLoc: () => new Loc(1, 1, 1),
+      getCursorLoc: () => mkLoc(1, 1, 1),
     })
 
     ctx.register(first)

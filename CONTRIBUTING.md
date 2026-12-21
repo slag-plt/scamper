@@ -32,7 +32,7 @@ Treat each "day" as ~4–5 focused hours. If something clicks faster, skip ahead
 | 1 | Environment + web fundamentals | Scamper running locally via `npm run dev`; understand how a website gets served and rendered |
 | 2 | JavaScript + HTML basics | Can generally read JS and the HTML files scattered through the project like `index.html` |
 | 3 | npm, Vite, the build pipeline | Can explain what `package.json` does, each `scripts` entry, and how to install new packages; `npm test` and `npm run build` pass |
-| 4 | TypeScript | Can parse the TypeScript syntax in `src/scamper-vue.ts` and `src/lib/test.ts`; recognize narrowing and generics |
+| 4 | TypeScript | Can parse the TypeScript syntax in `src/scamper.ts` and `src/js/test/index.ts`; recognize narrowing and generics |
 | 5 | Vue 3 + linter/formatter setup | Editor lints and formats on save; can point to `<template>`/`<script>`/`<style>` blocks in an SFC like `IdeHeader.vue` |
 | 6 | Mini-project (build) | Hand-built Vue 3 + TypeScript + Vite app |
 | 7 | Mini-project finish + codebase tour | Mini-project passes `npx eslint .`; finished the codebase tour; ready to start your research work! |
@@ -69,8 +69,8 @@ Treat each "day" as ~4–5 focused hours. If something clicks faster, skip ahead
 - [ ] Skim [Narrowing](https://www.typescriptlang.org/docs/handbook/2/narrowing.html) and [Generics](https://www.typescriptlang.org/docs/handbook/2/generics.html).
   > You don't need to write these from scratch yet, just be able to recognize them!
 - [ ] Read two real files in the codebase end-to-end. Don't worry about understanding *what* the code does yet, just try your best to parse the TypeScript syntax (you'll come back to these later!):
-  - `src/scamper-vue.ts`: the top-level orchestrator. Shows a typed class with optional fields, an async method, and how the language pipeline + LPM runtime + libraries get wired together.
-  - `src/lib/test.ts`: a real library file. Shows type aliases, interfaces extending interfaces, discriminated unions, and switch-narrowing on the discriminant.
+  - `src/scamper.ts`: the top-level orchestrator. Shows a typed class with optional fields, an async method, and how the language pipeline + LPM runtime + libraries get wired together.
+  - `src/js/test/index.ts`: the natives behind a real library, `src/lib/test.scm`. Shows type aliases, interfaces extending interfaces, and a discriminated union.
 
 ## Day 5 — Vue 3, the linter, and your editor
 
@@ -102,9 +102,9 @@ Once that's working, take the codebase tour:
 
 1. `README.md`: how to run.
 2. `docs/library-development.md`: how libraries plug into the runtime. This is the doc you'll re-read most often.
-3. `src/scamper-vue.ts`: re-read this and trace one call from input string to output.
-4. `src/app/web/components/WebEmbedWidget.vue`: what we (will) use in future CSC-151 readings!
-5. `src/lib/index.ts` and one library file (e.g. `src/lib/test.ts`): see what a library actually looks like.
+3. `src/scamper.ts`: re-read this and trace one call from input string to output.
+4. `src/app/web/embed/embed.ts`: the widget a CSC-151 reading embeds (see `docs/embedding.md`).
+5. `src/lib/index.ts` and one library (e.g. `src/lib/test.scm` and `src/js/test/index.ts`): see what a library actually looks like.
 6. One test file in `test/`: see how Vitest is used.
 
 ### Hopefully this was an accelerated course in web development!

@@ -91,7 +91,7 @@ function lowerStmt(s: A.Stmt, displayStmtExpr = true): L.Stmt {
       return L.mkExport(s.names.map((n) => n.name), s.range)
     case 'define':
       // N.B., docComments is documentation metadata, not executable code --
-      // it deliberately doesn't carry forward into the lowered bytecode.
+      // it deliberately doesn't carry forward into the lowered ops.
       return L.mkDefine(s.name.name, lowerExpr(s.value), s.range)
     case 'display':
       return L.mkDisp(lowerExpr(s.value), s.range)

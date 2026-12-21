@@ -9,14 +9,14 @@ The runtime language is defined in `src/lpm/lang.ts`.
 ~~~
 pat ::= _
       | <identifier>
-      | <number> | <boolean> | <char> | <string>
+      | <number> | <boolean> | <char> | <string> | null
       | ( pat1 ... patk )               ; constructor pattern
       | [ pat1 ... patk ]               ; vector pattern
 
 paramlist ::= ( x1 ... xk ) | ( x1 ... xk & x ) | ( & x )
 
 expr ::= <identifier>
-       | <number> | <boolean> | <char> | <string>
+       | <number> | <boolean> | <char> | <string> | null
        | [ expr1 ... exprk ]                        ; vector literal
        | { key1 val1 ... keyn valn }                ; map literal
        | # ( expr )                                 ; anonymous function
@@ -30,6 +30,7 @@ expr ::= <identifier>
        | ( or expr1 ... exprk )
        | ( begin expr1 expr2 ... exprk )
        | ( cond [ expr11 expr12 ] ... [ exprk1 exprk2 ] )
+       | ( cond [ expr11 expr12 ] ... [ else expr ] )
 
 stmt ::= ( import <identifier> ) | ( import <identifier> <identifier> )
        | ( import <string> ) | ( import <string> <identifier> )
@@ -44,6 +45,8 @@ prog ::= stmt1 ... stmtk
 ~~~
 
 There is no `quote`, and no `'` shorthand.
+`null` is the empty list. It is spelled as an identifier but reads as a literal, as does `()`, in an expression or a pattern.
+`else` is a reserved word, written only as the head of a `cond`'s last clause.
 A list is built with `list`, and a vector with the `[...]` literal.
 
 Like Clojure, brackets are not interchangable and each have their own meaning.
@@ -75,7 +78,7 @@ Expansion leaves eight expression forms:
 
 ~~~
 expr ::= <identifier>
-       | <number> | <boolean> | <char> | <string>
+       | <number> | <boolean> | <char> | <string> | null
        | ??
        | ( expr1 ... exprk )
        | ( lambda paramlist expr )
@@ -92,7 +95,7 @@ Patterns are not expanded and keep the full surface set.
 ## Derived forms
 
 Each of these is rewritten by `src/scheme/expansion.ts`.
-Every rewritten node is tagged with the form it came from, so a reduction trace can recover the original spelling rather than guess at it.
+Every rewritten node except `struct`'s is tagged with the form it came from, so a reduction trace can recover the original spelling rather than guess at it.
 
 ~~~
 (and expr1 ... exprk)
@@ -116,6 +119,11 @@ Every rewritten node is tagged with the form it came from, so a reduction trace 
   = (if expr11 expr12
       ...
         (if exprk1 exprk2 (##error## "No matching clause in cond")))
+
+(cond [expr11 expr12] ... [else expr])
+  = (if expr11 expr12
+      ...
+        expr)
 
 #(body)
   = (lambda (%1 ... %m [& %&]) body)
@@ -144,44 +152,114 @@ The `##...##` names are runtime primitives from `src/js/runtime/` rather than pr
 
 ## The runtime
 
-### Value language
+### Values
 
 Scamper values are Javascript values.
-`scamperTag` and `structKind` are the two symbols exported by `src/lpm/lang.ts`; see `docs/library-development.md` for using them from a library.
+`scamperTag` and `structKind` are the names of two fields, the string constants `'##scamperTag##'` and `'##structKind##'` exported by `src/lpm/lang.ts`; see `docs/library-development.md` for using them from a library.
 
 ~~~typescript
 type Id = string
 
 type Value = number | boolean | string
-           | null      // the null list
+           | null       // the empty list
            | undefined  // void
-           | Value[]   // vectors
-           | Function  // raw Javascript functions
+           | Value[]    // vectors
+           | Function   // raw Javascript functions
            | { [scamperTag]: 'char', value: string }  // chars
-           | { [scamperTag]: 'closure', params: Id[], restParam?: Id,
-               code: Blk, locals: Scope[], name?: Id }  // closures
-           | { [scamperTag]: 'struct', [structKind]: string, [key: string]: Value }      // structs
-           | { [scamperTag]: 'struct', [structKind]: 'pair', fst: Value, snd: Value }    // pairs
-           | { [scamperTag]: 'struct', [structKind]: 'cons', head: Value, tail: List }   // cons cells
+           | Closure
+           | { [scamperTag]: 'struct', [structKind]: string, [field: string]: Value }  // structs
+           | { [scamperTag]: 'struct', [structKind]: 'pair', fst: Value, snd: Value }  // pairs
+           | { [scamperTag]: 'struct', [structKind]: 'cons', head: Value, tail: List } // cons cells
+           | { [key: string]: Value }  // maps, built by a {...} literal
+           | object     // opaque host objects, such as a canvas
+
+interface Closure {
+  [scamperTag]: 'closure'
+  // the function
+  params: Id[], restParam?: Id, code: Blk, locals: Scope[], name?: Id
+  call: (...args: Value[]) => Value
+  // where it came from
+  provenance?: Provenance, origin?: CodeOrigin, modName?: string, home?: Env
+  // set on a contract wrapper only (src/scheme/contract.ts)
+  contractTarget?: Value, contract?: ContractSpec, nativeCheck?: NativeCheck | null
+}
 ~~~
 
-### Linear representation
+### The zipper
 
-The runtime language mirrors the core surface language, with the expression language linearized and evaluated against a stack-based abstract machine.
-An expression at runtime is a list of instructions, each specifying how many values it pops from and pushes onto the value stack.
-The instruction set is the `Ops` union in `src/lpm/lang.ts`; the handler for each is in `src/lpm/handlers/`.
+A compiled program is a tree of blocks.
+A block (`Blk`) is a list of ops run in order, and `cls`, `if`, `let` and `match` hold their sub-expressions as nested blocks: there are no jumps.
+How a compiled program is written down, for the precompiled standard library, is specified in `docs/lpm-format.md`.
+
+A program runs as a stack of frames (`src/lpm/frame.ts`), one per call, and each frame is a *zipper* over the expression it is evaluating.
+Its value stack holds the results of the sub-expressions already evaluated, which is what lies behind the focus.
+Its op list holds the ops still to run, which is what lies ahead.
+A step moves the focus by one op.
+Because both halves are kept, a frame can be read back as an expression at any step, which is what tracing does (`src/scheme/raise.ts`).
+
+The ops are the `Ops` union in `src/lpm/lang.ts`, and the handler for each is in `src/lpm/handlers/`.
+Each is annotated with the values it pops from and pushes onto the frame's value stack; for `if`, `let` and `match` the push is the value their chosen block leaves.
 
 ~~~
-instr ::= lit(value)                          [0/1]
-        | var(name)                           [0/1]
-        | cls(params, rest, body, name)       [0/1]
-        | ap(k)                               [k+1/1]
-        | ap-spread                           [2/1]
-        | let(pat)
-        | if(ifBranch, elseBranch)            [1/1]
-        | match(branches)                     [1/1]
-        | hole                                [0/0]  ; always raises
-        | push-handler                        [1/0]
-        | pop-handler                         [0/0]
-        | pop-scope                           [0/0]
+op ::= lit(value)                          [0/1]
+     | var(name)                           [0/1]
+     | cls(params, restParam, body, name)  [0/1]
+     | ap(numArgs)                         [k+1/1]  ; the function, then k arguments
+     | ap-spread                           [2/1]    ; a function and a list of arguments
+     | let(bindings, body)                 [0/1]    ; each binding is {pat, value, failMsg}
+     | if(thenB, elseB)                    [1/1]
+     | match(branches)                     [1/1]    ; each branch is [pat, Blk]
+     | hole                                [0/0]    ; always raises
+     | pop-scope                           [0/0]
+     | push-handler                        [0/0]    ; reads the handler and thunk on top
+     | pop-handler                         [2/1]    ; drops the handler under the result
+
+stmt ::= define(name, expr) | disp(expr) | stmtexp(expr)
+       | import(name, kind, alias)                  ; kind is builtin or file
+       | export(names)
+
+pat ::= pwild | plit(value) | pvar(name) | pctor(name, args) | pvec(args)
 ~~~
+
+`let` is `letrec`: one scope declares every binder, which the value blocks then fill from left to right.
+`match` tests one branch per step.
+Both are followed by a `pop-scope`, and both have a cursor, `idx`, saying how far they have got.
+It is 0 in a compiled program, and the handlers move it on fresh copies of the op rather than in place, since one compiled program is shared by every run.
+
+Every op, statement and pattern carries a `range`, its span in the source, for error locations.
+`lit`, `cls`, `ap`, `let` and `if` may also carry a `provenance`: the derived form they were expanded from, which lets a trace show what the student wrote.
+
+A closure records its `origin`: `user` for the program itself, `import` for a file it imported, `builtin` for the standard library.
+Origin decides which frames a trace hides and which calls skip a contract check; see `CodeOrigin` in `src/lpm/lang.ts`.
+
+`HOLE` in `src/lpm/lang.ts` is the value of a `let` binder not yet assigned.
+It lives only in a running scope, never in a program, and is unrelated to the `hole` op that `??` lowers to.
+
+### Why a zipper
+
+LPM stays a zipper rather than becoming a flat bytecode, on measurement (#489):
+
++ An op costs 150 to 190 ns whatever the program, and the scheduler adds about half again.
+  Almost none of that is the representation: it is dispatch, splicing arguments off the value stack, looking names up through scope maps, allocating a call's frame, and a library call's own dispatch.
+  The one cost the representation causes, copying a block onto a frame, is 4% of a tail loop, and a cursor into the block removes it.
++ Fixing those inside the zipper made a prototype 3.1 to 3.4 times faster than the scheduler runs programs today.
+  A flat bytecode sharing that prototype's resolver, natives and calls added 1.1 times when stepped one op at a time, which is how tracing and step mode run, and 1.3 to 1.5 times in bursts.
++ A bytecode would cost tracing its direct read-back: a program counter does not say which sub-expressions are done, so a trace would need the tree kept beside it, or a second interpreter.
+
+A 1,000,000-iteration tail loop, in Node:
+
+| Interpreter | Time | Against today |
+|---|---|---|
+| Today, on the scheduler | 3,254 ms | 1.0x |
+| Today, stepped in a bare loop | 2,106 ms | 1.5x |
+| A zipper with the fixes below (prototype) | 998 ms | 3.3x |
+| A flat bytecode, stepped (prototype) | 909 ms | 3.6x |
+| A flat bytecode, in bursts (prototype) | 726 ms | 4.5x |
+
+The work that matters, in order of value for effort:
+
+1. **The scheduler:** no `await` after a step that has nothing to emit, worth 1.3 to 1.5 times on every compute-bound program.
+2. **Zipper execution:** frames keeping a cursor into each block, local variables resolved to slots when a program is loaded (names kept, for tracing), array scopes, and cheaper calls, worth about 2 times more.
+3. **Library calls:** one cached entry point per contract wrapper, and two-number arithmetic inline, worth 10 to 25% more.
+
+None of these changes the serialized form in `docs/lpm-format.md`: slots are computed when a program is loaded, and names stay in it.

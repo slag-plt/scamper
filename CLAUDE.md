@@ -37,6 +37,7 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 ### Building
 
 + `npm install`: installs dependencies
++ `npm run generate`: writes the generated files, all gitignored: the Lezer parser, `src/lib/generated/sources.ts`, and `src/lib/generated/programs.ts`, the standard library precompiled for a production build. Install, `dev`, `build`, `typecheck` and `cli` run it first
 + `npm run dev`: arrangement 1—front end only, files in the browser
 + `npm run dev:memory`: arrangement 2—front end *and* the `server/` back end, wired together. The back end runs in memory with no sign-in unless `DATABASE_URL` is set (`SCAMPER_SERVER_PORT` moves it off 3000)
 + `npm run dev:server`: starts the `server/` back end alone, watching for changes (`PORT` overrides its port)
@@ -116,9 +117,9 @@ request has to decide which release it belongs to.
   - `src/fs/` — File system abstraction (browser OPFS, Node on the CLI, the Scamper server when logged in) used to load and save Scamper source files. `src/fs/index.ts` pairs a file system with its history as one `Backend`, so the two can never be mismatched.
   - `src/history/` — A file's save history (#42), as an interface with two backings: `flat-file.ts` keeps snapshots in a `.{filename}.history` blob beside the file, `server.ts` keeps one row per snapshot in the database. `policy.ts` decides when a save is worth recording and is shared with `server/`.
   - `src/js/` — The JavaScript "native" package: one folder per library that Scamper's standard library binds to via `js-var`.
-  - `src/lib/` — The Scamper-language standard library (`.scm` sources) plus the loader that compiles and registers them at startup.
-  - `src/lpm/` — The Little Pattern Machine bytecode runtime: fibers, scheduler, stack frames, and the handlers that execute compiled programs.
-  - `src/scheme/` — The Scheme language front end: reader, AST, macro expansion, scope checking, and codegen down to LPM bytecode.
+  - `src/lib/` — The Scamper-language standard library (`.scm` sources) plus the loader that registers them at startup: compiled on the spot in development, tests and the CLI, precompiled by `npm run generate` for a production build (`docs/lpm-format.md`).
+  - `src/lpm/` — The Little Pattern Machine, the runtime: fibers, scheduler, stack frames, and the handlers that execute compiled programs.
+  - `src/scheme/` — The Scheme language front end: reader, AST, macro expansion, scope checking, and codegen down to LPM ops.
 + `gradescope/` — The Gradescope autograder harness (#404): `setup.sh`, `run_autograder`, and an example `autograder.scm` that an instructor zips and uploads. Not a build script; see `docs/gradescope.md`.
 + `server/` — The Scamper file server: an npm workspace with its own `package.json` and `tsconfig.json`, holding the back end that serves a user's files (issue #357). Kept in this repo rather than a separate one so the `FS` contract in `src/fs/fs.ts` has a single definition and both sides of a change land in one PR. ESLint enforces the boundary: `src/` may not import `server/src/`, and `server/` may import *types* from `src/` but *values* only from the two shared contracts, `src/fs/fs.ts` and `src/history/policy.ts`. The server's DOM-free `tsconfig.json` backstops it, turning any stray browser import into a typecheck error.
 + `samples/` — Scamper in action (#405): `showcase.scm` for the language, `libs.scm` for the libraries, and `reading.html` embedding two readings on one page. Development artifacts rather than build inputs — nothing here ships — and `test/samples/` runs all three so they cannot go stale.
@@ -132,26 +133,29 @@ request has to decide which release it belongs to.
 
 1. **Parsing** (`src/scheme/syntax.grammar` and `lezer-bridge.ts`): handled by Lezer
 2. **AST definitions** (`src/scheme/ast.ts`)
-3. **AST expansion** (`src/expansion.ts`)
-4. **Scope checking** (`src/scope.ts`)
+3. **Contract insertion** (`src/scheme/contract.ts`): wraps a library's documented functions in checks of their docstrings, on the AST before expansion
+4. **AST expansion** (`src/scheme/expansion.ts`): rewrites the derived forms into the core
+5. **Scope checking** (`src/scheme/scope.ts`): an optional pass over its own expanded copy, for the editor's diagnostics and the CLI's `--check`
+6. **Code generation** (`src/scheme/codegen.ts`): lowers the core AST to LPM ops
 
 ### Back-end
 
-The back-end of Scamper is the Little Pattern Machine (LPM), a stack-based virtual machine. The machine manages
-Scamper programs as a collection of fibers of execution.
+The back-end of Scamper is the Little Pattern Machine (LPM), which runs each expression as a zipper: a frame's value stack holds what is already evaluated, its op list what is still to run. The machine manages
+Scamper programs as a collection of fibers of execution. See `docs/language.md`.
 
-1. **Bytecode definitions** (`src/lpm/lang.ts`): LPM values, runtime structures, and the bytecode language
-2. **Fibers** (`src/lpm/fiber.ts`)
-3. **Opcode execution** (`src/lpm/handlers`)
+1. **Op definitions** (`src/lpm/lang.ts`): LPM values, runtime structures, and the op language
+2. **Fibers** (`src/lpm/fiber.ts`) and the **scheduler** (`src/lpm/scheduler.ts`) that runs them
+3. **Op execution** (`src/lpm/handlers`)
 4. **Output system** (`src/lpm/output`): definitions of output and error channels with implementations for text and web-based rendering
 5. **Rendering system** (`src/lpm/renderers`): definitions of specific renderers of LPM values
+6. **Raising** (`src/scheme/raise.ts`, `sugar.ts`, `trace.ts`): turns a running frame back into source, for traces and step mode
 
 ### Apps
 
 + `src/app/web`: the main web IDE
 + `src/app/cli`: the command-line driver for console-based execution of Scamper programs
 + `src/app/docs`: the standard library documentation pages 
-+ `src/app/search`: the standard library search page
++ `src/app/search`: a redirect to the docs page, which absorbed search in #403
 + `src/app/files`: the browser-storage rescue page, at `files.html` (e.g. `http://localhost:5173/files.html`). Not linked from anywhere in the UI — the URL is the only way in
 
 ## Design Notes

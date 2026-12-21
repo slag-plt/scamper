@@ -2,7 +2,7 @@
 import { defineComponent, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { LoggingChannel, Range } from '../../../src/lpm'
+import { LoggingChannel, rangeOf } from '../../../src/lpm'
 import Scamper, {
   initialize,
   type DisplayRequest,
@@ -50,7 +50,7 @@ function makeMockRun(id: string, tracing = false): MockRun {
   }
 }
 
-const mockQueriedRange = Range.of(0, 0, 0, 0, 0, 0)
+const mockQueriedRange = rangeOf(0, 0, 0, 0, 0, 0)
 
 function pendingPromise(): Promise<void> {
   return new Promise(vi.fn())
@@ -165,7 +165,7 @@ describe('useScamperSession', () => {
         scamper.registerQueryEntry({
           id: 'query-1',
           err,
-          queriedRange: Range.of(0, 0, 0, 0, 1, 0),
+          queriedRange: rangeOf(0, 0, 0, 0, 1, 0),
           done: pendingPromise(),
         })
         return Promise.resolve()
@@ -174,7 +174,7 @@ describe('useScamperSession', () => {
         scamper.registerQueryEntry({
           id: 'query-2',
           err,
-          queriedRange: Range.of(0, 1, 1, 0, 2, 1),
+          queriedRange: rangeOf(0, 1, 1, 0, 2, 1),
           done: pendingPromise(),
         })
         return Promise.resolve()

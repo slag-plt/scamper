@@ -1,5 +1,5 @@
 import { ICE, ScamperError } from './error.js'
-import { Range } from './range.js'
+import { Range, noRange } from './range.js'
 import * as L from './lang.js'
 
 ///// Predicates /////////////////////////////////////////////////////////////////
@@ -153,7 +153,7 @@ export const mkList = (...values: L.Value[]): L.List => vectorToList(values)
 // Op constructors
 export const mkLit = (
   value: L.Value,
-  range: Range = Range.none,
+  range: Range = noRange,
   provenance?: L.Provenance,
 ): L.Lit => ({
   tag: 'lit',
@@ -161,7 +161,7 @@ export const mkLit = (
   range,
   provenance,
 })
-export const mkVar = (name: string, range: Range = Range.none): L.Var => ({
+export const mkVar = (name: string, range: Range = noRange): L.Var => ({
   tag: 'var',
   name,
   range,
@@ -170,13 +170,13 @@ export const mkCls = (
   params: string[],
   body: L.Blk,
   name?: string,
-  range: Range = Range.none,
+  range: Range = noRange,
   restParam?: string,
   provenance?: L.Provenance,
 ): L.Cls => ({ tag: 'cls', params, body, name, range, restParam, provenance })
 export const mkAp = (
   numArgs: number,
-  range: Range = Range.none,
+  range: Range = noRange,
   provenance?: L.Provenance,
 ): L.Ap => ({
   tag: 'ap',
@@ -186,13 +186,13 @@ export const mkAp = (
 })
 export const mkMatch = (
   branches: [L.Pat, L.Blk][],
-  range: Range = Range.none,
+  range: Range = noRange,
   idx = 0,
 ): L.Match => ({ tag: 'match', branches, range, idx })
 export const mkLet = (
   bindings: { pat: L.Pat; value: L.Blk; failMsg?: string }[],
   body: L.Blk,
-  range: Range = Range.none,
+  range: Range = noRange,
   idx = 0,
   provenance?: L.Provenance,
 ): L.Let => ({ tag: 'let', bindings, body, range, idx, provenance })
@@ -213,18 +213,18 @@ export const patVars = (pat: L.Pat): string[] => {
 export const mkIf = (
   thenB: L.Blk,
   elseB: L.Blk,
-  range: Range = Range.none,
+  range: Range = noRange,
   provenance?: L.Provenance,
 ): L.If => ({ tag: 'if', thenB, elseB, range, provenance })
-export const mkHole = (range: Range = Range.none): L.Hole => ({
+export const mkHole = (range: Range = noRange): L.Hole => ({
   tag: 'hole',
   range,
 })
-export const mkPopScope = (range: Range = Range.none): L.PopScope => ({
+export const mkPopScope = (range: Range = noRange): L.PopScope => ({
   tag: 'pop-scope',
   range,
 })
-export const mkDisp = (expr: L.Blk, range: Range = Range.none): L.Disp => ({
+export const mkDisp = (expr: L.Blk, range: Range = noRange): L.Disp => ({
   tag: 'disp',
   expr,
   range,
@@ -232,12 +232,12 @@ export const mkDisp = (expr: L.Blk, range: Range = Range.none): L.Disp => ({
 export const mkDefine = (
   name: string,
   expr: L.Blk,
-  range: Range = Range.none,
+  range: Range = noRange,
 ): L.Define => ({ tag: 'define', name, expr, range })
 export const mkImport = (
   name: string,
   kind: 'builtin' | 'file',
-  range: Range = Range.none,
+  range: Range = noRange,
   alias?: string,
 ): L.Import => ({
   tag: 'import',
@@ -248,36 +248,36 @@ export const mkImport = (
 })
 export const mkStmtExp = (
   expr: L.Blk,
-  range: Range = Range.none,
+  range: Range = noRange,
 ): L.StmtExp => ({ tag: 'stmtexp', expr, range })
 export const mkExport = (
   names: string[],
-  range: Range = Range.none,
+  range: Range = noRange,
 ): L.Export => ({ tag: 'export', names, range })
-export const mkApSpread = (range: Range = Range.none): L.ApSpread => ({
+export const mkApSpread = (range: Range = noRange): L.ApSpread => ({
   tag: 'ap-spread',
   range,
 })
-export const mkPushHandler = (range: Range = Range.none): L.PushHandler => ({
+export const mkPushHandler = (range: Range = noRange): L.PushHandler => ({
   tag: 'push-handler',
   range,
 })
-export const mkPopHandler = (range: Range = Range.none): L.PopHandler => ({
+export const mkPopHandler = (range: Range = noRange): L.PopHandler => ({
   tag: 'pop-handler',
   range,
 })
 
 // Pattern constructors
-export const mkPWild = (range: Range = Range.none): L.PWild => ({
+export const mkPWild = (range: Range = noRange): L.PWild => ({
   tag: 'pwild',
   range,
 })
-export const mkPLit = (value: L.Value, range: Range = Range.none): L.PLit => ({
+export const mkPLit = (value: L.Value, range: Range = noRange): L.PLit => ({
   tag: 'plit',
   value,
   range,
 })
-export const mkPVar = (name: string, range: Range = Range.none): L.PVar => ({
+export const mkPVar = (name: string, range: Range = noRange): L.PVar => ({
   tag: 'pvar',
   name,
   range,
@@ -285,11 +285,11 @@ export const mkPVar = (name: string, range: Range = Range.none): L.PVar => ({
 export const mkPCtor = (
   name: string,
   args: L.Pat[],
-  range: Range = Range.none,
+  range: Range = noRange,
 ): L.PCtor => ({ tag: 'pctor', name, args, range })
 export const mkPVec = (
   args: L.Pat[],
-  range: Range = Range.none,
+  range: Range = noRange,
 ): L.PVec => ({ tag: 'pvec', args, range })
 
 ///// Utility Functions ////////////////////////////////////////////////////////

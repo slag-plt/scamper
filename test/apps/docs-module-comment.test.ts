@@ -5,11 +5,16 @@ import DocsApp from '../../src/app/docs/DocsApp.vue'
 import { docRegistry, moduleDocRegistry } from '../../src/lib'
 import type { FunctionDoc } from '../../src/scheme/docstring/docstring'
 
-// initializeLibs() has already run: test/setup.ts does it globally.
+// The registries are shared by every test in the run, so a test that changes
+// prelude's module comment puts its own back afterwards.
+const preludeComment = moduleDocRegistry().get('prelude')
+afterEach(() => {
+  if (preludeComment) moduleDocRegistry().set('prelude', preludeComment)
+})
 
 /** The `prelude` entries, so the page under test is the real one. */
 function preludeLib(): Map<string, FunctionDoc> {
-  return docRegistry.get('prelude') ?? new Map<string, FunctionDoc>()
+  return docRegistry().get('prelude') ?? new Map<string, FunctionDoc>()
 }
 
 // What a module is for, shown above what is in it (#411). No library carries a
@@ -81,7 +86,7 @@ describe('the module comment on the docs page', () => {
   test('the page shows the selected module’s comment', () => {
     // Through DocsApp, so the registry lookup and the prop are wired together
     // rather than each being right on its own.
-    moduleDocRegistry.set('prelude', {
+    moduleDocRegistry().set('prelude', {
       description: 'The functions every program starts with.',
     })
     const wrapper = mount(DocsApp, { attachTo: document.body })
@@ -91,11 +96,11 @@ describe('the module comment on the docs page', () => {
       )
     } finally {
       wrapper.unmount()
-      moduleDocRegistry.delete('prelude')
     }
   })
 
   test('the page shows none when the module has none', () => {
+    moduleDocRegistry().delete('prelude')
     const wrapper = mount(DocsApp, { attachTo: document.body })
     try {
       expect(document.querySelector('.module-doc')).toBeNull()

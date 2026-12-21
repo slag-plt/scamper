@@ -1,5 +1,5 @@
 import * as A from './ast.js'
-import { Range } from '../lpm/range.js'
+import { Range, rangeContainsRange, rangeUnion } from '../lpm/range.js'
 import * as SymbolDB from './symbol-db.js'
 
 /** A collection of symbol tables, organized by nested scopes. */
@@ -40,7 +40,7 @@ export class ScopeTree {
    */
   public getInnermostScope (range: Range): ScopeTree | undefined {
     // If range is not contained within this scope, then bail
-    if (!this.range.containsRange(range)) {
+    if (!rangeContainsRange(this.range, range)) {
       return undefined
     } else {
       // If it is, try to find a child scope that contains this range
@@ -220,5 +220,5 @@ export async function makeScopeTreeFromProgram(
         break
     }
   }
-  return new ScopeTree(Range.union(...prog.map((s) => s.range)), identifiers, children)
+  return new ScopeTree(rangeUnion(...prog.map((s) => s.range)), identifiers, children)
 }

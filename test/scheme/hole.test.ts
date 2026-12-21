@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest'
 import * as A from '../../src/scheme/ast.js'
 import { expandProgram } from '../../src/scheme/expansion.js'
 import { lowerProgram } from '../../src/scheme/codegen.js'
+import { rangeToString } from '../../src/lpm/range.js'
 import { reductionTrace, runProgram } from '../harness.js'
 import { parse } from './parsing/test-utils'
 
@@ -79,7 +80,7 @@ describe('hole compilation', () => {
     if (stmt.tag !== 'disp') throw new Error('expected a display statement')
     const holes = stmt.expr.filter((op) => op.tag === 'hole')
     expect(holes.length).toBe(1)
-    expect(holes[0].range.toString()).toBe('1:6-1:7')
+    expect(rangeToString(holes[0].range)).toBe('1:6-1:7')
   })
 })
 

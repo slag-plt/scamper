@@ -1,7 +1,7 @@
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { describe, expect, test } from 'vitest'
-import { Range } from '../../../src/lpm'
+import { rangeOf } from '../../../src/lpm'
 import {
   ExampleExtension,
   exampleMarkTitle,
@@ -17,7 +17,7 @@ const doc = [
 
 /** An outcome anchored on `line`, which is all the marks care about. */
 function outcome(line: number, rest: Omit<ExampleOutcome, 'range'>): ExampleOutcome {
-  return { range: Range.of(line, 1, 0, line, 1, 0), ...rest }
+  return { range: rangeOf(line, 1, 0, line, 1, 0), ...rest }
 }
 
 function mkView(): EditorView {

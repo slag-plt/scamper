@@ -40,7 +40,7 @@ Plain Javascript types map onto Scamper types directly:
 +   `(void? e) <=> e === undefined`
 +   `(vector? e) <=> Array.isArray(e)`
 
-Everything else is an object carrying the two symbols `L.scamperTag` and, for structs, `L.structKind`, both from `src/lpm/lang.ts`.
+Everything else is an object carrying the two fields named by `L.scamperTag` and, for structs, `L.structKind`: string constants from `src/lpm/lang.ts`.
 Import them rather than writing the underlying strings:
 
 ```typescript
@@ -64,7 +64,7 @@ Any other object is a valid Scamper value, passed opaquely and operated on throu
 
 Import these from `src/lpm/`:
 
-+   `lang.ts` defines `Value` and the tagged-object shapes, and provides the query and construction helpers (`isStructKind`, `mkPair`, `nameFn`).
++   `lang.ts` defines `Value` and the tagged-object shapes, and `util.ts` provides the query and construction helpers (`isStructKind`, `mkPair`, `nameFn`); `src/lpm/index.ts` re-exports both.
 +   `error.ts` defines `ScamperError`, the exception library code should throw, and `ICE` for conditions that indicate a bug in Scamper itself.
 
 Javascript code cannot call back into Scamper.
@@ -99,6 +99,7 @@ A parameter must not share a name with a predicate in its own signature, or the 
     That file and the `internals` map are two independent enumerations of the same set of libraries, so a library missing from it silently renders as plain text in the browser.
 
 The `.scm` file needs no registration.
-`scripts/generate-lib-sources.mjs` reads every `*.scm` in `src/lib/` into `src/lib/generated/sources.ts`, and `src/lib/index.ts` compiles and runs each one at startup, recording the result in the registry in `src/lpm/builtin-registry.ts` that `import` consults.
+`scripts/generate-lib-sources.mjs` reads every `*.scm` in `src/lib/` into `src/lib/generated/sources.ts`, and `src/lib/index.ts` runs each one at startup, recording the result in the registry in `src/lpm/builtin-registry.ts` that `import` consults.
+In development, tests and the CLI it compiles each library first; a production build loads them precompiled, from `src/lib/generated/programs.ts`, which `npm run generate` writes (see `docs/lpm-format.md`).
 
 A library needs no Javascript at all if it does not want any: `src/lib/gradescope.scm` is plain Scamper and has no `src/js/gradescope/index.ts` entry in `internals`.

@@ -133,6 +133,7 @@ src/scheme/generated/parser.terms.ts
 # Generated standard library sources, rebuilt from src/lib/*.scm
 # (see scripts/generate-lib-sources.mjs / scripts/vite-plugin-lib-sources.mjs)
 src/lib/generated/sources.ts
+src/lib/generated/programs.ts
 
 .zed
 .cursor

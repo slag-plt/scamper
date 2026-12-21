@@ -12,7 +12,7 @@ import type { FunctionDoc } from '../../scheme/docstring/docstring'
 const appVersion = APP_VERSION
 
 const libs: [string, Map<string, FunctionDoc>][] = moduleOrder.map(
-  (name) => [name, docRegistry.get(name) ?? new Map<string, FunctionDoc>()],
+  (name) => [name, docRegistry().get(name) ?? new Map<string, FunctionDoc>()],
 )
 
 const selectedModule = ref('prelude')
@@ -25,7 +25,7 @@ const selectedLib = computed(
 
 /** What the selected module is for, if it says (#411). */
 const selectedModuleDoc = computed(() =>
-  moduleDocRegistry.get(selectedModule.value),
+  moduleDocRegistry().get(selectedModule.value),
 )
 
 /*

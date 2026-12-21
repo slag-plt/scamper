@@ -124,7 +124,7 @@ describe('a docstring says what the binding does', () => {
   // predicate is documentation only -- contract insertion never checks one --
   // so nothing but a reader was misled.
   test('tag-set-children! is documented as returning nothing', () => {
-    const doc = docRegistry.get('html')?.get('tag-set-children!')
+    const doc = docRegistry().get('html')?.get('tag-set-children!')
     expect(doc).toBeDefined()
     expect(doc && expToString(doc.signature.predicate)).toBe('void?')
   })
@@ -133,7 +133,7 @@ describe('a docstring says what the binding does', () => {
   // check is deliberate -- `(rgb (/ x 2) 0 0)` should keep working -- so it is
   // the docstring that was wrong.
   test('rgb-component? documents the range it actually tests', async () => {
-    const doc = docRegistry.get('image')?.get('rgb-component?')
+    const doc = docRegistry().get('image')?.get('rgb-component?')
     expect(doc?.description).toContain('a number between 0 and 255')
     expect(doc?.description).not.toContain('an integer between 0 and 255')
     expect(

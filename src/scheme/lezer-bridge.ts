@@ -39,7 +39,7 @@ function locOf(offset: number, lineStarts: number[]): L.Loc {
       hi = mid - 1
     }
   }
-  return new L.Loc(lo + 1, offset - lineStarts[lo] + 1, offset)
+  return L.mkLoc(lo + 1, offset - lineStarts[lo] + 1, offset)
 }
 
 class Ctx {
@@ -63,7 +63,7 @@ class Ctx {
   // CodeMirror). Lezer's node.to is exclusive, so it's adjusted back by one
   // here to match reader.ts's convention exactly.
   range(node: SyntaxNode): L.Range {
-    return new L.Range(
+    return L.mkRange(
       locOf(node.from, this.lineStarts),
       locOf(Math.max(node.from, node.to - 1), this.lineStarts),
     )

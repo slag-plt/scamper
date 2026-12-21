@@ -1,4 +1,4 @@
-import { ICE, Range } from '../../lpm'
+import { ICE, Range, mkRange } from '../../lpm'
 import { ScamperDiagnostic, mkDiagnostic } from '../diagnostic.js'
 import { Param, parseSingleParam } from './param'
 import { App, Comment, Exp, Identifier, isApp, isVar } from '../ast'
@@ -158,7 +158,7 @@ export function parseDocString(docComments: DocComment[]): FunctionDoc {
     restParam,
     description,
     tags,
-    range: new Range(firstRange.begin, lastRange.end),
+    range: mkRange(firstRange.begin, lastRange.end),
   }
 }
 

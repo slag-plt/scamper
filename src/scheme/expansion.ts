@@ -1,5 +1,5 @@
 import * as A from './ast.js'
-import { ICE, Range } from '../lpm/index.js'
+import { ICE, Range, rangeUnion } from '../lpm/index.js'
 
 /**
  * The range to blame a derived form's `if` on: the failing sub-expression's
@@ -13,7 +13,7 @@ import { ICE, Range } from '../lpm/index.js'
 function blameRange(whole: Range, ...parts: Range[]): Range {
   return parts.some((r) => r.begin.idx < 0 || r.end.idx < 0)
     ? whole
-    : Range.union(...parts)
+    : rangeUnion(...parts)
 }
 
 /**

@@ -68,7 +68,7 @@ export const htmlEntries: Record<string, string> = {
 const API_PREFIX = '/api'
 const devServerPort = process.env.SCAMPER_SERVER_PORT ?? '3000'
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode, command }) => ({
   build: {
     rolldownOptions: {
       input: Object.fromEntries(
@@ -109,6 +109,9 @@ export default defineConfig(({ mode }) => ({
 
   define: {
     APP_VERSION: JSON.stringify(AppVersion),
+    // A build ships the standard library precompiled (src/lib/index.ts, #489);
+    // the dev server and Vitest, which share this config, compile it instead.
+    ...(command === 'build' ? { PRECOMPILED_STDLIB: 'true' } : {}),
   },
 
   test: {

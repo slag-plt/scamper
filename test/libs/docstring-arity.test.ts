@@ -193,7 +193,7 @@ function implementationOf(v: L.Value): L.Value {
  */
 function arityDisagreements(): Map<string, string> {
   const bad = new Map<string, string>()
-  for (const [module, docs] of docRegistry) {
+  for (const [module, docs] of docRegistry()) {
     const mod = builtinLibs.get(module)
     // allBindings when the module has private helpers; they are documented too.
     const bindings = mod?.allBindings ?? mod?.bindings
@@ -246,10 +246,10 @@ test('a contracted binding unwraps to its implementation', () => {
   // tagging its wrapper with contractTarget every binding would be compared
   // against the wrapper built from its own docstring and agree trivially.
   expect(
-    docRegistry.size,
+    docRegistry().size,
     'every library module should be in the doc registry',
   ).toBe(librarySources.length)
-  expect(docRegistry.get('prelude')?.has('substring')).toBe(true)
+  expect(docRegistry().get('prelude')?.has('substring')).toBe(true)
   const substring = builtinLibs.get('prelude')?.bindings.get('substring')
   expect(L.isClosure(substring), 'substring should be a contract wrapper').toBe(
     true,

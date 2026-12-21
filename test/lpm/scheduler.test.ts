@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Scheduler } from '../../src/lpm/scheduler'
-import { ICE, Range, ReportError, ScamperError, SuspendSignal } from '../../src/lpm'
+import { ICE, ReportError, ScamperError, SuspendSignal, rangeOf, noRange } from '../../src/lpm'
 import { mkTraceOutput } from '../../src/lpm/trace'
 import * as U from '../../src/lpm/util'
 import * as FS from '../../src/fs'
@@ -804,7 +804,7 @@ describe('Scheduler', () => {
 
     test('the reported value carries the originating source range', async () => {
       const sched = new Scheduler()
-      const range = Range.of(1, 2, 3, 4, 5, 6)
+      const range = rangeOf(1, 2, 3, 4, 5, 6)
       const reportFiber = makeReportThrowingFiber('ranged', range)
       const queryTask = makeQueryTask(reportFiber)
 
@@ -822,7 +822,7 @@ describe('Scheduler', () => {
       // query relocates the last sibling into slot 0 mid-iteration; both
       // siblings must keep running (none dropped, none double-counted).
       const sched = new Scheduler()
-      const reportFiber = makeReportThrowingFiber('sibling check', Range.none)
+      const reportFiber = makeReportThrowingFiber('sibling check', noRange)
       const siblingA = trackFiberSteps(makeNeverCompletingFiber())
       const siblingB = trackFiberSteps(makeNeverCompletingFiber())
       const queryTask = makeQueryTask(reportFiber)

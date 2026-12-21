@@ -3,7 +3,7 @@ import { Fiber } from '../lpm/fiber.js'
 import { runFiberOnScheduler } from '../lpm/run.js'
 import { builtinLibs } from '../lpm/builtin-registry.js'
 import * as A from '../scheme/ast.js'
-import { compile, tokenizeAndParse } from '../scheme/index.js'
+import { tokenizeAndParse } from '../scheme/index.js'
 import { jsVar } from '../js/index.js'
 import { runtime_contracted } from '../js/runtime/index.js'
 import {
@@ -13,31 +13,15 @@ import {
 import { ModuleDoc, moduleDocOf } from '../scheme/docstring/module-doc.js'
 
 import { librarySources } from './generated/sources.js'
+import { compileLibrary } from './precompile.js'
 
 /**
- * Compiles and runs a standard library module's Scamper source (a flat
- * sequence of `(define name (js-var "..."))` forms -- see src/lib/*.scm) and
- * snapshots the resulting top-level bindings as a Module.
+ * Runs a standard library module, given as its compiled program in the
+ * serialized form of docs/lpm-format.md (see compileLibrary), and snapshots
+ * the resulting top-level bindings as a Module.
  */
-async function loadLibrary(name: string, src: string): Promise<L.Module> {
-  // N.B., insertContracts=true: only the standard library gets its exports
-  // wrapped with contract checks derived from their docstrings, not
-  // arbitrary user programs. A docstring whose signature names something
-  // other than the define directly below it fails this load (the ICE below)
-  // rather than contracting the wrong function (#479).
-  // allowInternalNames is narrower still: the `##...##` shape is reserved for
-  // the runtime (see ParseOptions), and runtime.scm is the interop layer that
-  // binds those primitives.
-  const { prog, diagnostics } = await compile(src, {
-    insertContracts: true,
-    allowInternalNames: name === 'runtime',
-  })
-  if (prog === undefined || diagnostics.length > 0) {
-    throw new L.ICE(
-      'lib.loadLibrary',
-      `Failed to compile builtin library "${name}": ${diagnostics.map((d) => d.message).join('; ')}`,
-    )
-  }
+async function loadLibrary(name: string, text: string): Promise<L.Module> {
+  const prog = L.deserializeProg(text)
   // js-var is the FFI root primitive -- it can't be bound via itself, so it's
   // injected directly into every library's load environment (and exported from
   // runtime below, since it carries no export statement).
@@ -118,34 +102,88 @@ function extractDocs(prog: A.Prog): Map<string, FunctionDoc> {
   return docs
 }
 
-/**
- * Module name -> (binding name -> FunctionDoc) for every builtin library, for
- * consumers that need to read parsed docstrings (e.g. a search/docs viewer)
- * without recompiling library source themselves. A binding with no
- * documented entry is simply absent, so a two-level `.get(mod)?.get(name)`
- * naturally yields undefined for "no docstring"/"module doesn't exist".
- * Populated by initializeLibs() below -- empty until then.
- */
-export const docRegistry = new Map<string, Map<string, FunctionDoc>>()
+interface Docs {
+  functions: Map<string, Map<string, FunctionDoc>>
+  modules: Map<string, ModuleDoc>
+}
+
+let docs: Docs | undefined
 
 /**
- * Module name -> its module comment, for every builtin library that has one
- * (#411). A module with no comment is simply absent, so `.get(mod)` yields
- * undefined for both "no module comment" and "no such module" -- the same
- * shape `docRegistry` uses for a function.
- *
- * Beside `docRegistry` rather than folded into it: the two are filled together,
- * below, but every reader wants one or the other and never both in the same
- * expression. Populated by initializeLibs() -- empty until then.
+ * @returns both doc registries, parsed from the library sources on first use.
+ * Only the editor, the docs page and the CLI's --check read them, so a page
+ * load or an ordinary run does not pay for them (#489).
  */
-export const moduleDocRegistry = new Map<string, ModuleDoc>()
+function libraryDocs(): Docs {
+  if (docs === undefined) {
+    docs = { functions: new Map(), modules: new Map() }
+    for (const [name, src] of librarySources) {
+      const { program } = tokenizeAndParse(src, undefined, {
+        allowInternalNames: name === 'runtime',
+      })
+      docs.functions.set(name, program ? extractDocs(program) : new Map<string, FunctionDoc>())
+      const moduleDoc = program ? moduleDocOf(src, program) : undefined
+      if (moduleDoc !== undefined) {
+        docs.modules.set(name, moduleDoc)
+      }
+    }
+  }
+  return docs
+}
+
+/**
+ * @returns module name -> (binding name -> FunctionDoc) for every builtin
+ * library, for consumers that need to read parsed docstrings (e.g. a
+ * search/docs viewer) without recompiling library source themselves. A binding
+ * with no documented entry is simply absent, so a two-level
+ * `.get(mod)?.get(name)` naturally yields undefined for "no docstring"/"module
+ * doesn't exist".
+ */
+export function docRegistry(): Map<string, Map<string, FunctionDoc>> {
+  return libraryDocs().functions
+}
+
+/**
+ * @returns module name -> its module comment, for every builtin library that
+ * has one (#411). A module with no comment is simply absent, so `.get(mod)`
+ * yields undefined for both "no module comment" and "no such module" -- the
+ * same shape `docRegistry` uses for a function.
+ *
+ * Beside `docRegistry` rather than folded into it: the two are built together,
+ * but every reader wants one or the other and never both in the same
+ * expression.
+ */
+export function moduleDocRegistry(): Map<string, ModuleDoc> {
+  return libraryDocs().modules
+}
 
 let initialized = false
 
 /**
- * Compiles and runs every builtin library, populating both `builtinLibs`
- * (see builtin-registry.ts for why that's a separate shared Map, mutated in
- * place rather than replaced) and `docRegistry` above. Idempotent -- safe to
+ * @returns every builtin library's compiled program, in the serialized form.
+ * A production build reads them from the module `npm run generate` wrote
+ * (#489); development, tests and the CLI compile the sources on the spot, so
+ * nothing there can be stale and every run goes through the format.
+ */
+async function libraryPrograms(): Promise<[string, string][]> {
+  // N.B., `typeof` because only a Vite build defines the constant: under tsx
+  // (the CLI) it is no name at all.
+  if (typeof PRECOMPILED_STDLIB !== 'undefined' && PRECOMPILED_STDLIB) {
+    return (await import('./generated/programs.js')).libraryPrograms
+  }
+  return Promise.all(
+    librarySources.map(async ([name, src]): Promise<[string, string]> => [
+      name,
+      await compileLibrary(name, src),
+    ]),
+  )
+}
+
+/**
+ * Loads and runs every builtin library, populating `builtinLibs` (see
+ * builtin-registry.ts for why that's a separate shared Map, mutated in place
+ * rather than replaced). The doc registries above are built on first use
+ * instead, under the same N.B. as this function. Idempotent -- safe to
  * call from multiple entry points (e.g. once from Scamper's own initialize()
  * and once from a test's global setup) without redoing the work.
  *
@@ -169,27 +207,14 @@ export async function initializeLibs(): Promise<void> {
     return
   }
   for (const [name, mod] of await Promise.all(
-    librarySources.map(
-      async ([name, src]): Promise<[string, L.Module]> => [
+    (await libraryPrograms()).map(
+      async ([name, text]): Promise<[string, L.Module]> => [
         name,
-        await loadLibrary(name, src),
+        await loadLibrary(name, text),
       ],
     ),
   )) {
     builtinLibs.set(name, mod)
-  }
-  for (const [name, src] of librarySources) {
-    const { program } = tokenizeAndParse(src, undefined, {
-      allowInternalNames: name === 'runtime',
-    })
-    docRegistry.set(
-      name,
-      program ? extractDocs(program) : new Map<string, FunctionDoc>(),
-    )
-    const moduleDoc = program ? moduleDocOf(src, program) : undefined
-    if (moduleDoc !== undefined) {
-      moduleDocRegistry.set(name, moduleDoc)
-    }
   }
   initialized = true
 }

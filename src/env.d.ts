@@ -1,4 +1,7 @@
 declare const APP_VERSION: string
+// Set by a Vite build only, so the production bundle loads the precompiled
+// standard library (src/lib/index.ts, #489); undefined everywhere else.
+declare const PRECOMPILED_STDLIB: boolean | undefined
 
 declare module '*.vue' {
   import type { DefineComponent } from 'vue'

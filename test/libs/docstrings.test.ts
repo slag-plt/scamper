@@ -76,7 +76,7 @@ describe('module comments in the standard library', () => {
     expect(withComments.sort()).toEqual([...moduleOrder].sort())
     // And the registry agrees with what the parser finds, which is what ties
     // the wiring in src/lib/index.ts to the extraction it depends on.
-    expect([...moduleDocRegistry.keys()].sort()).toEqual([...withComments].sort())
+    expect([...moduleDocRegistry().keys()].sort()).toEqual([...withComments].sort())
   })
 
   test('each one says something', () => {
@@ -84,7 +84,7 @@ describe('module comments in the standard library', () => {
     // still show a blank line on the docs page.
     for (const module of moduleOrder) {
       expect(
-        moduleDocRegistry.get(module)?.description,
+        moduleDocRegistry().get(module)?.description,
         `${module} has no module comment`,
       ).toBeTruthy()
     }

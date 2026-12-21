@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import TextRenderer from '../../src/lpm/renderers/text'
 import Scamper, { initialize } from '../../src/scamper'
 import * as LPM from '../../src/lpm'
-import { Loc } from '../../src/lpm/range'
+import { mkLoc } from '../../src/lpm/range'
 import { getFS, localBackend, setBackend } from '../../src/fs'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import { runProgram } from '../harness.js'
@@ -119,7 +119,7 @@ describe('#366: the sibling entry points on an empty program', () => {
     const ch = new LPM.LoggingChannel()
     const result = await Scamper.getInstance().traceStatement({
       src: '',
-      cursorLoc: new Loc(1, 1, 0),
+      cursorLoc: mkLoc(1, 1, 0),
       err: ch,
       maxSteps: 100,
     })
@@ -131,7 +131,7 @@ describe('#366: the sibling entry points on an empty program', () => {
     await Scamper.getInstance().query({
       src: '',
       err: ch,
-      queryLoc: new Loc(1, 1, 0),
+      queryLoc: mkLoc(1, 1, 0),
     })
     // No queried range compiles out of an empty program, so query returns on a
     // diagnostic. The point is only that it never reaches the scheduler, so

@@ -121,7 +121,7 @@ function qualifiedMemberCompletions(
   // Through the caller's mapper: where an edit lands is a fact about the
   // document, which is not always the source being analysed.
   const range = toRange(offset - token.length, offset)
-  const docs = docRegistry.get(imp.module)
+  const docs = docRegistry().get(imp.module)
   const items: CompletionItem[] = []
   const seen = new Set<string>()
   for (const { name: member } of SymbolDB.get(imp.module) ?? []) {
@@ -195,7 +195,7 @@ function topLevelUserDocs(program: Prog): Map<string, FunctionDoc> {
 
 /** Documented prelude bindings, used when the buffer doesn't parse into a scope tree. */
 function preludeFallback(): CompletionItem[] {
-  const entries = docRegistry.get('prelude')
+  const entries = docRegistry().get('prelude')
   if (entries === undefined) {
     return []
   }

@@ -9,7 +9,7 @@ import {
 import { Frame } from './frame'
 import { ICE, ScamperError } from './error'
 import { defaultMaxCallStackDepth } from './limits'
-import { Range } from './range'
+import { Range, noRange } from './range'
 import {
   ApHandler,
   applyFn,
@@ -400,7 +400,7 @@ export class Fiber {
     target.values.length = rec.baseDepth
     // Apply the handler to the error's message string (matching the historical
     // prelude_withHandler contract). Its result becomes the form's value.
-    applyFn(rec.handler, [e.message], target, this, e.range ?? Range.none)
+    applyFn(rec.handler, [e.message], target, this, e.range ?? noRange)
     return true
   }
 

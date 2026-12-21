@@ -167,7 +167,7 @@ function mkRestErrorMsg(descPred: string, restVar: string, range: Range): A.Exp 
  * x1 ... xk)`. When there's also a rest parameter, the fixed args and the
  * rest list have to be combined into a single list first (via nested cons,
  * innermost-out) and spread into the call via an inline `ap-spread` (the
- * internal `##ap-spread##` form; see codegen), since Ap's bytecode always has
+ * internal `##ap-spread##` form; see codegen), since an Ap op always has
  * a compile-time-fixed argument count -- there's no way to statically emit
  * "call with N args" when N (the rest list's length) is only known at
  * runtime. An inline ap-spread keeps a raised error attributed to this

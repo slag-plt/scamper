@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 import Scamper, { initialize } from '../../src/scamper'
-import { Loc } from '../../src/lpm/range'
+import { mkLoc } from '../../src/lpm/range'
 import { SimpleErrorChannel } from '../../src/lpm/output/simple-error'
 import TextRenderer from '../../src/lpm/renderers/text'
 
@@ -12,7 +12,7 @@ beforeAll(async () => {
 async function trace(src: string, idx: number, maxSteps = 1000) {
   const result = await Scamper.getInstance().traceStatement({
     src,
-    cursorLoc: new Loc(1, 1, idx),
+    cursorLoc: mkLoc(1, 1, idx),
     err: new SimpleErrorChannel(),
     maxSteps,
   })

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import * as Scheme from '../../src/scheme'
 import Scamper, { initialize } from '../../src/scamper'
 import { Fiber } from '../../src/lpm/fiber'
-import { Loc } from '../../src/lpm/range'
+import { mkLoc } from '../../src/lpm/range'
 import { runFiberOnScheduler } from '../../src/lpm/run'
 import TextRenderer from '../../src/lpm/renderers/text'
 import type { Value } from '../../src/lpm'
@@ -131,7 +131,7 @@ describe('#750: a side effect does not change output already sent', () => {
 (vector-set! vec 1 1)`
     const result = await Scamper.getInstance().traceStatement({
       src,
-      cursorLoc: new Loc(1, 1, src.indexOf('(f vec)') + 2),
+      cursorLoc: mkLoc(1, 1, src.indexOf('(f vec)') + 2),
       err: new SimpleErrorChannel(),
       maxSteps: 1000,
     })

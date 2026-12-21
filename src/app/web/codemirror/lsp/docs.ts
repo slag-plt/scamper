@@ -18,7 +18,7 @@ export interface DocLookup {
 
 /** Looks up a name in the builtin doc registry only (no user-source reparse). */
 export function findBuiltinDoc(name: string): DocLookup | undefined {
-  for (const [module, entries] of docRegistry) {
+  for (const [module, entries] of docRegistry()) {
     const doc = entries.get(name)
     if (doc !== undefined) {
       return { doc, module }
@@ -82,7 +82,7 @@ function lookupQualifiedDoc(src: string, name: string): DocLookup | undefined {
   if (imp === undefined) {
     return undefined
   }
-  const doc = docRegistry.get(imp.module)?.get(member)
+  const doc = docRegistry().get(imp.module)?.get(member)
   return doc !== undefined ? { doc, module: imp.module } : undefined
 }
 
@@ -114,7 +114,7 @@ export function lookupModuleDoc(
   // pointer move, and the parse below is O(file size) where the builtin lookup
   // it precedes is a map read -- worth skipping outright while no module
   // carries a comment, which is every module today.
-  if (moduleDocRegistry.size === 0) {
+  if (moduleDocRegistry().size === 0) {
     return undefined
   }
   // Parse tolerantly, as lookupQualifiedDoc does, so hover keeps working while
@@ -131,7 +131,7 @@ export function lookupModuleDoc(
     if (stmt.module !== name && stmt.alias !== name) {
       continue
     }
-    const doc = moduleDocRegistry.get(stmt.module)
+    const doc = moduleDocRegistry().get(stmt.module)
     return doc === undefined ? undefined : { doc, module: stmt.module }
   }
   return undefined

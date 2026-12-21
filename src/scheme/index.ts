@@ -1,5 +1,5 @@
 import * as S from '../lpm'
-import { Loc, Range } from '../lpm'
+import { Loc, Range, firstLineSpan, rangeContains } from '../lpm'
 import { lowerProgram } from './codegen.js'
 import { expandProgram } from './expansion.js'
 import { ScamperDiagnostic, mkDiagnostic } from './diagnostic.js'
@@ -80,10 +80,10 @@ export function tokenizeAndParse(
     return { diagnostics: [queried.diagnostic] }
   }
   const queriedProgram = queried.prog
-  const queriedRange = queried.range.firstLineSpan(src)
+  const queriedRange = firstLineSpan(queried.range, src)
 
   // determine if query loc inside define statement
-  const queriedStmt = queriedProgram.find((s) => s.range.contains(queryLoc))
+  const queriedStmt = queriedProgram.find((s) => rangeContains(s.range, queryLoc))
   if (
     (queriedStmt?.tag !== 'define' && queriedStmt?.tag !== 'defexport') ||
     queriedStmt.docComments === undefined

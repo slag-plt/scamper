@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import * as A from '../../src/scheme/ast'
 import { expandStmt } from '../../src/scheme/expansion'
-import { Loc, Range } from '../../src/lpm/range'
+import { mkLoc, mkRange } from '../../src/lpm/range'
 
 // Expansion rewrites statements, and each rewritten statement has to keep the
 // range it came from: it is what points errors, traces, and the output pane's
 // source captions back at the code the person wrote.
 describe('expansion keeps source ranges', () => {
-  const range = new Range(new Loc(1, 1, 4), new Loc(1, 10, 13))
+  const range = mkRange(mkLoc(1, 1, 4), mkLoc(1, 10, 13))
 
   test('a bare expression statement keeps its range', () => {
     // Regression: this case alone dropped the range, so every top-level

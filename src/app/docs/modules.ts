@@ -30,7 +30,7 @@ export function entryId(entry: LibEntry): string {
 /** Every documented function across every module, in module order. */
 export function allEntries(): LibEntry[] {
   return moduleOrder.flatMap((module) =>
-    [...(docRegistry.get(module)?.values() ?? [])].map((doc) => ({
+    [...(docRegistry().get(module)?.values() ?? [])].map((doc) => ({
       module,
       doc,
     })),
