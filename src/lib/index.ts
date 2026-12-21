@@ -102,27 +102,60 @@ function extractDocs(prog: A.Prog): Map<string, FunctionDoc> {
   return docs
 }
 
-/**
- * Module name -> (binding name -> FunctionDoc) for every builtin library, for
- * consumers that need to read parsed docstrings (e.g. a search/docs viewer)
- * without recompiling library source themselves. A binding with no
- * documented entry is simply absent, so a two-level `.get(mod)?.get(name)`
- * naturally yields undefined for "no docstring"/"module doesn't exist".
- * Populated by initializeLibs() below -- empty until then.
- */
-export const docRegistry = new Map<string, Map<string, FunctionDoc>>()
+interface Docs {
+  functions: Map<string, Map<string, FunctionDoc>>
+  modules: Map<string, ModuleDoc>
+}
+
+let docs: Docs | undefined
 
 /**
- * Module name -> its module comment, for every builtin library that has one
- * (#411). A module with no comment is simply absent, so `.get(mod)` yields
- * undefined for both "no module comment" and "no such module" -- the same
- * shape `docRegistry` uses for a function.
- *
- * Beside `docRegistry` rather than folded into it: the two are filled together,
- * below, but every reader wants one or the other and never both in the same
- * expression. Populated by initializeLibs() -- empty until then.
+ * @returns both doc registries, parsed from the library sources on first use.
+ * Only the editor, the docs page and the CLI's --check read them, so a page
+ * load or an ordinary run does not pay for them (#489).
  */
-export const moduleDocRegistry = new Map<string, ModuleDoc>()
+function libraryDocs(): Docs {
+  if (docs === undefined) {
+    docs = { functions: new Map(), modules: new Map() }
+    for (const [name, src] of librarySources) {
+      const { program } = tokenizeAndParse(src, undefined, {
+        allowInternalNames: name === 'runtime',
+      })
+      docs.functions.set(name, program ? extractDocs(program) : new Map<string, FunctionDoc>())
+      const moduleDoc = program ? moduleDocOf(src, program) : undefined
+      if (moduleDoc !== undefined) {
+        docs.modules.set(name, moduleDoc)
+      }
+    }
+  }
+  return docs
+}
+
+/**
+ * @returns module name -> (binding name -> FunctionDoc) for every builtin
+ * library, for consumers that need to read parsed docstrings (e.g. a
+ * search/docs viewer) without recompiling library source themselves. A binding
+ * with no documented entry is simply absent, so a two-level
+ * `.get(mod)?.get(name)` naturally yields undefined for "no docstring"/"module
+ * doesn't exist".
+ */
+export function docRegistry(): Map<string, Map<string, FunctionDoc>> {
+  return libraryDocs().functions
+}
+
+/**
+ * @returns module name -> its module comment, for every builtin library that
+ * has one (#411). A module with no comment is simply absent, so `.get(mod)`
+ * yields undefined for both "no module comment" and "no such module" -- the
+ * same shape `docRegistry` uses for a function.
+ *
+ * Beside `docRegistry` rather than folded into it: the two are built together,
+ * but every reader wants one or the other and never both in the same
+ * expression.
+ */
+export function moduleDocRegistry(): Map<string, ModuleDoc> {
+  return libraryDocs().modules
+}
 
 let initialized = false
 
@@ -147,9 +180,10 @@ async function libraryPrograms(): Promise<[string, string][]> {
 }
 
 /**
- * Compiles and runs every builtin library, populating both `builtinLibs`
- * (see builtin-registry.ts for why that's a separate shared Map, mutated in
- * place rather than replaced) and `docRegistry` above. Idempotent -- safe to
+ * Loads and runs every builtin library, populating `builtinLibs` (see
+ * builtin-registry.ts for why that's a separate shared Map, mutated in place
+ * rather than replaced). The doc registries above are built on first use
+ * instead, under the same N.B. as this function. Idempotent -- safe to
  * call from multiple entry points (e.g. once from Scamper's own initialize()
  * and once from a test's global setup) without redoing the work.
  *
@@ -181,19 +215,6 @@ export async function initializeLibs(): Promise<void> {
     ),
   )) {
     builtinLibs.set(name, mod)
-  }
-  for (const [name, src] of librarySources) {
-    const { program } = tokenizeAndParse(src, undefined, {
-      allowInternalNames: name === 'runtime',
-    })
-    docRegistry.set(
-      name,
-      program ? extractDocs(program) : new Map<string, FunctionDoc>(),
-    )
-    const moduleDoc = program ? moduleDocOf(src, program) : undefined
-    if (moduleDoc !== undefined) {
-      moduleDocRegistry.set(name, moduleDoc)
-    }
   }
   initialized = true
 }

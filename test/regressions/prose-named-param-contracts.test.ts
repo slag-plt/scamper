@@ -44,7 +44,7 @@ const report = (program: string): Promise<string[]> =>
  * for the wrong reason. So each site asserts its declared type too.
  */
 function declared(module: string, name: string): [string, string][] {
-  const doc = docRegistry.get(module)?.get(name)
+  const doc = docRegistry().get(module)?.get(name)
   expect(doc, `${module}:${name} has no parsed docstring`).toBeDefined()
   const params = [
     ...(doc?.params ?? []),

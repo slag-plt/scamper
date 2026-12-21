@@ -70,7 +70,7 @@ describe('#531: sample-node turns away a non-vector through its contract', () =>
   // start passing for the wrong reason (see #181's note in
   // audio-pipeline-sample.browser.test.ts). So assert the declared type too.
   test('the parameter is declared a vector, not `any`', () => {
-    const doc = docRegistry.get('audio')?.get('sample-node')
+    const doc = docRegistry().get('audio')?.get('sample-node')
     expect(doc).toBeDefined()
     expect(doc?.params.map((p) => [p.name, expToString(p.predicate)])).toEqual([
       ['v', 'vector?'],

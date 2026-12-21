@@ -296,7 +296,7 @@ export function shapeEnvFor(prog: A.Prog): ShapeEnv {
         isFunction(behindContracts(v)) ? 'function' : 'not-function',
       )
     }
-    for (const [name, doc] of docRegistry.get(mod) ?? []) {
+    for (const [name, doc] of docRegistry().get(mod) ?? []) {
       if (!doc.signature.isConstant) {
         env.returns.set(name, shapeOfPred(doc.signature.predicate))
       }

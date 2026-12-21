@@ -58,7 +58,7 @@ function withCtx<T>(sampleRate: number, fn: (ctx: AudioContext) => T): T {
 // already uses elsewhere (see prelude.scm's `car`).
 describe('#181: audio-pipeline keeps its docstring, and so its contract', () => {
   test('the entry parses, with both parameters', () => {
-    const doc = docRegistry.get('audio')?.get('audio-pipeline')
+    const doc = docRegistry().get('audio')?.get('audio-pipeline')
     expect(doc).toBeDefined()
     expect(doc?.params.map((p) => p.name)).toEqual(
       expect.arrayContaining(['ctx', 'pipeline']),

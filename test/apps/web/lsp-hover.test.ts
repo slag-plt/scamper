@@ -149,11 +149,11 @@ describe('ScamperLanguageServer', () => {
 // duration of a test and take it away again.
 describe('hovering an import', () => {
   afterEach(() => {
-    moduleDocRegistry.delete('rex')
+    moduleDocRegistry().delete('rex')
   })
 
   function giveRexAComment(description = 'Patterns for pulling text apart.') {
-    moduleDocRegistry.set('rex', { description })
+    moduleDocRegistry().set('rex', { description })
   }
 
   test("shows the module's comment", () => {

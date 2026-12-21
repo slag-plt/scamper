@@ -139,7 +139,7 @@ describe('#589: every data.scm parameter whose prose names a type declares it', 
   ]
 
   test.each(DECLARED)('%s', (name, params, rest) => {
-    const doc = docRegistry.get('data')?.get(name)
+    const doc = docRegistry().get('data')?.get(name)
     expect(doc).toBeDefined()
     expect(doc?.params.map((p) => expToString(p.predicate))).toEqual(params)
     expect(
@@ -152,7 +152,7 @@ describe('#589: every data.scm parameter whose prose names a type declares it', 
   // value at all, which is why neither carries a refinement line to disagree
   // with.
   test.each(['dataset?', 'plot?'])('%s takes any value, by design', (name) => {
-    const doc = docRegistry.get('data')?.get(name)
+    const doc = docRegistry().get('data')?.get(name)
     expect(doc?.params.map((p) => expToString(p.predicate))).toEqual(['any'])
     expect(doc?.params[0].description).toBeUndefined()
   })

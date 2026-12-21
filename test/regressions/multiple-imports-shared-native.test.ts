@@ -278,7 +278,7 @@ describe('#682: what makes the suppression safe', () => {
     const differing: string[] = []
     for (const [name, mods] of sharedNames()) {
       const contracts = mods.map((m) =>
-        JSON.stringify(contractOf(docRegistry.get(m)?.get(name))),
+        JSON.stringify(contractOf(docRegistry().get(m)?.get(name))),
       )
       if (new Set(contracts).size > 1) {
         differing.push(`${name}: ${mods.join(' vs ')}`)
