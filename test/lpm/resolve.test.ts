@@ -97,28 +97,59 @@ describe('when it is resolved', () => {
   })
 })
 
+// The scoping corners the samples may not reach, run alongside them.
+const CORNERS = `
+(define f (lambda (a & rest) (let ([b (+ a 1)]) (match rest [null b] [(cons _ _) (let ([c b]) (+ a c))]))))
+(f 1)
+(f 1 2)
+(define g (lambda (x x) (match x [_ (let ([y x]) (match y [0 x] [_ (+ x y)]))])))
+(g 1 2)
+(define h (lambda (n) (let ([k n]) (match k [0 (lambda () k)] [_ (let ([j (- k 1)]) (lambda () (+ k ((h j)))))]))))
+((h 3))
+(let ([x 1] [x 2]) x)
+`
+
 // The property everything above serves: a slot holds what a search by name
-// would have found. Checked at every local reference of real programs --
-// including all the standard library code they run.
-test('every resolved local reads what a search by name finds', async () => {
-  const root = resolvePath(__dirname, '../..')
-  for (const file of ['samples/showcase.scm', 'samples/libs.scm']) {
-    const prog = await compiled(readFileSync(resolvePath(root, file), 'utf8'))
-    const fiber = new Fiber(prog, S.mkInitialEnv())
-    let checked = 0
-    const check = (f: Fiber): void => {
-      const frame = f.frames.at(-1)
-      const op = frame?.remainingOps().at(-1)
-      if (frame === undefined || op?.tag !== 'var' || op.depth === undefined || op.depth < 0) return
-      const byName = frame.env.lookup(op.name)
-      expect(byName.found && byName.slot).toBe(frame.env.localAt(op.depth, op.index ?? -1, op.name))
-      checked++
+// would have found, and a name left free is bound by no local scope. Checked
+// at every variable reference of real programs -- including all the standard
+// library code they run.
+test.for([
+  ['samples/showcase.scm', 100],
+  ['samples/libs.scm', 100],
+  ['scoping corners', 10],
+] as const)('every resolved reference in %s reads what a search by name finds', async ([file, atLeast]) => {
+  const src = file.endsWith('.scm')
+    ? readFileSync(resolvePath(__dirname, '../..', file), 'utf8')
+    : CORNERS
+  const fiber = new Fiber(await compiled(src), S.mkInitialEnv())
+  let locals = 0
+  const wrong: string[] = []
+  const check = (f: Fiber): void => {
+    const frame = f.frames.at(-1)
+    const op = frame?.remainingOps().at(-1)
+    if (frame === undefined || op?.tag !== 'var' || op.depth === undefined) return
+    if (op.depth < 0) {
+      if (frame.env.isLocal(op.name)) wrong.push(`${op.name} is local, but resolved free`)
+      return
     }
-    try {
-      stepFiberWith(fiber, check)
-    } catch {
-      // A sample may end in an error on purpose; what ran is what is checked.
+    const byName = frame.env.lookup(op.name)
+    if (!byName.found || byName.slot !== frame.env.localAt(op.depth, op.index ?? -1, op.name)) {
+      wrong.push(`${op.name}@${String(op.depth)}:${String(op.index)}`)
     }
-    expect(checked).toBeGreaterThan(100)
+    locals++
   }
+  try {
+    stepFiberWith(fiber, check)
+  } catch (e) {
+    // A sample may end in an error on purpose; what ran is what is checked.
+    if (!(e instanceof L.ScamperError)) throw e
+  }
+  expect(wrong).toEqual([])
+  expect(locals).toBeGreaterThan(atLeast)
+})
+
+test("a slot whose name is not the op's is an internal error", () => {
+  const env = L.Env.empty.extendWithLocals(['x', 1])
+  expect(env.localAt(0, 0, 'x')).toBe(1)
+  expect(() => env.localAt(0, 0, 'y')).toThrow(L.ICE)
 })

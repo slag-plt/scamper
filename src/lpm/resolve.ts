@@ -1,19 +1,11 @@
 // Resolves a program's local variables to slots when it is loaded (#792).
 //
-// Every scope a program makes as it runs -- a call's parameters, a `let`'s
-// binders, a `match` branch's pattern variables -- has names fixed by the code
-// that makes it, and scopes nest as that code does. So where a variable will
-// be found is a fact about the program: so many scopes out from the innermost,
-// at such an index in that one. Working it out once here turns each local
-// reference from a search by name into two array reads (Env.localAt).
-//
-// The result is written onto the program's own ops: `depth` and `index` on
-// each `var`, and `scopeNames` on each `let`. This is the one time a program
-// is written to, as it is loaded -- by codegen's lowerProgram and by
-// deserializeProg -- since one program is shared by every run once loaded
-// (#480). The names stay, for tracing and errors, and nothing here is
-// serialized. Code nothing loaded, such as the ops prelude builds by hand, is
-// left unresolved and looked up by name.
+// Scopes nest as the code that makes them does, so where a local will be found
+// -- so many scopes out, at such an index -- is known before the program runs.
+// The answer is written onto the ops (`depth`/`index` on each `var`,
+// `scopeNames` on each `let`) by lowerProgram and deserializeProg, the only
+// writes a program ever gets (#480). Names stay for tracing; nothing here is
+// serialized. Hand-built ops nothing loaded are left to run by name.
 
 import * as L from './lang.js'
 import { ICE } from './error.js'
