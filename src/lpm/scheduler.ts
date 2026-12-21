@@ -87,11 +87,17 @@ interface Suspension {
   cancelled: boolean
 }
 
+// A step that ended a burst for `processStepResult` to handle; see runBurst.
+interface PendingStep {
+  task: SchedulerTask
+  stepResult: StepResult | undefined
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 
 /**
- * How many LPM ops run between checks of the execution quantum. See the
- * loop in `execute`.
+ * How many LPM ops run between checks of the execution quantum. See
+ * `runBurst`.
  */
 const OPS_PER_CLOCK_CHECK = 256
 
@@ -328,6 +334,9 @@ export class Scheduler {
   }
 
   /**
+   * Handles a step's suspension, output and step gate. Reached only for a step
+   * `needsProcessing` says has work here; `runBurst` settles the rest (#791).
+   *
    * @returns true when this step took over managing the task's place in the run
    * queue -- it has already dequeued the task and will re-schedule it (or signal
    * its completion) itself, asynchronously. The caller must then NOT also
@@ -590,7 +599,7 @@ export class Scheduler {
           this.resumeOrComplete(task)
         },
       ).catch((e: unknown) => {
-        // Both callbacks run detached, outside the try/catch `execute` wraps
+        // Both callbacks run detached, outside the try/catch `runBurst` wraps
         // every step in, so a throw from either -- a renderer or the tracer
         // raising on the emit above, an ICE out of handleError -- would settle
         // nothing at all: the run's owner waits on `onComplete` forever and
@@ -938,108 +947,115 @@ export class Scheduler {
       // run-in-progress) before fibers run in this frame.
       await schedulerYield()
       const startTime = performance.now()
-      // The quantum is consulted every OPS_PER_CLOCK_CHECK steps, not on every
-      // one: a step is a single LPM op, so reading the clock per iteration
-      // cost a compute-bound program ~7% of its runtime (#730).
-      //
-      // Only *minor* steps are batched. A non-minor step can apply a native of
-      // any cost -- `canvas->pixels` on a photo, say -- so a batch spanning
-      // those would overshoot the quantum by 256 times whatever the dearest one
-      // took, not by the tens of microseconds 256 LPM ops cost. Each one
-      // therefore resets the count below, which keeps the old per-step bound
-      // exactly where cost is unbounded.
-      let opsUntilClockCheck = 0
+      // A quantum alternates synchronous bursts with the one step that ended
+      // each, which is the only place this loop awaits within a quantum. So
+      // every step that can `send` is still followed by a microtask boundary,
+      // which #515's deferred cancel relies on.
       for (;;) {
-        if (opsUntilClockCheck === 0) {
-          if (performance.now() - startTime >= this.timeQuantum) {
-            break
-          }
-          opsUntilClockCheck = OPS_PER_CLOCK_CHECK
-        }
-        opsUntilClockCheck--
-        if (this.currentLoop !== loop) {
+        const pending = this.runBurst(loop, startTime)
+        if (pending === undefined) {
           break
         }
-        if (this.currTaskIdx >= this.tasks.length) {
-          // check if there are any left; if there are none, wait for more
-          if (this.tasks.length === 0) {
-            break
-          }
-          // otherwise go back to the beginning
-          this.currTaskIdx = 0
-        }
-        const task = this.tasks.at(this.currTaskIdx)
-        if (!task) {
-          throw new ICE(
-            'Scheduler.execute',
-            `Scheduler attempted to execute task #${this.currTaskIdx.toString()} when there are only ${this.tasks.length.toString()} tasks!`,
-          )
-        }
+        const { task, stepResult } = pending
         try {
-          this.steppingTaskId = task.id
-          let stepResult: StepResult | undefined
-          try {
-            stepResult = this.stepTask(task)
-          } finally {
-            // Only across the step itself: `processStepResult` awaits, and
-            // anything running during that await belongs to no task.
-            this.steppingTaskId = undefined
-          }
-          // A minor step -- a `var`, `lit`, `cls`, or scope/handler bookkeeping
-          // op, which is most of what a program runs -- cannot emit output,
-          // park a step gate, or apply a native, so `processStepResult` walks
-          // its branches only to return false. Skipping the call skips the
-          // per-step `await` with it, worth ~75ns of a ~300ns step (#730).
-          // Every step that can `send` still awaits, so #515's cancellation
-          // boundary and #415's round-robin fairness are untouched. A task
-          // being single-stepped is excluded: its gate records the statement
-          // index on every step, and interactive stepping has nothing to gain.
-          // A step promoted only for ending a frame (#737) has exactly one
-          // consumer, the tracer, so on a run nobody is tracing it is as inert
-          // as a minor step and takes the same path. It can never be the step
-          // that ends a statement: that needs `stmtValue`, which only
-          // `stmtValueStep` carries.
-          if (
-            (stepResult === minorStep ||
-              (stepResult === frameCompletedStep &&
-                (!isDisplayTask(task) || !task.isTracing))) &&
-            !(isDisplayTask(task) && task.stepping)
-          ) {
-            this.moveNextTask(task)
-            continue
-          }
-          // This step may have applied a native of unbounded cost, so the
-          // batch's bound no longer holds across it: re-check the quantum on
-          // the next iteration.
-          opsUntilClockCheck = 0
-          // A step that suspended the fiber (block-on, import-file) or parked it
-          // has already taken the task out of the run queue and owns re-scheduling
-          // it; settling its place here as well is not this iteration's to do.
-          // Since #515 a stray call is a no-op rather than a corruption -- it
-          // used to remove a second task, or trip the empty-queue check (#315).
+          // A step that suspended the fiber (block-on, import-file) or parked
+          // it has already taken the task out of the run queue and owns
+          // re-scheduling it; settling its place here as well is not this
+          // iteration's to do. Since #515 a stray call is a no-op rather than
+          // a corruption -- it used to remove a second task, or trip the
+          // empty-queue check (#315).
           if (!(await this.processStepResult(stepResult, task))) {
             this.moveNextTask(task)
           }
         } catch (e) {
-          // An ICE or a genuine runtime bug (stepTask rethrows anything that is
-          // not a ScamperError). This loop is detached, so rethrowing would
-          // strand the task's owner on a promise that never settles.
-          // Drop the task either way: it is poisoned, and leaving it queued
-          // means the next round dies on it again.
-          this.dropTask(task)
-          if (task.onFatal === undefined) {
-            // Nobody to hand this to, so let it escape as an unhandled
-            // rejection (the old behavior) -- but retire this loop first, or
-            // resumeExecution() sees a "running" loop that has in fact died and
-            // returns early forever, wedging this scheduler (and, for the
-            // Scamper singleton, every later run) with nothing surfaced.
-            this.retire(loop)
-            throw e
-          }
-          task.onFatal(e)
+          this.failInLoop(loop, task, e)
         }
       }
     }
+  }
+
+  /**
+   * Steps the queued tasks round-robin, one step each in turn, until a step
+   * has work for `processStepResult`, the quantum is spent, the loop is
+   * retired, or the queue is empty. Synchronous, so the steps with nothing to
+   * process -- almost all of them -- pay no `await` (#791).
+   *
+   * @returns the step to process and the task that took it, or undefined if
+   *          the burst ended for any other reason.
+   */
+  private runBurst(loop: symbol, startTime: number): PendingStep | undefined {
+    // The quantum is consulted every OPS_PER_CLOCK_CHECK steps, not on every
+    // one: a step is a single LPM op, so reading the clock per iteration
+    // cost a compute-bound program ~7% of its runtime (#730).
+    //
+    // Only *minor* steps are batched. Any other step can apply a native of
+    // any cost -- `canvas->pixels` on a photo, say -- so a batch spanning
+    // those would overshoot the quantum by 256 times whatever the dearest one
+    // took, not by the tens of microseconds 256 LPM ops cost. Each one
+    // therefore resets the count below, which keeps the old per-step bound
+    // exactly where cost is unbounded. A step that ends the burst resets it
+    // too, since the next burst starts at 0.
+    let opsUntilClockCheck = 0
+    for (;;) {
+      if (opsUntilClockCheck === 0) {
+        if (performance.now() - startTime >= this.timeQuantum) {
+          return undefined
+        }
+        opsUntilClockCheck = OPS_PER_CLOCK_CHECK
+      }
+      opsUntilClockCheck--
+      if (this.currentLoop !== loop) {
+        return undefined
+      }
+      if (this.currTaskIdx >= this.tasks.length) {
+        // check if there are any left; if there are none, wait for more
+        if (this.tasks.length === 0) {
+          return undefined
+        }
+        // otherwise go back to the beginning
+        this.currTaskIdx = 0
+      }
+      // In range: the check above saw to it.
+      const task = this.tasks[this.currTaskIdx]
+      try {
+        this.steppingTaskId = task.id
+        let stepResult: StepResult | undefined
+        try {
+          stepResult = this.stepTask(task)
+        } finally {
+          // Only across the step itself: what runs between steps -- a
+          // microtask one queued, `processStepResult` -- belongs to no task.
+          this.steppingTaskId = undefined
+        }
+        if (needsProcessing(stepResult, task)) {
+          return { task, stepResult }
+        }
+        // A frame-completing step's own op was bookkeeping (#737), so it is
+        // as cheap as a minor one.
+        if (stepResult !== minorStep && stepResult !== frameCompletedStep) {
+          opsUntilClockCheck = 0
+        }
+        this.moveNextTask(task)
+      } catch (e) {
+        this.failInLoop(loop, task, e)
+      }
+    }
+  }
+
+  /**
+   * A fatal error inside the loop: an ICE or a genuine runtime bug, since
+   * stepTask rethrows anything that is not a ScamperError. Handled as
+   * `failTask` handles one -- the task is poisoned, so it is dropped rather
+   * than left to kill the next round too -- but with `loop` retired first if
+   * the error is to escape, or resumeExecution() would see a "running" loop
+   * that has in fact died and return early forever, wedging this scheduler
+   * (and, for the Scamper singleton, every later run) with nothing surfaced.
+   */
+  private failInLoop(loop: symbol, task: SchedulerTask, e: unknown): void {
+    if (task.onFatal === undefined) {
+      this.retire(loop)
+    }
+    this.failTask(task, e)
   }
 
   /**
@@ -1067,12 +1083,11 @@ export class Scheduler {
   }
 
   /**
-   * A fatal error outside the `execute` loop: forget the poisoned task, then
-   * hand the error to its owner exactly as the loop's own catch does. With no
-   * `onFatal` to hand it to, it escapes as an unhandled rejection -- which is
-   * what an uncaught throw in a detached callback does today, so nothing is
-   * hidden that was not hidden before. The loop additionally retires itself
-   * there; there is no loop to retire here.
+   * A fatal error: forget the poisoned task, then hand the error to its owner.
+   * With no `onFatal` to hand it to, it escapes as an unhandled rejection --
+   * which is what an uncaught throw in a detached callback does today, so
+   * nothing is hidden that was not hidden before. Inside the `execute` loop,
+   * use `failInLoop`, which also retires the loop.
    */
   private failTask(task: SchedulerTask, e: unknown): void {
     this.dropTask(task)
@@ -1230,6 +1245,40 @@ export class Scheduler {
     })
     this.timeQuantum = timeQuantum
   }
+}
+
+/**
+ * Whether `processStepResult` has work to do for a step, which decides whether
+ * `execute` awaits it (#791). Most steps have none: a minor one on any run,
+ * and a call, `if`, `let` or statement end on a run nobody is tracing.
+ *
+ * What it has work for is a step that suspends the fiber, one that can `send`,
+ * an error (already reported, so output too), and every step of a task being
+ * single-stepped, whose gate sees each one. The switch is exhaustive, so a new
+ * kind of step cannot skip it without a decision here, and is ordered by how
+ * often each kind occurs, since it runs on every step.
+ */
+function needsProcessing(
+  result: StepResult | undefined,
+  task: SchedulerTask,
+): boolean {
+  switch (result?.tag) {
+    case 'minor':
+    case 'yield':
+      return isStepping(task)
+    case 'trace':
+      return isStepping(task) || (isDisplayTask(task) && task.isTracing)
+    case 'display':
+      return isDisplayTask(task)
+    case 'import-file':
+    case 'block-on':
+    case undefined:
+      return true
+  }
+}
+
+function isStepping(t: SchedulerTask): boolean {
+  return isDisplayTask(t) && t.stepping === true
 }
 
 function isDisplayTask(t: SchedulerTask): t is DisplayTask {
