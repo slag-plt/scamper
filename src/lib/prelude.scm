@@ -981,20 +981,16 @@
   (lambda (f s)
     (list->string (map f (string->list s)))))
 
-;; N.B., internal helpers for n-ary map: given a list of lists, collect the
-;; cars (heads) or cdrs (tails) of each. Undocumented (like all-satisfy?) so
-;; the contract-check codegen leaves them alone.
-(define-export lists-cars
-  (lambda (lsts)
-    (if (null? lsts)
-        null
-        (cons (car (car lsts)) (lists-cars (cdr lsts))))))
+;; N.B., internal helpers for n-ary map, andmap and ormap: given a list of
+;; lists, collect the cars (heads) or cdrs (tails) of each, or ask whether the
+;; walk is done. Natives, since they never call back into Scheme and run once
+;; per element (#787). Undocumented (like all-satisfy?) so the contract-check
+;; codegen leaves them alone: a contract here would be checked on every step.
+(define-export lists-cars (js-var "prelude_listsCars"))
 
-(define-export lists-cdrs
-  (lambda (lsts)
-    (if (null? lsts)
-        null
-        (cons (cdr (car lsts)) (lists-cdrs (cdr lsts))))))
+(define-export lists-cdrs (js-var "prelude_listsCdrs"))
+
+(define-export lists-done? (js-var "prelude_listsDone"))
 
 ;; N.B., the `-onto` helpers below (map-onto, filter-onto, fold-right-onto)
 ;; exist so that map, filter, fold-right, and reduce-right recurse in *tail*
@@ -1025,15 +1021,23 @@
 (define-export map-onto
   (lambda (f lsts acc)
     (cond
-      ;; N.B., the `(null? lsts)` disjunct is what makes this total: with no
-      ;; lists at all there is nothing to take a cdr of, and all-satisfy? is
+      ;; N.B., lists-done? holds for no lists at all, and all-satisfy? is
       ;; vacuously true, so `(map f)` lands here and yields null.
-      [(or (null? lsts) (some-satisfy? null? lsts))
+      [(lists-done? lsts)
        (if (all-satisfy? null? lsts)
            (reverse acc)
            (error "map: all lists must have the same length"))]
       [else (map-onto f (lists-cdrs lsts)
                       (cons (apply f (lists-cars lsts)) acc))])))
+
+; N.B., map-onto for exactly one list, which calls `f` directly rather than
+; through lists-cars and apply (#787). andmap and ormap use all-satisfy? and
+; some-satisfy? the same way.
+(define-export map-one-onto
+  (lambda (f l acc)
+    (if (null? l)
+        (reverse acc)
+        (map-one-onto f (cdr l) (cons (f (car l)) acc)))))
 
 ;;; (map f & l) -> list?
 ;;;  f : procedure?
@@ -1042,7 +1046,9 @@
 ;;; @category list, list manipulation, association list, andmap, ormap, reduce, reduce-right, set-maximum-recursion-depth!, string-map, vector-map, vector-map!
 (define-export map
   (lambda (f & lsts)
-    (map-onto f lsts null)))
+    (match lsts
+      [(cons l null) (map-one-onto f l null)]
+      [_ (map-onto f lsts null)])))
 
 ; N.B., filter's tail-recursive worker; see the note above map-onto.
 (define-export filter-onto
@@ -1076,10 +1082,8 @@
 (define-export andmap-lists
   (lambda (f lsts)
     (cond
-      ;; N.B., the `(null? lsts)` disjunct is what makes this total, as in
-      ;; map-onto: with no lists at all there is no cdr to take, and nothing
-      ;; disagrees, so `(andmap f)` lands here and yields #t.
-      [(or (null? lsts) (some-satisfy? null? lsts))
+      ;; N.B., as in map-onto, `(andmap f)` lands here and yields #t.
+      [(lists-done? lsts)
        (if (all-satisfy? null? lsts)
            #t
            (error "andmap: all lists must have the same length"))]
@@ -1094,13 +1098,15 @@
 ;;; @category list, list manipulation, boolean/logic, ormap, all-of, any-of, filter, list-of, map
 (define-export andmap
   (lambda (f & lsts)
-    (andmap-lists f lsts)))
+    (match lsts
+      [(cons l null) (all-satisfy? f l)]
+      [_ (andmap-lists f lsts)])))
 
 ; N.B., ormap's worker; see andmap-lists above.
 (define-export ormap-lists
   (lambda (f lsts)
     (cond
-      [(or (null? lsts) (some-satisfy? null? lsts))
+      [(lists-done? lsts)
        (if (all-satisfy? null? lsts)
            #f
            (error "ormap: all lists must have the same length"))]
@@ -1115,7 +1121,9 @@
 ;;; @category list, list manipulation, boolean/logic, andmap, all-of, any-of, filter, list-of, map
 (define-export ormap
   (lambda (f & lsts)
-    (ormap-lists f lsts)))
+    (match lsts
+      [(cons l null) (some-satisfy? f l)]
+      [_ (ormap-lists f lsts)])))
 
 ;;; (fold f v l) -> any
 ;;;  f : procedure?

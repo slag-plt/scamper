@@ -3828,6 +3828,39 @@ test('andmap-length-mismatch', async () => {
   // error is reported -- Racket checks the lengths up front, and this is the
   // price of stopping early.
   expect(await runProgram('(andmap < (list 5) (list 1 2))')).toEqual(['#f'])
+  // And `f` runs before the walk finds a mismatch, so its error comes first.
+  expect(
+    await runProgram('(map (lambda (x y) (error "called")) (list 1 2) (list 1))'),
+  ).toEqual(['Runtime error: (error) called'])
+})
+
+// map, andmap and ormap given one list skip the walk over several (#787). Each
+// call here runs both ways -- through the function, and through its multi-list
+// worker given a list of that one list -- and the two must agree.
+test('one-list path agrees with the multi-list walk', async () => {
+  const pairs = [
+    ['(map (lambda (x) (* x x)) L)', '(map-onto (lambda (x) (* x x)) (list L) null)'],
+    ['(andmap even? L)', '(andmap-lists even? (list L))'],
+    ['(ormap even? L)', '(ormap-lists even? (list L))'],
+  ]
+  const lists = ['(list)', '(list 2)', '(list 3)', '(list 2 4 5)', '(list 1 3 4)']
+  for (const [fast, general] of pairs) {
+    for (const l of lists) {
+      expect(await runProgram(fast.replace('L', l)), `${fast} on ${l}`).toEqual(
+        await runProgram(general.replace('L', l)),
+      )
+    }
+  }
+  // A callback that raises, or answers something other than a boolean.
+  for (const [fast, general] of [
+    ['(map car (list 1))', '(map-onto car (list (list 1)) null)'],
+    ['(andmap (lambda (x) 5) (list 1))', '(andmap-lists (lambda (x) 5) (list (list 1)))'],
+    ['(ormap (lambda (x) 5) (list 1))', '(ormap-lists (lambda (x) 5) (list (list 1)))'],
+  ]) {
+    const errors = await runProgram(fast)
+    expect(errors[0]).toMatch(/^Runtime error/)
+    expect(errors, fast).toEqual(await runProgram(general))
+  }
 })
 
 test('fold', async () => {

@@ -28,6 +28,7 @@ Order does not matter within an entry. See docs/releasing.md.
 # next
 
 - Greatly sped up function contract-checking.
+- map, andmap, ormap and string-map now run four to five times faster on long lists.
 
 # 4.11.0
 
