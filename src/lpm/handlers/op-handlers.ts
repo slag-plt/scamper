@@ -1,8 +1,9 @@
 import { arityMismatchMsg, ICE, ScamperError, SetRecursionDepthSignal, SuspendSignal } from '../error'
 import { Fiber, minorStep, StepResult, traceStep } from '../fiber'
-import { HOLE, Ops, Provenance, Scope, Value } from '../lang'
+import { Closure, HOLE, JsFunction, Ops, Provenance, Scope, Value } from '../lang'
 import { Frame } from '../frame'
 import { Range } from '../range'
+import { compileContract, resolveNative } from '../native-contract'
 import { isClosure, isJsFunction, isList, listToVector, mkClosure, mkLet, mkMatch, patVars, pMatch, popRequired, typeOf, vectorToList } from '../util'
 
 /* Definition */
@@ -124,6 +125,118 @@ const reportable = (name: string | undefined): string | undefined =>
   name !== undefined && !name.startsWith('##') ? name : undefined
 
 /**
+ * Checks a call to a contract wrapper natively (see native-contract.ts).
+ * @returns the arguments to apply the wrapped value to, or undefined if the
+ *          wrapper must run: the call fails its checks (the wrapper reports
+ *          it), or `fn` is not a wrapper that can be checked natively.
+ */
+function nativelyChecked(fn: Closure, args: Value[]): Value[] | undefined {
+  // Only a library wrapper as an importer sees it, re-homed: one built at
+  // library load has no home yet, and its re-homed copies are made by
+  // spreading it, so a memo written on it would be inherited by every copy.
+  const home = fn.home
+  if (fn.contract === undefined || home === undefined || fn.origin !== 'builtin') {
+    return undefined
+  }
+  // Memoised on the closure, a local effect that cannot go stale: a home's
+  // top level is empty and its imports never change (see Env.rehomeExports).
+  if (fn.nativeCheck === undefined) {
+    fn.nativeCheck =
+      compileContract(fn.contract, (name) => resolveNative(home, name)) ?? null
+  }
+  return fn.nativeCheck?.(args)
+}
+
+/**
+ * Calls a native from `currFrame`, giving any error it throws the call site.
+ * The JS arm of applyFn, shared with its natively checked contract path.
+ * @param wrapperName the name of the library function speaking for `fn`,
+ *        usually its contract wrapper, which a thrown error reports in place
+ *        of the native's own
+ */
+function callNative(
+  fn: JsFunction,
+  args: Value[],
+  currFrame: Frame,
+  fiber: Fiber,
+  siteRange: Range,
+  siteModName: string | undefined,
+  wrapperName: string | undefined,
+): StepResult {
+  try {
+    currFrame.values.push(fn(...args))
+    return traceStep
+  } catch (e) {
+    if (e instanceof SetRecursionDepthSignal) {
+      // `set-maximum-recursion-depth!` reaching the fiber it applies to (the
+      // primitive has no handle on one). The depth is already validated, so
+      // this is the whole of the call: set it and push the void the docstring
+      // promises. The signal is handled here and never escapes.
+      fiber.setMaxCallStackDepth(e.depth)
+      currFrame.values.push(undefined)
+      return traceStep
+    }
+    // Where to point and what to name are two different questions, and the
+    // single name test this replaces answered both badly (#591, #592).
+    //
+    // WHERE is settled by applyFn's `siteRange`: only *library* code lacks a
+    // site of its own, so origin decides. An anonymous lambda in prelude.scm
+    // is library code just as much as a named one, and a lambda the student
+    // named is not library code at all -- the old test read those two alike,
+    // so a bare native they called, a struct accessor most visibly, was
+    // blamed on the enclosing function's call site rather than their own.
+    //
+    // WHAT TO NAME is the separate question settled below, and takes the
+    // name into account as well as the origin.
+    if (e instanceof SuspendSignal) {
+      // A blocking primitive is suspending the fiber -- propagate to
+      // Scheduler.stepTask (control flow, not an error). The result value is
+      // supplied on resume by Fiber.resumeWithValue, not by the push above.
+      // Record the call site on the way out: the action's own error is raised
+      // later, in the scheduler, with no other route back here (#342).
+      e.range ??= siteRange
+      e.modName ??= siteModName
+      throw e
+    }
+    if (e instanceof ScamperError) {
+      // Fill range/source only when the error didn't set them itself: most JS
+      // primitives throw context-free errors (we supply both), but some (e.g.
+      // `error`) fix their own source, which we must not clobber.
+      //
+      // The name to report is the native's own -- the procedure that
+      // complained -- except from inside a *named library* frame, which is
+      // usually the contract wrapper standing in for it: there the native is
+      // reached as `##contract-target##` and still carries its raw Javascript
+      // identifier (`prelude_vectorRef`), where the frame carries the
+      // Scamper spelling the student wrote. Not every named library frame is
+      // a wrapper, so this rule would name a library helper rather than the
+      // native -- which is why a bare native with no wrapper to speak for it
+      // names itself instead (#633), leaving the rule to the wrapped natives
+      // it was written for.
+      //
+      // When neither candidate is a name a student could have written -- a
+      // map literal's `##mkObj##`, say -- no one is named at all: they wrote
+      // a form rather than a call, so there is no procedure to blame (#683).
+      //
+      // A natively checked contract passes its wrapper's name here, as the
+      // wrapper's frame would have offered it.
+      e.range ??= siteRange
+      e.modName ??= siteModName
+      e.source ??= wrapperName ?? reportable(fn.name)
+      throw e
+    } else {
+      throw new ScamperError(
+        'Runtime',
+        `Unexpected error in Javascript function call: ${e instanceof Error ? e.toString() : String(e)}`,
+        siteModName,
+        siteRange,
+        undefined
+      )
+    }
+  }
+}
+
+/**
  * Shared by ApHandler (a statically-known arg count baked into the "ap" op
  * at compile time) and ApSpreadHandler (ap-spread's arg count is only known at
  * runtime, from the length of the spread list) -- both ultimately need the
@@ -156,80 +269,25 @@ export function applyFn(
   // editor happens to be showing (#557).
   const siteModName = currFrame.modName
   if (isJsFunction(fn)) {
-    try {
-      currFrame.values.push(fn(...args))
-      return traceStep
-    } catch (e) {
-      if (e instanceof SetRecursionDepthSignal) {
-        // `set-maximum-recursion-depth!` reaching the fiber it applies to (the
-        // primitive has no handle on one). The depth is already validated, so
-        // this is the whole of the call: set it and push the void the docstring
-        // promises. The signal is handled here and never escapes.
-        fiber.setMaxCallStackDepth(e.depth)
-        currFrame.values.push(undefined)
-        return traceStep
-      }
-      // Where to point and what to name are two different questions, and the
-      // single name test this replaces answered both badly (#591, #592).
-      //
-      // WHERE is settled by `siteRange` above: only *library* code lacks a
-      // site of its own, so origin decides. An anonymous lambda in prelude.scm
-      // is library code just as much as a named one, and a lambda the student
-      // named is not library code at all -- the old test read those two alike,
-      // so a bare native they called, a struct accessor most visibly, was
-      // blamed on the enclosing function's call site rather than their own.
-      //
-      // WHAT TO NAME is the separate question settled below, and takes the
-      // name into account as well as the origin.
-      if (e instanceof SuspendSignal) {
-        // A blocking primitive is suspending the fiber -- propagate to
-        // Scheduler.stepTask (control flow, not an error). The result value is
-        // supplied on resume by Fiber.resumeWithValue, not by the push above.
-        // Record the call site on the way out: the action's own error is raised
-        // later, in the scheduler, with no other route back here (#342).
-        e.range ??= siteRange
-        e.modName ??= siteModName
-        throw e
-      }
-      if (e instanceof ScamperError) {
-        // Fill range/source only when the error didn't set them itself: most JS
-        // primitives throw context-free errors (we supply both), but some (e.g.
-        // `error`) fix their own source, which we must not clobber.
-        //
-        // The name to report is the native's own -- the procedure that
-        // complained -- except from inside a *named library* frame, which is
-        // usually the contract wrapper standing in for it: there the native is
-        // reached as `##contract-target##` and still carries its raw Javascript
-        // identifier (`prelude_vectorRef`), where the frame carries the
-        // Scamper spelling the student wrote. Not every named library frame is
-        // a wrapper, so this rule would name a library helper rather than the
-        // native -- which is why a bare native with no wrapper to speak for it
-        // names itself instead (#633), leaving the rule to the wrapped natives
-        // it was written for.
-        //
-        // When neither candidate is a name a student could have written -- a
-        // map literal's `##mkObj##`, say -- no one is named at all: they wrote
-        // a form rather than a call, so there is no procedure to blame (#683).
-        e.range ??= siteRange
-        e.modName ??= siteModName
-        // The wrapper's own Scamper spelling, when a builtin frame has one to
-        // offer; the native speaks for itself otherwise.
-        const wrapper =
-          currFrame.origin === 'builtin' ? reportable(currFrame.name) : undefined
-        e.source ??= wrapper ?? reportable(fn.name)
-        throw e
-      } else {
-        throw new ScamperError(
-          'Runtime',
-          `Unexpected error in Javascript function call: ${e instanceof Error ? e.toString() : String(e)}`,
-          siteModName,
-          siteRange,
-          undefined
-        )
-      }
-    }
+    // The wrapper's own Scamper spelling, when a builtin frame has one to
+    // offer; the native speaks for itself otherwise.
+    const wrapper =
+      currFrame.origin === 'builtin' ? reportable(currFrame.name) : undefined
+    return callNative(fn, args, currFrame, fiber, siteRange, siteModName, wrapper)
   }
   if (isClosure(fn)) {
+    // A contract wrapper whose checks pass natively is skipped: what it guards
+    // is applied directly, from this frame, just as the wrapper would apply it
+    // -- with the wrapper's name, call site and file for a native, and as a
+    // tail call a Scheme target's frame would replace the wrapper's with. A
+    // call that fails the checks falls through, and the wrapper reports it.
+    const checked = nativelyChecked(fn, args)
+    if (checked !== undefined) {
+      const target = fn.contractTarget
+      return isJsFunction(target)
+        ? callNative(target, checked, currFrame, fiber, siteRange, siteModName, reportable(fn.name))
+        : applyFn(target, checked, currFrame, fiber, range)
+    }
     // With rest parameters, we have an arity mismatch if we have fewer arguments than the
     // required number or not the exact number if there is no rest parameter.
     if (args.length < fn.params.length ||

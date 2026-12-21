@@ -85,6 +85,11 @@ The docstring's arity is therefore the binding's *runtime* arity: the wrapper ta
 `test/libs/docstring-arity.test.ts` sweeps every documented binding and fails when a signature can hand its implementation too few or too many arguments, when a function's signature names something that is not callable, or when a constant's signature names a function (#496).
 It compares arity only; predicates are not checked against the implementation.
 
+A call is checked natively when every predicate in the signature is a native, or `or/p` or `list-of` over natives (#734).
+The wrapper's Scheme body then runs only for a call that fails, to report it, so a contract costs a few Javascript calls rather than an interpreted wrapper.
+Any other predicate silently uses the wrapper on every call, which is correct but slow; `test/libs/contract-parity.test.ts` names each binding that does.
+A parameter must not share a name with a predicate in its own signature, or the native check is skipped.
+
 ## Wiring a new library
 
 1.  Write `src/js/foo/index.ts`, prefixing every export with `foo_`.

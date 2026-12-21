@@ -543,9 +543,9 @@ export class Scheduler {
           if (this.abandonIfCancelled(task)) {
             return
           }
-          // Completing the suspended call's frame is the reduction in which
-          // that call becomes its value, and it happens here rather than in
-          // the per-op loop, so this is where a trace must render it (#758).
+          // The suspended call becoming its value is a reduction -- whether or
+          // not it completes a frame (#758, #734) -- and it happens here rather
+          // than in the per-op loop, so this is where a trace must render it.
           //
           // Deliberately not parked afterwards in step mode: the task is
           // already out of the run queue, so parking would dequeue it twice

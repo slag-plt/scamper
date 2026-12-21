@@ -33,6 +33,7 @@ Paths in the tree below are relative to `test/`.
     - `util.test.ts` — LPM utility functions
     - `lang.test.ts` — core LPM constructs: values, modules, environments
     - `fiber.test.ts` — fiber execution
+    - `native-contract.test.ts` — the native contract check (#734): arity, optionals, rest, `or/p`, `list-of`
 + `libs/` — one `.test.ts` per module of `src/js/`
     - `prelude`, `rex`, `data`, `runtime`, `test`, `canvas`, `image`, `lab`, and `html` have real coverage
     - `audio.test.ts`, `music.test.ts`, and `reactive.test.ts` are `test.todo` stubs, pending a browser-API mocking strategy
@@ -43,6 +44,7 @@ Paths in the tree below are relative to `test/`.
       Arguments come from each binding's own docstring (`contract-samples.ts`), and `library-bindings.ts` is the shared walk over the library's documented definitions.
       Its `SKIP` list is what is still uncovered: the six contracts the suite cannot reach at all, each with the reason.
       Measured by recording every closure carrying `contractTarget` that `applyFn` enters, which is exactly "a contract ran": 54 of the 421 distinct contracted names (12.8%) were never entered before this test, 6 (1.4%) after.
+    - `contract-parity.test.ts` (#734) — every contracted binding called through its native check and through its Scheme wrapper, with a stub in place of its implementation, giving the same values and errors; it also pins which bindings are checked natively
 + `apps/` — end-to-end tests for the applications
     - `web/` — the IDE end to end; `embed-widget.test.ts` covers the reading widget (#375): several programs on one page, chained environments, and each widget's callbacks staying its own
     - `cli/` — the command-line runner against fixture programs

@@ -413,7 +413,10 @@ export class Fiber {
    *
    * @returns `frameCompletedStep` if the resume completed a frame -- the call
    *          becoming its value in the caller, which a trace renders as a
-   *          reduction (#737) -- and `minorStep` otherwise.
+   *          reduction (#737) -- and `traceStep` otherwise, as applyFn's
+   *          JsFunction branch returns after pushing a native's result. The
+   *          call is a reduction either way: a natively checked contract
+   *          leaves no wrapper frame for the resume to complete (#734).
    */
   resumeWithValue(value: Value): StepResult {
     const frame = this.currentFrame
@@ -428,7 +431,7 @@ export class Fiber {
       this.completeCurrentFrame()
       return frameCompletedStep
     }
-    return minorStep
+    return traceStep
   }
 
   /**
@@ -491,8 +494,9 @@ export class Fiber {
       // that reduction is only visible once the frame is gone -- so a
       // frame-ending step is major even when its own op was bookkeeping
       // (#737). Without this a trace loses the step for any library function
-      // with an optional parameter, since the contract wrapper binds each
-      // optional with a `let` and so ends on a minor `pop-scope`.
+      // with an optional parameter whose wrapper runs (its contract is not
+      // checked natively, #734), since the wrapper binds each optional with a
+      // `let` and so ends on a minor `pop-scope`.
       //
       // The guard only avoids downgrading a step that is already major; the
       // op handlers above cannot hand back `display`, `import-file`,

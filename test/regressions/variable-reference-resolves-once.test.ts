@@ -55,20 +55,26 @@ describe('a variable reference resolves its name once (#730)', () => {
   // A loop over a vector through the standard library: every iteration names
   // `vector-ref`, `vector-set!`, and `for-range`, none of which are local, so
   // each reference runs the full walk the bug tripled.
-  const vectorMap = `
-(define v (make-vector 40 1))
+  const vectorMapOf = (n: number) => `
+(define v (make-vector ${n.toString()} 1))
 (define r (vector-map (lambda (x) (+ x 1)) v))
 (vector-ref r 0)
 `
+  const vectorMap = vectorMapOf(40)
 
   test('one environment walk per variable reference', async () => {
-    const { lookups, varOps } = countLookups(await compileOrThrow(vectorMap))
-    // A `var` op is the only thing that resolves a name while a program runs,
-    // and it now does so exactly once. Anything above `varOps` means a handler
-    // has gone back to the environment for a name it had already resolved --
-    // the regression this pins. (Below is impossible: every `var` resolves.)
-    expect(varOps).toBeGreaterThan(100)
-    expect(lookups).toBe(varOps)
+    const short = countLookups(await compileOrThrow(vectorMap))
+    const long = countLookups(await compileOrThrow(vectorMapOf(80)))
+    // A `var` op resolves its name exactly once. The only other walks are a
+    // contract wrapper resolving its predicates' names, once, the first time
+    // it is called (#734) -- per wrapper, not per reference, so they must not
+    // grow with the loop. Anything that does means a handler has gone back to
+    // the environment for a name it had already resolved -- the regression
+    // this pins. (Below `varOps` is impossible: every `var` resolves.)
+    expect(short.varOps).toBeGreaterThan(100)
+    expect(long.varOps).toBeGreaterThan(short.varOps)
+    expect(short.lookups).toBeGreaterThanOrEqual(short.varOps)
+    expect(long.lookups - long.varOps).toBe(short.lookups - short.varOps)
   })
 
   test('the vector is still mapped correctly', async () => {

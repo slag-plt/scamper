@@ -179,11 +179,21 @@ export function runtime_typeOf (v: L.Value): string {
  * made from library code (see VarHandler). Bound to the internal
  * `##contracted##` and injected by contract insertion; nothing else calls it.
  *
- * @returns a copy of `wrapper` carrying `target`, or `wrapper` unchanged when
- *          it is not a closure (which contract insertion never produces).
+ * @param spec the predicates the wrapper checks, when they can be checked
+ *        natively (see L.ContractSpec); absent otherwise.
+ * @returns a copy of `wrapper` carrying `target` (and `spec`), or `wrapper`
+ *          unchanged when it is not a closure (which contract insertion never
+ *          produces).
  */
-export function runtime_contracted (target: L.Value, wrapper: L.Value): L.Value {
-  return L.isClosure(wrapper) ? { ...wrapper, contractTarget: target } : wrapper
+export function runtime_contracted (
+  target: L.Value, wrapper: L.Value, spec?: L.Value
+): L.Value {
+  if (!L.isClosure(wrapper)) { return wrapper }
+  return spec === undefined
+    ? { ...wrapper, contractTarget: target }
+    // Only contract insertion calls this, and its third argument is always a
+    // ContractSpec literal (scheme/contract.ts).
+    : { ...wrapper, contractTarget: target, contract: spec as L.ContractSpec }
 }
 
 /**
