@@ -90,7 +90,7 @@ interface Suspension {
 ////////////////////////////////////////////////////////////////////////////////
 
 /**
- * How many bytecode ops run between checks of the execution quantum. See the
+ * How many LPM ops run between checks of the execution quantum. See the
  * loop in `execute`.
  */
 const OPS_PER_CLOCK_CHECK = 256
@@ -939,13 +939,13 @@ export class Scheduler {
       await schedulerYield()
       const startTime = performance.now()
       // The quantum is consulted every OPS_PER_CLOCK_CHECK steps, not on every
-      // one: a step is a single bytecode op, so reading the clock per iteration
+      // one: a step is a single LPM op, so reading the clock per iteration
       // cost a compute-bound program ~7% of its runtime (#730).
       //
       // Only *minor* steps are batched. A non-minor step can apply a native of
       // any cost -- `canvas->pixels` on a photo, say -- so a batch spanning
       // those would overshoot the quantum by 256 times whatever the dearest one
-      // took, not by the tens of microseconds 256 bytecode ops cost. Each one
+      // took, not by the tens of microseconds 256 LPM ops cost. Each one
       // therefore resets the count below, which keeps the old per-step bound
       // exactly where cost is unbounded.
       let opsUntilClockCheck = 0

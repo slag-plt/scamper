@@ -40,7 +40,7 @@ Plain Javascript types map onto Scamper types directly:
 +   `(void? e) <=> e === undefined`
 +   `(vector? e) <=> Array.isArray(e)`
 
-Everything else is an object carrying the two symbols `L.scamperTag` and, for structs, `L.structKind`, both from `src/lpm/lang.ts`.
+Everything else is an object carrying the two fields named by `L.scamperTag` and, for structs, `L.structKind`: string constants from `src/lpm/lang.ts`.
 Import them rather than writing the underlying strings:
 
 ```typescript
@@ -64,7 +64,7 @@ Any other object is a valid Scamper value, passed opaquely and operated on throu
 
 Import these from `src/lpm/`:
 
-+   `lang.ts` defines `Value` and the tagged-object shapes, and provides the query and construction helpers (`isStructKind`, `mkPair`, `nameFn`).
++   `lang.ts` defines `Value` and the tagged-object shapes, and `util.ts` provides the query and construction helpers (`isStructKind`, `mkPair`, `nameFn`); `src/lpm/index.ts` re-exports both.
 +   `error.ts` defines `ScamperError`, the exception library code should throw, and `ICE` for conditions that indicate a bug in Scamper itself.
 
 Javascript code cannot call back into Scamper.

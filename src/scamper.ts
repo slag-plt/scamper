@@ -534,7 +534,7 @@ export default class Scamper {
     isTracing,
     stepping,
   }: DisplayExecutionConfig): Promise<DisplayRequest | null> {
-    // compile src to lpm bytecode
+    // compile src to LPM ops
     const { prog, diagnostics } = await compile(src)
     diagnostics.forEach((d) => {
       err.report(diagnosticToError(d))

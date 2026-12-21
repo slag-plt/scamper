@@ -11,17 +11,17 @@ Paths in the tree below are relative to `test/`.
         - `corpus.test.ts` — parsing of realistic, multi-statement programs
         - `errors.test.ts` — error recovery and reporting on malformed input
         - `grammar-keyword-parity.test.ts` — every reserved word has a matching grammar keyword production, and the reverse
-        - `generated-parser-freshness.test.ts` — the checked-in generated parser matches `src/scheme/syntax.grammar`
+        - `generated-parser-freshness.test.ts` — the generated parser matches `src/scheme/syntax.grammar`
         - `test-utils.ts` — shared parsing helpers
     - `literals.test.ts` — literal tokens: numbers, strings, chars, identifiers
     - `ast.test.ts` — AST helpers such as `expToString`
     - `ast-tree.test.ts` — the syntax tree panel's model: each node's label, name, and range, and the prose description
-    - `sugarer.test.ts` — desugaring of sugared forms
+    - `sugar.test.ts` — re-sugaring raised expressions back to the derived forms they came from
     - `expansion.test.ts` — expansion of each sugared form at the AST level
-    - `scope.test.ts` — scope-checking behavior; the specs are skipped or expected to fail, since scope checking is not yet wired into the compile pipeline
-    - `codegen.test.ts` — codegen of each language feature to LPM bytecode
+    - `scope.test.ts` — scope-checking behavior; scope checking is an optional pass, run by the editor's diagnostics and the CLI's `--check`
+    - `codegen.test.ts` — codegen of each language feature to LPM ops
     - `query.test.ts` — querying of runtime values
-    - `raise.test.ts` — raising Scamper errors from a fiber
+    - `raise.test.ts` — raising a running fiber's LPM state back to the AST
     - `tracing.test.ts` — execution tracing
     - `index.test.ts` — the front-end pipeline end to end: tokenize, parse, compile
     - `docstring/` — docstring comment parsing and doc tags
@@ -38,7 +38,7 @@ Paths in the tree below are relative to `test/`.
     - `prelude`, `rex`, `data`, `runtime`, `test`, `canvas`, `image`, `lab`, and `html` have real coverage
     - `audio.test.ts`, `music.test.ts`, and `reactive.test.ts` are `test.todo` stubs, pending a browser-API mocking strategy
     - `canvas.test.ts` and `image.test.ts` each have a `.browser.test.ts` sibling for functions that need a real browser; see [Browser-mode tests](#browser-mode-tests)
-    - `generated-sources-freshness.test.ts` — the checked-in generated library sources match `src/lib/*.scm`
+    - `generated-sources-freshness.test.ts` — the generated library sources match `src/lib/*.scm`
     - `docstring-arity.test.ts` — every documented binding's signature declares the arity its implementation actually has, since contract insertion makes the docstring the runtime arity (#496)
     - `contracts.test.ts` (#495) — applies every contracted binding once *from Scheme*, since a contract wrapper is built only on that path: a test calling the native directly never runs it, and a library-internal call unwraps it (#476/#488).
       Arguments come from each binding's own docstring (`contract-samples.ts`), and `library-bindings.ts` is the shared walk over the library's documented definitions.

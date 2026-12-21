@@ -26,7 +26,7 @@ export const prelude_error: L.JsFunction = L.nameFn('error', (msg: L.Value): L.V
 })
 
 // `apply` can't be a plain JS function -- JS can't call a Scamper closure -- so
-// its native implementation is the minimal bytecode closure
+// its native implementation is the minimal LPM closure
 // `(lambda (f args) «ap-spread»)`: push f and args, then the ap-spread op does
 // the runtime-arity spread-and-call. Bound to `apply` in prelude.scm via
 // `(js-var "prelude_apply")`. The `call` field is never invoked (the VM applies

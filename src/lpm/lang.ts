@@ -672,7 +672,7 @@ export type Provenance =
   // body may itself be a `cond` (#639).
   | 'cond-else'
   | 'anon-fn'
-  // Tags the `(vector ...)` a vector literal `[...]` expands to, and the
+  // Tags the `(##mkVec## ...)` a vector literal `[...]` expands to, and the
   // `(##mkObj## ...)` a map literal `{...}` expands to, so sugaring recovers
   // the bracket/brace form exactly.
   | 'vector-lit'
