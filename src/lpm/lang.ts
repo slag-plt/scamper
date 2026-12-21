@@ -710,10 +710,11 @@ export interface Ap {
 }
 // `match` tests one branch per step, to keep the work quantum small: `idx`
 // says which branch to test next, and a branch that fails to match re-enters
-// at `idx + 1`. As with `Let.idx` it is threaded through fresh op copies and
-// never mutated in place, because a compiled program is shared by every run,
-// every call and every fiber in the session -- a cursor written onto the op
-// would outlive the match that moved it.
+// at `idx + 1`. As with `Let.idx`, a running frame keeps the real count in its
+// cursor (Frame.opIdx), and `idx` is 0 in every program: a compiled program is
+// shared by every run, every call and every fiber in the session, so a count
+// written onto the op would outlive the match that moved it. Only the copy a
+// frame reads back for raise.ts carries one (Frame.remainingOps).
 export interface Match {
   tag: 'match'
   branches: [Pat, Blk][]
@@ -724,8 +725,8 @@ export interface Match {
 // `let` is letrec: a single scope holds every binder, declared as HOLEs, then
 // filled left-to-right as the value sub-blocks evaluate (each may reference any
 // binder -- a still-HOLE one is a "referenced before defined" error unless
-// deferred in a thunk). `idx` counts the bindings already assigned and is
-// threaded through fresh op copies (never mutated in place), so recursion
+// deferred in a thunk). `idx` counts the bindings already assigned; as with
+// `Match.idx`, the frame's cursor holds it while the `let` runs, so recursion
 // through a binding value is re-entrancy-safe. codegen emits a trailing
 // `pop-scope`. `if`/`match` linearize their core forms directly too; `match` is
 // likewise followed by a `pop-scope`.

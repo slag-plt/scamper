@@ -32,9 +32,9 @@ function countLookups(prog: L.Prog): { lookups: number; varOps: number } {
   try {
     const fiber = new Fiber(prog, S.mkInitialEnv())
     stepFiberWith(fiber, (f) => {
-      // The op *about* to run, counted before the step pops it. `Frame.ops` is
-      // a stack, so the next one is its last element.
-      const op = f.frames.at(-1)?.ops.at(-1)
+      // The op *about* to run, counted before the step pops it: the last of
+      // the frame's remaining ops.
+      const op = f.frames.at(-1)?.remainingOps().at(-1)
       if (op?.tag === 'var') varOps++
     })
     return { lookups: spy.mock.calls.length, varOps }

@@ -1,0 +1,788 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a call under pending work > its output and errors 1`] = `
+[
+  "2",
+  "4",
+]
+`;
+
+exports[`a call under pending work > its reduction trace 1`] = `
+[
+  "(lambda (x)
+  x)",
+  "--> (+ 1
+       (if #t
+           (let ([a 1])
+             (f a))
+           0))",
+  "--> (+ 1
+       (let ([a 1])
+         (f a)))",
+  "--> (+ 1 (f 1))",
+  "--> (+ 1 1)",
+  "--> 2",
+  "--> (lambda (n)
+      (+ 1
+         (match n
+           [0
+            0]
+           [_
+            (let ([m (- n 1)])
+              (g m))])))",
+  "--> (g 3)",
+  "--> (+ 1
+       (match 3
+         [0
+          0]
+         [_
+          (let ([m (- 3 1)])
+            (g m))]))",
+  "--> (+ 1
+       (let ([m (- 3 1)])
+         (g m)))",
+  "--> (+ 1
+       (let ([m 2])
+         (g m)))",
+  "--> (+ 1 (g 2))",
+  "--> (+ 1
+       (+ 1
+          (match 2
+            [0
+             0]
+            [_
+             (let ([m (- 2 1)])
+               (g m))])))",
+  "--> (+ 1
+       (+ 1
+          (let ([m (- 2 1)])
+            (g m))))",
+  "--> (+ 1
+       (+ 1
+          (let ([m 1])
+            (g m))))",
+  "--> (+ 1 (+ 1 (g 1)))",
+  "--> (+ 1
+       (+ 1
+          (+ 1
+             (match 1
+               [0
+                0]
+               [_
+                (let ([m (- 1 1)])
+                  (g m))]))))",
+  "--> (+ 1
+       (+ 1
+          (+ 1
+             (let ([m (- 1 1)])
+               (g m)))))",
+  "--> (+ 1
+       (+ 1
+          (+ 1
+             (let ([m 0])
+               (g m)))))",
+  "--> (+ 1 (+ 1 (+ 1 (g 0))))",
+  "--> (+ 1
+       (+ 1
+          (+ 1
+             (+ 1
+                (match 0
+                  [0
+                   0]
+                  [_
+                   (let ([m (- 0 1)])
+                     (g m))])))))",
+  "--> (+ 1 (+ 1 (+ 1 (+ 1 0))))",
+  "--> (+ 1 (+ 1 (+ 1 1)))",
+  "--> (+ 1 (+ 1 2))",
+  "--> (+ 1 3)",
+  "--> 4",
+]
+`;
+
+exports[`closures > its output and errors 1`] = `
+[
+  "15",
+  "(list 1 4 9)",
+  "6",
+  "(list 4 5)",
+  "(list 2 3)",
+  "6",
+]
+`;
+
+exports[`closures > its reduction trace 1`] = `
+[
+  "(lambda (n)
+  (lambda (x)
+    (+ x n)))",
+  "--> (make-adder 5)",
+  "--> (lambda (x)
+      (+ x 5))",
+  "--> (add5 10)",
+  "--> (+ 10 5)",
+  "--> 15",
+  "--> (map (lambda (x)
+           (* x x))
+         (list 1 2 3))",
+  "--> (list 1 4 9)",
+  "--> (lambda (f g)
+      (lambda (x)
+        (f (g x))))",
+  "--> ((compose add5 (make-adder 1)) 0)",
+  "--> ((compose add5
+              (lambda (x)
+                (+ x 1))) 0)",
+  "--> ((lambda (x)
+       (f (g x))) 0)",
+  "--> (f (g 0))",
+  "--> (add5 (+ 0 1))",
+  "--> (add5 1)",
+  "--> (+ 1 5)",
+  "--> 6",
+  "--> (let ([k 3])
+      (map (lambda (x)
+             (+ x k))
+           (list 1 2)))",
+  "--> (map (lambda (x)
+           (+ x 3))
+         (list 1 2))",
+  "--> (list 4 5)",
+  "--> (filter (lambda (x)
+              (> x 1))
+            (list 1 2 3))",
+  "--> (list 2 3)",
+  "--> (fold-left (lambda (acc x)
+                 (+ acc x))
+               0
+               (list 1 2 3))",
+  "--> 6",
+]
+`;
+
+exports[`derived > its output and errors 1`] = `
+[
+  ""neg"",
+  ""zero"",
+  "Runtime error [1:88-1:92]: or: expected a boolean guard, received string",
+  "2",
+  "(list 2 4)",
+  "(vector 1 2 3)",
+  "{"a" 3}",
+  "2",
+]
+`;
+
+exports[`derived > its reduction trace 1`] = `
+[
+  "(lambda (n)
+  (cond
+    [(< n 0)
+     "neg"]
+    [(= n 0)
+     "zero"]
+    [else
+     (and (> n 1) (or #f "big"))]))",
+  "--> (f -1)",
+  "--> (cond
+      [(< -1 0)
+       "neg"]
+      [(= -1 0)
+       "zero"]
+      [else
+       (and (> -1 1) (or #f "big"))])",
+  "--> (cond
+      [#t
+       "neg"]
+      [(= -1 0)
+       "zero"]
+      [else
+       (and (> -1 1) (or #f "big"))])",
+  "--> "neg"",
+  "--> (f 0)",
+  "--> (cond
+      [(< 0 0)
+       "neg"]
+      [(= 0 0)
+       "zero"]
+      [else
+       (and (> 0 1) (or #f "big"))])",
+  "--> (cond
+      [#f
+       "neg"]
+      [(= 0 0)
+       "zero"]
+      [else
+       (and (> 0 1) (or #f "big"))])",
+  "--> (cond
+      [(= 0 0)
+       "zero"]
+      [else
+       (and (> 0 1) (or #f "big"))])",
+  "--> (cond
+      [#t
+       "zero"]
+      [else
+       (and (> 0 1) (or #f "big"))])",
+  "--> "zero"",
+  "--> (f 5)",
+  "--> (cond
+      [(< 5 0)
+       "neg"]
+      [(= 5 0)
+       "zero"]
+      [else
+       (and (> 5 1) (or #f "big"))])",
+  "--> (cond
+      [#f
+       "neg"]
+      [(= 5 0)
+       "zero"]
+      [else
+       (and (> 5 1) (or #f "big"))])",
+  "--> (cond
+      [(= 5 0)
+       "zero"]
+      [else
+       (and (> 5 1) (or #f "big"))])",
+  "--> (cond
+      [#f
+       "zero"]
+      [else
+       (and (> 5 1) (or #f "big"))])",
+  "--> (and (> 5 1) (or #f "big"))",
+  "--> (and #t (or #f "big"))",
+  "--> (and (or #f "big"))",
+  "--> (and (or "big"))",
+  "Runtime error [1:88-1:92]: or: expected a boolean guard, received string",
+  "--> (begin (+ 1 1) 2)",
+  "--> (begin 2 2)",
+  "--> 2",
+  "--> (map #(* %1 2) (list 1 2))",
+  "--> (list 2 4)",
+  "--> [1 (+ 1 1) 3]",
+  "--> [1 2 3]",
+  "--> (vector 1 2 3)",
+  "--> {"a" (+ 1 2)}",
+  "--> {"a" 3}",
+  "--> (let ([a 1])
+      (let ([b (+ a 1)])
+        (* a b)))",
+  "--> (let ([b (+ 1 1)])
+      (* 1 b))",
+  "--> (let ([b 2])
+      (* 1 b))",
+  "--> (* 1 2)",
+  "--> 2",
+]
+`;
+
+exports[`errors > its output and errors 1`] = `
+[
+  "Runtime error [1:28-1:42]: Variable not found: undefined-thing",
+  "Runtime error [3:33-3:42]: let: value did not match pattern (pair a b)",
+  "Runtime error [4:1-4:10]: if: expected a boolean guard, received number",
+  "Runtime error [5:8-5:10]: cond: expected a boolean guard, received number",
+  "Runtime error [6:6-6:6]: and: expected a boolean guard, received number",
+  "Runtime error [7:1-7:20]: Arity mismatch in function call: expected 2 arguments, got 1",
+  "Runtime error [8:39-8:48]: (car) expected pair or nonempty-list as the first argument, received null",
+  "Runtime error [10:1-10:27]: (vector-ref) vector-ref: index 5 out of bounds of vector",
+  "Runtime error [11:18-11:26]: (+) expected every value of v1 to be a number, but at least one was not",
+  "Runtime error [12:2-12:3]: Hole encountered in program!",
+]
+`;
+
+exports[`errors > its reduction trace 1`] = `
+[
+  "(lambda (x)
+  (+ x undefined-thing))",
+  "--> (f 1)",
+  "--> (+ 1 undefined-thing)",
+  "Runtime error [1:28-1:42]: Variable not found: undefined-thing",
+  "--> (let ([p (cons 1 null)])
+      (let ([(pair a b) p])
+        a))",
+  "--> (let ([p (list 1)])
+      (let ([(pair a b) p])
+        a))",
+  "--> (let ([(pair a b) (list 1)])
+      a)",
+  "Runtime error [3:33-3:42]: let: value did not match pattern (pair a b)",
+  "--> (if 3
+        1
+        2)",
+  "Runtime error [4:1-4:10]: if: expected a boolean guard, received number",
+  "--> (cond
+      [5
+       1]
+      [else
+       2])",
+  "Runtime error [5:8-5:10]: cond: expected a boolean guard, received number",
+  "--> (and 1 #t)",
+  "Runtime error [6:6-6:6]: and: expected a boolean guard, received number",
+  "--> ((lambda (x y)
+       x) 1)",
+  "Runtime error [7:1-7:20]: Arity mismatch in function call: expected 2 arguments, got 1",
+  "--> (lambda (n)
+      (if (zero? n)
+          (car null)
+          (bad (- n 1))))",
+  "--> (bad 3)",
+  "--> (if (zero? 3)
+        (car null)
+        (bad (- 3 1)))",
+  "--> (if #f
+        (car null)
+        (bad (- 3 1)))",
+  "--> (bad (- 3 1))",
+  "--> (bad 2)",
+  "--> (if (zero? 2)
+        (car null)
+        (bad (- 2 1)))",
+  "--> (if #f
+        (car null)
+        (bad (- 2 1)))",
+  "--> (bad (- 2 1))",
+  "--> (bad 1)",
+  "--> (if (zero? 1)
+        (car null)
+        (bad (- 1 1)))",
+  "--> (if #f
+        (car null)
+        (bad (- 1 1)))",
+  "--> (bad (- 1 1))",
+  "--> (bad 0)",
+  "--> (if (zero? 0)
+        (car null)
+        (bad (- 0 1)))",
+  "--> (if #t
+        (car null)
+        (bad (- 0 1)))",
+  "--> (car null)",
+  "Runtime error [8:39-8:48]: (car) expected pair or nonempty-list as the first argument, received null",
+  "--> (vector-ref (vector 1 2) 5)",
+  "Runtime error [10:1-10:27]: (vector-ref) vector-ref: index 5 out of bounds of vector",
+  "--> (map (lambda (x)
+           (+ x "a"))
+         (list 1))",
+  "Runtime error [11:18-11:26]: (+) expected every value of v1 to be a number, but at least one was not",
+  "--> (??)",
+  "Runtime error [12:2-12:3]: Hole encountered in program!",
+]
+`;
+
+exports[`handlers > its output and errors 1`] = `
+[
+  ""caught: boom"",
+  "2",
+  ""re-inner"",
+]
+`;
+
+exports[`handlers > its reduction trace 1`] = `
+[
+  "(with-handler (lambda (e)
+                (string-append "caught: " e))
+              (lambda ()
+                (let ([x 1])
+                  (error "boom"))))",
+  "--> "caught: boom"",
+  "--> (lambda (a b)
+      (with-handler (lambda (e)
+                      0)
+                    (lambda ()
+                      (if (zero? b)
+                          (error "div")
+                          (/ a b)))))",
+  "--> (+ (safe-div 1 0) (safe-div 6 3))",
+  "--> (+ (with-handler (lambda (e)
+                       0)
+                     (lambda ()
+                       (if (zero? 0)
+                           (error "div")
+                           (/ 1 0))))
+       (safe-div 6 3))",
+  "--> (+ 0 (safe-div 6 3))",
+  "--> (+ 0
+       (with-handler (lambda (e)
+                       0)
+                     (lambda ()
+                       (if (zero? 3)
+                           (error "div")
+                           (/ 6 3)))))",
+  "--> (+ 0 2)",
+  "--> 2",
+  "--> (with-handler (lambda (e)
+                    e)
+                  (lambda ()
+                    (with-handler (lambda (e2)
+                                    (error (string-append "re-" e2)))
+                                  (lambda ()
+                                    (error "inner")))))",
+  "--> "re-inner"",
+]
+`;
+
+exports[`let-progress > its output and errors 1`] = `
+[
+  "18",
+  "22",
+]
+`;
+
+exports[`let-progress > its reduction trace 1`] = `
+[
+  "(lambda (n)
+  (let ([a (+ n 1)]
+        [b (* n 2)]
+        [c (- n 3)])
+    (+ a b c)))",
+  "--> (f 5)",
+  "--> (let ([a (+ 5 1)]
+          [b (* 5 2)]
+          [c (- 5 3)])
+      (+ a b c))",
+  "--> (let ([a 6]
+          [b (* 5 2)]
+          [c (- 5 3)])
+      (+ a b c))",
+  "--> (let ([b (* 5 2)]
+          [c (- 5 3)])
+      (+ 6 b c))",
+  "--> (let ([b 10]
+          [c (- 5 3)])
+      (+ 6 b c))",
+  "--> (let ([c (- 5 3)])
+      (+ 6 10 c))",
+  "--> (let ([c 2])
+      (+ 6 10 c))",
+  "--> (+ 6 10 2)",
+  "--> 18",
+  "--> (let ([x 1])
+      (let ([y (+ x 1)])
+        (let ([x (* y 10)])
+          (+ x y))))",
+  "--> (let ([y (+ 1 1)])
+      (let ([x (* y 10)])
+        (+ x y)))",
+  "--> (let ([y 2])
+      (let ([x (* y 10)])
+        (+ x y)))",
+  "--> (let ([x (* 2 10)])
+      (+ x 2))",
+  "--> (let ([x 20])
+      (+ x 2))",
+  "--> (+ 20 2)",
+  "--> 22",
+]
+`;
+
+exports[`letrec > its output and errors 1`] = `
+[
+  "#t",
+  "3",
+  "Runtime error [7:10-7:10]: Variable "w" is referenced before it is defined",
+]
+`;
+
+exports[`letrec > its reduction trace 1`] = `
+[
+  "(lambda (n)
+  (let ([even?
+         (lambda (k)
+           (if (zero? k)
+               #t
+               (odd? (- k 1))))]
+        [odd?
+         (lambda (k)
+           (if (zero? k)
+               #f
+               (even? (- k 1))))])
+    (even? n)))",
+  "--> (g 4)",
+  "--> (let ([even?
+           (lambda (k)
+             (if (zero? k)
+                 #t
+                 (odd? (- k 1))))]
+          [odd?
+           (lambda (k)
+             (if (zero? k)
+                 #f
+                 (even? (- k 1))))])
+      (even? 4))",
+  "--> (let ([odd?
+           (lambda (k)
+             (if (zero? k)
+                 #f
+                 (even? (- k 1))))])
+      (even? 4))",
+  "--> (even? 4)",
+  "--> (if (zero? 4)
+        #t
+        (odd? (- 4 1)))",
+  "--> (if #f
+        #t
+        (odd? (- 4 1)))",
+  "--> (odd? (- 4 1))",
+  "--> ((lambda (k)
+       (if (zero? k)
+           #f
+           (even? (- k 1)))) 3)",
+  "--> (if (zero? 3)
+        #f
+        (even? (- 3 1)))",
+  "--> (if #f
+        #f
+        (even? (- 3 1)))",
+  "--> (even? (- 3 1))",
+  "--> ((lambda (k)
+       (if (zero? k)
+           #t
+           (odd? (- k 1)))) 2)",
+  "--> (if (zero? 2)
+        #t
+        (odd? (- 2 1)))",
+  "--> (if #f
+        #t
+        (odd? (- 2 1)))",
+  "--> (odd? (- 2 1))",
+  "--> ((lambda (k)
+       (if (zero? k)
+           #f
+           (even? (- k 1)))) 1)",
+  "--> (if (zero? 1)
+        #f
+        (even? (- 1 1)))",
+  "--> (if #f
+        #f
+        (even? (- 1 1)))",
+  "--> (even? (- 1 1))",
+  "--> ((lambda (k)
+       (if (zero? k)
+           #t
+           (odd? (- k 1)))) 0)",
+  "--> (if (zero? 0)
+        #t
+        (odd? (- 0 1)))",
+  "--> (if #t
+        #t
+        (odd? (- 0 1)))",
+  "--> #t",
+  "--> (let ([h
+           (lambda ()
+             z)]
+          [z 3])
+      (h))",
+  "--> (let ([z 3])
+      (h))",
+  "--> (h)",
+  "--> 3",
+  "--> (let ([w w])
+      w)",
+  "Runtime error [7:10-7:10]: Variable "w" is referenced before it is defined",
+]
+`;
+
+exports[`match > its output and errors 1`] = `
+[
+  "6",
+  "(list 1 2 3)",
+  "9",
+  ""zero"",
+  ""other"",
+  "Runtime error [8:1-8:19]: Inexhaustive pattern match failure",
+  "2",
+]
+`;
+
+exports[`match > its reduction trace 1`] = `
+[
+  "(lambda (l)
+  (match l
+    [null
+     0]
+    [(cons x rest)
+     (+ x (sum rest))]))",
+  "--> (sum (list 1 2 3))",
+  "--> (match (list 1 2 3)
+      [null
+       0]
+      [(cons x rest)
+       (+ x (sum rest))])",
+  "--> (+ 1 (sum (list 2 3)))",
+  "--> (+ 1
+       (match (list 2 3)
+         [null
+          0]
+         [(cons x rest)
+          (+ x (sum rest))]))",
+  "--> (+ 1 (+ 2 (sum (list 3))))",
+  "--> (+ 1
+       (+ 2
+          (match (list 3)
+            [null
+             0]
+            [(cons x rest)
+             (+ x (sum rest))])))",
+  "--> (+ 1 (+ 2 (+ 3 (sum null))))",
+  "--> (+ 1
+       (+ 2
+          (+ 3
+             (match null
+               [null
+                0]
+               [(cons x rest)
+                (+ x (sum rest))]))))",
+  "--> (+ 1 (+ 2 (+ 3 0)))",
+  "--> (+ 1 (+ 2 3))",
+  "--> (+ 1 5)",
+  "--> 6",
+  "--> (lambda (v)
+      (match v
+        [(pair a (pair b c))
+         (list a b c)]
+        [[p q]
+         (+ p q)]
+        [0
+         "zero"]
+        [_
+         "other"]))",
+  "--> (classify (pair 1 (pair 2 3)))",
+  "--> (match (pair 1 (pair 2 3))
+      [(pair a (pair b c))
+       (list a b c)]
+      [[p q]
+       (+ p q)]
+      [0
+       "zero"]
+      [_
+       "other"])",
+  "--> (list 1 2 3)",
+  "--> (classify (vector 4 5))",
+  "--> (match (vector 4 5)
+      [(pair a (pair b c))
+       (list a b c)]
+      [[p q]
+       (+ p q)]
+      [0
+       "zero"]
+      [_
+       "other"])",
+  "--> (+ 4 5)",
+  "--> 9",
+  "--> (classify 0)",
+  "--> (match 0
+      [(pair a (pair b c))
+       (list a b c)]
+      [[p q]
+       (+ p q)]
+      [0
+       "zero"]
+      [_
+       "other"])",
+  "--> "zero"",
+  "--> (classify "s")",
+  "--> (match "s"
+      [(pair a (pair b c))
+       (list a b c)]
+      [[p q]
+       (+ p q)]
+      [0
+       "zero"]
+      [_
+       "other"])",
+  "--> "other"",
+  "--> (match 7
+      [1
+       "one"])",
+  "Runtime error [8:1-8:19]: Inexhaustive pattern match failure",
+  "--> (lambda (v)
+      (match v
+        [(pair x x)
+         x]))",
+  "--> (dup (pair 1 2))",
+  "--> (match (pair 1 2)
+      [(pair x x)
+       x])",
+  "--> 2",
+]
+`;
+
+exports[`rest-opt > its output and errors 1`] = `
+[
+  "(list 1 null)",
+  "(list 1 (list 2 3))",
+  "6",
+  "(list 0 1 2 3 4)",
+  "(list 1 4 7)",
+  "(list "a" "b")",
+  "2",
+]
+`;
+
+exports[`rest-opt > its reduction trace 1`] = `
+[
+  "(lambda (x & rest)
+  (list x rest))",
+  "--> (f 1)",
+  "--> (list 1 null)",
+  "--> (f 1 2 3)",
+  "--> (list 1 (list 2 3))",
+  "--> (apply + (list 1 2 3))",
+  "--> 6",
+  "--> (range 5)",
+  "--> (list 0 1 2 3 4)",
+  "--> (range 1 10 3)",
+  "--> (list 1 4 7)",
+  "--> (string-split "a,b" ",")",
+  "--> (list "a" "b")",
+  "--> (lambda (a a)
+      a)",
+  "--> (g 1 2)",
+  "--> 2",
+]
+`;
+
+exports[`toplevel > its output and errors 1`] = `
+[
+  "42",
+  "Runtime error [5:7-5:20]: Not a function or closure: 5",
+  "2",
+  "(list 11)",
+  "3",
+  "1",
+]
+`;
+
+exports[`toplevel > its reduction trace 1`] = `
+[
+  "(lambda ()
+  (+ defined-after 1))",
+  "--> 41",
+  "--> (later)",
+  "--> (+ 41 1)",
+  "--> 42",
+  "--> 5",
+  "--> (list (5 (list 9)) 5)",
+  "Runtime error [5:7-5:20]: Not a function or closure: 5",
+  "--> 10",
+  "--> (lambda (x)
+      (+ 10 1))",
+  "--> (f 1)",
+  "--> (+ 1 1)",
+  "--> 2",
+  "--> (map (lambda (x)
+           (+ 10 1))
+         (list 10))",
+  "--> (list 11)",
+  "--> (point 1 2)",
+  "--> (match (point 1 2)
+      [(point a b)
+       (+ a b)])",
+  "--> (+ 1 2)",
+  "--> 3",
+  "--> (point-px (point 1 2))",
+  "--> 1",
+]
+`;

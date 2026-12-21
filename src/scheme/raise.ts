@@ -249,12 +249,12 @@ export function raiseFrames(frames: Frame[]): A.Exp {
   let ret = raiseFrame(
     valuesToExps(lastFrame.values, lastFrame.env),
     lastFrame.env,
-    lastFrame.ops,
+    lastFrame.remainingOps(),
   )
   for (let i = frames.length - 2; i >= 0; i--) {
     const values = valuesToExps(frames[i].values, frames[i].env)
     values.push(ret)
-    ret = raiseFrame(values, frames[i].env, frames[i].ops)
+    ret = raiseFrame(values, frames[i].env, frames[i].remainingOps())
   }
   return ret
 }

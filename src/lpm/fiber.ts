@@ -154,6 +154,12 @@ export class Fiber {
    * @returns true if the step is a major step of execution, false if it's a minor step (e.g. variable loading)
    */
   step(): StepResult {
+    // Most steps are an op of the statement already running, which is what
+    // its handler below would do first anyway; going straight there saves
+    // finding the statement again on every op.
+    if (this._isProcessingBlk && this.frames.length > 0) {
+      return this.stepFrame()
+    }
     const currStmt = this.prog.at(this.currStmtIdx)
     if (!currStmt) {
       throw new ICE('Fiber.step', 'Attempted to step but no statements remain!')
@@ -438,7 +444,8 @@ export class Fiber {
    * @returns true if the step was a major step, false if it was a minor step
    */
   stepFrame(): StepResult {
-    if (!this.currentFrame) {
+    const frame = this.currentFrame
+    if (!frame) {
       throw new ScamperError(
         'Runtime',
         'Attempted to step stack frame when none exist!',
@@ -446,47 +453,48 @@ export class Fiber {
     }
 
     // handle op and save if it was a major step or not
-    const currOp = this.currentFrame.popInstr()
+    const currOp = frame.popInstr()
     let isMajorStep: StepResult
     switch (currOp.tag) {
       case 'lit':
-        isMajorStep = LitHandler(currOp, this.currentFrame, this)
+        isMajorStep = LitHandler(currOp, frame, this)
         break
       case 'var':
-        isMajorStep = VarHandler(currOp, this.currentFrame, this)
+        isMajorStep = VarHandler(currOp, frame, this)
         break
       case 'cls':
-        isMajorStep = ClsHandler(currOp, this.currentFrame, this)
+        isMajorStep = ClsHandler(currOp, frame, this)
         break
       case 'ap':
-        isMajorStep = ApHandler(currOp, this.currentFrame, this)
+        isMajorStep = ApHandler(currOp, frame, this)
         break
       case 'match':
-        isMajorStep = MatchHandler(currOp, this.currentFrame, this)
+        isMajorStep = MatchHandler(currOp, frame, this)
         break
       case 'let':
-        isMajorStep = LetHandler(currOp, this.currentFrame, this)
+        isMajorStep = LetHandler(currOp, frame, this)
         break
       case 'if':
-        isMajorStep = IfHandler(currOp, this.currentFrame, this)
+        isMajorStep = IfHandler(currOp, frame, this)
         break
       case 'hole':
-        isMajorStep = HoleHandler(currOp, this.currentFrame, this)
+        isMajorStep = HoleHandler(currOp, frame, this)
         break
       case 'pop-scope':
-        isMajorStep = PopScopeHandler(currOp, this.currentFrame, this)
+        isMajorStep = PopScopeHandler(currOp, frame, this)
         break
       case 'ap-spread':
-        isMajorStep = ApSpreadHandler(currOp, this.currentFrame, this)
+        isMajorStep = ApSpreadHandler(currOp, frame, this)
         break
       case 'push-handler':
-        isMajorStep = PushHandlerHandler(currOp, this.currentFrame, this)
+        isMajorStep = PushHandlerHandler(currOp, frame, this)
         break
       case 'pop-handler':
-        isMajorStep = PopHandlerHandler(currOp, this.currentFrame, this)
+        isMajorStep = PopHandlerHandler(currOp, frame, this)
         break
     }
 
+    // Not `frame`: the op may have pushed a frame, or a tail call replaced it.
     if (this.currentFrame.isFinished()) {
       this.completeCurrentFrame()
       // Completing a frame is a call becoming its value in the caller, and

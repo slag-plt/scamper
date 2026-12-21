@@ -139,7 +139,7 @@ const ANCHORS: Record<string, string | undefined> = {
   // Recursion
   '`src/lpm/limits.ts:12-23`': 'frames live in an array',
   '`src/lpm/limits.ts:10`': 'DEFAULT_MAX_CALL_STACK_DEPTH = 10_000',
-  '`src/lpm/fiber.ts:294-302`': 'pushFrame',
+  '`src/lpm/fiber.ts:307-315`': 'pushFrame',
   '`src/lpm/limits.ts:23`': 'MAX_CALL_STACK_DEPTH = 200_000',
   // The module system
   '`src/scheme/syntax.grammar:98`': 'kw<"import">',
