@@ -1,10 +1,10 @@
 import { arityMismatchMsg, ICE, ScamperError, SetRecursionDepthSignal, SuspendSignal } from '../error'
 import { Fiber, minorStep, StepResult, traceStep } from '../fiber'
-import { Closure, HOLE, JsFunction, Let, Ops, Provenance, Scope, Value } from '../lang'
+import { Closure, HOLE, JsFunction, Let, Ops, Provenance, Scope, UNBOUND, Value } from '../lang'
 import { Frame } from '../frame'
 import { Range } from '../range'
 import { compileContract, resolveNative } from '../native-contract'
-import { isClosure, isJsFunction, isList, listToVector, mkClosure, patVars, pMatch, popRequired, typeOf, vectorToList } from '../util'
+import { isClosure, isJsFunction, isList, letScopeNames, listToVector, mkClosure, pMatch, popRequired, typeOf, vectorToList } from '../util'
 
 /* Definition */
 type OpHandler<T extends Ops['tag']> = (
@@ -20,12 +20,25 @@ export const LitHandler: OpHandler<'lit'> = (op, currFrame) => {
 }
 
 export const VarHandler: OpHandler<'var'> = (op, currFrame) => {
-  // One walk of the environment, not three: `has`, `get`, and `isLocal` each
-  // resolved `op.name` from scratch, and a variable reference is the most
-  // common op a program runs -- three walks of every local scope, the top
-  // level, and each imported library, per reference (#730). A single `lookup`
-  // already reports all three facts.
-  const r = currFrame.env.lookup(op.name)
+  // Where the name is bound was worked out when the program was loaded
+  // (resolve.ts): a local is read from its slot, and any other name from the
+  // top level and imports alone. An op no program contained, such as the ones
+  // prelude builds by hand, is looked up by name instead.
+  const env = currFrame.env
+  const { depth, index } = op
+  let slot: Value | typeof HOLE | typeof UNBOUND
+  let local: boolean
+  if (depth === undefined || index === undefined) {
+    const r = env.lookup(op.name)
+    slot = r.found ? r.slot : UNBOUND
+    local = r.found && r.local
+  } else if (depth < 0) {
+    slot = env.lookupFree(op.name)
+    local = false
+  } else {
+    slot = env.localAt(depth, index, op.name)
+    local = true
+  }
   // A name that does not resolve is reported where it was *written*, `op.range`.
   // The scope check already warns at that same spot before the program runs
   // (scope.ts's `Undefined variable`, which the IDE squiggles), so this is not
@@ -34,7 +47,7 @@ export const VarHandler: OpHandler<'var'> = (op, currFrame) => {
   // range that files the error under a notebook cell. A builtin frame falls
   // back to its call site, as `match`, `let` and `if` do: a library naming a
   // name it cannot see is not something the student can open.
-  if (!r.found) {
+  if (slot === UNBOUND) {
     throw new ScamperError(
       'Runtime',
       `Variable not found: ${op.name}`,
@@ -42,7 +55,7 @@ export const VarHandler: OpHandler<'var'> = (op, currFrame) => {
       currFrame.origin === 'builtin' ? currFrame.callRange : op.range,
     )
   }
-  if (r.slot === HOLE) {
+  if (slot === HOLE) {
     throw new ScamperError(
       'Runtime',
       `Variable "${op.name}" is referenced before it is defined`,
@@ -50,7 +63,7 @@ export const VarHandler: OpHandler<'var'> = (op, currFrame) => {
       currFrame.origin === 'builtin' ? currFrame.callRange : op.range,
     )
   }
-  const value = r.slot
+  const value = slot
   // Library code naming another library function by its top-level name gets
   // the value *behind* its contract wrapper (#476). The check exists to
   // describe a student's mistake at their own call site; re-running it on each
@@ -59,9 +72,9 @@ export const VarHandler: OpHandler<'var'> = (op, currFrame) => {
   // in, so `(map char-upcase ...)` still checks each character.
   if (
     currFrame.origin === 'builtin' &&
+    !local &&
     isClosure(value) &&
-    value.contractTarget !== undefined &&
-    !r.local
+    value.contractTarget !== undefined
   ) {
     currFrame.values.push(value.contractTarget)
     return minorStep
@@ -445,9 +458,7 @@ export const LetHandler: OpHandler<'let'> = (op, currFrame) => {
   // trailing `pop-scope` codegen emits discards the scope after the body.
   const idx = currFrame.opIdx
   if (idx === 0) {
-    currFrame.env = currFrame.env.declareScope(
-      op.bindings.flatMap((b) => patVars(b.pat)),
-    )
+    currFrame.env = currFrame.env.declareScope(letScopeNames(op))
   } else {
     if (currFrame.values.length === 0) {
       throw new ICE('Fiber.LetHandler', 'let binding value missing from the stack')

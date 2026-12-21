@@ -197,6 +197,14 @@ export const mkLet = (
   provenance?: L.Provenance,
 ): L.Let => ({ tag: 'let', bindings, body, range, idx, provenance })
 
+/**
+ * @returns the names of the scope a `let` makes: every binding's pattern
+ *   variables, in order. Worked out once when the program is loaded (see
+ *   resolve.ts), and again on each run of a `let` nothing loaded.
+ */
+export const letScopeNames = (op: L.Let): readonly string[] =>
+  op.scopeNames ?? op.bindings.flatMap((b) => patVars(b.pat))
+
 /** @return the variable names bound by an LPM pattern (recursively). */
 export const patVars = (pat: L.Pat): string[] => {
   switch (pat.tag) {

@@ -20,12 +20,16 @@ import { stepFiberWith } from '../util.js'
 // most names, `vector-ref` and `vector-set!` included -- reached that step every
 // time.
 //
+// Since #792 a program's locals are resolved to slots when it is loaded, and a
+// name that is not local is looked up in the top level and imports once per
+// environment (Env.lookupFree), so a reference walks nothing by name at all.
+//
 // As in tco-frame-depth (#316), the property is asserted by *counting* rather
 // than by timing: a wall-clock budget goes flaky under parallel load, while the
-// number of environment walks per variable reference is exact and catches a
-// regression on the first reference rather than once a program is visibly slow.
+// number of environment walks is exact and catches a regression on the first
+// reference rather than once a program is visibly slow.
 
-/** Runs `prog` to completion, counting how often the environment is walked. */
+/** Runs `prog` to completion, counting var ops and walks of the environment by name. */
 function countLookups(prog: L.Prog): { lookups: number; varOps: number } {
   const spy = vi.spyOn(Env.prototype, 'lookup')
   let varOps = 0
@@ -62,19 +66,17 @@ describe('a variable reference resolves its name once (#730)', () => {
 `
   const vectorMap = vectorMapOf(40)
 
-  test('one environment walk per variable reference', async () => {
+  test('no walk of the environment per variable reference', async () => {
     const short = countLookups(await compileOrThrow(vectorMap))
     const long = countLookups(await compileOrThrow(vectorMapOf(80)))
-    // A `var` op resolves its name exactly once. The only other walks are a
-    // contract wrapper resolving its predicates' names, once, the first time
-    // it is called (#734) -- per wrapper, not per reference, so they must not
-    // grow with the loop. Anything that does means a handler has gone back to
-    // the environment for a name it had already resolved -- the regression
-    // this pins. (Below `varOps` is impossible: every `var` resolves.)
+    // The only walks are a contract wrapper resolving its predicates' names,
+    // once, the first time it is called (#734), and the ops prelude builds by
+    // hand, which nothing resolves -- per wrapper and per call to `apply`,
+    // not per reference, so they must not grow with the loop. Anything that
+    // does means a resolved `var` has gone back to the environment by name.
     expect(short.varOps).toBeGreaterThan(100)
     expect(long.varOps).toBeGreaterThan(short.varOps)
-    expect(short.lookups).toBeGreaterThanOrEqual(short.varOps)
-    expect(long.lookups - long.varOps).toBe(short.lookups - short.varOps)
+    expect(long.lookups).toBe(short.lookups)
   })
 
   test('the vector is still mapped correctly', async () => {
