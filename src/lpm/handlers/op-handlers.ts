@@ -4,7 +4,7 @@ import { Closure, HOLE, JsFunction, Ops, Provenance, Scope, Value } from '../lan
 import { Frame } from '../frame'
 import { Range } from '../range'
 import { compileContract, resolveNative } from '../native-contract'
-import { isClosure, isJsFunction, isList, listToVector, mkClosure, mkLet, mkMatch, patVars, pMatch, popRequired, typeOf, vectorToList } from '../util'
+import { isClosure, isJsFunction, isList, listToVector, mkClosure, patVars, pMatch, popRequired, typeOf, vectorToList } from '../util'
 
 /* Definition */
 type OpHandler<T extends Ops['tag']> = (
@@ -397,10 +397,11 @@ export const MatchHandler: OpHandler<'match'> = (op, currFrame) => {
     throw new ICE('Fiber.MatchHandler', 'Match requires at least one value')
   }
   const scrutinee = currFrame.values.pop()
-  // One branch per step, to keep the work quantum small. The cursor advances
-  // by re-entering with a fresh op copy (as `let` does), never by writing to
-  // `op`: the compiled program is shared by every run and every fiber.
-  const currBranch = op.branches.at(op.idx)
+  // One branch per step, to keep the work quantum small. Which branch is the
+  // frame's to say (Frame.opIdx), never `op`'s: the compiled program is shared
+  // by every run and every fiber.
+  const idx = currFrame.opIdx
+  const currBranch = op.branches.at(idx)
   if (!currBranch) {
     // A `match` in library source has no site in the student's program, so a
     // builtin frame blames the call the student wrote instead of prelude.scm,
@@ -416,7 +417,7 @@ export const MatchHandler: OpHandler<'match'> = (op, currFrame) => {
   const [pat, blk] = currBranch
   const bindings = pMatch(scrutinee, pat)
   if (!bindings) {
-    currFrame.pushBlk([mkMatch(op.branches, op.range, op.idx + 1)])
+    currFrame.reenter(idx + 1)
     // make sure to push the scrutinee back for the next branch!
     currFrame.values.push(scrutinee)
   } else {
@@ -432,10 +433,11 @@ export const LetHandler: OpHandler<'let'> = (op, currFrame) => {
   // letrec: on the first run (idx 0) declare every binder as a HOLE in one
   // shared scope; on each later run, the previous binding's value is on the
   // stack -- match it and fill its holes. Then evaluate the next binding's
-  // value (re-entering with idx+1 via a fresh op copy) or run the body. The
+  // value (re-entering with idx+1, Frame.reenter) or run the body. The
   // trailing `pop-scope` codegen emits discards the scope after the body.
   const k = op.bindings.length
-  if (op.idx === 0) {
+  const idx = currFrame.opIdx
+  if (idx === 0) {
     currFrame.env = currFrame.env.declareScope(
       op.bindings.flatMap((b) => patVars(b.pat)),
     )
@@ -444,7 +446,7 @@ export const LetHandler: OpHandler<'let'> = (op, currFrame) => {
       throw new ICE('Fiber.LetHandler', 'let binding value missing from the stack')
     }
     const value = currFrame.values.pop()
-    const binding = op.bindings[op.idx - 1]
+    const binding = op.bindings[idx - 1]
     const bs = pMatch(value, binding.pat)
     if (!bs) {
       // The failing binder's own range, not the whole `let`: `idx` says which
@@ -465,11 +467,9 @@ export const LetHandler: OpHandler<'let'> = (op, currFrame) => {
       currFrame.env.assign(name, v)
     }
   }
-  if (op.idx < k) {
-    currFrame.pushBlk([
-      ...op.bindings[op.idx].value,
-      mkLet(op.bindings, op.body, op.range, op.idx + 1, op.provenance),
-    ])
+  if (idx < k) {
+    currFrame.reenter(idx + 1)
+    currFrame.pushBlk(op.bindings[idx].value)
   } else {
     currFrame.pushBlk(op.body)
   }

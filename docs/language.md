@@ -193,9 +193,9 @@ How a compiled program is written down, for the precompiled standard library, is
 
 A program runs as a stack of frames (`src/lpm/frame.ts`), one per call, and each frame is a *zipper* over the expression it is evaluating.
 Its value stack holds the results of the sub-expressions already evaluated, which is what lies behind the focus.
-Its op list holds the ops still to run, which is what lies ahead.
+Its cursors hold the ops still to run, which is what lies ahead: each is a position in one of the program's own blocks, innermost last, so entering a block copies nothing.
 A step moves the focus by one op.
-Because both halves are kept, a frame can be read back as an expression at any step, which is what tracing does (`src/scheme/raise.ts`).
+Because both halves are kept, a frame can be read back as an expression at any step, which is what tracing does (`src/scheme/raise.ts`, through `Frame.remainingOps`).
 
 The ops are the `Ops` union in `src/lpm/lang.ts`, and the handler for each is in `src/lpm/handlers/`.
 Each is annotated with the values it pops from and pushes onto the frame's value stack; for `if`, `let` and `match` the push is the value their chosen block leaves.
@@ -223,8 +223,8 @@ pat ::= pwild | plit(value) | pvar(name) | pctor(name, args) | pvec(args)
 
 `let` is `letrec`: one scope declares every binder, which the value blocks then fill from left to right.
 `match` tests one branch per step.
-Both are followed by a `pop-scope`, and both have a cursor, `idx`, saying how far they have got.
-It is 0 in a compiled program, and the handlers move it on fresh copies of the op rather than in place, since one compiled program is shared by every run.
+Both are followed by a `pop-scope`, and both have a count, `idx`, saying how far they have got.
+It is 0 in a compiled program, since one compiled program is shared by every run: a running `let` or `match` keeps its count in the frame's cursor (`Frame.opIdx`), and only the copy a frame reads back for tracing carries it.
 
 Every op, statement and pattern carries a `range`, its span in the source, for error locations.
 `lit`, `cls`, `ap`, `let` and `if` may also carry a `provenance`: the derived form they were expanded from, which lets a trace show what the student wrote.
@@ -241,7 +241,7 @@ LPM stays a zipper rather than becoming a flat bytecode, on measurement (#489):
 
 + An op costs 150 to 190 ns whatever the program, and the scheduler added about half again until #791.
   Almost none of that is the representation: it is dispatch, splicing arguments off the value stack, looking names up through scope maps, allocating a call's frame, and a library call's own dispatch.
-  The one cost the representation causes, copying a block onto a frame, is 4% of a tail loop, and a cursor into the block removes it.
+  The one cost the representation causes, copying a block onto a frame, is 4% of a tail loop, and a cursor into the block removed it (#792).
 + Fixing those inside the zipper made a prototype 3.1 to 3.4 times faster than the scheduler ran programs then.
   A flat bytecode sharing that prototype's resolver, natives and calls added 1.1 times when stepped one op at a time, which is how tracing and step mode run, and 1.3 to 1.5 times in bursts.
 + A bytecode would cost tracing its direct read-back: a program counter does not say which sub-expressions are done, so a trace would need the tree kept beside it, or a second interpreter.
@@ -261,6 +261,7 @@ The work that matters, in order of value for effort:
 1. **The scheduler** (done, #791): no `await` after a step that has nothing to emit, worth 1.16 to 1.24 times on every compute-bound program in Node (the tail loop: 3,421 to 2,783 ms) and 1.09 to 1.14 times in Chromium, whose `await` is cheaper.
    More than a third of what it still adds over a bare loop is reading the clock after every step that may have applied a native, which is what keeps a quantum short when a native is slow.
 2. **Zipper execution:** frames keeping a cursor into each block, local variables resolved to slots when a program is loaded (names kept, for tracing), array scopes, and cheaper calls, worth about 2 times more.
+   Done so far (#792): the cursors.
 3. **Library calls:** one cached entry point per contract wrapper, and two-number arithmetic inline, worth 10 to 25% more.
 
 None of these changes the serialized form in `docs/lpm-format.md`: slots are computed when a program is loaded, and names stay in it.

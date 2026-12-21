@@ -1,20 +1,42 @@
 import * as L from './lang.js'
 import { ICE } from './error.js'
 import { Range, noRange } from './range.js'
+import { mkLet, mkMatch } from './util.js'
+
+/**
+ * A block a frame is running and how far it has got. The block is the
+ * compiled program's own, shared by every run, so nothing here writes to it.
+ */
+interface Cursor {
+  blk: L.Blk
+  /** The index of the next op to run. */
+  pc: number
+  /**
+   * How many times the op at `pc` has already run: `let`'s count of bindings
+   * assigned, `match`'s next branch. 0 for every other op.
+   */
+  idx: number
+}
 
 /**
  * A stack frame: the state of one function call, as a zipper over the
  * expression it is evaluating. `values` holds the results of the
- * sub-expressions already evaluated, behind the focus; `ops` holds the ops
- * still to run, ahead of it (reversed, so the next op is last). A step moves
- * the focus by one op, and since both halves are kept, raise.ts can read the
- * frame back as an expression at any step. See docs/language.md.
+ * sub-expressions already evaluated, behind the focus; the cursors hold the
+ * ops still to run, ahead of it, as positions in the program's own blocks
+ * rather than copies of them. A step moves the focus by one op, and since both
+ * halves are kept, raise.ts can read the frame back as an expression at any
+ * step (see `remainingOps`). See docs/language.md.
  */
 export class Frame {
   name: string
   env: L.Env
   values: L.Value[]
-  ops: L.Ops[]
+  /** The blocks still running, innermost last; none is ever finished. */
+  private cursors: Cursor[]
+  /** The cursor the last `popInstr` read from, for `reenter`. */
+  private lastCursor: Cursor | undefined
+  /** The `idx` the op last popped ran with (see Cursor.idx). */
+  opIdx = 0
   // N.B., the range of the Ap that invoked this frame's closure -- i.e.
   // where, in the *caller's* source, this call textually appears. Used to
   // recover a meaningful range for errors raised deep inside a contract
@@ -62,7 +84,8 @@ export class Frame {
     this.name = name
     this.env = env
     this.values = []
-    this.ops = blk.toReversed()
+    this.cursors = []
+    this.pushBlk(blk)
     this.callRange = callRange
     this.origin = origin
     this.home = home
@@ -71,7 +94,7 @@ export class Frame {
   }
 
   isFinished(): boolean {
-    return this.ops.length === 0
+    return this.cursors.length === 0
   }
 
   /**
@@ -81,20 +104,87 @@ export class Frame {
    * `let`/`match` bodies) rather than push a new one.
    */
   canTailCall(): boolean {
-    return this.ops.every((op) => op.tag === 'pop-scope')
+    return this.cursors.every((c) => {
+      for (let i = c.pc; i < c.blk.length; i++) {
+        if (c.blk[i].tag !== 'pop-scope') return false
+      }
+      return true
+    })
   }
 
+  /** Runs `blk` next, before whatever remains of the blocks already running. */
   pushBlk(blk: L.Blk) {
-    this.ops.push(...blk.toReversed())
+    if (blk.length > 0) {
+      this.cursors.push({ blk, pc: 0, idx: 0 })
+    }
   }
 
+  /**
+   * @returns the next op, moving the focus past it. The `idx` it runs with is
+   *   left in `opIdx`.
+   */
   popInstr(): L.Ops {
-    const op = this.ops.pop()
-    if (!op)
+    const c = this.cursors.at(-1)
+    if (c === undefined)
       throw new ICE(
         'Frame.popInstr',
         `Attempted to pop operation off frame ${this.name} when none remain`,
       )
+    const op = c.blk[c.pc]
+    this.opIdx = c.idx
+    this.lastCursor = c
+    c.pc++
+    c.idx = 0
+    if (c.pc === c.blk.length) {
+      this.cursors.pop()
+    }
     return op
+  }
+
+  /**
+   * Puts the op last popped back to run again, with `idx` as its count: how
+   * `let` moves to its next binding and `match` to its next branch, without
+   * copying the op. Must come before anything the handler pushes.
+   */
+  reenter(idx: number) {
+    const c = this.lastCursor
+    if (c === undefined) {
+      throw new ICE('Frame.reenter', 'no op has been popped to reenter')
+    }
+    // A cursor that popInstr just finished is no longer on the stack.
+    if (c.pc === c.blk.length) {
+      this.cursors.push(c)
+    }
+    c.pc--
+    c.idx = idx
+  }
+
+  /**
+   * @returns the ops still to run, the next one last, as raise.ts reads them.
+   *   A `let` or `match` part-way through is a copy carrying its `idx`; every
+   *   other op is the program's own.
+   */
+  remainingOps(): L.Ops[] {
+    const ops: L.Ops[] = []
+    for (const c of this.cursors) {
+      for (let i = c.blk.length - 1; i > c.pc; i--) {
+        ops.push(c.blk[i])
+      }
+      ops.push(withIdx(c.blk[c.pc], c.idx))
+    }
+    return ops
+  }
+}
+
+/** @returns `op` with its cursor at `idx`: itself if `idx` is 0. */
+function withIdx(op: L.Ops, idx: number): L.Ops {
+  if (idx === 0) return op
+  switch (op.tag) {
+    case 'let':
+      return mkLet(op.bindings, op.body, op.range, idx, op.provenance)
+    case 'match':
+      return mkMatch(op.branches, op.range, idx)
+    default:
+      throw new ICE('Frame.remainingOps', `a ${op.tag} op has no cursor`)
   }
 }
