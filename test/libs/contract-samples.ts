@@ -1,5 +1,5 @@
-// The argument values test/libs/contracts.test.ts feeds every contracted
-// library binding. Four deliberately separate tables, smallest first: a value
+// The argument values test/libs/contracts.test.ts (and contract-parity.test.ts)
+// feeds every contracted library binding. Four deliberately separate tables, smallest first: a value
 // per *predicate*, then the per-module and per-binding corrections that a
 // predicate alone cannot express.
 //
@@ -7,6 +7,9 @@
 // program. Nothing is bound with a preamble `define`, so no name the library
 // exports can be shadowed by this file, and a failing program can be printed
 // exactly as it ran.
+
+import { expToString } from '../../src/scheme/ast'
+import type { DocumentedBinding } from './library-bindings'
 
 /**
  * A file the `file` library's readers are pointed at. Seeded into the
@@ -325,3 +328,56 @@ export const ARGS = new Map<string, string[]>([
  * tier's test exists to make.
  */
 export const REST_WIDTH = new Map<string, number>([['prelude:make-hash', 2]])
+
+/***** Building a binding's arguments *****************************************/
+
+/** A binding's key in every table here: `<module>:<name>`. */
+export const key = (b: DocumentedBinding): string => `${b.module}:${b.name}`
+
+/**
+ * `table[k]`, when the table actually has that key. An index signature types
+ * every lookup as present, which it is not -- and a bare `table[k]` would
+ * reach Object.prototype's own members for a predicate spelled `constructor`.
+ */
+export function lookup<T>(table: Record<string, T>, k: string): T | undefined {
+  return Object.hasOwn(table, k) ? table[k] : undefined
+}
+
+/** The sample value for `predicate` in `module`, or undefined if there is none. */
+function sampleFor(module: string, predicate: string): string | undefined {
+  const overrides = lookup(MODULE_SAMPLES, module)
+  const perModule =
+    overrides === undefined ? undefined : lookup(overrides, predicate)
+  return perModule ?? lookup(SAMPLES, predicate)
+}
+
+/** A binding's parameters in call order: fixed, then optional, then rest. */
+export function allParams(b: DocumentedBinding) {
+  return [
+    ...b.doc.params,
+    ...b.doc.optParams,
+    ...(b.doc.restParam ? [b.doc.restParam] : []),
+  ]
+}
+
+/**
+ * The arguments to apply `b` to: its own override if it has one, else one
+ * sample per documented parameter. `missing` names the predicate that has no
+ * sample, which is a hole in contract-samples.ts rather than a library fault.
+ */
+export function argsFor(b: DocumentedBinding): { args?: string[]; missing?: string } {
+  const override = ARGS.get(key(b))
+  if (override !== undefined) {
+    return { args: override }
+  }
+  const args: string[] = []
+  for (const p of allParams(b)) {
+    const pred = expToString(p.predicate)
+    const sample = sampleFor(b.module, pred)
+    if (sample === undefined) {
+      return { missing: pred }
+    }
+    args.push(sample)
+  }
+  return { args }
+}

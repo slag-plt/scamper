@@ -11,6 +11,10 @@ import { reductionTrace, runProgram } from '../harness.js'
 // the time the frame is gone (making the caller's new state visible) the step
 // is a minor one the scheduler never renders.
 //
+// Since #734 a call that passes its checks skips the wrapper, so these now
+// pin the trace rather than the wrapper's frame;
+// wrapper-fallback-trace-steps.test.ts runs them through the wrapper.
+//
 // The assertions are whole step sequences: a fix that merely adds a step
 // somewhere must still produce exactly these reductions.
 

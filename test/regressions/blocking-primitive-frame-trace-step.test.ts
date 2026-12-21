@@ -20,11 +20,13 @@ patchSchedulerYieldForTests()
 // without producing a `StepResult` at all, so the scheduler's `block-on`
 // branch never classifies it and the tracer is never offered the step.
 //
-// Every blocking primitive is a library procedure, so each is reached through
-// its contract wrapper: the wrapper's frame is what the resume completes, and
-// that completion is exactly the reduction in which the call becomes its
-// value in the caller. `(string-length (file->string "data.txt"))` therefore
-// traces straight to `12`.
+// Every blocking primitive is a library procedure with a contract. When its
+// wrapper runs, the wrapper's frame is what the resume completes; since #734 a
+// call that passes its checks skips the wrapper, and the resume returns into
+// the caller's frame instead. Either way the resume is exactly the reduction
+// in which the call becomes its value, so `(string-length (file->string
+// "data.txt"))` traces straight to `12`. wrapper-fallback-trace-steps.test.ts
+// runs these through the wrapper.
 //
 // The assertions are whole step sequences, as #737's are: a fix that merely
 // adds a step somewhere must still produce exactly these reductions, and in

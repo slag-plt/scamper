@@ -529,6 +529,12 @@ export interface Closure extends TaggedObject {
   // call site, and re-running them on every internal step of `map` buys
   // nothing.
   contractTarget?: Value
+  // A contract wrapper's parameter predicates as data, so applyFn can run the
+  // checks natively instead of interpreting the wrapper (see ContractSpec).
+  contract?: ContractSpec
+  // `contract` resolved to a native check on first use, or null if it cannot
+  // be (see src/lpm/native-contract.ts). Undefined until first use.
+  nativeCheck?: NativeCheck | null
   // The environment this closure resolves its free top-level names against,
   // instead of the running fiber's env (applyFn). Set only for closures of a
   // module imported under a qualified name (see extendWithQualifiedImport): that
@@ -539,6 +545,28 @@ export interface Closure extends TaggedObject {
   // references / letrec keep working.
   home?: Env
 }
+
+/**
+ * A contract predicate: the name it is bound to, or one of the two combinators
+ * a docstring builds from such names, `(or/p p ...)` and `(list-of p)`.
+ */
+export type PredSpec = string | { or: PredSpec[] } | { listOf: PredSpec }
+
+/**
+ * A docstring's parameter predicates as plain data -- what a contract wrapper
+ * checks before calling the function it guards (see scheme/contract.ts).
+ */
+export interface ContractSpec {
+  params: PredSpec[]
+  optParams: PredSpec[]
+  restParam?: PredSpec
+}
+
+/**
+ * A contract checked natively: the arguments to hand the guarded function, or
+ * undefined if the wrapper must run instead and report the violation.
+ */
+export type NativeCheck = (args: Value[]) => Value[] | undefined
 
 /** A char is a tagged object that captures a single character (a one-character string). */
 export interface Char extends TaggedObject {

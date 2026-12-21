@@ -25,16 +25,16 @@
 // complementary.
 import { beforeAll, describe, expect, test } from 'vitest'
 import { localBackend, setBackend } from '../../src/fs'
-import { expToString } from '../../src/scheme/ast'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import {
   ARGS,
   HELPERS,
-  MODULE_SAMPLES,
   REST_WIDTH,
-  SAMPLES,
   SAMPLE_FILE,
   SAMPLE_FILE_CONTENTS,
+  argsFor,
+  key,
+  lookup,
 } from './contract-samples'
 import { DocumentedBinding, contractedBindings } from './library-bindings'
 import { runProgram } from './harness.js'
@@ -199,57 +199,6 @@ describe('the contract discriminator matches what the machine emits', () => {
 })
 
 /***** Building one binding's program *****************************************/
-
-/** A binding's key in every table here: `<module>:<name>`. */
-const key = (b: DocumentedBinding): string => `${b.module}:${b.name}`
-
-/**
- * `table[k]`, when the table actually has that key. An index signature types
- * every lookup as present, which it is not -- and a bare `table[k]` would
- * reach Object.prototype's own members for a predicate spelled `constructor`.
- */
-function lookup<T>(table: Record<string, T>, k: string): T | undefined {
-  return Object.hasOwn(table, k) ? table[k] : undefined
-}
-
-/** The sample value for `predicate` in `module`, or undefined if there is none. */
-function sampleFor(module: string, predicate: string): string | undefined {
-  const overrides = lookup(MODULE_SAMPLES, module)
-  const perModule =
-    overrides === undefined ? undefined : lookup(overrides, predicate)
-  return perModule ?? lookup(SAMPLES, predicate)
-}
-
-/** A binding's parameters in call order: fixed, then optional, then rest. */
-function allParams(b: DocumentedBinding) {
-  return [
-    ...b.doc.params,
-    ...b.doc.optParams,
-    ...(b.doc.restParam ? [b.doc.restParam] : []),
-  ]
-}
-
-/**
- * The arguments to apply `b` to: its own override if it has one, else one
- * sample per documented parameter. `missing` names the predicate that has no
- * sample, which is a hole in contract-samples.ts rather than a library fault.
- */
-function argsFor(b: DocumentedBinding): { args?: string[]; missing?: string } {
-  const override = ARGS.get(key(b))
-  if (override !== undefined) {
-    return { args: override }
-  }
-  const args: string[] = []
-  for (const p of allParams(b)) {
-    const pred = expToString(p.predicate)
-    const sample = sampleFor(b.module, pred)
-    if (sample === undefined) {
-      return { missing: pred }
-    }
-    args.push(sample)
-  }
-  return { args }
-}
 
 /**
  * The program that applies `b` to `args`. Helper modules are imported first so

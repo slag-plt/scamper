@@ -1,4 +1,4 @@
-import { ordinal, Range } from '../lpm'
+import { ContractSpec, ordinal, PredSpec, Range } from '../lpm'
 import * as A from './ast.js'
 import { mkDiagnostic, ScamperDiagnostic } from './diagnostic.js'
 import {
@@ -385,6 +385,48 @@ function mkOptBindings(
 }
 
 /**
+ * @returns `pred` as data for a native check, or undefined for a shape that
+ *          check does not handle. `or/p` and `list-of` are taken to be
+ *          prelude's, as the library means them, even where an importer's own
+ *          module shadows them for the wrapper's body (see Env.rehomeExports).
+ */
+function predSpec(pred: Pred): PredSpec | undefined {
+  if (pred.tag === 'id') { return pred.name }
+  const args = pred.args.map(predSpec)
+  if (!args.every((a): a is PredSpec => a !== undefined)) { return undefined }
+  if (pred.head.name === 'or/p' && args.length > 0) { return { or: args } }
+  if (pred.head.name === 'list-of' && args.length === 1) { return { listOf: args[0] } }
+  return undefined
+}
+
+/** @returns every predicate name `spec` mentions. */
+const predNames = (spec: PredSpec): string[] =>
+  typeof spec === 'string' ? [spec]
+  : 'or' in spec ? spec.or.flatMap(predNames)
+  : predNames(spec.listOf)
+
+/**
+ * @returns what `doc`'s contract checks, as data for a native check (see
+ *          lpm/native-contract.ts), or undefined if it cannot be checked
+ *          natively: a predicate predSpec does not handle, or one named like a
+ *          parameter, which inside the wrapper would mean the argument instead.
+ */
+function contractSpec(doc: FunctionDoc): ContractSpec | undefined {
+  const params = [...doc.params, ...doc.optParams, ...(doc.restParam ? [doc.restParam] : [])]
+  const specs = params.map((p) => predSpec(p.predicate))
+  if (!specs.every((sp): sp is PredSpec => sp !== undefined)) { return undefined }
+  const paramNames = new Set(params.map((p) => p.name))
+  if (specs.flatMap(predNames).some((n) => paramNames.has(n))) { return undefined }
+  const numFixed = doc.params.length
+  const numOpt = doc.optParams.length
+  return {
+    params: specs.slice(0, numFixed),
+    optParams: specs.slice(numFixed, numFixed + numOpt),
+    ...(doc.restParam ? { restParam: specs[numFixed + numOpt] } : {}),
+  }
+}
+
+/**
  * Whether a docstring earns its definition a contract wrapper. Only a
  * signature declaring at least one parameter -- fixed, optional, or rest --
  * has anything to check; see contractStmt's @returns for why each
@@ -407,11 +449,14 @@ export function isContracted(doc: FunctionDoc): boolean {
  *     (let ([##contract-target## expr])
  *       (##contracted## ##contract-target##
  *         (lambda (x1 ... xk [& rest])
- *           <cascading predicate checks, then (##contract-target## x1 ... xk)>))))
+ *           <cascading predicate checks, then (##contract-target## x1 ... xk)>)
+ *         <spec>)))
  *
  * ##contracted## tags the wrapper with the value it checks, so library code
  * naming this definition reaches that value and skips the checks (see
- * VarHandler).
+ * VarHandler). `<spec>` is a literal ContractSpec, from which applyFn checks a
+ * call natively and runs the wrapper only to report a violation; it is omitted
+ * when the predicates cannot be checked natively (see contractSpec).
  *
  * A signature with optional parameters -- `(substring s start [end])` -- has
  * no fixed arity, so the wrapper takes them through a rest parameter of its
@@ -509,7 +554,9 @@ export function contractStmt(
       : undefined
   // The wrapper is handed to ##contracted## along with the value it checks, so
   // the machine can reach that value directly and skip the checks on a call
-  // made from library code (see VarHandler).
+  // made from library code (see VarHandler), and with the spec it checks
+  // natively, when there is one.
+  const spec = contractSpec(doc)
   const wrapped = A.mkLet(
     [{ pat: A.mkId(contractTargetName, s.range), value: s.value }],
     A.mkApp(
@@ -522,6 +569,7 @@ export function contractStmt(
           s.range,
           lamRest,
         ),
+        ...(spec ? [A.mkLit(spec, s.range)] : []),
       ],
       s.range,
     ),
