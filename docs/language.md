@@ -234,3 +234,32 @@ Origin decides which frames a trace hides and which calls skip a contract check;
 
 `HOLE` in `src/lpm/lang.ts` is the value of a `let` binder not yet assigned.
 It lives only in a running scope, never in a program, and is unrelated to the `hole` op that `??` lowers to.
+
+### Why a zipper
+
+LPM stays a zipper rather than becoming a flat bytecode, on measurement (#489):
+
++ An op costs 150 to 190 ns whatever the program, and the scheduler adds about half again.
+  Almost none of that is the representation: it is dispatch, splicing arguments off the value stack, looking names up through scope maps, allocating a call's frame, and a library call's own dispatch.
+  The one cost the representation causes, copying a block onto a frame, is 4% of a tail loop, and a cursor into the block removes it.
++ Fixing those inside the zipper made a prototype 3.1 to 3.4 times faster than the scheduler runs programs today.
+  A flat bytecode sharing that prototype's resolver, natives and calls added 1.1 times when stepped one op at a time, which is how tracing and step mode run, and 1.3 to 1.5 times in bursts.
++ A bytecode would cost tracing its direct read-back: a program counter does not say which sub-expressions are done, so a trace would need the tree kept beside it, or a second interpreter.
+
+A 1,000,000-iteration tail loop, in Node:
+
+| Interpreter | Time | Against today |
+|---|---|---|
+| Today, on the scheduler | 3,254 ms | 1.0x |
+| Today, stepped in a bare loop | 2,106 ms | 1.5x |
+| A zipper with the fixes below (prototype) | 998 ms | 3.3x |
+| A flat bytecode, stepped (prototype) | 909 ms | 3.6x |
+| A flat bytecode, in bursts (prototype) | 726 ms | 4.5x |
+
+The work that matters, in order of value for effort:
+
+1. **The scheduler:** no `await` after a step that has nothing to emit, worth 1.3 to 1.5 times on every compute-bound program.
+2. **Zipper execution:** frames keeping a cursor into each block, local variables resolved to slots when a program is loaded (names kept, for tracing), array scopes, and cheaper calls, worth about 2 times more.
+3. **Library calls:** one cached entry point per contract wrapper, and two-number arithmetic inline, worth 10 to 25% more.
+
+None of these changes the serialized form in `docs/lpm-format.md`: slots are computed when a program is loaded, and names stay in it.

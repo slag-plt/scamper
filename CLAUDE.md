@@ -37,6 +37,7 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 ### Building
 
 + `npm install`: installs dependencies
++ `npm run generate`: writes the generated files, all gitignored: the Lezer parser, `src/lib/generated/sources.ts`, and `src/lib/generated/programs.ts`, the standard library precompiled for a production build. Install, build, typecheck and `cli` run it first
 + `npm run dev`: arrangement 1—front end only, files in the browser
 + `npm run dev:memory`: arrangement 2—front end *and* the `server/` back end, wired together. The back end runs in memory with no sign-in unless `DATABASE_URL` is set (`SCAMPER_SERVER_PORT` moves it off 3000)
 + `npm run dev:server`: starts the `server/` back end alone, watching for changes (`PORT` overrides its port)
@@ -116,7 +117,7 @@ request has to decide which release it belongs to.
   - `src/fs/` — File system abstraction (browser OPFS, Node on the CLI, the Scamper server when logged in) used to load and save Scamper source files. `src/fs/index.ts` pairs a file system with its history as one `Backend`, so the two can never be mismatched.
   - `src/history/` — A file's save history (#42), as an interface with two backings: `flat-file.ts` keeps snapshots in a `.{filename}.history` blob beside the file, `server.ts` keeps one row per snapshot in the database. `policy.ts` decides when a save is worth recording and is shared with `server/`.
   - `src/js/` — The JavaScript "native" package: one folder per library that Scamper's standard library binds to via `js-var`.
-  - `src/lib/` — The Scamper-language standard library (`.scm` sources) plus the loader that compiles and registers them at startup.
+  - `src/lib/` — The Scamper-language standard library (`.scm` sources) plus the loader that registers them at startup: compiled on the spot in development, tests and the CLI, precompiled by `npm run generate` for a production build (`docs/lpm-format.md`).
   - `src/lpm/` — The Little Pattern Machine, the runtime: fibers, scheduler, stack frames, and the handlers that execute compiled programs.
   - `src/scheme/` — The Scheme language front end: reader, AST, macro expansion, scope checking, and codegen down to LPM ops.
 + `gradescope/` — The Gradescope autograder harness (#404): `setup.sh`, `run_autograder`, and an example `autograder.scm` that an instructor zips and uploads. Not a build script; see `docs/gradescope.md`.

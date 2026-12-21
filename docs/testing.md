@@ -28,7 +28,8 @@ Paths in the tree below are relative to `test/`.
 + `lpm/` — the back end and runtime
     - `ops.test.ts` — each opcode in isolation
     - `machine.test.ts` — combinations of opcodes
-    - `range.test.ts` — the range datatype
+    - `range.test.ts` — the range datatype, as plain data
+    - `serialize.test.ts` — the serialized form of a program (#489): every form and literal kind round-trips, malformed input is refused, and one program's text is pinned
     - `scheduler.test.ts` — the scheduler
     - `util.test.ts` — LPM utility functions
     - `lang.test.ts` — core LPM constructs: values, modules, environments
@@ -39,6 +40,7 @@ Paths in the tree below are relative to `test/`.
     - `audio.test.ts`, `music.test.ts`, and `reactive.test.ts` are `test.todo` stubs, pending a browser-API mocking strategy
     - `canvas.test.ts` and `image.test.ts` each have a `.browser.test.ts` sibling for functions that need a real browser; see [Browser-mode tests](#browser-mode-tests)
     - `generated-sources-freshness.test.ts` — the generated library sources match `src/lib/*.scm`
+    - `precompiled-libs.test.ts` (#489) — every library survives the serialized form, and the generated `programs.ts` module holds what development compiles
     - `docstring-arity.test.ts` — every documented binding's signature declares the arity its implementation actually has, since contract insertion makes the docstring the runtime arity (#496)
     - `contracts.test.ts` (#495) — applies every contracted binding once *from Scheme*, since a contract wrapper is built only on that path: a test calling the native directly never runs it, and a library-internal call unwraps it (#476/#488).
       Arguments come from each binding's own docstring (`contract-samples.ts`), and `library-bindings.ts` is the shared walk over the library's documented definitions.

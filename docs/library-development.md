@@ -99,6 +99,7 @@ A parameter must not share a name with a predicate in its own signature, or the 
     That file and the `internals` map are two independent enumerations of the same set of libraries, so a library missing from it silently renders as plain text in the browser.
 
 The `.scm` file needs no registration.
-`scripts/generate-lib-sources.mjs` reads every `*.scm` in `src/lib/` into `src/lib/generated/sources.ts`, and `src/lib/index.ts` compiles and runs each one at startup, recording the result in the registry in `src/lpm/builtin-registry.ts` that `import` consults.
+`scripts/generate-lib-sources.mjs` reads every `*.scm` in `src/lib/` into `src/lib/generated/sources.ts`, and `src/lib/index.ts` runs each one at startup, recording the result in the registry in `src/lpm/builtin-registry.ts` that `import` consults.
+In development, tests and the CLI it compiles each library first; a production build loads them precompiled, from `src/lib/generated/programs.ts`, which `npm run generate` writes (see `docs/lpm-format.md`).
 
 A library needs no Javascript at all if it does not want any: `src/lib/gradescope.scm` is plain Scamper and has no `src/js/gradescope/index.ts` entry in `internals`.
