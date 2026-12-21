@@ -1,6 +1,6 @@
 import { arityMismatchMsg, ICE, ScamperError, SetRecursionDepthSignal, SuspendSignal } from '../error'
 import { Fiber, minorStep, StepResult, traceStep } from '../fiber'
-import { Closure, HOLE, JsFunction, Ops, Provenance, Scope, Value } from '../lang'
+import { Closure, HOLE, JsFunction, Let, Ops, Provenance, Scope, Value } from '../lang'
 import { Frame } from '../frame'
 import { Range } from '../range'
 import { compileContract, resolveNative } from '../native-contract'
@@ -366,9 +366,14 @@ export const ApHandler: OpHandler<'ap'> = (op, currFrame, fiber) => {
       `Not enough values for application: expected ${(op.numArgs + 1).toString()}, currently have ${currFrame.values.length.toString()}`,
     )
   }
-  const values = currFrame.values.splice(-(op.numArgs + 1))
-  const fn = values[0]
-  const args = op.numArgs === 0 ? [] : values.splice(-op.numArgs)
+  // The function, then its arguments, are the top numArgs + 1 values. One
+  // copy, `args`, which the call then owns; popping is cheaper than truncating.
+  const values = currFrame.values
+  const args = values.slice(values.length - op.numArgs)
+  for (let i = 0; i < op.numArgs; i++) {
+    values.pop()
+  }
+  const fn = values.pop()
   return applyFn(fn, args, currFrame, fiber, op.range)
 }
 
@@ -438,7 +443,6 @@ export const LetHandler: OpHandler<'let'> = (op, currFrame) => {
   // stack -- match it and fill its holes. Then evaluate the next binding's
   // value (re-entering with idx+1, Frame.reenter) or run the body. The
   // trailing `pop-scope` codegen emits discards the scope after the body.
-  const k = op.bindings.length
   const idx = currFrame.opIdx
   if (idx === 0) {
     currFrame.env = currFrame.env.declareScope(
@@ -450,6 +454,11 @@ export const LetHandler: OpHandler<'let'> = (op, currFrame) => {
     }
     const value = currFrame.values.pop()
     const binding = op.bindings[idx - 1]
+    // A plain name, the usual binder, matches anything: no pattern to run.
+    if (binding.pat.tag === 'pvar') {
+      currFrame.env.assign(binding.pat.name, value)
+      return enterNext(op, idx, currFrame)
+    }
     const bs = pMatch(value, binding.pat)
     if (!bs) {
       // The failing binder's own range, not the whole `let`: `idx` says which
@@ -470,7 +479,15 @@ export const LetHandler: OpHandler<'let'> = (op, currFrame) => {
       currFrame.env.assign(name, v)
     }
   }
-  if (idx < k) {
+  return enterNext(op, idx, currFrame)
+}
+
+/**
+ * Runs what follows a `let`'s `idx` bindings being assigned: the next
+ * binding's value, coming back to the `let` after it, or else the body.
+ */
+function enterNext(op: Let, idx: number, currFrame: Frame): StepResult {
+  if (idx < op.bindings.length) {
     currFrame.reenter(idx + 1)
     currFrame.pushBlk(op.bindings[idx].value)
   } else {
