@@ -61,4 +61,13 @@ describe('Frame cursors', () => {
     f.pushBlk([L.mkLit(2)])
     expect(f.canTailCall()).toBe(false)
   })
+
+  test('canTailCall sees work left in an outer block', () => {
+    // The innermost block holds only bookkeeping, but the one around it still
+    // has an op to run, so the frame cannot be replaced.
+    const f = frameOf([L.mkLit(1), L.mkLit(2)])
+    f.popInstr()
+    f.pushBlk([L.mkPopScope()])
+    expect(f.canTailCall()).toBe(false)
+  })
 })
