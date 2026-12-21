@@ -162,7 +162,18 @@ export function prelude_nanQ(x: L.Value): boolean {
 // in sort -- are literal two-argument sites. An arity guard would be code no
 // program can run.
 
+/**
+ * Whether `xs` is two numbers, the call a student almost always writes. The
+ * arithmetic natives answer it directly rather than through their variadic
+ * `every` and `reduce` (#793); any other call takes the general path, which
+ * raises the same errors it always has.
+ */
+function isTwoNumbers(xs: L.Value[]): xs is [number, number] {
+  return xs.length === 2 && typeof xs[0] === 'number' && typeof xs[1] === 'number'
+}
+
 export function prelude_lt(...xs: L.Value[]): boolean {
+  if (isTwoNumbers(xs)) { return xs[0] < xs[1] }
   if (!xs.every(L.isNumber)) {
     throw new L.ScamperError('Runtime', '<: expected numbers')
   }
@@ -170,6 +181,7 @@ export function prelude_lt(...xs: L.Value[]): boolean {
 }
 
 export function prelude_leq(...xs: L.Value[]): boolean {
+  if (isTwoNumbers(xs)) { return xs[0] <= xs[1] }
   if (!xs.every(L.isNumber)) {
     throw new L.ScamperError('Runtime', '<=: expected numbers')
   }
@@ -177,6 +189,7 @@ export function prelude_leq(...xs: L.Value[]): boolean {
 }
 
 export function prelude_gt(...xs: L.Value[]): boolean {
+  if (isTwoNumbers(xs)) { return xs[0] > xs[1] }
   if (!xs.every(L.isNumber)) {
     throw new L.ScamperError('Runtime', '>: expected numbers')
   }
@@ -184,6 +197,7 @@ export function prelude_gt(...xs: L.Value[]): boolean {
 }
 
 export function prelude_geq(...xs: L.Value[]): boolean {
+  if (isTwoNumbers(xs)) { return xs[0] >= xs[1] }
   if (!xs.every(L.isNumber)) {
     throw new L.ScamperError('Runtime', '>=: expected numbers')
   }
@@ -191,6 +205,7 @@ export function prelude_geq(...xs: L.Value[]): boolean {
 }
 
 export function prelude_eq(...xs: L.Value[]): boolean {
+  if (isTwoNumbers(xs)) { return xs[0] === xs[1] }
   if (!xs.every(L.isNumber)) {
     throw new L.ScamperError('Runtime', '=: expected numbers')
   }
@@ -256,6 +271,8 @@ function notANumber(who: string): never {
 }
 
 export function prelude_plus(...xs: L.Value[]): number {
+  // From 0, as the fold below is, so `(+ -0.0 -0.0)` stays 0.
+  if (isTwoNumbers(xs)) { return 0 + xs[0] + xs[1] }
   if (!xs.every(L.isNumber)) {
     throw new L.ScamperError('Runtime', '+: expected numbers')
   }
@@ -263,6 +280,7 @@ export function prelude_plus(...xs: L.Value[]): number {
 }
 
 export function prelude_minus(...xs: L.Value[]): number {
+  if (isTwoNumbers(xs)) { return xs[0] - xs[1] }
   requireOneArgument('-', xs)
   if (!xs.every(L.isNumber)) {
     throw new L.ScamperError('Runtime', '-: expected numbers')
@@ -271,6 +289,7 @@ export function prelude_minus(...xs: L.Value[]): number {
 }
 
 export function prelude_times(...xs: number[]): number {
+  if (isTwoNumbers(xs)) { return xs[0] * xs[1] }
   return xs.reduce((a, b) => a * b, 1)
 }
 

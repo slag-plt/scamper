@@ -254,7 +254,9 @@ LPM stays a zipper rather than becoming a flat bytecode, on measurement (#489):
   A flat bytecode sharing that prototype's resolver, natives and calls added 1.1 times when stepped one op at a time, which is how tracing and step mode run, and 1.3 to 1.5 times in bursts.
 + A bytecode would cost tracing its direct read-back: a program counter does not say which sub-expressions are done, so a trace would need the tree kept beside it, or a second interpreter.
 
-A 1,000,000-iteration tail loop, in Node, as #489 measured it:
+A 1,000,000-iteration tail loop, in Node.
+The first five rows are as #489 measured them; the last two are after #791 to #793, against main measured beside them (3,435 ms).
+Each item below was measured against the commit before it, in a run of its own, so its times differ from these by a few percent.
 
 | Interpreter | Time | Against main then |
 |---|---|---|
@@ -263,6 +265,10 @@ A 1,000,000-iteration tail loop, in Node, as #489 measured it:
 | A zipper with the fixes below (prototype) | 998 ms | 3.3x |
 | A flat bytecode, stepped (prototype) | 909 ms | 3.6x |
 | A flat bytecode, in bursts (prototype) | 726 ms | 4.5x |
+| #791 to #793, on the scheduler | 1,772 ms | 1.9x |
+| #791 to #793, stepped in a bare loop | 1,120 ms | 3.1x |
+
+Over nine compute-bound programs (recursion, folds, `let` and `match` loops, `map`, `sort`, strings and pixels), the three together are worth 1.75 to 2.2 times in Node and 1.47 to 1.72 times in Chromium, with identical output.
 
 The work that matters, in order of value for effort:
 
@@ -270,6 +276,8 @@ The work that matters, in order of value for effort:
    More than a third of what it still adds over a bare loop is reading the clock after every step that may have applied a native, which is what keeps a quantum short when a native is slow.
 2. **Zipper execution:** frames keeping a cursor into each block, local variables resolved to slots when a program is loaded (names kept, for tracing), array scopes, and cheaper calls, worth about 2 times more.
    Done (#792): 1.65 to 2.1 times faster stepped in a bare loop, which leaves the scheduler out (the tail loop: 2,133 to 1,186 ms).
-3. **Library calls:** one cached entry point per contract wrapper, and two-number arithmetic inline, worth 10 to 25% more.
+3. **Library calls** (done, #793): a value's tag tested with `in` or read as a field rather than through a call to `hasOwnProperty`, which was most of a library call's dispatch, and a two-number path in `+`, `-`, `*` and the comparisons.
+   Once the tag test was cheap, a cached entry point per contract wrapper measured nothing more.
+   Worth 1.04 to 1.08 times on top of #792 in Node (the tail loop: 1,845 to 1,749 ms) and 1.02 to 1.05 times in Chromium.
 
 None of these changes the serialized form in `docs/lpm-format.md`: slots are computed when a program is loaded, and names stay in it.

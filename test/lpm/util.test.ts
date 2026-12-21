@@ -1,8 +1,51 @@
 import { describe, expect, test } from 'vitest'
-import { ICE, ScamperError, Value } from '../../src/lpm'
+import { ICE, ScamperError, Value, scamperTag, structKind } from '../../src/lpm'
 import * as U from '../../src/lpm/util'
 import { parseStringLiteral } from '../../src/scheme/literals'
 import { anyRange } from '../scheme/util'
+
+describe('tag tests', () => {
+  // isTaggedObject tests the tag with `in` and isClosure reads it as a field,
+  // rather than calling hasOwnProperty (#793). No value inherits its tag, so
+  // the answers are the ones hasOwnProperty gave.
+  class Tagged {
+    [scamperTag] = 'struct' as const;
+    [structKind] = 'tagged'
+  }
+  const closure = U.mkClosure([], [], undefined, () => undefined)
+  const values: [string, Value, string | undefined][] = [
+    ['a number', 5, undefined],
+    ['a string', 'closure', undefined],
+    ['null', null, undefined],
+    ['void', undefined, undefined],
+    ['a vector', [1, 2], undefined],
+    ['a native', () => 1, undefined],
+    ['a map', { a: 1 }, undefined],
+    ['an empty map', {}, undefined],
+    ['a host object', new Map(), undefined],
+    ['a closure', closure, 'closure'],
+    ['a char', U.mkChar('a'), 'char'],
+    ['a pair', U.mkPair(1, 2), 'struct'],
+    ['a cons', U.mkCons(1, null), 'struct'],
+    ['a class instance with a tag field', new Tagged(), 'struct'],
+  ]
+  test.for(values)('%s', ([, v, tag]) => {
+    expect(U.isTaggedObject(v)).toBe(tag !== undefined)
+    expect(U.isClosure(v)).toBe(tag === 'closure')
+    expect(U.isChar(v)).toBe(tag === 'char')
+    expect(U.isStruct(v)).toBe(tag === 'struct')
+    expect(U.isObj(v)).toBe(tag === undefined && typeof v === 'object' && v !== null &&
+      Object.getPrototypeOf(v) === Object.prototype)
+  })
+
+  test('a map holding the tag as a key counts as tagged, whatever its value', () => {
+    // `{"##scamperTag##" void}` is a map a student can write. hasOwnProperty
+    // called it tagged, so a test of the field's value would change its answer.
+    const v = { [scamperTag]: undefined, a: 1 } as unknown as Value
+    expect(U.isTaggedObject(v)).toBe(true)
+    expect(U.isObj(v)).toBe(false)
+  })
+})
 
 describe('listNth', () => {
   test('returns the element at a valid index', () => {
