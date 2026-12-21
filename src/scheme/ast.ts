@@ -347,8 +347,8 @@ export type SchemeNode = ProgNode | Stmt | Exp | Pat
 export function progToNode(prog: Prog): ProgNode {
   const range =
     prog.length === 0
-      ? L.Range.none
-      : new L.Range(prog[0].range.begin, prog[prog.length - 1].range.end)
+      ? L.noRange
+      : L.mkRange(prog[0].range.begin, prog[prog.length - 1].range.end)
   return { tag: 'prog', body: prog, range }
 }
 
@@ -356,29 +356,29 @@ export function progToNode(prog: Prog): ProgNode {
 
 // Identifiers -- also serve as variable references (Exp) and pattern
 // variables (Pat), so mkId is the sole constructor for all three.
-export const mkId = (name: string, range: L.Range = L.Range.none): Identifier => ({
+export const mkId = (name: string, range: L.Range = L.noRange): Identifier => ({
   tag: 'id',
   name,
   range,
 })
 
 // Patterns (pat)
-export const mkPWild = (range: L.Range = L.Range.none): PWild => ({
+export const mkPWild = (range: L.Range = L.noRange): PWild => ({
   tag: 'pwild',
   range,
 })
 export const mkPLit = (
   value: L.Value,
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
 ): PLit => ({ tag: 'plit', value, range })
 export const mkPCtor = (
   name: Identifier,
   args: Pat[],
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
 ): PCtor => ({ tag: 'pctor', name, args, range })
 export const mkPVec = (
   args: Pat[],
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
 ): PVec => ({ tag: 'pvec', args, range })
 
 // Expressions (exp)
@@ -387,7 +387,7 @@ export const mkPVec = (
 // nodes clean.
 export const mkLit = (
   value: L.Value,
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   provenance?: L.Provenance,
 ): Lit => ({
   tag: 'lit',
@@ -398,7 +398,7 @@ export const mkLit = (
 export const mkApp = (
   head: Exp,
   args: Exp[],
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   provenance?: L.Provenance,
 ): App => ({
   tag: 'app',
@@ -410,7 +410,7 @@ export const mkApp = (
 export const mkLam = (
   params: Identifier[],
   body: Exp,
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   restParam?: Identifier,
   provenance?: L.Provenance,
 ): Lam => ({
@@ -424,7 +424,7 @@ export const mkLam = (
 export const mkLet = (
   bindings: { pat: Pat; value: Exp }[],
   body: Exp,
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   provenance?: L.Provenance,
 ): Let => ({
   tag: 'let',
@@ -433,7 +433,7 @@ export const mkLet = (
   range,
   ...(provenance !== undefined ? { provenance } : {}),
 })
-export const mkBegin = (exps: Exp[], range: L.Range = L.Range.none): Begin => ({
+export const mkBegin = (exps: Exp[], range: L.Range = L.noRange): Begin => ({
   tag: 'begin',
   exps,
   range,
@@ -442,7 +442,7 @@ export const mkIf = (
   guard: Exp,
   ifB: Exp,
   elseB: Exp,
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   provenance?: L.Provenance,
 ): If => ({
   tag: 'if',
@@ -455,25 +455,25 @@ export const mkIf = (
 export const mkMatch = (
   scrutinee: Exp,
   branches: { pat: Pat; body: Exp }[],
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
 ): Match => ({ tag: 'match', scrutinee, branches, range })
-export const mkHole = (range: L.Range = L.Range.none): Hole => ({
+export const mkHole = (range: L.Range = L.noRange): Hole => ({
   tag: 'hole',
   range,
 })
-export const mkAnd = (exps: Exp[], range: L.Range = L.Range.none): And => ({
+export const mkAnd = (exps: Exp[], range: L.Range = L.noRange): And => ({
   tag: 'and',
   exps,
   range,
 })
-export const mkOr = (exps: Exp[], range: L.Range = L.Range.none): Or => ({
+export const mkOr = (exps: Exp[], range: L.Range = L.noRange): Or => ({
   tag: 'or',
   exps,
   range,
 })
 export const mkCond = (
   branches: { test: Exp; body: Exp }[],
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   elseBody?: Exp,
 ): Cond => ({
   tag: 'cond',
@@ -483,29 +483,29 @@ export const mkCond = (
 })
 export const mkAnonFn = (
   body: Exp,
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
 ): AnonFn => ({ tag: 'anonfn', body, range })
-export const mkVec = (exps: Exp[], range: L.Range = L.Range.none): Vec => ({
+export const mkVec = (exps: Exp[], range: L.Range = L.noRange): Vec => ({
   tag: 'vec',
   exps,
   range,
 })
 export const mkObj = (
   pairs: { key: Exp; value: Exp }[],
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
 ): Obj => ({ tag: 'obj', pairs, range })
 
 // Statements (stmt)
 export const mkImport = (
   module: string,
   kind: 'builtin' | 'file',
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   alias?: string,
 ): Import => ({ tag: 'import', module, kind, range, ...(alias !== undefined ? { alias } : {}) })
 export const mkDefine = (
   name: Identifier,
   value: Exp,
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   docComments?: Comment[],
   provenance?: L.Provenance,
 ): Define => ({
@@ -518,7 +518,7 @@ export const mkDefine = (
 })
 export const mkExport = (
   names: Identifier[],
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   provenance?: L.Provenance,
 ): Export => ({
   tag: 'export',
@@ -529,22 +529,22 @@ export const mkExport = (
 export const mkDefineExport = (
   name: Identifier,
   value: Exp,
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
   docComments?: Comment[],
 ): DefineExport => ({ tag: 'defexport', name, value, range, docComments })
-export const mkDisp = (value: Exp, range: L.Range = L.Range.none): Disp => ({
+export const mkDisp = (value: Exp, range: L.Range = L.noRange): Disp => ({
   tag: 'display',
   value,
   range,
 })
 export const mkStmtExp = (
   expr: Exp,
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
 ): StmtExp => ({ tag: 'stmtexp', expr, range })
 export const mkStruct = (
   name: Identifier,
   fields: Identifier[],
-  range: L.Range = L.Range.none,
+  range: L.Range = L.noRange,
 ): Struct => ({ tag: 'struct', name, fields, range })
 
 ///// Query Functions //////////////////////////////////////////////////////////

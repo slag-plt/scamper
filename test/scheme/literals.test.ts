@@ -6,7 +6,6 @@ import {
   parseStringLiteral,
 } from '../../src/scheme/literals.js'
 import * as L from '../../src/lpm/index.js'
-import { anyRange } from './util.js'
 
 describe('parseNumberLiteral', () => {
   test('parses positive integers', () => {
@@ -28,17 +27,17 @@ describe('parseNumberLiteral', () => {
 
 describe('parseStringLiteral', () => {
   test('throws an ICE for empty text (no quote at all)', () => {
-    expect(() => parseStringLiteral('', anyRange)).toThrow(L.ICE)
+    expect(() => parseStringLiteral('', L.noRange)).toThrow(L.ICE)
   })
 
   test('throws when text does not begin with a quote', () => {
-    expect(() => parseStringLiteral('abc"', anyRange)).toThrow(
+    expect(() => parseStringLiteral('abc"', L.noRange)).toThrow(
       'String literal must begin with a quote',
     )
   })
 
   test('parses a plain string with no escapes', () => {
-    expect(parseStringLiteral('"hello world"', anyRange)).toBe('hello world')
+    expect(parseStringLiteral('"hello world"', L.noRange)).toBe('hello world')
   })
 
   test('resolves every named escape sequence', () => {
@@ -56,7 +55,7 @@ describe('parseStringLiteral', () => {
       ['\\', '\\'],
     ]
     for (const [esc, expected] of namedEscapes) {
-      expect(parseStringLiteral(`"x\\${esc}y"`, anyRange)).toBe(
+      expect(parseStringLiteral(`"x\\${esc}y"`, L.noRange)).toBe(
         `x${expected}y`,
       )
     }
@@ -70,38 +69,38 @@ describe('parseStringLiteral', () => {
       ['U', 'Unicode escape codes not supported'],
     ]
     for (const [esc, message] of rejected) {
-      expect(() => parseStringLiteral(`"\\${esc}"`, anyRange)).toThrow(
+      expect(() => parseStringLiteral(`"\\${esc}"`, L.noRange)).toThrow(
         message,
       )
     }
   })
 
   test('throws when a backslash occurs at the end of the string', () => {
-    expect(() => parseStringLiteral('"abc\\', anyRange)).toThrow(
+    expect(() => parseStringLiteral('"abc\\', L.noRange)).toThrow(
       'Escape character "\\" cannot occur at the end of a string.',
     )
   })
 
   test('skips a newline immediately following a backslash (line continuation)', () => {
-    expect(parseStringLiteral('"a\\\nb"', anyRange)).toBe('ab')
+    expect(parseStringLiteral('"a\\\nb"', L.noRange)).toBe('ab')
   })
 
   test('falls back to the identity escape for any other character', () => {
-    expect(parseStringLiteral('"\\q"', anyRange)).toBe('q')
+    expect(parseStringLiteral('"\\q"', L.noRange)).toBe('q')
   })
 })
 
 describe('parseCharLiteral', () => {
   test('parses a plain single-character literal', () => {
-    expect(parseCharLiteral('#\\a', anyRange)).toEqual(L.mkChar('a'))
+    expect(parseCharLiteral('#\\a', L.noRange)).toEqual(L.mkChar('a'))
   })
 
   test('parses a named character literal', () => {
-    expect(parseCharLiteral('#\\space', anyRange)).toEqual(L.mkChar(' '))
+    expect(parseCharLiteral('#\\space', L.noRange)).toEqual(L.mkChar(' '))
   })
 
   test('throws on an invalid character literal', () => {
-    expect(() => parseCharLiteral('#\\bogus', anyRange)).toThrow(
+    expect(() => parseCharLiteral('#\\bogus', L.noRange)).toThrow(
       'Invalid character literal: #\\bogus',
     )
   })

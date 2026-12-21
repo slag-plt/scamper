@@ -4,7 +4,7 @@ import * as Scheme from '../../../src/scheme'
 import { Fiber } from '../../../src/lpm/fiber'
 import { runFiberOnScheduler } from '../../../src/lpm/run'
 import { ScamperError } from '../../../src/lpm/error'
-import { Range } from '../../../src/lpm/range'
+import { rangeOf } from '../../../src/lpm/range'
 import { diagnosticToError } from '../../../src/scheme/diagnostic'
 import type { Value } from '../../../src/lpm'
 import { NotebookDisplay } from '../../../src/app/web/notebook-display'
@@ -160,7 +160,7 @@ describe('output with no cell to go to', () => {
       'Parser',
       'something is wrong here',
       undefined,
-      Range.of(3, 1, 16, 3, 5, 20),
+      rangeOf(3, 1, 16, 3, 5, 20),
     )
     display.report(e)
     expect(display.outputOf(1)).toEqual([e])

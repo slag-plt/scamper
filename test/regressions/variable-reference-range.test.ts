@@ -116,7 +116,7 @@ describe('a variable used before it is defined reports where it is (#753)', () =
 //     calls to `car`.
 //
 // The fallback stays, for two reasons rather than as dead defence. At library
-// load time a frame's `callRange` is `Range.none`, whose `begin.idx` is -1, so
+// load time a frame's `callRange` is `noRange`, whose `begin.idx` is -1, so
 // `ScamperError.toString` prints no location and `isPlaceable` refuses to
 // place it: the fallback degrades to the old unlocated behaviour instead of
 // inventing `[1:1-1:1]`. And a name in *pattern* position escapes the scope

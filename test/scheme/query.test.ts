@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { parseProgramFromSource } from '../../src/scheme/lezer-bridge'
 import { getQueriedProgram, getReportedExp, getReportedStmt } from '../../src/scheme/query'
 import { Exp, isStmtExp, mkApp, mkId, mkLit, Prog } from '../../src/scheme/ast'
-import { Loc } from '../../src/lpm'
+import { Loc, firstLineSpan, mkLoc } from '../../src/lpm'
 import * as L from '../../src/lpm'
 import { ScamperDiagnostic } from '../../src/scheme/diagnostic'
 import { anyRange } from './util'
@@ -47,7 +47,7 @@ function locIn(src: string, needle: string, occurrence = 0): Loc {
   const before = src.slice(0, idx)
   const line = before.split('\n').length
   const lineStart = before.lastIndexOf('\n') + 1
-  return new Loc(line, idx - lineStart + 1, idx)
+  return mkLoc(line, idx - lineStart + 1, idx)
 }
 
 function locOf(needle: string, occurrence = 0): Loc {
@@ -97,7 +97,7 @@ describe('AST querying', () => {
 
     test('returns a diagnostic for a query location outside every statement', () => {
       const prog = parseTestProgram()
-      const result = getQueriedProgram(prog, new Loc(1000, 1, 100000))
+      const result = getQueriedProgram(prog, mkLoc(1000, 1, 100000))
       expect(result.ok).toBe(false)
     })
   })
@@ -398,7 +398,7 @@ describe('AST querying', () => {
       const closeIdx = src.indexOf('x)') + 1
       const line = src.slice(0, closeIdx).split('\n').length
       const lineStart = src.lastIndexOf('\n', closeIdx - 1) + 1
-      const queryLoc = new Loc(line, closeIdx - lineStart + 1, closeIdx)
+      const queryLoc = mkLoc(line, closeIdx - lineStart + 1, closeIdx)
 
       const errors: ScamperDiagnostic[] = []
       const prog = parseProgramFromSource(errors, src)
@@ -408,7 +408,7 @@ describe('AST querying', () => {
         return
       }
       const range = queried.range
-      const firstLine = range.firstLineSpan(src)
+      const firstLine = firstLineSpan(range, src)
 
       expect(range.begin.line).toBeLessThan(range.end.line)
       expect(firstLine.begin).toEqual(range.begin)
@@ -425,7 +425,7 @@ describe('AST querying', () => {
       const oneIdx = src.indexOf('(define foo 1)') + '(define foo '.length
       const line = src.slice(0, oneIdx).split('\n').length
       const lineStart = src.lastIndexOf('\n', oneIdx - 1) + 1
-      const queryLoc = new Loc(line, oneIdx - lineStart + 1, oneIdx)
+      const queryLoc = mkLoc(line, oneIdx - lineStart + 1, oneIdx)
 
       const { prog, queriedRange, diagnostics } = await compile(src, { queryLoc })
 
@@ -441,7 +441,7 @@ describe('AST querying', () => {
         expect.fail('expected a valid query location')
         return
       }
-      expect(queriedRange).toEqual(queried.range.firstLineSpan(src))
+      expect(queriedRange).toEqual(firstLineSpan(queried.range, src))
     })
 
     // The query loc points at `a` in the lambda body of the *first* statement
@@ -457,7 +457,7 @@ describe('AST querying', () => {
 ;;; returns a
 ;;; @example (${funcName} 1 2) -> 1
 (define ${funcName} (lambda (a b) a))`
-      const queryLoc = new Loc(6, 34, src.lastIndexOf('a)'))
+      const queryLoc = mkLoc(6, 34, src.lastIndexOf('a)'))
 
       const { prog, diagnostics } = await compile(src, { queryLoc })
       expect(diagnostics).toStrictEqual([])
@@ -493,7 +493,7 @@ describe('AST querying', () => {
 ;;; returns a
 ;;; @example (${funcName} 1 2) -> 1
 (define ${funcName} (lambda (a b) a))`
-      const queryLoc = new Loc(6, 34, src.lastIndexOf('a)'))
+      const queryLoc = mkLoc(6, 34, src.lastIndexOf('a)'))
 
       const { prog, diagnostics } = await compile(src, { queryLoc })
       expect(diagnostics).toStrictEqual([])

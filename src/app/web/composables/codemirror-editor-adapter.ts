@@ -10,7 +10,7 @@ import {
 import { foldAll, unfoldAll } from '@codemirror/language'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { findReferences, jumpToDefinition } from '@codemirror/lsp-client'
-import { Loc } from '../../../lpm'
+import { mkLoc } from '../../../lpm'
 import Scamper, { QUERIES_CHANGED } from '../../../scamper'
 import {
   mkFreshEditorState,
@@ -162,7 +162,7 @@ export function createCodeMirrorEditorAdapter(
     getCursorLoc() {
       const idx = view.state.selection.main.from
       const { line, columnOffset } = lineColumnAt(view.state.doc, idx)
-      return new Loc(line, columnOffset, idx)
+      return mkLoc(line, columnOffset, idx)
     },
 
     coordsAtIdx(idx: number) {

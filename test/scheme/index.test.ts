@@ -6,7 +6,7 @@ import {
   tokenizeAndParse,
 } from '../../src/scheme'
 import { expToString } from '../../src/scheme/ast.js'
-import { Loc } from '../../src/lpm'
+import { Loc, mkLoc } from '../../src/lpm'
 import * as LPM from '../../src/lpm/'
 import { Frame } from '../../src/lpm/frame.js'
 import { makeTestFiber } from '../util.js'
@@ -18,7 +18,7 @@ function locOf(src: string, needle: string): Loc {
   const before = src.slice(0, idx)
   const line = before.split('\n').length
   const lineStart = before.lastIndexOf('\n') + 1
-  return new Loc(line, idx - lineStart + 1, idx)
+  return mkLoc(line, idx - lineStart + 1, idx)
 }
 
 describe('fiberRaiser', () => {
@@ -41,7 +41,7 @@ describe('tokenizeAndParse with a query location', () => {
   test('reports a diagnostic for a query location outside every statement', () => {
     const { program, diagnostics } = tokenizeAndParse(
       '(define foo 1)',
-      new Loc(1, 9999, 9999),
+      mkLoc(1, 9999, 9999),
     )
     expect(program).toBeUndefined()
     expect(diagnostics).toHaveLength(1)
@@ -92,7 +92,7 @@ describe('tokenizeAndParse with a query location', () => {
 describe('compile with a query location', () => {
   test('returns no program when the query cannot be resolved', async () => {
     const { prog, diagnostics } = await compile('(define foo 1)', {
-      queryLoc: new Loc(1, 9999, 9999),
+      queryLoc: mkLoc(1, 9999, 9999),
     })
     expect(prog).toBeUndefined()
     expect(diagnostics).toHaveLength(1)

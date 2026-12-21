@@ -1,7 +1,7 @@
 import { computed, defineComponent, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { LoggingChannel, Range, ReportError } from '../../src/lpm'
+import { LoggingChannel, ReportError, rangeOf, noRange } from '../../src/lpm'
 import Scamper, { initialize } from '../../src/scamper'
 import type { EditorAccessor } from '../../src/app/web/composables/editor-context'
 import {
@@ -44,12 +44,12 @@ describe('query modal reactivity regression', () => {
         const scamper = Scamper.getInstance()
         vi.spyOn(scamper, 'query').mockImplementation(({ err }) => {
           reportQueryResult = (value: number) => {
-            err.report(new ReportError(value, Range.none))
+            err.report(new ReportError(value, noRange))
           }
           scamper.registerQueryEntry({
             id: 'query-test',
             err,
-            queriedRange: Range.of(0, 0, 0, 0, 0, 0),
+            queriedRange: rangeOf(0, 0, 0, 0, 0, 0),
             done: Promise.resolve(),
           })
           return Promise.resolve()

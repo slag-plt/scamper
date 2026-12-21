@@ -3,13 +3,13 @@ import { runProgram } from '../harness.js'
 import { functionDocSignature } from '../../src/scheme/docstring/render'
 import { parseFunctionDocFromComments } from '../../src/scheme/docstring/docstring'
 import { Comment } from '../../src/scheme/ast'
-import { Range } from '../../src/lpm'
+import { noRange } from '../../src/lpm'
 
 const comments = (src: string): Comment[] =>
   src
     .trim()
     .split('\n')
-    .map((line) => ({ line: line.trim(), range: Range.none }))
+    .map((line) => ({ line: line.trim(), range: noRange }))
 
 // https://github.com/slag-plt/scamper/issues/435
 //

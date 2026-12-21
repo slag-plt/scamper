@@ -1,77 +1,113 @@
 import { describe, expect, test } from 'vitest'
-import { Loc, Range, rangesEqual } from '../../src/lpm'
+import {
+  firstLineEnd,
+  firstLineSpan,
+  isNoRange,
+  locToString,
+  mkLoc,
+  noRange,
+  rangeContains,
+  rangeOf,
+  rangesEqual,
+  rangeToString,
+  rangeUnion,
+} from '../../src/lpm'
 import { runProgram } from '../harness.js'
 
 describe('Range', () => {
   describe('firstLineEnd', () => {
     test('returns end when range is on a single line', () => {
-      const range = Range.of(1, 2, 1, 1, 5, 4)
+      const range = rangeOf(1, 2, 1, 1, 5, 4)
       const src = 'xabcd'
-      expect(range.firstLineEnd(src)).toEqual(new Loc(1, 5, 4))
+      expect(firstLineEnd(range, src)).toEqual(mkLoc(1, 5, 4))
     })
 
     test('returns last character before newline on first line', () => {
       const src = '(foo\n bar)'
-      const range = Range.of(1, 1, 0, 2, 5, 9)
-      expect(range.firstLineEnd(src)).toEqual(new Loc(1, 4, 3))
+      const range = rangeOf(1, 1, 0, 2, 5, 9)
+      expect(firstLineEnd(range, src)).toEqual(mkLoc(1, 4, 3))
     })
   })
 
   describe('firstLineSpan', () => {
     test('returns the original range on a single line', () => {
-      const range = Range.of(1, 2, 1, 1, 5, 4)
+      const range = rangeOf(1, 2, 1, 1, 5, 4)
       const src = 'xabcd'
-      expect(range.firstLineSpan(src)).toEqual(range)
+      expect(firstLineSpan(range, src)).toEqual(range)
     })
 
     test('truncates to the first line of a multi-line range', () => {
       const src = '(foo\n bar)'
-      const range = Range.of(1, 1, 0, 2, 5, 9)
-      expect(range.firstLineSpan(src)).toEqual(
-        Range.of(1, 1, 0, 1, 4, 3),
+      const range = rangeOf(1, 1, 0, 2, 5, 9)
+      expect(firstLineSpan(range, src)).toEqual(
+        rangeOf(1, 1, 0, 1, 4, 3),
       )
     })
   })
 
   describe('union', () => {
     test('spans the earliest begin and latest end, regardless of argument order', () => {
-      const a = Range.of(1, 1, 0, 1, 3, 2) // idx 0..2
-      const b = Range.of(2, 1, 10, 2, 5, 14) // idx 10..14
-      const c = Range.of(1, 5, 4, 1, 8, 7) // idx 4..7
-      const expected = Range.of(1, 1, 0, 2, 5, 14)
-      expect(Range.union(a, b, c)).toEqual(expected)
-      expect(Range.union(c, a, b)).toEqual(expected)
-      expect(Range.union(b, c, a)).toEqual(expected)
+      const a = rangeOf(1, 1, 0, 1, 3, 2) // idx 0..2
+      const b = rangeOf(2, 1, 10, 2, 5, 14) // idx 10..14
+      const c = rangeOf(1, 5, 4, 1, 8, 7) // idx 4..7
+      const expected = rangeOf(1, 1, 0, 2, 5, 14)
+      expect(rangeUnion(a, b, c)).toEqual(expected)
+      expect(rangeUnion(c, a, b)).toEqual(expected)
+      expect(rangeUnion(b, c, a)).toEqual(expected)
     })
 
     test('reuses the actual begin/end Locs so line/col stay accurate', () => {
-      const a = Range.of(1, 1, 0, 1, 3, 2)
-      const b = Range.of(2, 1, 10, 2, 5, 14)
-      const u = Range.union(a, b)
+      const a = rangeOf(1, 1, 0, 1, 3, 2)
+      const b = rangeOf(2, 1, 10, 2, 5, 14)
+      const u = rangeUnion(a, b)
       expect(u.begin).toBe(a.begin)
       expect(u.end).toBe(b.end)
     })
 
     test('a single range unions to an equal range', () => {
-      const a = Range.of(3, 2, 20, 3, 6, 24)
-      expect(Range.union(a)).toEqual(a)
+      const a = rangeOf(3, 2, 20, 3, 6, 24)
+      expect(rangeUnion(a)).toEqual(a)
     })
 
-    test('no ranges unions to Range.none', () => {
-      expect(Range.union()).toBe(Range.none)
+    test('no ranges unions to noRange', () => {
+      expect(rangeUnion()).toBe(noRange)
     })
+  })
+})
+
+// Ranges are plain data (#489): a compiled program's ranges survive JSON, so a
+// serialized program needs no reviver for them.
+describe('ranges as plain data', () => {
+  test('a range survives a JSON round trip unchanged', () => {
+    const r = rangeOf(2, 3, 14, 4, 1, 40)
+    const back = JSON.parse(JSON.stringify(r)) as typeof r
+    expect(back).toEqual(r)
+    expect(rangeToString(back)).toBe('2:3-4:1')
+    expect(rangeContains(back, mkLoc(3, 1, 20))).toBe(true)
+  })
+
+  test('isNoRange tests by value, so a revived noRange still counts', () => {
+    const back = JSON.parse(JSON.stringify(noRange)) as typeof noRange
+    expect(back).not.toBe(noRange)
+    expect(isNoRange(back)).toBe(true)
+    expect(isNoRange(rangeOf(1, 1, 0, 1, 2, 1))).toBe(false)
+  })
+
+  test('locToString and rangeToString print line:col', () => {
+    expect(locToString(mkLoc(3, 7, 30))).toBe('3:7')
+    expect(rangeToString(rangeOf(1, 1, 0, 1, 9, 8))).toBe('1:1-1:9')
   })
 })
 
 describe('rangesEqual', () => {
   test('returns true for identical ranges', () => {
-    const range = Range.of(1, 1, 0, 1, 3, 2)
+    const range = rangeOf(1, 1, 0, 1, 3, 2)
     expect(rangesEqual(range, range)).toBe(true)
   })
 
   test('returns false for different ranges', () => {
-    const a = Range.of(1, 1, 0, 1, 3, 2)
-    const b = Range.of(1, 1, 0, 1, 4, 3)
+    const a = rangeOf(1, 1, 0, 1, 3, 2)
+    const b = rangeOf(1, 1, 0, 1, 4, 3)
     expect(rangesEqual(a, b)).toBe(false)
   })
 })

@@ -4,10 +4,11 @@ import {
   LoggingChannel,
   OutputChannel,
   Prog,
-  Range,
   ReportError,
   Stmt,
   Value,
+  Range,
+  noRange,
 } from '../src/lpm'
 import { DisplayTask, QueryTask, SchedulerTask } from '../src/lpm/scheduler'
 import { FiberTraceStepper } from '../src/lpm/raiser'
@@ -275,7 +276,7 @@ export function makeQueryTask(fiber: MockFiber | Fiber): TestQueryTask {
 /** MockFiber that throws ReportError on its first step. */
 export function makeReportThrowingFiber(
   value: Value,
-  range: Range = Range.none,
+  range: Range = noRange,
 ): MockFiber {
   const fiber = new MockFiber()
   fiber.stepImpl = () => {

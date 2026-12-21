@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import VueRenderer from '../../src/lpm/renderers/vue'
 import ErrorRenderer from '../../src/lpm/renderers/vue/components/ErrorRenderer.vue'
 import { ScamperError } from '../../src/lpm/error'
-import { Loc, Range } from '../../src/lpm/range'
+import { mkLoc, mkRange } from '../../src/lpm/range'
 
 // An error is the one thing in the output someone needs to spot without
 // reading it, so it is set apart from the plain monospace every other value
@@ -51,7 +51,7 @@ describe('error rendering', () => {
   })
 
   test('it reports the source location in words', () => {
-    const range = new Range(new Loc(2, 1, 12), new Loc(2, 8, 19))
+    const range = mkRange(mkLoc(2, 1, 12), mkLoc(2, 8, 19))
     const wrapper = mount(ErrorRenderer, {
       props: { value: new ScamperError('Runtime', 'boom', undefined, range) },
     })
@@ -68,7 +68,7 @@ describe('error rendering', () => {
   test('an error from another file names it, and leads with it (#557)', () => {
     // The coordinates are offsets into m.scm, so a student told only the line
     // would look for it in the file they have open.
-    const range = new Range(new Loc(2, 1, 12), new Loc(2, 8, 19))
+    const range = mkRange(mkLoc(2, 1, 12), mkLoc(2, 8, 19))
     const wrapper = mount(ErrorRenderer, {
       props: { value: new ScamperError('Runtime', 'boom', 'm.scm', range) },
     })

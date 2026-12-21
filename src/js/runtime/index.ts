@@ -6,10 +6,10 @@ import * as L from '../../lpm'
  * target sub-expression in `(##report## <expr>)`. The thrown ReportError
  * bypasses with-handler in the scheduler and is caught by the query runner,
  * which reads its `value`. The range is unused by the consumer (the queried
- * range is computed separately), so Range.none suffices.
+ * range is computed separately), so noRange suffices.
  */
 export function runtime_report (value: L.Value): L.Value {
-  throw new L.ReportError(value, L.Range.none)
+  throw new L.ReportError(value, L.noRange)
 }
 
 /**

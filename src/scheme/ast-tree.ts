@@ -94,7 +94,7 @@ const binder = (kind: string, id: Identifier): Shape =>
   leaf(`${kind} ${id.name}`, `the ${kind.toLowerCase()} ${id.name}`, id.name, id.range)
 
 /** The range from the start of `first` to the end of `last`. */
-const span = (first: L.Range, last: L.Range): L.Range => new L.Range(first.begin, last.end)
+const span = (first: L.Range, last: L.Range): L.Range => L.mkRange(first.begin, last.end)
 
 /** A literal, named by its type and shown as it was written. */
 function literal(value: L.Value, range: L.Range, src: string): Shape {

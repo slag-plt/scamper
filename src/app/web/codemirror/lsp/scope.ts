@@ -1,11 +1,11 @@
 import * as A from '../../../../scheme/ast'
-import { Loc, Range } from '../../../../lpm'
+import { Range, mkLoc, mkRange } from '../../../../lpm'
 import { ScopeTree } from '../../../../scheme/scope-tree'
 
 /** A zero-width range at [offset], for scope containment queries (compared by idx). */
 export function rangeAtOffset(offset: number): Range {
-  const loc = new Loc(0, 0, offset)
-  return new Range(loc, loc)
+  const loc = mkLoc(0, 0, offset)
+  return mkRange(loc, loc)
 }
 
 /**
@@ -22,7 +22,7 @@ export function resolveBinder(
   return scope.getVisibleIdentifiers().find((id) => id.name === name)
 }
 
-/** Whether a binder has a real source location (builtins/imports carry Range.none). */
+/** Whether a binder has a real source location (builtins/imports carry noRange). */
 export function hasSourceRange(binder: A.Identifier): boolean {
   return binder.range.begin.idx >= 0
 }

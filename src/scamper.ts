@@ -10,6 +10,7 @@ import {
   OutputChannel,
   Prog,
   Range,
+  rangeContains,
   rangesEqual,
   ScamperError,
   setRunResolver,
@@ -382,7 +383,7 @@ export default class Scamper {
 
     const target = prog.findIndex(
       (stmt) =>
-        stmt.range.begin.idx >= 0 && stmt.range.contains(cursorLoc),
+        stmt.range.begin.idx >= 0 && rangeContains(stmt.range, cursorLoc),
     )
     if (target === -1) return null
     const { begin, end } = prog[target].range

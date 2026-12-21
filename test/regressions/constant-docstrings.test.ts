@@ -11,7 +11,7 @@ import { functionDocSignature } from '../../src/scheme/docstring/render'
 import { parseSignature } from '../../src/scheme/docstring/signature'
 import { contractStmt } from '../../src/scheme/contract'
 import { runProgram } from '../harness.js'
-import { Range } from '../../src/lpm'
+import { noRange } from '../../src/lpm'
 import { ScamperDiagnostic } from '../../src/scheme/diagnostic'
 
 // #412: `null` was missing from the documentation entirely. Its docstring said
@@ -72,7 +72,7 @@ describe('a constant can say that it is one (#412)', () => {
   })
 
   describe('the notation itself', () => {
-    const parse = (line: string) => parseSignature({ line, range: Range.none })
+    const parse = (line: string) => parseSignature({ line, range: noRange })
 
     test('a constant is a name, a colon, and a predicate', () => {
       const sig = parse('pi: number?')

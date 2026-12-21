@@ -5,7 +5,7 @@ import { makeScopeTreeFromProgram, ScopeTree } from '../../src/scheme/scope-tree
 import { expandProgram } from '../../src/scheme/expansion'
 import { parseProgramFromSource } from '../../src/scheme/lezer-bridge'
 import * as A from '../../src/scheme/ast'
-import { Loc, Range } from '../../src/lpm'
+import { Loc, Range, mkLoc, mkRange } from '../../src/lpm'
 import { ScamperDiagnostic } from '../../src/scheme/diagnostic'
 import { runProgram } from '../harness.js'
 
@@ -76,7 +76,7 @@ function nthTokenIndex(s: string, token: string, n: number): number {
 
 function locAt(src: string, idx: number): Loc {
   const before = src.slice(0, idx)
-  return new Loc(
+  return mkLoc(
     before.split('\n').length,
     idx - (before.lastIndexOf('\n') + 1) + 1,
     idx,
@@ -90,7 +90,7 @@ function rangeOf(src: string, token: string, occurrence = 0): Range {
     start,
     `token ${JSON.stringify(token)} #${occurrence.toString()} not found`,
   ).toBeGreaterThanOrEqual(0)
-  return new Range(locAt(src, start), locAt(src, start + token.length - 1))
+  return mkRange(locAt(src, start), locAt(src, start + token.length - 1))
 }
 
 async function treeOf(src: string): Promise<ScopeTree> {
@@ -544,7 +544,7 @@ describe('scope tree', () => {
     test('a position outside the program has no enclosing scope', async () => {
       const src = '(define x 1)'
       const tree = await treeOf(src)
-      const past = new Range(
+      const past = mkRange(
         locAt(src, src.length + 5),
         locAt(src, src.length + 10),
       )

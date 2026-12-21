@@ -1,4 +1,4 @@
-import { Loc, Range } from '../lpm'
+import { Loc, Range, locToString, rangeContains } from '../lpm'
 import { ScamperDiagnostic, mkDiagnostic } from './diagnostic.js'
 import * as A from './ast.js'
 
@@ -17,14 +17,14 @@ export type QueryResult =
  *          otherwise a diagnostic
  */
 export function getQueriedProgram(prog: A.Prog, queryLoc: Loc): QueryResult {
-  const queriedI = prog.findIndex((stmt) => stmt.range.contains(queryLoc))
+  const queriedI = prog.findIndex((stmt) => rangeContains(stmt.range, queryLoc))
   if (queriedI < 0) {
     return {
       ok: false,
       diagnostic: mkDiagnostic(
         'Query',
         'error',
-        `Received invalid query location: ${queryLoc.toString()}`,
+        `Received invalid query location: ${locToString(queryLoc)}`,
       ),
     }
   }
@@ -283,7 +283,7 @@ export function getReportedExp(
   queryLoc: Loc,
 ): { exp: A.Exp; range: Range } {
   for (const slot of slotsOf(exp)) {
-    if (slot.exp.range.contains(queryLoc)) {
+    if (rangeContains(slot.exp.range, queryLoc)) {
       const inner = getReportedExp(slot.exp, queryLoc)
       return { exp: slot.rebuild(inner.exp), range: inner.range }
     }

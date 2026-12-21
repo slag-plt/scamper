@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 import Scamper, { initialize } from '../../src/scamper'
-import { Loc } from '../../src/lpm/range'
+import { mkLoc } from '../../src/lpm/range'
 import { SimpleErrorChannel } from '../../src/lpm/output/simple-error'
 import { DEFAULT_TRACE_STEP_LIMIT } from '../../src/lpm/output/trace-collector'
 
@@ -29,7 +29,7 @@ describe('tracing a statement that never finishes (#369)', () => {
   test('stops at the default step limit instead of running on', async () => {
     const result = await Scamper.getInstance().traceStatement({
       src: RUNAWAY,
-      cursorLoc: new Loc(1, 1, RUNAWAY.indexOf('(factorial -1)') + 1),
+      cursorLoc: mkLoc(1, 1, RUNAWAY.indexOf('(factorial -1)') + 1),
       err: new SimpleErrorChannel(),
     })
     expect(result).not.toBeNull()

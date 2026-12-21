@@ -27,7 +27,7 @@ function locOf(offset: number, lineStarts: number[]): L.Loc {
     if (lineStarts[mid] <= offset) lo = mid
     else hi = mid - 1
   }
-  return new L.Loc(lo + 1, offset - lineStarts[lo] + 1, offset)
+  return L.mkLoc(lo + 1, offset - lineStarts[lo] + 1, offset)
 }
 
 /**
@@ -45,7 +45,7 @@ export function collectComments(src: string): A.Comment[] {
       const { from, to } = cursor
       comments.push({
         line: src.slice(from, to).trimEnd(),
-        range: new L.Range(
+        range: L.mkRange(
           locOf(from, lineStarts),
           locOf(Math.max(from, to - 1), lineStarts),
         ),

@@ -6,7 +6,7 @@ import { runFiberOnScheduler } from '../../src/lpm/run'
 import { ScamperError } from '../../src/lpm/error'
 import { NotebookDisplay } from '../../src/app/web/notebook-display'
 import { captionOf, splitIntoCells } from '../../src/app/web/notebook-cells'
-import { Range } from '../../src/lpm/range'
+import { rangeOf } from '../../src/lpm/range'
 import { isPlaceable, mkDiagnostic } from '../../src/scheme/diagnostic'
 import { runProgram } from '../harness.js'
 
@@ -129,7 +129,7 @@ describe('an error in an imported file says which file (#557)', () => {
 // diagnostics and the notebook's cells alike may point at a range only when it
 // is an offset into the document they are showing.
 describe('a range that belongs to another file cannot be placed (#557)', () => {
-  const range = Range.of(1, 1, 0, 1, 4, 3)
+  const range = rangeOf(1, 1, 0, 1, 4, 3)
 
   test('a diagnostic about this file is placeable', () => {
     expect(isPlaceable(mkDiagnostic('Scope', 'error', 'boom', range))).toBe(true)

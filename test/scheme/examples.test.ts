@@ -6,7 +6,7 @@ import {
   collectExamples,
   mkCheckProgram,
 } from '../../src/scheme/examples'
-import { Range, ReportError, ScamperError } from '../../src/lpm'
+import { ReportError, ScamperError, noRange } from '../../src/lpm'
 
 function parse(src: string): Prog {
   const { program, diagnostics } = tokenizeAndParse(src)
@@ -89,7 +89,7 @@ describe('mkCheckProgram', () => {
 
 describe('classifyExampleRun', () => {
   const report = (v: unknown) =>
-    new ReportError(v as never, Range.none) as ScamperError
+    new ReportError(v as never, noRange) as ScamperError
 
   test('passes when the two sides are structurally equal', () => {
     expect(classifyExampleRun([report([[1, 2], [1, 2]])])).toStrictEqual({

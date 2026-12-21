@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { Fiber } from '../../src/lpm/fiber'
 import * as U from '../../src/lpm/util'
-import { CodeOrigin, ICE, Loc, LoggingChannel, Range, ScamperError, Value, rangesEqual } from '../../src/lpm'
+import { CodeOrigin, ICE, LoggingChannel, ScamperError, Value, Range, mkLoc, mkRange, rangesEqual } from '../../src/lpm'
 import { makeTestFiber, stepFiberToOutput } from '../util'
 
 describe('basic ops', () => {
@@ -152,8 +152,8 @@ describe('basic ops', () => {
     // it has no site of its own and reports where it was called from; a user
     // frame's ops are the student's own code, so the call in its body is
     // exactly the place to point. Both halves are pinned below.
-    const bodyRange = new Range(new Loc(90, 1, 900), new Loc(90, 54, 953))
-    const callRange = new Range(new Loc(2, 1, 13), new Loc(2, 20, 32))
+    const bodyRange = mkRange(mkLoc(90, 1, 900), mkLoc(90, 54, 953))
+    const callRange = mkRange(mkLoc(2, 1, 13), mkLoc(2, 20, 32))
 
     /**
      * Applies `boom` -- a js function that throws a raw Javascript error --

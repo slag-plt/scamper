@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 import Scamper, { initialize } from '../../src/scamper'
-import { Loc } from '../../src/lpm/range'
+import { mkLoc } from '../../src/lpm/range'
 import { SimpleErrorChannel } from '../../src/lpm/output/simple-error'
 import { isStructKind } from '../../src/lpm/util'
 import type { Value } from '../../src/lpm/lang'
@@ -60,7 +60,7 @@ function stepExp(v: Value): Exp {
 async function traceSteps(src: string, statement: string): Promise<Exp[]> {
   const result = await Scamper.getInstance().traceStatement({
     src,
-    cursorLoc: new Loc(1, 1, src.indexOf(statement) + 1),
+    cursorLoc: mkLoc(1, 1, src.indexOf(statement) + 1),
     err: new SimpleErrorChannel(),
   })
   if (result === null) throw new Error('no statement under the cursor')

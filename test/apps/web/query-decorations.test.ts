@@ -1,7 +1,7 @@
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, test } from 'vitest'
-import { Range } from '../../../src/lpm'
+import { rangeOf } from '../../../src/lpm'
 import { SimpleErrorChannel } from '../../../src/lpm/output/simple-error'
 import Scamper, { initialize } from '../../../src/scamper'
 import {
@@ -34,7 +34,7 @@ describe('query decorations', () => {
     const scamper = Scamper.getInstance()
     scamper.registerQueryEntry({
       id: 'test-query',
-      queriedRange: Range.of(1, 8, 8, 1, 8, 8),
+      queriedRange: rangeOf(1, 8, 8, 1, 8, 8),
       err: new SimpleErrorChannel(),
       done: Promise.resolve(),
     })

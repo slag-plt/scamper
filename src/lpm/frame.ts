@@ -1,6 +1,6 @@
 import * as L from './lang.js'
 import { ICE } from './error.js'
-import { Range } from './range.js'
+import { Range, noRange } from './range.js'
 
 /**
  * A stack frame: the state of one function call, as a zipper over the
@@ -19,7 +19,7 @@ export class Frame {
   // where, in the *caller's* source, this call textually appears. Used to
   // recover a meaningful range for errors raised deep inside a contract
   // wrapper's own generated code (whose ops carry the wrapped
-  // definition's range, not any real call site). Range.none for the
+  // definition's range, not any real call site). noRange for the
   // synthetic per-statement frame beginProcessingBlk creates, which has no
   // caller of its own.
   callRange: Range
@@ -54,7 +54,7 @@ export class Frame {
     name: string,
     env: L.Env,
     blk: L.Blk,
-    callRange: Range = Range.none,
+    callRange: Range = noRange,
     origin: L.CodeOrigin = 'user',
     home?: L.Env,
     modName?: string,

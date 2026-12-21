@@ -1,4 +1,4 @@
-import { Range } from './range.js'
+import { Range, isNoRange, rangeToString } from './range.js'
 import { Value } from './lang'
 import { toString } from './util'
 
@@ -35,7 +35,7 @@ export class ScamperError extends Error {
 
   toString(): string {
     const loc =
-      this.range && this.range !== Range.none ? this.range.toString() : ''
+      this.range && !isNoRange(this.range) ? rangeToString(this.range) : ''
     // Space-separated so a file and a location read as two things -- without
     // it, `m.scm` and `1:40-1:49` run together into `m.scm1:40-1:49`.
     const detail = [this.modName ?? '', loc].filter((p) => p.length > 0).join(' ')
