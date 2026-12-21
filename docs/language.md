@@ -229,7 +229,7 @@ It is 0 in a compiled program, since one compiled program is shared by every run
 Each call, `let` and `match` branch makes a *scope*, an array of values beside the names that code binds, linked to the scope it was made in (`Scope` in `src/lpm/lang.ts`).
 A call's scope holds its arguments; a closure keeps the scope it was made in.
 A local variable is found by searching the scopes outward by name.
-A name no local scope binds is found in the top level and the imports (`Env.lookupFree`).
+A name no local scope binds is found in the top level and the imports, and remembered until a define or an import changes them (`Env.lookupFree`).
 
 Every op, statement and pattern carries a `range`, its span in the source, for error locations.
 `lit`, `cls`, `ap`, `let` and `if` may also carry a `provenance`: the derived form they were expanded from, which lets a trace show what the student wrote.
@@ -266,7 +266,7 @@ The work that matters, in order of value for effort:
 1. **The scheduler** (done, #791): no `await` after a step that has nothing to emit, worth 1.16 to 1.24 times on every compute-bound program in Node (the tail loop: 3,421 to 2,783 ms) and 1.09 to 1.14 times in Chromium, whose `await` is cheaper.
    More than a third of what it still adds over a bare loop is reading the clock after every step that may have applied a native, which is what keeps a quantum short when a native is slow.
 2. **Zipper execution:** frames keeping a cursor into each block, local variables resolved to slots when a program is loaded (names kept, for tracing), array scopes, and cheaper calls, worth about 2 times more.
-   Done so far (#792): the cursors, a step going straight to the running statement's frame, array scopes, and cheaper calls.
+   Done so far (#792): the cursors, a step going straight to the running statement's frame, array scopes, cheaper calls, and remembering where each free name was found.
 3. **Library calls:** one cached entry point per contract wrapper, and two-number arithmetic inline, worth 10 to 25% more.
 
 None of these changes the serialized form in `docs/lpm-format.md`: slots are computed when a program is loaded, and names stay in it.

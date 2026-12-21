@@ -87,6 +87,13 @@ export class Env {
   /** The innermost local scope, or undefined outside every one. */
   readonly scope: Scope | undefined
   /**
+   * The names `lookupFree` has already found, and their values. Shared by
+   * every Env with this one's top level and imports -- a new one per call and
+   * per `let` -- since neither changes in place; a define or an import starts
+   * a new one.
+   */
+  private readonly freeNames: Map<string, Value>
+  /**
    * `imports`' values, newest first: what step 3 of lookup scans. Memoized
    * because every name that resolves to a library -- which is most of them, the
    * whole standard library included -- reaches that step, and rebuilding the
@@ -102,11 +109,13 @@ export class Env {
     topLevel: Map<string, Value>,
     scope: Scope | undefined,
     qualified = new Map<string, Module>(),
+    freeNames = new Map<string, Value>(),
   ) {
     this.imports = imports
     this.topLevel = topLevel
     this.scope = scope
     this.qualified = qualified
+    this.freeNames = freeNames
   }
 
   /** The empty environment */
@@ -150,9 +159,23 @@ export class Env {
 
   /**
    * @returns the value of `name` in the top level or the imports, ignoring
-   *   the local scopes, or UNBOUND.
+   *   the local scopes, or UNBOUND. Memoized; see `freeNames`.
    */
   lookupFree(name: string): Value | typeof UNBOUND {
+    const known = this.freeNames.get(name)
+    // N.B., `has` as well: `void` *is* undefined.
+    if (known !== undefined || this.freeNames.has(name)) {
+      return known
+    }
+    const v = this.findFree(name)
+    if (v !== UNBOUND) {
+      this.freeNames.set(name, v)
+    }
+    return v
+  }
+
+  /** `lookupFree` without the memo. */
+  private findFree(name: string): Value | typeof UNBOUND {
     // 0. A qualified name (`alias.member`) resolves *only* through a qualified
     // import's alias -- it is never a top-level binding or an unqualified
     // import. The scheme grammar admits exactly one separator, so split on the
@@ -272,7 +295,7 @@ export class Env {
    *   place of the one it has (a callee's, or a closure's, for raising it).
    */
   withScope(scope: Scope | undefined): Env {
-    return new Env(this.imports, this.topLevel, scope, this.qualified)
+    return new Env(this.imports, this.topLevel, scope, this.qualified, this.freeNames)
   }
 
   /**
