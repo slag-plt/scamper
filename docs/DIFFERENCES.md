@@ -623,7 +623,7 @@ Neither R7RS nor, as far as the source records, anyone else's:
   `member?` (#771) is the name HtDP's teaching languages use, though the source names no parent.
 + **`tally` and `tally-value`** (`src/lib/prelude.scm`) -- the names are Scamper's, though the function is not: counting the elements that satisfy a predicate is `count` in both SRFI-1 and Racket. Their argument order is discussed below.
 + **`list-take`, `list-drop`, `nonempty-list?`, `for-range`, `string->words`, `string-split-vector`, `vector-range`, `function?`** (a second name for `procedure?`, added in #608 because the readings say "function").
-+ **`js-var`**, the FFI root, which is exported to user programs (`src/lib/index.ts:41-51`, `:91`), so the whole native surface is reachable from student code -- `(js-var "prelude_car")` evaluates to `car`'s implementation, and `js-var` itself can be shadowed like any other binding.
++ **`js-var`**, the FFI root, which is exported to user programs (`src/lib/index.ts:25-35`, `:75`), so the whole native surface is reachable from student code -- `(js-var "prelude_car")` evaluates to `car`'s implementation, and `js-var` itself can be shadowed like any other binding.
 + **The reserved `##...##` names** that derived forms expand into, which are the one thing a program may *not* bind: `(define ##error## 1)` is a parse error.
 + **`import` of a *file*** (`(import "helpers.scm")`), which has no R7RS counterpart because R7RS libraries are named, not located.
 

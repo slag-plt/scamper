@@ -78,5 +78,7 @@ export default defineConfig({
     // is going to: the output is the final file a page loads. Undefined, Vue's
     // reads of it are a `process is not defined` on load and no widget renders.
     'process.env.NODE_ENV': JSON.stringify('production'),
+    // As in vite.config.ts's build: the precompiled standard library (#489).
+    PRECOMPILED_STDLIB: 'true',
   },
 })
