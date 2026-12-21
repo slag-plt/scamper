@@ -10,14 +10,25 @@ export const isString = (v: L.Value): v is string => typeof v === 'string'
 export const isNull = (v: L.Value): v is null => v === null
 export const isVoid = (v: L.Value): v is undefined => v === undefined
 export const isArray = (v: L.Value): v is L.Value[] => Array.isArray(v)
+/**
+ * Whether `v` carries a runtime tag. Tested with `in` rather than a call to
+ * `hasOwnProperty`, which measured slower (#793). No value inherits its tag, so
+ * the two agree -- even on a map a student gave the tag's name as a key.
+ */
 export const isTaggedObject = (v: L.Value): v is L.TaggedObject =>
   v !== null &&
   typeof v === 'object' &&
-  Object.prototype.hasOwnProperty.call(v, L.scamperTag)
+  L.scamperTag in v
 export const isJsFunction = (v: L.Value): v is L.JsFunction =>
   typeof v === 'function'
+/**
+ * Reads the tag itself rather than calling isTaggedObject: every call tests its
+ * callee with this, and a read of its own measured faster than the shared one.
+ */
 export const isClosure = (v: L.Value): v is L.Closure =>
-  isTaggedObject(v) && v[L.scamperTag] === 'closure'
+  typeof v === 'object' &&
+  v !== null &&
+  (v as Partial<L.TaggedObject>)[L.scamperTag] === 'closure'
 export const isFunction = (v: L.Value): v is L.ScamperFn =>
   isJsFunction(v) || isClosure(v)
 /**
