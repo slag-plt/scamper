@@ -91,7 +91,8 @@ It checks shape only: its input is our own build output.
 
 The version is `LPM_FORMAT_VERSION` in `src/lpm/serialize.ts`, and this document's first line.
 Any change to an op, a field or an encoding raises it.
-`test/lpm/serialize.test.ts` pins one program's text, so a change to the encoding fails until the version is raised and the pin updated, and `test/regressions/lpm-format-doc.test.ts` checks the tags and the version here against the code.
+`test/lpm/serialize.test.ts` round-trips every form and pins one small program's text, and `test/regressions/lpm-format-doc.test.ts` checks the tags and the version here against the code.
+Neither catches a field renamed in the writer and the reader alike, so raising the version is the author's to remember: anything that changes what the writer emits changes the format.
 
 ## Example
 

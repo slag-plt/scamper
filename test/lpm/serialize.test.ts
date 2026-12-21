@@ -103,7 +103,7 @@ describe('literal values', () => {
     ['a char', L.mkChar('a')], ['a struct field list', ['x', 'y']],
     ['a pair holding void', L.mkPair(undefined, 2)], ['a list', L.mkList(1, 2, 3)],
     ['a struct', L.mkStruct('point', ['x', 'y'], [1, 2])],
-    ['a contract spec', { params: ['number?', { or: ['string?', { listOf: 'number?' }] }], rest: 'any?' }],
+    ['a contract spec', { params: ['number?', { or: ['string?', { listOf: 'number?' }] }], restParam: 'any?' }],
   ] as [string, L.Value][])('%s', ([, v]) => {
     expect(litRoundTrip(v)).toEqual(v)
   })

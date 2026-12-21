@@ -37,7 +37,7 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 ### Building
 
 + `npm install`: installs dependencies
-+ `npm run generate`: writes the generated files, all gitignored: the Lezer parser, `src/lib/generated/sources.ts`, and `src/lib/generated/programs.ts`, the standard library precompiled for a production build. Install, build, typecheck and `cli` run it first
++ `npm run generate`: writes the generated files, all gitignored: the Lezer parser, `src/lib/generated/sources.ts`, and `src/lib/generated/programs.ts`, the standard library precompiled for a production build. Install, `dev`, `build`, `typecheck` and `cli` run it first
 + `npm run dev`: arrangement 1—front end only, files in the browser
 + `npm run dev:memory`: arrangement 2—front end *and* the `server/` back end, wired together. The back end runs in memory with no sign-in unless `DATABASE_URL` is set (`SCAMPER_SERVER_PORT` moves it off 3000)
 + `npm run dev:server`: starts the `server/` back end alone, watching for changes (`PORT` overrides its port)
@@ -133,9 +133,9 @@ request has to decide which release it belongs to.
 
 1. **Parsing** (`src/scheme/syntax.grammar` and `lezer-bridge.ts`): handled by Lezer
 2. **AST definitions** (`src/scheme/ast.ts`)
-3. **AST expansion** (`src/scheme/expansion.ts`): rewrites the derived forms into the core
-4. **Scope checking** (`src/scheme/scope.ts`): an optional pass, for the editor's diagnostics and the CLI's `--check`
-5. **Contract insertion** (`src/scheme/contract.ts`): wraps a library's documented functions in checks of their docstrings
+3. **Contract insertion** (`src/scheme/contract.ts`): wraps a library's documented functions in checks of their docstrings, on the AST before expansion
+4. **AST expansion** (`src/scheme/expansion.ts`): rewrites the derived forms into the core
+5. **Scope checking** (`src/scheme/scope.ts`): an optional pass over its own expanded copy, for the editor's diagnostics and the CLI's `--check`
 6. **Code generation** (`src/scheme/codegen.ts`): lowers the core AST to LPM ops
 
 ### Back-end

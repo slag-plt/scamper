@@ -1,9 +1,10 @@
 // The serialized form of an LPM program, specified in docs/lpm-format.md: JSON,
 // one object per op, statement and pattern, with the field names of lang.ts.
 // It is how the production build ships the standard library precompiled
-// (#489). Each node is rebuilt through its mk* constructor, and the switches
-// are exhaustive, so a new op or field fails to typecheck until it is handled
-// here -- and, since its encoding changes, until LPM_FORMAT_VERSION is raised.
+// (#489). Each node is rebuilt through its mk* constructor. The switches are
+// exhaustive, so a new op fails to typecheck until it is handled here; a new
+// field on an existing one does not, and is dropped unless added by hand.
+// Either changes the encoding, so raise LPM_FORMAT_VERSION with it.
 
 import * as L from './lang.js'
 import { ICE } from './error.js'

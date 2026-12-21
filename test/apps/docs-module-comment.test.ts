@@ -5,7 +5,12 @@ import DocsApp from '../../src/app/docs/DocsApp.vue'
 import { docRegistry, moduleDocRegistry } from '../../src/lib'
 import type { FunctionDoc } from '../../src/scheme/docstring/docstring'
 
-// initializeLibs() has already run: test/setup.ts does it globally.
+// The registries are shared by every test in the run, so a test that changes
+// prelude's module comment puts its own back afterwards.
+const preludeComment = moduleDocRegistry().get('prelude')
+afterEach(() => {
+  if (preludeComment) moduleDocRegistry().set('prelude', preludeComment)
+})
 
 /** The `prelude` entries, so the page under test is the real one. */
 function preludeLib(): Map<string, FunctionDoc> {
@@ -91,11 +96,11 @@ describe('the module comment on the docs page', () => {
       )
     } finally {
       wrapper.unmount()
-      moduleDocRegistry().delete('prelude')
     }
   })
 
   test('the page shows none when the module has none', () => {
+    moduleDocRegistry().delete('prelude')
     const wrapper = mount(DocsApp, { attachTo: document.body })
     try {
       expect(document.querySelector('.module-doc')).toBeNull()

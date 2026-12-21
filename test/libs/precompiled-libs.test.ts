@@ -19,7 +19,7 @@ describe('every library survives the serialized form', () => {
   })
 })
 
-test('the generated module holds what development compiles', async () => {
+test('the generated module reads back as every library, compiled', async () => {
   const text = await programsModule(librarySources)
   const entries = JSON.parse(text.slice(text.indexOf('= [') + 2)) as [string, string][]
   expect(entries.map(([name]) => name)).toEqual(librarySources.map(([name]) => name))

@@ -3,7 +3,7 @@ import { hoverAt } from '../../../src/app/web/codemirror/lsp/hover'
 import { ScamperLanguageServer } from '../../../src/app/web/codemirror/lsp/server'
 import { moduleDocRegistry } from '../../../src/lib'
 
-// docRegistry is populated by the global test setup (initializeLibs()).
+// The doc registries are built from the library sources on first use (#489).
 
 describe('hoverAt', () => {
   test('renders builtin documentation for the identifier under the cursor', () => {
@@ -145,11 +145,13 @@ describe('ScamperLanguageServer', () => {
 })
 
 // Hovering the name in an import says what the module is for (#411). No builtin
-// library carries a module comment yet, so these give one to `rex` for the
-// duration of a test and take it away again.
+// These give `rex` a known comment for the duration of a test, then put its
+// own back, since the registry is shared by every test in the run.
 describe('hovering an import', () => {
+  const rexComment = moduleDocRegistry().get('rex')
   afterEach(() => {
-    moduleDocRegistry().delete('rex')
+    if (rexComment) moduleDocRegistry().set('rex', rexComment)
+    else moduleDocRegistry().delete('rex')
   })
 
   function giveRexAComment(description = 'Patterns for pulling text apart.') {
@@ -183,7 +185,8 @@ describe('hovering an import', () => {
   })
 
   test('a module with no comment has no hover', () => {
-    // The shipped state: nothing to say, so nothing is said.
+    // Nothing to say, so nothing is said.
+    moduleDocRegistry().delete('rex')
     expect(hoverAt('(import rex)', 9)).toBeNull()
   })
 
