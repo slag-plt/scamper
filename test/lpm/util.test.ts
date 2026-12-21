@@ -5,8 +5,8 @@ import { parseStringLiteral } from '../../src/scheme/literals'
 import { anyRange } from '../scheme/util'
 
 describe('tag tests', () => {
-  // isTaggedObject and isClosure read the tag directly rather than through
-  // hasOwnProperty (#793); every tagged value carries it as its own field, so
+  // isTaggedObject tests the tag with `in` and isClosure reads it as a field,
+  // rather than calling hasOwnProperty (#793). No value inherits its tag, so
   // the answers are the ones hasOwnProperty gave.
   class Tagged {
     [scamperTag] = 'struct' as const;
