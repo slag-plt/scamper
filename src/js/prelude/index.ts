@@ -1,5 +1,6 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
+import { isDarkMode } from '../../theme/dark-mode.js'
 
 export * from './files.js'
 
@@ -1561,6 +1562,11 @@ export function prelude_random(n: L.Value): number {
  */
 export function prelude_ignore(_v: L.Value): void {
   /* nothing to do: the point is to leave no value worth showing */
+}
+
+/** Whether the page is drawn in dark mode; see {@link isDarkMode}. */
+export function prelude_darkModeQ(): boolean {
+  return isDarkMode()
 }
 
 /**

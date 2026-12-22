@@ -1,4 +1,7 @@
 import { ref } from 'vue'
+import { systemPrefersDark } from './dark-mode'
+
+export { isDarkMode } from './dark-mode'
 
 /**
  * Light/dark theme state, shared across every Scamper app.
@@ -20,16 +23,6 @@ const STORAGE_KEY = 'scamper-theme'
 
 const hasWindow = typeof window !== 'undefined'
 const hasDocument = typeof document !== 'undefined'
-
-function systemPrefersDark(): boolean {
-  // jsdom does not implement matchMedia, so this is not the dead check the
-  // DOM lib makes it look like -- the specs run without one (#154).
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  if (!hasWindow || !window.matchMedia) {
-    return false
-  }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches
-}
 
 /** The user's explicit override, if any. */
 function storedTheme(): Theme | null {
