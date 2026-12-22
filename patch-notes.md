@@ -28,12 +28,12 @@ Order does not matter within an entry. See docs/releasing.md.
 # next
 
 - Greatly sped up function contract-checking.
+- The new procedure (dark-mode?) returns #t when Scamper is in dark mode, so your program can choose colors that suit it.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.
 - Highlight an expression and choose Show Values to see every value it takes, one row for each call, in a tab beside the output.
 - A program that never finishes no longer freezes the page, so Autorun and example checks can stop it.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
 - Error messages now show values as Scamper code, ex. (pair 1 2) when you call a pair as a procedure, and cut long ones short.
-- The new procedure (dark-mode?) returns #t when Scamper is in dark mode, so your program can choose colors that suit it.
 
 # 4.11.0
 

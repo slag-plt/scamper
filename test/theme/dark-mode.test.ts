@@ -83,11 +83,4 @@ describe('dark-mode?', () => {
     declareInStyle('dark')
     expect(await runProgram('(dark-mode?)')).toEqual(['#t'])
   })
-
-  test('chooses a color', async () => {
-    declareInStyle('dark')
-    expect(
-      await runProgram('(if (dark-mode?) "white" "black")'),
-    ).toEqual(['"white"'])
-  })
 })

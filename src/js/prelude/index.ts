@@ -1,6 +1,6 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
-import { isDarkMode } from '../../theme/index.js'
+import { isDarkMode } from '../../theme/dark-mode.js'
 
 export * from './files.js'
 

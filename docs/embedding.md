@@ -110,6 +110,18 @@ A widget grows to fit its contents.
 <div class="scamper-transcript" data-height="20em">…</div>
 ```
 
+## Light and dark
+
+A widget is light unless the page says otherwise, whatever the reader's system prefers.
+A reading that has a dark mode should declare it for the whole page:
+
+```css
+:root { color-scheme: light dark; }
+```
+
+The widget's colors follow that declaration, and so does the answer `(dark-mode?)` gives a program.
+A reading that only restyles itself under `@media (prefers-color-scheme: dark)` keeps light widgets.
+
 ## Interactivity
 
 Interactive elements such as buttons, `on-keydown!`, `animate-with`, the reactive library, music playback and the file choosers all work, and each widget's handlers belong to that widget.
