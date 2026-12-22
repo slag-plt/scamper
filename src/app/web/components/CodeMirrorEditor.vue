@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { EditorView } from '@codemirror/view'
+import { Vim } from '@replit/codemirror-vim'
 import {
   completionCompartment,
   completionExtension,
@@ -9,11 +10,18 @@ import {
   fontSizeCompartment,
   fontSizeExtension,
   mkNoFileEditorState,
+  vimCompartment,
+  vimExtension,
   wordWrapCompartment,
   wordWrapExtension,
 } from '../codemirror/codemirror'
 import { currentTheme } from '../../../theme'
-import { autoSuggest, editorFontSize, editorWordWrap } from '../editor-prefs'
+import {
+  autoSuggest,
+  editorFontSize,
+  editorWordWrap,
+  vimBindings,
+} from '../editor-prefs'
 import {
   type CodeMirrorEditorAdapter,
   createCodeMirrorEditorAdapter,
@@ -24,7 +32,12 @@ import { editShortcut } from '../edit-commands'
 import type { MenuItem } from '../menu'
 import PopupMenu from './PopupMenu.vue'
 
-const emit = defineEmits<{ dirty: []; cursorChange: [status: CursorStatus] }>()
+const emit = defineEmits<{
+  dirty: []
+  cursorChange: [status: CursorStatus]
+  /** Vim's `:w`, which means what Ctrl+S does. */
+  save: []
+}>()
 
 const props = defineProps<{
   /**
@@ -108,6 +121,11 @@ onMounted(() => {
     emitCursorChange,
   )
   editorRegistration.register(adapter)
+  // Vim keeps its commands in one table for the whole page rather than one per
+  // editor. That is fine here: this is the only editor that has Vim at all.
+  Vim.defineEx('write', 'w', () => {
+    emit('save')
+  })
 })
 
 // Live-swap the editor theme when the app theme changes.
@@ -128,6 +146,12 @@ watch(editorFontSize, (px) => {
 watch(editorWordWrap, (on) => {
   editorView?.dispatch({
     effects: wordWrapCompartment.reconfigure(wordWrapExtension(on)),
+  })
+})
+
+watch(vimBindings, (on) => {
+  editorView?.dispatch({
+    effects: vimCompartment.reconfigure(vimExtension(on)),
   })
 })
 

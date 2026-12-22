@@ -5,8 +5,8 @@ import {
 } from '../../scheme/style'
 
 /**
- * How the editor is displayed: font size, line wrapping, and how closely
- * formatting follows the rules.
+ * How the editor looks and behaves: font size, line wrapping, whose key
+ * bindings it has, and how closely formatting follows the rules.
  *
  * Module-level and self-persisting, in the manner of src/theme -- and for the
  * same reason. `mkFreshEditorState` builds a brand-new state every time a file
@@ -23,6 +23,7 @@ const FONT_SIZE_KEY = 'scamper.editor.fontSize'
 const WORD_WRAP_KEY = 'scamper.editor.wordWrap'
 const FORMAT_MODE_KEY = 'scamper.editor.formatMode'
 const AUTO_SUGGEST_KEY = 'scamper.editor.autoSuggest'
+const VIM_BINDINGS_KEY = 'scamper.editor.vimBindings'
 
 /** Below this the gutter crowds the text; above it, little fits on a line. */
 export const MIN_FONT_SIZE = 8
@@ -67,6 +68,9 @@ export const editorWordWrap = ref<boolean>(read(WORD_WRAP_KEY) === 'true')
  * Ctrl+Shift+Space -- whichever way this is set.
  */
 export const autoSuggest = ref<boolean>(read(AUTO_SUGGEST_KEY) === 'true')
+
+/** Whether the editor has Vim's modes and key bindings (#780). Off by default. */
+export const vimBindings = ref<boolean>(read(VIM_BINDINGS_KEY) === 'true')
 
 /**
  * How closely formatting follows the rules in docs/formatting.md: `strict` lays
@@ -132,4 +136,9 @@ export function setAutoSuggest(on: boolean): void {
 
 export function toggleAutoSuggest(): void {
   setAutoSuggest(!autoSuggest.value)
+}
+
+export function setVimBindings(on: boolean): void {
+  vimBindings.value = on
+  write(VIM_BINDINGS_KEY, String(on))
 }

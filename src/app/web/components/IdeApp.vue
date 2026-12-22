@@ -2001,6 +2001,7 @@ onUnmounted(() => {
               :binary-file="binaryFile"
               @dirty="makeDirty"
               @cursor-change="handleCursorChange"
+              @save="handleSave"
             />
           </PanelFrame>
           <PanelFrame id="output" title="Output">

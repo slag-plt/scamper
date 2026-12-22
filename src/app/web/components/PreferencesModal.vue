@@ -26,6 +26,8 @@ import {
   setEditorFontSize,
   setEditorWordWrap,
   setFormatMode,
+  setVimBindings,
+  vimBindings,
 } from '../editor-prefs'
 import {
   setShowSourceWithOutput,
@@ -165,6 +167,13 @@ const sections: Section[] = [
         note: 'Automatically offer auto-completion suggestions and parameter help.',
         get: () => autoSuggest.value,
         set: setAutoSuggest,
+      },
+      {
+        kind: 'toggle',
+        label: 'Vim keys',
+        note: 'Edit with the modes and commands of the Vim editor. Shortcuts that Vim also uses, such as Ctrl+F, do what they do in Vim.',
+        get: () => vimBindings.value,
+        set: setVimBindings,
       },
     ],
   },

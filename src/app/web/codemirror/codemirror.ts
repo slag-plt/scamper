@@ -24,7 +24,12 @@ import {
 } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 import { currentTheme, type Theme } from '../../../theme'
-import { autoSuggest, editorFontSize, editorWordWrap } from '../editor-prefs'
+import {
+  autoSuggest,
+  editorFontSize,
+  editorWordWrap,
+  vimBindings,
+} from '../editor-prefs'
 import {
   defaultKeymap,
   history,
@@ -41,6 +46,7 @@ import {
 } from '@codemirror/autocomplete'
 import { lintGutter, lintKeymap } from '@codemirror/lint'
 import { unifiedMergeView } from '@codemirror/merge'
+import { vim } from '@replit/codemirror-vim'
 import { ScamperSupport } from './extensions/language'
 import { scamperMode, type EditorMode } from './modes'
 import { CommentExtension } from './extensions/comment'
@@ -143,13 +149,14 @@ export function editorThemeExtension(theme: Theme): Extension {
 export const editorThemeCompartment = new Compartment()
 
 /**
- * Compartments for the display preferences the View menu changes. They are
- * reconfigured live while a file is open; a file opened afterwards gets the
- * same values through {@link mkExtensions}, which reads editor-prefs directly.
+ * Compartments for the preferences in editor-prefs. They are reconfigured live
+ * while a file is open; a file opened afterwards gets the same values through
+ * {@link mkExtensions}, which reads editor-prefs directly.
  */
 export const fontSizeCompartment = new Compartment()
 export const wordWrapCompartment = new Compartment()
 export const completionCompartment = new Compartment()
+export const vimCompartment = new Compartment()
 
 /** The editor's font-size extension for a given size in pixels. */
 export function fontSizeExtension(px: number): Extension {
@@ -175,6 +182,11 @@ export function completionExtension(auto: boolean): Extension {
   return autocompletion({ activateOnTyping: auto })
 }
 
+/** Vim's key bindings, with a line below the editor naming the mode, or nothing. */
+export function vimExtension(on: boolean): Extension {
+  return on ? vim({ status: true }) : []
+}
+
 export interface EditorStateConfig {
   dirtyAction: () => void
   /** Notified with the cursor's status whenever the cursor moves or edits. */
@@ -192,6 +204,9 @@ function mkExtensions(config: EditorStateConfig): Extension {
     : undefined
   const { isScamper } = config.mode
   return [
+    // Ahead of every keymap below, so that in normal mode a key means what it
+    // means in Vim. A key Vim has no use for still falls through to them.
+    vimCompartment.of(vimExtension(vimBindings.value)),
     // basicSetup
     lineNumbers(),
     highlightActiveLineGutter(),
