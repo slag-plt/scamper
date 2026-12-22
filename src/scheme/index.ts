@@ -161,8 +161,8 @@ export function compileExamples(src: string): {
  * to write and four to run, and a place that allows one statement has to mean
  * the one that was written.
  *
- * What the REPL's prompt and a notebook's cells are checked against -- each
- * holds one statement, and both say so in their own words (#399, #410).
+ * What the REPL's prompt is checked against: an entry holds one statement
+ * (#399).
  *
  * @returns the count, or undefined if `src` does not parse at all, which is
  *          somebody else's error to report.

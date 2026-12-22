@@ -14,8 +14,7 @@ import { runProgram } from '../harness.js'
 // (src/scheme/scope.ts:135-144 pushes `Undefined variable '<name>'` at the
 // reference's own range, and the IDE squiggles it), so this error is not the
 // student's only signal. It is the only one that says which reference the run
-// actually *reached* -- picking out one of two identical typos -- and its range
-// is what files the error under a notebook cell.
+// actually *reached*, picking out one of two identical typos.
 
 /** Backs a run's file imports with `files`, by name (as #557's test does). */
 function mockFS(files: Record<string, string>): void {

@@ -15,7 +15,7 @@
  * copied matches what was on the screen.
  *
  * Framework-free, so it can be tested on plain objects rather than by mounting
- * the window; see notebook-display.ts.
+ * the window.
  */
 import type { Value } from '../../lpm'
 import { drawsNothing } from '../../lpm/renderers'

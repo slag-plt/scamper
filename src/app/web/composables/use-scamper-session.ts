@@ -21,12 +21,7 @@ export interface ScamperSessionOptions {
   onRunSettled?: (src: string) => void
 }
 
-/**
- * @param pane where a run's output goes. Not always the output pane: in the
- *        notebook view it is the notebook, which takes the same three
- *        operations (#410). A ref rather than a value, since the person can
- *        change their mind between one run and the next.
- */
+/** @param pane where a run's output goes; null until the pane has mounted. */
 function createScamperSession(
   pane: Readonly<Ref<ResultsPaneType | null>>,
   editor: EditorAccessor,

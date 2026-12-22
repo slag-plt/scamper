@@ -11,8 +11,8 @@ export class ScamperError extends Error {
    * The file `range` is an offset into, when that is not the program the
    * student is looking at -- an imported file, most often (#557). Undefined
    * means the open document, so a consumer that places a range in it (the
-   * notebook, the editor's diagnostics) must place a located error only when
-   * this is unset, and name the file instead when it is set.
+   * editor's diagnostics) must place a located error only when this is unset,
+   * and name the file instead when it is set.
    */
   modName?: string
   range?: Range

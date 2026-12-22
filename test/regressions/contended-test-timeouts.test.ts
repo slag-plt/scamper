@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest'
 // Regression test for #536: tests that wait on elapsed time rather than on a
 // condition fail on a loaded machine. Reproduced by pinning vitest to one CPU
 // along 30 busy workers, which slowed the suite ~11x: four tests in
-// test/apps/web/ide-notebook.test.ts, all three in
+// the notebook view's IDE suite (removed with the view in #809), all three in
 // test/regressions/gradescope-harness.test.ts, nine of ten in
 // test/apps/cli/cli.test.ts and the one in
 // test/regressions/trace-step-limit.test.ts went red on a tree with no changes
@@ -23,9 +23,9 @@ import { describe, expect, test } from 'vitest'
 //     performance assertion about the machine.
 //
 //  2. A jsdom test waits a fixed number of ticks for work whose length is not
-//     fixed. The notebook publishes a run's output one animation frame at a
-//     time (see use-notebook.ts), so `flushPromises()` + one frame is enough
-//     only while the program finishes inside that frame. It is worth noting
+//     fixed. The output pane publishes a run's output one animation frame at
+//     a time, so `flushPromises()` + one frame is enough only while the
+//     program finishes inside that frame. It is worth noting
 //     that the suites already using a retrying wait -- results-pane-bugs,
 //     ide-archive, ide-hmr-overwrite -- survived the same contention intact.
 //
@@ -44,10 +44,9 @@ const VITEST_DEFAULTS_MS = { testTimeout: 5_000, hookTimeout: 10_000 }
 /**
  * The suites whose waits have to be conditions rather than ticks, because a
  * run's output reaches them a frame at a time and nothing bounds how many
- * frames it takes. Add a file here when contention catches it, as #536 caught
- * the notebook.
+ * frames it takes. Add a file here when contention catches it.
  */
-const SETTLE_SENSITIVE = ['apps/web/ide-notebook.test.ts']
+const SETTLE_SENSITIVE = ['regressions/results-pane-bugs.test.ts']
 
 /** The functions that hand a budget to a child process rather than to vitest. */
 const SPAWNERS = ['spawnSync', 'spawn', 'execFileSync', 'execFile', 'execSync']
@@ -178,10 +177,10 @@ describe('#536: a test budget survives a loaded machine', () => {
   })
 
   // The check above is about the file; this one is about each assertion, which
-  // is not the same claim. ide-notebook.test.ts satisfied the first -- it does
-  // use waitFor -- while the arrow-key test #636 reported asserted `hasFocus`
-  // straight after a `flushPromises()`, and that is the one that failed on a
-  // loaded runner.
+  // is not the same claim. The suite #636 reported satisfied the first -- it did
+  // use waitFor -- while its arrow-key test asserted `hasFocus` straight after a
+  // `flushPromises()`, and that is the one that failed on a loaded runner. No
+  // suite listed today reads focus; this is for the next one that does.
   //
   // Focus is the case worth singling out. A Vue ref settles in one tick, so an
   // assertion about rendered content after `flushPromises()` is bounded. Focus

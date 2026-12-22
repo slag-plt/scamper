@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import * as fs from '../../src/fs'
-import * as Scheme from '../../src/scheme'
-import { Fiber } from '../../src/lpm/fiber'
-import { runFiberOnScheduler } from '../../src/lpm/run'
-import { ScamperError } from '../../src/lpm/error'
-import { NotebookDisplay } from '../../src/app/web/notebook-display'
-import { captionOf, splitIntoCells } from '../../src/app/web/notebook-cells'
 import { rangeOf } from '../../src/lpm/range'
 import { isPlaceable, mkDiagnostic } from '../../src/scheme/diagnostic'
 import { runProgram } from '../harness.js'
@@ -125,9 +119,8 @@ describe('an error in an imported file says which file (#557)', () => {
   })
 })
 
-// The rule both of the IDE's placement consumers share: the editor's
-// diagnostics and the notebook's cells alike may point at a range only when it
-// is an offset into the document they are showing.
+// The rule the editor's diagnostics follow: they may point at a range only when
+// it is an offset into the document on screen.
 describe('a range that belongs to another file cannot be placed (#557)', () => {
   const range = rangeOf(1, 1, 0, 1, 4, 3)
 
@@ -139,55 +132,5 @@ describe('a range that belongs to another file cannot be placed (#557)', () => {
     expect(
       isPlaceable(mkDiagnostic('Scope', 'error', 'boom', range, 'm.scm')),
     ).toBe(false)
-  })
-})
-
-/**
- * Runs `src` as the notebook does -- split into cells, each run's output filed
- * under the cell that produced it -- and reports where each error landed.
- */
-async function runNotebook(src: string): Promise<{
-  cells: string[][]
-  unplaced: string[]
-}> {
-  const cells = splitIntoCells(src)
-  if (cells === null) throw new Error(`${src} does not parse`)
-  const display = new NotebookDisplay()
-  display.setSlots(
-    cells.map((cell) => ({
-      from: cell.from,
-      to: cell.to,
-      caption: cell.kind === 'code' ? captionOf(cell, src) : '',
-    })),
-  )
-  const { prog } = await Scheme.compile(src)
-  if (prog === undefined) throw new Error(`${src} does not compile`)
-  await runFiberOnScheduler(new Fiber(prog, Scheme.mkInitialEnv()), {
-    out: display,
-    err: display,
-    src,
-  })
-  // An error as the file it names, so a misplaced one is visible as such.
-  const shown = (v: unknown): string =>
-    v instanceof ScamperError ? `${String(v.modName)}: ${v.message}` : String(v)
-  return {
-    cells: cells.map((_, i) => display.outputOf(i).map(shown)),
-    unplaced: display.unplaced.map(shown),
-  }
-}
-
-describe('the IDE does not place a foreign range in the open file (#557)', () => {
-  test('an error from an imported file is not filed under a cell of this one', async () => {
-    // `(car 5)` sits at offsets 19-25 of m.scm, which in the main program
-    // below is inside the second cell -- a display that has nothing to do with
-    // it. It belongs above the notebook instead, named by its file.
-    mockFS({ 'm.scm': '(define-export v\n  (car 5))' })
-    const { cells, unplaced } = await runNotebook(
-      '(import "m.scm")\n\n(display "hello")\n\n(display "world")',
-    )
-    expect(cells).toEqual([[], ['hello'], ['world']])
-    expect(unplaced).toEqual([
-      'm.scm: expected pair or nonempty-list as the first argument, received number',
-    ])
   })
 })
