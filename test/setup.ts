@@ -1,5 +1,5 @@
 import * as matchers from '@testing-library/jest-dom/matchers'
-import { afterEach, expect } from 'vitest'
+import { afterAll, afterEach, expect, vi } from 'vitest'
 import { activeModal, dismissModal } from '../src/app/web/composables/use-modals'
 import 'vitest-canvas-mock'
 import { initializeLibs } from '../src/lib'
@@ -18,6 +18,12 @@ await initializeLibs()
 // N.B., after initializeLibs(): the symbol DB snapshots the just-loaded
 // builtin libraries.
 SymbolDB.initialize()
+
+// Loading scamper.ts, even through a composable, starts the renderer
+// registration, and only initialize() awaits it. A file that never calls that
+// can be torn down mid-import, which fails the run with every test passing
+// (#511). So wait here for any import a file's tests leave in flight.
+afterAll(() => vi.dynamicImportSettled())
 
 // jsdom implements no layout, and so a Range cannot be measured. CodeMirror
 // measures one to find its character size, and does it from a frame of its
