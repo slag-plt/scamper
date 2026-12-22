@@ -80,7 +80,7 @@
 (define mk-suite-output
   ((js-var "runtime_mkCtorFn")
     "gradescope-test-suite-output"
-    ((js-var "prelude_vector") "tests")))
+    ((js-var "prelude_vector") "tests" "score")))
 
 ;;; (gradescope-test-suite-output? v) -> boolean?
 ;;;  v : any
@@ -95,6 +95,14 @@
 ;;; @category testing
 (define-export gradescope-test-suite-output-tests
   ((js-var "runtime_mkGetFn") "gradescope-test-suite-output" "tests"))
+
+;;; (gradescope-test-suite-output-score s) -> any
+;;;  s : gradescope-test-suite-output?
+;;; Returns the score of the whole suite `s`, or `#f` if it has none of its
+;;; own, in which case Gradescope adds up the scores of its cases.
+;;; @category testing
+(define-export gradescope-test-suite-output-score
+  ((js-var "runtime_mkGetFn") "gradescope-test-suite-output" "score"))
 
 ;; A test result as the Gradescope test case it becomes: worth one point,
 ;; awarded only when it passed, with the result itself as the case's output so
@@ -114,15 +122,33 @@
        (gradescope-test-result desc "failed" 0 1 r)]
       [_ (error "gradescope-test-suite: expected a list of test results")])))
 
-;;; (gradescope-test-suite tests) -> gradescope-test-suite-output?
+;; The points `cases` earned over the points they were out of: for ordinary
+;; tests, the fraction that passed. Cases worth nothing altogether, as an empty
+;; suite's are, score 0 rather than dividing by it.
+(define fraction-earned
+  (lambda (cases)
+    (let ([earned (fold + 0 (map gradescope-test-result-score cases))]
+          [possible (fold + 0 (map gradescope-test-result-max-score cases))])
+      (if (zero? possible) 0 (/ earned possible)))))
+
+;;; (gradescope-test-suite tests [cap]) -> gradescope-test-suite-output?
 ;;;  tests : list?
 ;;;   a list of test-result? values, and any gradescope-test-result? cases
 ;;;   built by hand
+;;;  cap : number?
+;;;   the highest score to report, as a fraction, ex. 0.99; 1 for no limit
 ;;; Collects `tests` into the results Gradescope expects of an autograder: each
 ;;; test result is worth one point, awarded only if it passed, and carries its
 ;;; usual message as its output; a hand-built case is kept as it is. The result
 ;;; prints as the JSON blob to write to `results/results.json`.
+;;;
+;;; Gradescope adds up the points of the cases to score the submission. Given a
+;;; `cap`, the score is instead the fraction of the points earned, a number
+;;; from 0 to 1, or `cap` if that is smaller.
 ;;; @category testing
 (define-export gradescope-test-suite
-  (lambda (tests)
-    (mk-suite-output (map test-result->case tests))))
+  (lambda (tests cap)
+    (let ([cases (map test-result->case tests)])
+      (mk-suite-output
+        cases
+        (if (void? cap) #f (min cap (fraction-earned cases)))))))

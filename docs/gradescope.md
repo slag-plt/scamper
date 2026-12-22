@@ -20,6 +20,7 @@ An autograder is built from three files in `gradescope/`:
 
 Set the assignment's point value to the number of tests written.
 Each test is worth one point, awarded only if it passed.
+To report the fraction of tests passed instead, see [Scoring by fraction](#scoring-by-fraction).
 
 **The assignment must ask for a specific file name.**
 The harness imports the student's file by name, so a submission named anything else fails to import and scores zero.
@@ -48,7 +49,25 @@ For a case that is not worth one point — a bonus mark, or something scored by 
         (gradescope-test-result "style" "passed" 2 3 "Nicely done.")))
 ```
 
-Two constraints:
+### Scoring by fraction
+
+Give `gradescope-test-suite` a second argument, a cap, to report the fraction of tests passed rather than how many:
+
+```scheme
+(gradescope-test-suite
+  (list (test-case "double 4 is 8" equal? 8 (lambda () (double 4)))
+        (test-exn "double rejects a string" (lambda () (double "four"))))
+  0.99)
+```
+
+The submission's score is then a number from 0 to 1, but never more than the cap: here, 0.5 with one test passed, and 0.99 with both.
+Use `1` for no limit.
+Set the assignment's point value to 1 to match, however many tests there are.
+
+The fraction is points earned over points possible, so a case built by hand counts for its own maximum score.
+Students still see each test and whether it passed.
+
+### Constraints
 
 + **The program's output is the results file.**
   Only the call to `gradescope-test-suite` may print.

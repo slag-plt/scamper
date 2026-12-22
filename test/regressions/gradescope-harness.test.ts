@@ -84,6 +84,18 @@ describe('run_autograder', { timeout: 40_000 }, () => {
     expect(results).toMatchObject({ tests: [{ name: 'double 4', score: 1 }] })
   })
 
+  // #723: a cap turns the score into the fraction of tests passed.
+  test('a harness with a cap writes an overall score', () => {
+    const { results } = runHarness({
+      harness: HARNESS.replace(/\)$/, ' 0.99)'),
+      submission: { 'hw01.scm': '(define double (lambda (n) (* 2 n)))\n(export double)' },
+    })
+    expect(results).toMatchObject({
+      score: 0.99,
+      tests: [{ name: 'double 4', score: 1 }],
+    })
+  })
+
   // A student may upload whatever files they like, autograder.scm included. If
   // theirs won, the CLI would run *their* program and its output would become
   // their results file -- a self-awarded grade.
