@@ -97,6 +97,24 @@ See `docs/embedding.md`.
 the publish job only runs on main, so that test is the only chance to catch a
 mistake before it deletes something.
 
+### Previewing main
+
+Every push to main publishes the same kind of build, always at the same address:
+
+```
+https://slag-plt.github.io/scamper/main/
+```
+
+It is where to try work that has merged but not been released.
+The corner of the IDE says which commit it is, such as `4.11.0-main-c3dbd19`: the last release, then the commit.
+The notes under `# next` do not appear in it, since they belong to no version yet.
+
+It is the `preview` job again, so a release publishes both its version and `main/`.
+A build of main replaces only the one before it.
+It is published once `build` passes, and a merge that another has already overtaken is skipped, leaving `main/` to the newer one.
+
+Never point a reading at `main/`: it changes with every merge, and nothing in it is kept.
+
 ### One-time setup
 
 The `preview` job creates the `gh-pages` branch on its first run. Pages has to be

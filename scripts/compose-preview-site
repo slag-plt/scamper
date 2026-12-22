@@ -10,6 +10,9 @@
 # <release> is <version> with any -rc suffix stripped, so the candidates for one
 # release can be told from the candidates for an older one.
 #
+# Both are `main` for a build of main, which is not a release: it replaces only
+# itself, and publishing a release leaves it alone.
+#
 # A script rather than inline workflow bash because it *permanently deletes
 # published files*: a reading on another site loads one by URL, and removing a
 # version's directory breaks it (docs/releasing.md). Inline, it ran only on main
@@ -62,6 +65,7 @@ cd "$site"
 
 # What survives, by kind:
 #
+#   main                                  kept; only a build of main replaces it
 #   this release, and its candidates      kept, so rc.1 and rc.2 can be compared
 #   a candidate for an older release      removed; it previewed something shipped
 #   shipped, bundle carries its version   lifted to the root, directory deleted
@@ -84,7 +88,9 @@ cd "$site"
 for path in ./*/; do
   [ -d "${path}" ] || continue
   dir=$(basename "${path}")
-  if [ "${dir%%-*}" = "${RELEASE}" ]; then
+  if [ "${VERSION}" = main ] || [ "${dir}" = main ]; then
+    continue
+  elif [ "${dir%%-*}" = "${RELEASE}" ]; then
     continue
   elif [ "${dir}" != "${dir%%-*}" ]; then
     echo "Removing ${dir}, a candidate for a release that has shipped."
@@ -119,7 +125,7 @@ cp -r "${dist}" "./${VERSION}"
 # so the flat URL works the moment it ships. A candidate's does not: its
 # directory is deleted when the release lands, and a root copy would be a file
 # nothing ever cleans up.
-if [ "${VERSION}" = "${RELEASE}" ]; then
+if [ "${VERSION}" = "${RELEASE}" ] && [ "${VERSION}" != main ]; then
   if [ -f "./${VERSION}/scamper-embed-${VERSION}.js" ]; then
     cp "./${VERSION}/scamper-embed-${VERSION}.js" "./scamper-embed-${VERSION}.js"
   else
@@ -139,7 +145,7 @@ touch .nojekyll
 # Gathered before the document is written, and with `|| true`: a `grep` that
 # matches nothing exits 1, and "no release directory yet" is the normal state
 # while a candidate is under review, not an error.
-dirs="$(for p in ./*/; do [ -d "${p}" ] && basename "${p}"; done || true)"
+dirs="$(for p in ./*/; do [ -d "${p}" ] && basename "${p}"; done | grep -vx main || true)"
 flat="$(for p in ./scamper-embed-*.js; do
   [ -f "${p}" ] || continue
   n=$(basename "${p}"); n=${n#scamper-embed-}; echo "${n%.js}"
@@ -155,13 +161,16 @@ releases="$(printf '%s\n%s\n' "${plain}" "${flat}" | grep -v '^$' | sort -Vru ||
   echo '<!doctype html>'
   echo '<html lang="en"><head><meta charset="utf-8">'
   echo '<meta name="viewport" content="width=device-width,initial-scale=1">'
-  echo "<title>Scamper ${RELEASE} previews</title>"
+  echo '<title>Scamper previews</title>'
   echo '<style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;line-height:1.5}li{margin:.25rem 0}code{font-size:.9em}</style>'
   echo '</head><body>'
-  echo "<h1>Scamper ${RELEASE}</h1>"
-  echo '<p>Client-side only builds, for looking at a release before it ships.'
+  echo '<h1>Scamper previews</h1>'
+  echo '<p>Client-side only builds, for looking at Scamper before it ships.'
   echo 'Files are kept in your browser: signing in, server storage, and history are not part of a preview.</p>'
   echo '<ul>'
+  if [ -f ./main/index.html ]; then
+    echo '<li><a href="main/">main</a> &mdash; everything merged so far</li>'
+  fi
   # The release under review is here in full until the next one starts, and
   # index.html is how that is told apart -- rather than comparing against
   # RELEASE, which would be wrong for the run that publishes the release itself.
