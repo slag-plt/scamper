@@ -57,7 +57,7 @@ pattern {
   PVector { "[" pattern* "]" }
 }
 
-expression {
+expression[@isGroup=Expression] {
   Number |
   Identifier |
   String |

@@ -75,6 +75,8 @@ function collectInForm(
         e.branches.map((b) => ({ pat: b.pat, body: rec(b.body) })),
         e.range,
       )
+    case 'unknown':
+      return A.mkUnknown(e.text, e.parts.map(rec), e.range)
     default:
       // and/or/begin/cond/anonfn/vec/obj are removed by expandExpr before we
       // get here.
@@ -119,6 +121,8 @@ function expandForm(e: A.Exp): A.Exp {
         e.branches.map((b) => ({ pat: b.pat, body: expandExpr(b.body) })),
         e.range,
       )
+    case 'unknown':
+      return A.mkUnknown(e.text, e.parts.map(expandExpr), e.range)
     // Derived forms
 
     case 'begin': {

@@ -69,8 +69,8 @@ function scopeCheckPat(
     }
 
     case 'pwild':
-      return
     case 'plit':
+    case 'unknown':
       return
 
     case 'pctor':
@@ -205,6 +205,12 @@ function scopeCheckExp(
         const bindingVars = new Set<string>()
         scopeCheckPat(diagnostics, bindingVars, b.pat)
         scopeCheckExp(diagnostics, globals, qualified, [...locals, ...bindingVars], b.body)
+      })
+      return
+    }
+    case 'unknown': {
+      e.parts.forEach((part) => {
+        scopeCheckExp(diagnostics, globals, qualified, locals, part)
       })
       return
     }

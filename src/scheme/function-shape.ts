@@ -91,6 +91,7 @@ function bindPatVars(p: A.Pat, scope: Map<string, Shape>): void {
       return
     case 'pwild':
     case 'plit':
+    case 'unknown':
       return
   }
 }

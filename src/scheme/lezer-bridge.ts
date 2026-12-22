@@ -80,8 +80,26 @@ class Ctx {
   /** The range of `node` to underline: only text, not the space a repair took in. */
   errorRange(node: SyntaxNode): L.Range {
     const { begin, end } = this.range(node)
-    const text = this.src.slice(begin.idx, end.idx + 1).trimEnd()
-    return this.rangeOf(begin.idx, begin.idx + Math.max(0, text.length - 1))
+    const last = Math.max(0, this.src.slice(0, end.idx + 1).trimEnd().length - 1)
+    return this.rangeOf(Math.min(begin.idx, last), last)
+  }
+
+  /** `node` as it was written, before any repair. */
+  written(node: SyntaxNode): string {
+    const { begin, end } = this.errorRange(node)
+    return this.src.slice(begin.idx, end.idx + 1)
+  }
+
+  /** Whether `node` is a form whose closing bracket had to be added. */
+  isUnclosed(node: SyntaxNode): boolean {
+    return this.parsed.unclosed.includes(this.parsed.toSource(node.from))
+  }
+
+  /** Reports an error at `node`. */
+  report(node: SyntaxNode, message: string): void {
+    this.diagnostics.push(
+      mkDiagnostic('Parse', 'error', message, this.errorRange(node)),
+    )
   }
 
   /** The range from `begin` to `end`, both offsets in `src` and both included. */
@@ -89,6 +107,7 @@ class Ctx {
     return L.mkRange(locOf(begin, this.lineStarts), locOf(end, this.lineStarts))
   }
 
+  /** `node` as it was parsed. */
   text(node: SyntaxNode): string {
     return this.parsed.text.slice(node.from, node.to)
   }
@@ -128,8 +147,8 @@ const GROUPING_NODES = new Set([
 
 /**
  * `cs` with every grouping node followed by its own children, recursively.
- * Error recovery puts the "⚠" *inside* the group, so flattening is what keeps
- * {@link errorOr} able to see it.
+ * Error recovery puts the "⚠" *inside* the group, so flattening is what lets
+ * {@link reportSyntaxErrors} see it.
  */
 function withGroupedChildren(cs: SyntaxNode[]): SyntaxNode[] {
   return cs.flatMap((c) =>
@@ -141,14 +160,11 @@ function withGroupedChildren(cs: SyntaxNode[]): SyntaxNode[] {
 
 ///// Error recovery ///////////////////////////////////////////////////////////
 
-// Lezer always produces a tree, marking unparseable spans with an anonymous
-// "⚠" error node rather than throwing. Error recovery can shift the number
-// and shape of a form's remaining children in ways that make positional
-// slicing (as used below for e.g. Lambda/Let/Cond) unreliable -- so rather
-// than trying to partially salvage a malformed form's structure, any node
-// with an erroring child (or that is itself an error node) is treated as
-// wholly malformed: report one error covering its span and fall back to a
-// placeholder, mirroring parser.ts's own phExp/phStmt recovery strategy.
+// Lezer always produces a tree, marking what does not parse with an anonymous
+// "⚠" error node: an empty one where something is missing, and one around each
+// token it skipped. Those are reported on their own (reportSyntaxErrors), so the
+// conversions below only have to read past them: they keep every part of a form
+// that is there, and put an Unknown where one is not (#804).
 //
 // Each node type gets a short, human-readable description of what it's
 // supposed to look like -- not as precise as the old hand-written parser's
@@ -180,34 +196,70 @@ const formDescriptions: Record<string, string> = {
 
 function reportSyntaxError(ctx: Ctx, node: SyntaxNode): void {
   if (node.type.isError) {
-    ctx.diagnostics.push(
-      mkDiagnostic('Parse', 'error', 'Malformed syntax.', ctx.errorRange(node)),
-    )
+    ctx.report(node, 'Malformed syntax.')
     return
   }
   const desc =
     formDescriptions[node.type.name] ?? `${node.type.name.toLowerCase()} expression`
-  ctx.diagnostics.push(
-    mkDiagnostic('Parse', 'error', `Malformed ${desc}.`, ctx.errorRange(node)),
+  ctx.report(node, `Malformed ${desc}.`)
+}
+
+/**
+ * Whether `node` was cut short, which has nothing wrong of its own, only because
+ * the last form in it was: a lambda with two bodies ends the define around it.
+ */
+function isCutShort(node: SyntaxNode, cs: SyntaxNode[]): boolean {
+  const last = cs.findLast((c) => !c.type.isError)
+  return (
+    last?.lastChild?.type.isError === true &&
+    last.to === node.to &&
+    cs.every((c) => !c.type.isError || c.from === node.to)
   )
 }
 
-// Returns `placeholder` (after recording a diagnostic) if `node` itself or
-// any of its already-computed `cs` children is a Lezer error node;
-// otherwise undefined, meaning the caller should proceed with its own
-// node.type.name switch. `cs` is passed in (rather than recomputed here) so
-// callers only walk a node's children once.
-function errorOr<T>(
+/**
+ * Reports `node`, and each form within it, that has an error directly in it. One
+ * that is never closed has been reported as that, and is bound to be unfinished.
+ */
+function reportSyntaxErrors(ctx: Ctx, node: SyntaxNode): void {
+  const cs = withGroupedChildren(children(node))
+  const isMalformed = node.type.isError || cs.some((c) => c.type.isError)
+  if (isMalformed && !ctx.isUnclosed(node) && !isCutShort(node, cs)) {
+    reportSyntaxError(ctx, node)
+  }
+  for (const c of cs) {
+    if (!c.type.isError && !GROUPING_NODES.has(c.type.name)) {
+      reportSyntaxErrors(ctx, c)
+    }
+  }
+}
+
+/**
+ * A token that error recovery skipped, as opposed to one that is missing. A
+ * closing bracket is only the end of something that is.
+ */
+const isSkipped = (ctx: Ctx, node: SyntaxNode): boolean =>
+  node.type.isError && /[^\s)\]}]/.test(ctx.text(node))
+
+const isExpression = (node: SyntaxNode): boolean => node.type.is('Expression')
+
+const isIdentifier = (node: SyntaxNode): boolean => node.type.name === 'Identifier'
+
+/** `node` as an Unknown, holding the expressions among `parts`. */
+function unknown(
   ctx: Ctx,
   node: SyntaxNode,
-  cs: SyntaxNode[],
-  placeholder: T,
-): T | undefined {
-  if (node.type.isError || cs.some((c) => c.type.isError)) {
-    reportSyntaxError(ctx, node)
-    return placeholder
-  }
-  return undefined
+  parts: SyntaxNode[] = children(node),
+): A.Unknown {
+  return A.mkUnknown(ctx.written(node), expsFromNodes(ctx, parts), ctx.range(node))
+}
+
+/** An Unknown for something missing after the last part of `form`. */
+function missing(ctx: Ctx, form: SyntaxNode): A.Unknown {
+  const { end } = ctx.range(form)
+  const last = children(form).findLast((c) => !c.type.isError)
+  const from = last === undefined ? end.idx : ctx.range(last).end.idx + 1
+  return A.mkUnknown('', [], ctx.rangeOf(Math.min(from, end.idx), end.idx))
 }
 
 ///// Leaf conversion //////////////////////////////////////////////////////////
@@ -217,26 +269,27 @@ function errorOr<T>(
 // lumps every non-bracket, non-string atom into one category), the grammar
 // has already done that disambiguation -- Number/String/Boolean/Char are
 // distinct node types here, so this just dispatches directly on node.type.name.
+//
 // N.B., the literal parsers *raise* a malformed literal (a bad character name,
 // an unsupported string escape) instead of collecting it, since literals.ts is
 // also used where there is no diagnostic list to collect into. This is the one
 // place with a list, so the raise is turned back into an ordinary parse
 // diagnostic here -- otherwise it escapes the parser entirely and the CLI dies
-// with a Node stack trace (#638). The placeholder value is never seen: any
-// diagnostic at all makes tokenizeAndParse discard the program.
-function leafValue(ctx: Ctx, node: SyntaxNode): L.Value {
-  const text = ctx.text(node)
+// with a Node stack trace (#638).
+function literal<T extends A.Lit | A.PLit>(
+  ctx: Ctx,
+  node: SyntaxNode,
+  mk: (value: L.Value, range: L.Range) => T,
+): T | A.Unknown {
   try {
-    return leafValueOrRaise(ctx, node, text)
+    return mk(leafValueOrRaise(ctx, node, ctx.text(node)), ctx.range(node))
   } catch (e) {
     // An ICE is a bug in Scamper rather than in the program: not ours to catch.
     if (!(e instanceof L.ScamperError)) {
       throw e
     }
-    ctx.diagnostics.push(
-      mkDiagnostic('Parse', 'error', e.message, e.range ?? ctx.range(node)),
-    )
-    return undefined
+    ctx.report(node, e.message)
+    return unknown(ctx, node)
   }
 }
 
@@ -282,26 +335,24 @@ function isInternalName(name: string): boolean {
 // can't be qualified), nor an internal `##...##` name -- a qualified name
 // returns from identifierName before that rule, so `(import runtime r)` plus
 // `r.##report##` would otherwise reach an internal through the module (#532).
-// Returns the name unchanged, or '<error>' after reporting.
-function qualifiedName(ctx: Ctx, node: SyntaxNode, name: string): string {
+// Returns the name unchanged, or undefined after reporting.
+function qualifiedName(
+  ctx: Ctx,
+  node: SyntaxNode,
+  name: string,
+): string | undefined {
   const { qualifier, member } = A.splitQualifiedName(name)
   for (const half of [qualifier, member]) {
     if (reservedWords.includes(half) || half.startsWith('%')) {
-      ctx.diagnostics.push(
-        mkDiagnostic(
-          'Parse',
-          'error',
-          `The qualified name "${name}" is invalid: "${half}" is not a valid name`,
-          ctx.range(node),
-        ),
+      ctx.report(
+        node,
+        `The qualified name "${name}" is invalid: "${half}" is not a valid name`,
       )
-      return '<error>'
+      return undefined
     }
     if (isInternalName(half) && !ctx.allowInternalNames) {
-      ctx.diagnostics.push(
-        mkDiagnostic('Parse', 'error', reservedInternalMsg(half), ctx.range(node)),
-      )
-      return '<error>'
+      ctx.report(node, reservedInternalMsg(half))
+      return undefined
     }
   }
   return name
@@ -321,40 +372,34 @@ function reservedInternalMsg(name: string): string {
 // neither bound nor referenced (#532). `allowQualified` is likewise set only for
 // a reference: a qualified name (`mod.member`) resolves a binding through an
 // imported module and is meaningless in a binder position.
+//
+// Returns undefined, after reporting why, for a name that cannot be used.
 function identifierName(
   ctx: Ctx,
   node: SyntaxNode,
   errorMsg = 'Expected an identifier',
   allowPercent = false,
   allowQualified = false,
-): string {
+): string | undefined {
   const name = ctx.text(node)
   if (reservedWords.includes(name)) {
-    ctx.diagnostics.push(
-      mkDiagnostic(
-        'Parse',
-        'error',
-        `The identifier "${name}" is a reserved word and cannot be used as a variable name`,
-        ctx.range(node),
-      ),
+    ctx.report(
+      node,
+      `The identifier "${name}" is a reserved word and cannot be used as a variable name`,
     )
-    return '<error>'
+    return undefined
   }
   if (node.type.name !== 'Identifier') {
-    ctx.diagnostics.push(mkDiagnostic('Parse', 'error', errorMsg, ctx.range(node)))
-    return '<error>'
+    ctx.report(node, errorMsg)
+    return undefined
   }
   if (A.isQualifiedName(name)) {
     if (!allowQualified) {
-      ctx.diagnostics.push(
-        mkDiagnostic(
-          'Parse',
-          'error',
-          `Qualified names (like "${name}") may only be used as variable references, not as a binding name`,
-          ctx.range(node),
-        ),
+      ctx.report(
+        node,
+        `Qualified names (like "${name}") may only be used as variable references, not as a binding name`,
       )
-      return '<error>'
+      return undefined
     }
     return qualifiedName(ctx, node, name)
   }
@@ -368,47 +413,30 @@ function identifierName(
     // the query/@example paths build their references as AST nodes, which never
     // come through the reader, so denying the shape in source costs them
     // nothing and only runtime.scm -- which defines them -- sets the option.
-    ctx.diagnostics.push(
-      mkDiagnostic('Parse', 'error', reservedInternalMsg(name), ctx.range(node)),
-    )
-    return '<error>'
+    ctx.report(node, reservedInternalMsg(name))
+    return undefined
   }
   if (name.startsWith('%')) {
     if (!isPercentId(name)) {
-      ctx.diagnostics.push(
-        mkDiagnostic(
-          'Parse',
-          'error',
-          `The identifier "${name}" is invalid: identifiers cannot begin with "%" (only "%", "%1", ..., "%k", and "%&" may, and only inside an anonymous function #(...))`,
-          ctx.range(node),
-        ),
+      ctx.report(
+        node,
+        `The identifier "${name}" is invalid: identifiers cannot begin with "%" (only "%", "%1", ..., "%k", and "%&" may, and only inside an anonymous function #(...))`,
       )
-      return '<error>'
+      return undefined
     }
     if (!allowPercent) {
       // A binder position: `%` identifiers are the implicit parameters of a
       // `#(...)` and may only be referenced, never bound (binding one would
       // shadow/clash with the parameter it names).
-      ctx.diagnostics.push(
-        mkDiagnostic(
-          'Parse',
-          'error',
-          `The identifier "${name}" cannot be used as a binding name`,
-          ctx.range(node),
-        ),
-      )
-      return '<error>'
+      ctx.report(node, `The identifier "${name}" cannot be used as a binding name`)
+      return undefined
     }
     if (ctx.anonFnDepth === 0) {
-      ctx.diagnostics.push(
-        mkDiagnostic(
-          'Parse',
-          'error',
-          `The identifier "${name}" can only be used inside an anonymous function #(...)`,
-          ctx.range(node),
-        ),
+      ctx.report(
+        node,
+        `The identifier "${name}" can only be used inside an anonymous function #(...)`,
       )
-      return '<error>'
+      return undefined
     }
   }
   return name
@@ -424,11 +452,17 @@ function identifier(
   errorMsg = 'Expected an identifier',
   allowPercent = false,
   allowQualified = false,
-): A.Identifier {
-  return A.mkId(
-    identifierName(ctx, node, errorMsg, allowPercent, allowQualified),
-    ctx.range(node),
-  )
+): A.Identifier | undefined {
+  const name = identifierName(ctx, node, errorMsg, allowPercent, allowQualified)
+  return name === undefined ? undefined : A.mkId(name, ctx.range(node))
+}
+
+/** The identifiers among `nodes` that can be used as binding names. */
+function identifiers(ctx: Ctx, nodes: SyntaxNode[]): A.Identifier[] {
+  return nodes
+    .filter(isIdentifier)
+    .map((c) => identifier(ctx, c))
+    .filter((id) => id !== undefined)
 }
 
 ///// Comments / docstrings ////////////////////////////////////////////////////
@@ -483,25 +517,43 @@ function precedingComments(
 
 ///// Patterns //////////////////////////////////////////////////////////////////
 
+const PATTERN_NODES = new Set([
+  'Number',
+  'Identifier',
+  'String',
+  'Boolean',
+  'Char',
+  'PApp',
+  'PVector',
+])
+
+const isPattern = (node: SyntaxNode): boolean => PATTERN_NODES.has(node.type.name)
+
+/** The patterns among `nodes`, with an Unknown for each token that was skipped. */
+const patsFromNodes = (ctx: Ctx, nodes: SyntaxNode[]): A.Pat[] =>
+  nodes
+    .filter((c) => isPattern(c) || isSkipped(ctx, c))
+    .map((c) => patFromNode(ctx, c))
+
 function patFromNode(ctx: Ctx, node: SyntaxNode): A.Pat {
+  if (node.type.isError) {
+    return unknown(ctx, node)
+  }
   const range = ctx.range(node)
   const cs = children(node)
-  const err = errorOr(ctx, node, cs, A.mkPLit('<error>', range))
-  if (err) {
-    return err
-  }
   switch (node.type.name) {
     case 'Number':
     case 'String':
     case 'Boolean':
     case 'Char':
-      return A.mkPLit(leafValue(ctx, node), range)
+      return literal(ctx, node, A.mkPLit)
 
     case 'Identifier': {
       if (isNullLiteral(ctx, node)) {
         return A.mkPLit(null, range)
       }
       const id = identifier(ctx, node, 'Expected a valid constructor name')
+      if (id === undefined) return unknown(ctx, node)
       return id.name === '_' ? A.mkPWild(range) : id
     }
 
@@ -514,18 +566,15 @@ function patFromNode(ctx: Ctx, node: SyntaxNode): A.Pat {
         cs[0],
         'The first element of a pattern list must be a constructor name',
       )
-      const args = cs.slice(1).map((c) => patFromNode(ctx, c))
-      return A.mkPCtor(head, args, range)
+      if (head === undefined) return unknown(ctx, node)
+      return A.mkPCtor(head, patsFromNodes(ctx, cs.slice(1)), range)
     }
 
     case 'PVector':
       // `[p1 ... pk]`: a vector pattern, whose elements are ordinary
       // sub-patterns -- so `[1 x]` binds `x` rather than matching a literal
       // vector containing the symbol `x` (issue #325).
-      return A.mkPVec(
-        cs.map((c) => patFromNode(ctx, c)),
-        range,
-      )
+      return A.mkPVec(patsFromNodes(ctx, cs), range)
 
     default:
       throw new L.ICE(
@@ -537,24 +586,54 @@ function patFromNode(ctx: Ctx, node: SyntaxNode): A.Pat {
 
 ///// Expressions //////////////////////////////////////////////////////////////
 
+/** The expressions among `nodes`, with an Unknown for each token that was skipped. */
+function expsFromNodes(ctx: Ctx, nodes: SyntaxNode[]): A.Exp[] {
+  return nodes
+    .filter((c) => isExpression(c) || isSkipped(ctx, c))
+    .map((c) => expFromNode(ctx, c))
+}
+
+/**
+ * Reads the `count` expressions that belong among `nodes`, which are parts of
+ * `form`. One that is missing is an Unknown.
+ */
+function exactly(
+  ctx: Ctx,
+  count: number,
+  form: SyntaxNode,
+  nodes: SyntaxNode[],
+): A.Exp[] {
+  const whole = nodes.filter(isExpression)
+  // A token that was skipped is only of use where there is an expression to find.
+  const found = expsFromNodes(ctx, whole.length < count ? nodes : whole)
+  return Array.from({ length: count }, (_, i) => found.at(i) ?? missing(ctx, form))
+}
+
+/** Reads the pattern and expression of `form`, a `[pattern expression]` pair. */
+function patAndExp(ctx: Ctx, form: SyntaxNode): [A.Pat, A.Exp] {
+  const cs = children(form)
+  const first = cs.findIndex((c) => !c.type.isError)
+  if (first < 0 || !isPattern(cs[first])) {
+    return [missing(ctx, form), exactly(ctx, 1, form, cs)[0]]
+  }
+  return [
+    patFromNode(ctx, cs[first]),
+    exactly(ctx, 1, form, cs.slice(first + 1))[0],
+  ]
+}
+
 function expFromNode(ctx: Ctx, node: SyntaxNode): A.Exp {
+  if (node.type.isError) {
+    return unknown(ctx, node)
+  }
   const range = ctx.range(node)
   const cs = children(node)
-  const err = errorOr(
-    ctx,
-    node,
-    withGroupedChildren(cs),
-    A.mkLit(undefined, range),
-  )
-  if (err) {
-    return err
-  }
   switch (node.type.name) {
     case 'Number':
     case 'String':
     case 'Boolean':
     case 'Char':
-      return A.mkLit(leafValue(ctx, node), range)
+      return literal(ctx, node, A.mkLit)
 
     case 'Identifier': {
       if (isNullLiteral(ctx, node)) {
@@ -562,7 +641,10 @@ function expFromNode(ctx: Ctx, node: SyntaxNode): A.Exp {
       }
       // A variable reference: the only position where a `%` identifier (a
       // #(...) parameter) or a qualified name (`mod.member`) is permitted.
-      return identifier(ctx, node, 'Expected an identifier', true, true)
+      return (
+        identifier(ctx, node, 'Expected an identifier', true, true) ??
+        unknown(ctx, node, [])
+      )
     }
 
     // `??`, the hole (issue #561). Atomic, so its only child is the keyword
@@ -573,145 +655,112 @@ function expFromNode(ctx: Ctx, node: SyntaxNode): A.Exp {
     case 'Vector':
       // `[e1 ... ek]`: every element is an ordinary sub-expression, evaluated
       // like any other (issue #325).
-      return A.mkVec(
-        cs.map((c) => expFromNode(ctx, c)),
-        range,
-      )
+      return A.mkVec(expsFromNodes(ctx, cs), range)
 
     case 'Obj': {
       // `{k1 v1 ... kn vn}`: alternating keys and values, so an odd number of
       // elements leaves a key with no value. The grammar cannot count, so the
       // check lives here.
-      if (cs.length % 2 !== 0) {
-        ctx.diagnostics.push(
-          mkDiagnostic(
-            'Parse',
-            'error',
-            `A map literal must have an even number of expressions (alternating keys and values), but this one has ${cs.length.toString()}`,
-            range,
-          ),
-        )
-        return A.mkLit(undefined, range)
+      const exps = expsFromNodes(ctx, cs)
+      if (exps.length % 2 !== 0) {
+        if (!cs.some((c) => c.type.isError)) {
+          ctx.report(
+            node,
+            `A map literal must have an even number of expressions (alternating keys and values), but this one has ${exps.length.toString()}`,
+          )
+        }
+        exps.push(missing(ctx, node))
       }
       return A.mkObj(
-        pairs(cs.map((c) => expFromNode(ctx, c))).map(([key, value]) => ({
-          key,
-          value,
-        })),
+        pairs(exps).map(([key, value]) => ({ key, value })),
         range,
       )
     }
 
     case 'Lambda': {
-      const [argList, bodyNode] = cs.slice(1)
-      const body = expFromNode(ctx, bodyNode)
-      const argNodes = children(argList)
-      const ampIndex = argNodes.findIndex((c) => c.type.name === 'Amp')
-      if (ampIndex === -1) {
-        const params = argNodes.map((c) => identifier(ctx, c))
-        return A.mkLam(params, body, range)
-      }
-      const params = argNodes.slice(0, ampIndex).map((c) => identifier(ctx, c))
-      const restParam = identifier(ctx, argNodes[ampIndex + 1])
+      const argList = cs.find((c) => c.type.name === 'ArgList')
+      const argNodes = argList === undefined ? [] : children(argList)
+      const amp = argNodes.findIndex((c) => c.type.name === 'Amp')
+      const params = identifiers(ctx, amp < 0 ? argNodes : argNodes.slice(0, amp))
+      const restParam =
+        amp < 0 ? undefined : identifiers(ctx, argNodes.slice(amp + 1)).at(0)
+      const [body] = exactly(ctx, 1, node, cs)
       return A.mkLam(params, body, range, restParam)
     }
 
     case 'If': {
-      const rest = cs.slice(1)
-      return A.mkIf(
-        expFromNode(ctx, rest[0]),
-        expFromNode(ctx, rest[1]),
-        expFromNode(ctx, rest[2]),
-        range,
-      )
+      const [guard, ifB, elseB] = exactly(ctx, 3, node, cs)
+      return A.mkIf(guard, ifB, elseB, range)
     }
 
     case 'And':
-      return A.mkAnd(
-        cs.slice(1).map((c) => expFromNode(ctx, c)),
-        range,
-      )
+      return A.mkAnd(expsFromNodes(ctx, cs), range)
 
     case 'Or':
-      return A.mkOr(
-        cs.slice(1).map((c) => expFromNode(ctx, c)),
-        range,
-      )
+      return A.mkOr(expsFromNodes(ctx, cs), range)
 
-    case 'Begin':
-      return A.mkBegin(
-        cs.slice(1).map((c) => expFromNode(ctx, c)),
-        range,
-      )
+    case 'Begin': {
+      const exps = expsFromNodes(ctx, cs)
+      return A.mkBegin(exps.length === 0 ? [missing(ctx, node)] : exps, range)
+    }
 
     case 'AnonFn': {
-      // #(body). cs[0] is the "#" marker; cs[1] is the parenthesized body.
+      // #(body): the "#" marker, then the parenthesized body.
       // `%` identifiers inside are legal (anonFnDepth > 0), and a `#(...)` that
       // is itself nested inside one is rejected.
       if (ctx.anonFnDepth > 0) {
-        ctx.diagnostics.push(
-          mkDiagnostic(
-            'Parse',
-            'error',
-            'Anonymous functions #(...) cannot be nested',
-            range,
-          ),
-        )
+        ctx.report(node, 'Anonymous functions #(...) cannot be nested')
       }
       ctx.anonFnDepth++
-      const body = expFromNode(ctx, cs[1])
+      const [body] = exactly(ctx, 1, node, cs)
       ctx.anonFnDepth--
       return A.mkAnonFn(body, range)
     }
 
     case 'Application': {
-      if (cs.length === 0) {
+      const exps = expsFromNodes(ctx, cs)
+      if (exps.length === 0) {
         return A.mkLit(null, range)
       }
-      return A.mkApp(
-        expFromNode(ctx, cs[0]),
-        cs.slice(1).map((c) => expFromNode(ctx, c)),
-        range,
-      )
+      return A.mkApp(exps[0], exps.slice(1), range)
     }
 
     case 'Let': {
-      const [bindingsNode, bodyNode] = cs.slice(1)
-      const body = expFromNode(ctx, bodyNode)
-      const bindings = children(bindingsNode).map((b) => {
-        const [pat, value] = children(b)
-        return { pat: patFromNode(ctx, pat), value: expFromNode(ctx, value) }
-      })
+      const bindingsNode = cs.find((c) => c.type.name === 'Bindings')
+      const bindings = (bindingsNode === undefined ? [] : children(bindingsNode))
+        .filter((c) => c.type.name === 'Binding')
+        .map((c) => {
+          const [pat, value] = patAndExp(ctx, c)
+          return { pat, value }
+        })
+      const [body] = exactly(ctx, 1, node, cs)
       return A.mkLet(bindings, body, range)
     }
 
     case 'Cond': {
-      // The grammar allows at most one CondElseClause, and only last, so the
-      // else body is read off the final child when it is one.
-      const clauses = cs.slice(1)
-      const last = clauses.at(-1)
-      const elseClause = last?.type.name === 'CondElseClause' ? last : undefined
-      const branches = (
-        elseClause === undefined ? clauses : clauses.slice(0, -1)
-      ).map((c) => {
-        const [test, body] = children(c)
-        return { test: expFromNode(ctx, test), body: expFromNode(ctx, body) }
-      })
-      // A CondElseClause's children are the `else` keyword and its body.
+      const branches = cs
+        .filter((c) => c.type.name === 'CondClause')
+        .map((c) => {
+          const [test, body] = exactly(ctx, 2, c, children(c))
+          return { test, body }
+        })
+      // The grammar allows at most one, and only last.
+      const elseClause = cs.find((c) => c.type.name === 'CondElseClause')
       const elseBody =
         elseClause === undefined
           ? undefined
-          : expFromNode(ctx, children(elseClause)[1])
+          : exactly(ctx, 1, elseClause, children(elseClause))[0]
       return A.mkCond(branches, range, elseBody)
     }
 
     case 'Match': {
-      const rest = cs.slice(1)
-      const scrutinee = expFromNode(ctx, rest[0])
-      const branches = rest.slice(1).map((c) => {
-        const [pat, body] = children(c)
-        return { pat: patFromNode(ctx, pat), body: expFromNode(ctx, body) }
-      })
+      const [scrutinee] = exactly(ctx, 1, node, cs)
+      const branches = cs
+        .filter((c) => c.type.name === 'MatchClause')
+        .map((c) => {
+          const [pat, body] = patAndExp(ctx, c)
+          return { pat, body }
+        })
       return A.mkMatch(scrutinee, branches, range)
     }
 
@@ -725,90 +774,96 @@ function expFromNode(ctx: Ctx, node: SyntaxNode): A.Exp {
 
 ///// Statements ////////////////////////////////////////////////////////////////
 
+/** A statement too malformed to keep, holding the expressions among `parts`. */
+const unknownStmt = (ctx: Ctx, node: SyntaxNode, parts?: SyntaxNode[]): A.Stmt =>
+  A.mkStmtExp(unknown(ctx, node, parts), ctx.range(node))
+
+/**
+ * Reads the name that a statement defines, if it has a usable one, and the
+ * nodes that follow it.
+ */
+function definedName(
+  ctx: Ctx,
+  node: SyntaxNode,
+): { name?: A.Identifier; rest: SyntaxNode[] } {
+  const cs = children(node).filter((c) => !c.type.isError || isSkipped(ctx, c))
+  const rest = cs.slice(cs.findIndex((c) => !c.type.isError) + 1)
+  return rest.length > 0 && isIdentifier(rest[0])
+    ? { name: identifier(ctx, rest[0]), rest: rest.slice(1) }
+    : { rest }
+}
+
+function importFromNode(ctx: Ctx, node: SyntaxNode): A.Stmt {
+  const range = ctx.range(node)
+  // The keyword, the module, and optionally the qualified name (alias): a simple
+  // identifier, so identifierName rejects a *qualified* alias.
+  const [, target, aliasNode] = children(node).filter(
+    (c) => !c.type.isError,
+  ) as (SyntaxNode | undefined)[]
+  // N.B., no parts: a module's name is not an expression.
+  const malformed = unknownStmt(ctx, node, [])
+  if (target === undefined) return malformed
+  const alias =
+    aliasNode && identifierName(ctx, aliasNode, 'Expected a module alias')
+  if (aliasNode !== undefined && alias === undefined) return malformed
+  if (target.type.name === 'String') {
+    const filename = literal(ctx, target, A.mkLit)
+    return filename.tag === 'unknown'
+      ? malformed
+      : A.mkImport(filename.value as string, 'file', range, alias)
+  }
+  const name = ctx.text(target)
+  if (A.isQualifiedName(name)) {
+    // A dotted, unquoted module name -- a builtin library name is always a
+    // simple identifier, so this is almost certainly a file name missing
+    // its quotes. Point the user at the fix rather than the generic
+    // qualified-name-in-a-binder message.
+    ctx.report(
+      target,
+      `Malformed import statement: a file name like "${name}" must be quoted, e.g. (import "${name}")`,
+    )
+    return malformed
+  }
+  const module = identifierName(ctx, target)
+  return module === undefined
+    ? malformed
+    : A.mkImport(module, 'builtin', range, alias)
+}
+
 function stmtFromNode(ctx: Ctx, node: SyntaxNode): A.Stmt {
   const range = ctx.range(node)
   const cs = children(node)
-  const err = errorOr(
-    ctx,
-    node,
-    cs,
-    A.mkStmtExp(A.mkLit(undefined, range), range),
-  )
-  if (err) {
-    return err
-  }
   switch (node.type.name) {
-    case 'Import': {
-      const target = cs[1]
-      // The optional third child is the qualified name (alias): a simple
-      // identifier, so identifierName rejects a *qualified* alias. A reserved
-      // word or non-identifier in that slot isn't an Identifier node at all, so
-      // it's already caught above by errorOr as a malformed import.
-      const alias =
-        cs.length > 2
-          ? identifierName(ctx, cs[2], 'Expected a module alias')
-          : undefined
-      if (target.type.name === 'String') {
-        const filename = leafValue(ctx, target) as string
-        return A.mkImport(filename, 'file', range, alias)
-      }
-      const name = ctx.text(target)
-      if (target.type.name === 'Identifier' && A.isQualifiedName(name)) {
-        // A dotted, unquoted module name -- a builtin library name is always a
-        // simple identifier, so this is almost certainly a file name missing
-        // its quotes. Point the user at the fix rather than the generic
-        // qualified-name-in-a-binder message.
-        ctx.diagnostics.push(
-          mkDiagnostic(
-            'Parse',
-            'error',
-            `Malformed import statement: a file name like "${name}" must be quoted, e.g. (import "${name}")`,
-            ctx.range(target),
-          ),
-        )
-        return A.mkStmtExp(A.mkLit(undefined, range), range)
-      }
-      const modName = identifierName(ctx, target)
-      return A.mkImport(modName, 'builtin', range, alias)
-    }
+    case 'Import':
+      return importFromNode(ctx, node)
 
-    case 'Define': {
-      const rest = cs.slice(1)
-      const name = identifier(ctx, rest[0])
-      const value = expFromNode(ctx, rest[1])
-      const docComments = precedingComments(ctx, node)
-      return A.mkDefine(name, value, range, docComments)
-    }
-
-    case 'Export': {
-      // Each name is a reference to a top-level binding -- a simple identifier
-      // (identifier rejects a qualified name), never a binder.
-      const names = cs.slice(1).map((c) => identifier(ctx, c))
-      return A.mkExport(names, range)
-    }
-
+    case 'Define':
     case 'DefineExport': {
-      const rest = cs.slice(1)
-      const name = identifier(ctx, rest[0])
-      const value = expFromNode(ctx, rest[1])
-      const docComments = precedingComments(ctx, node)
-      return A.mkDefineExport(name, value, range, docComments)
+      const { name, rest } = definedName(ctx, node)
+      if (name === undefined) return unknownStmt(ctx, node, rest)
+      const [value] = exactly(ctx, 1, node, rest)
+      const mk = node.type.name === 'Define' ? A.mkDefine : A.mkDefineExport
+      return mk(name, value, range, precedingComments(ctx, node))
     }
 
-    case 'Display': {
-      const value = expFromNode(ctx, cs[1])
-      return A.mkDisp(value, range)
-    }
+    // Each name is a reference to a top-level binding -- a simple identifier
+    // (identifier rejects a qualified name), never a binder.
+    case 'Export':
+      return A.mkExport(identifiers(ctx, cs), range)
+
+    case 'Display':
+      return A.mkDisp(exactly(ctx, 1, node, cs)[0], range)
 
     case 'Struct': {
-      const [nameNode, fieldList] = cs.slice(1)
-      const name = identifier(ctx, nameNode)
-      const fields = children(fieldList).map((c) => identifier(ctx, c))
-      return A.mkStruct(name, fields, range)
+      const { name, rest } = definedName(ctx, node)
+      if (name === undefined) return unknownStmt(ctx, node, rest)
+      const fieldList = rest.find((c) => c.type.name === 'FieldList')
+      const fields = fieldList === undefined ? [] : children(fieldList)
+      return A.mkStruct(name, identifiers(ctx, fields), range)
     }
 
     case 'SExpr':
-      return A.mkStmtExp(expFromNode(ctx, cs[0]), range)
+      return A.mkStmtExp(exactly(ctx, 1, node, cs)[0], range)
 
     default:
       throw new L.ICE(
@@ -851,22 +906,42 @@ const byPosition = (a: ScamperDiagnostic, b: ScamperDiagnostic): number =>
   (a.range?.begin.idx ?? 0) - (b.range?.begin.idx ?? 0)
 
 /** Reads the statements of `tree`, which is what the text `parsed` parses to. */
-function progFromTree(ctx: Ctx, tree: Tree, { repairs }: Stretch): A.Prog {
+function progFromTree(ctx: Ctx, tree: Tree, { repairs, forms }: Stretch): A.Prog {
+  const reported = ctx.diagnostics.length
   for (const { message, from, to } of repairs) {
     ctx.diagnostics.push(
       mkDiagnostic('Parse', 'error', message, ctx.rangeOf(from, to - 1)),
     )
   }
+  /**
+   * Whether `node` is a leftover of the form before it. Where a form has
+   * something it should not, such as a second body, Lezer ends it there and
+   * reads the rest as statements, though it is still inside the brackets. What
+   * begins a line really is a statement, after a form that was never closed.
+   */
+  const isLeftover = (node: SyntaxNode): boolean => {
+    const { idx, col } = ctx.range(node).begin
+    return (
+      (node.type.isError || col > 1) &&
+      forms.some((f) => f.from < idx && idx < f.to)
+    )
+  }
   const prog: A.Prog = []
   for (const node of children(tree.topNode)) {
-    // N.B., a stray error node here (e.g. an extra unmatched closing paren)
-    // isn't part of any statement at all -- there's nothing to attach a
-    // placeholder statement to, so just record the error and move on.
-    if (node.type.isError) {
-      reportSyntaxError(ctx, node)
-      continue
+    const leftover = isLeftover(node)
+    // Why there is anything left over has usually been reported already.
+    if (!node.type.isError || !leftover || ctx.diagnostics.length === reported) {
+      reportSyntaxErrors(ctx, node)
     }
-    prog.push(stmtFromNode(ctx, node))
+    if (leftover) {
+      if (!node.type.isError) prog.push(unknownStmt(ctx, node))
+    } else if (node.type.isError) {
+      // N.B., a stray error node here (e.g. a lone quote mark) isn't part of any
+      // statement at all, so it is one of its own.
+      prog.push(unknownStmt(ctx, node))
+    } else {
+      prog.push(stmtFromNode(ctx, node))
+    }
   }
   return prog
 }

@@ -1,6 +1,6 @@
 import * as L from '../lpm'
 import * as U from '../lpm/util'
-import type { Exp, Identifier, Pat, Prog, Stmt } from './ast'
+import type { Exp, Identifier, Pat, Prog, Stmt, Unknown } from './ast'
 
 /**
  * One node of a program's syntax tree, as the syntax tree panel shows it.
@@ -99,8 +99,6 @@ const span = (first: L.Range, last: L.Range): L.Range => L.mkRange(first.begin, 
 /** A literal, named by its type and shown as it was written. */
 function literal(value: L.Value, range: L.Range, src: string): Shape {
   if (U.isNull(value)) return leaf('Null', 'null', 'null', range)
-  // Only an erroneous parse leaves a void literal, and that never reaches here.
-  if (U.isVoid(value)) return leaf('Void', 'void', 'void', range)
   // A string can span lines, but a label is one line. Only the breaks are
   // folded: "a  b" and "a b" are different strings and must look it.
   const text = src
@@ -121,6 +119,28 @@ function literal(value: L.Value, range: L.Range, src: string): Shape {
 /** A bracketed pair with no node of its own: a clause, a binding, an entry. */
 const pair = (label: string, ref: string, first: Part, second: Part): Shape =>
   form(label, ref, span(first.shape.range, second.shape.range), [first, second])
+
+/** How much of the text of an error its label shows. */
+const ERROR_TEXT_LENGTH = 30
+
+/** Something that does not parse, with what could still be read inside it. */
+function unknown(e: Unknown, src: string): Shape {
+  if (e.text === '') {
+    return leaf('Missing', 'the missing part', 'a missing part', e.range)
+  }
+  const line = e.text.replace(/\s+/g, ' ')
+  const text =
+    line.length <= ERROR_TEXT_LENGTH ? line : `${line.slice(0, ERROR_TEXT_LENGTH)}…`
+  return form(
+    `Error ${text}`,
+    `the error ${text}`,
+    e.range,
+    numbered(
+      'part',
+      e.parts.map((p) => expShape(p, src)),
+    ),
+  )
+}
 
 function patShape(p: Pat, src: string): Shape {
   switch (p.tag) {
@@ -148,6 +168,8 @@ function patShape(p: Pat, src: string): Shape {
           p.args.map((a) => patShape(a, src)),
         ),
       )
+    case 'unknown':
+      return unknown(p, src)
   }
 }
 
@@ -272,6 +294,8 @@ function expShape(e: Exp, src: string): Shape {
           ),
         ),
       )
+    case 'unknown':
+      return unknown(e, src)
   }
 }
 

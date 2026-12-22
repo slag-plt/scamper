@@ -13,6 +13,8 @@ function lowerPat(p: A.Pat): L.Pat {
       return L.mkPCtor(p.name.name, p.args.map(lowerPat), p.range)
     case 'pvec':
       return L.mkPVec(p.args.map(lowerPat), p.range)
+    case 'unknown':
+      throw new L.ICE('lowerPat', 'A program that does not parse was compiled')
   }
 }
 

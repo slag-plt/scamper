@@ -56,7 +56,7 @@ Three consequences bite immediately.
 Parser error [1:11-1:36]: Malformed lambda expression (a list of parameters and a body).
 ~~~
 
-`begin` (`reference.html#begin`) is how a sequence is written, and it is sugar for nested `let`, not a primitive: `(begin e1 ... ek)` expands to `(let ([_ e1]) ... ek)` (`src/scheme/expansion.ts:124-143`).
+`begin` (`reference.html#begin`) is how a sequence is written, and it is sugar for nested `let`, not a primitive: `(begin e1 ... ek)` expands to `(let ([_ e1]) ... ek)` (`src/scheme/expansion.ts:128-147`).
 **By design.**
 
 **There are no internal definitions.**
@@ -144,7 +144,7 @@ There is no truthiness: only `#f` is false, and only `#t` is true.
 **By design.**
 
 **`and` and `or` (`reference.html#and`, `reference.html#or`) are boolean-valued, not value-returning.**
-Both expand to nested `if` (`src/scheme/expansion.ts:144-193`), so each operand must be a boolean and the result is a boolean:
+Both expand to nested `if` (`src/scheme/expansion.ts:148-197`), so each operand must be a boolean and the result is a boolean:
 
 ~~~
 > (and 1 2)
@@ -163,7 +163,7 @@ The R7RS idiom `(or x default)` therefore does not work.
 Runtime error [1:1-1:13]: (error) No matching clause in cond
 ~~~
 
-The raise is built into the expansion and uses a runtime primitive rather than the prelude's `error`, so it fires whether or not the user has rebound that name (`src/scheme/expansion.ts:194-240`, issue #336).
+The raise is built into the expansion and uses a runtime primitive rather than the prelude's `error`, so it fires whether or not the user has rebound that name (`src/scheme/expansion.ts:198-244`, issue #336).
 **By design.**
 
 **`else` is a reserved word, not auxiliary syntax.**
@@ -193,7 +193,7 @@ The derived forms Scamper does have -- `and`, `or`, `begin`, `cond`, `struct`, `
 
 This is the deepest difference in the document, because R7RS's own prose defines much of the language by macro-expansion, and a course that teaches `syntax-rules` has nothing to teach it with here.
 
-`define-record-type` is replaced by `struct` (`reference.html#struct`), which expands to a constructor, a predicate, and one accessor per field (`src/scheme/expansion.ts:316-345`):
+`define-record-type` is replaced by `struct` (`reference.html#struct`), which expands to a constructor, a predicate, and one accessor per field (`src/scheme/expansion.ts:320-349`):
 
 ~~~
 > (struct posn (x y))
@@ -491,7 +491,7 @@ The top level is one mutually-recursive scope, so definition order does not matt
 0
 ~~~
 
-The source names this: "This matches Racket module semantics -- every module-level definition and import shares one mutually-recursive scope covering the whole body" (`src/scheme/scope.ts:505-516`).
+The source names this: "This matches Racket module semantics -- every module-level definition and import shares one mutually-recursive scope covering the whole body" (`src/scheme/scope.ts:511-522`).
 R7RS's top level is sequential by contrast.
 Name collisions between two user-introduced bindings are reported symmetrically, also following Racket.
 **By design.**
@@ -545,7 +545,7 @@ Racket is the language the TypeScript names most often.
   `make-hash` is the `{...}` literal written as a call, sharing its implementation, so a map can be built without reaching for braces (#751).
   The name is *not* Racket's, despite the section: Racket's `make-hash` takes an association list and returns a mutable table, and its alternating-arguments constructor is spelled `hash`.
 + **Module semantics.**
-  One mutually-recursive top-level scope, and symmetric collision reporting: "This matches Racket module semantics" (`src/scheme/scope.ts:505-516`).
+  One mutually-recursive top-level scope, and symmetric collision reporting: "This matches Racket module semantics" (`src/scheme/scope.ts:511-522`).
 + **Indentation.**
   "Scamper formats code by DrRacket's rules, in the editor and in the output and step panes" (`docs/formatting.md:3`, `src/scheme/style.ts:2`).
 
@@ -585,7 +585,7 @@ What is Clojure, each attributed in the source:
   `(...)` is an application or special form, `[...]` a vector, `{...}` a map, and each means exactly one thing (`src/scheme/syntax.grammar:5-9`).
   This is why `[...]` can be the vector literal at all.
 + **The map literal `{k1 v1 ...}`** -- "A Clojure-style map literal" (`:67`).
-+ **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:247`, `src/scheme/anon-tokens.ts:4`).
++ **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:262`, `src/scheme/anon-tokens.ts:4`).
   Nesting is disallowed, matching Clojure (#605, settling issue #571).
 + **The `&` rest-parameter marker** -- "Clojure-style" (`src/scheme/syntax.grammar:147-153`).
 + **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:707-709`), echoed at `src/js/prelude/index.ts`.

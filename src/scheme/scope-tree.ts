@@ -79,6 +79,7 @@ function patternIdentifiers(pat: A.Pat): A.Identifier[] {
       return pat.args.flatMap(patternIdentifiers)
     case 'pwild':
     case 'plit':
+    case 'unknown':
       return []
   }
 }
@@ -103,6 +104,8 @@ function scopesInExp(exp: A.Exp): ScopeTree[] {
       return [exp.head, ...exp.args].flatMap(scopesInExp)
     case 'vec':
       return exp.exps.flatMap(scopesInExp)
+    case 'unknown':
+      return exp.parts.flatMap(scopesInExp)
     case 'obj':
       return exp.pairs.flatMap((p) => [
         ...scopesInExp(p.key),

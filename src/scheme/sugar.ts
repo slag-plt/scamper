@@ -108,6 +108,7 @@ export function sugarExpr(e: A.Exp): A.Exp {
     case 'lit':
     case 'id':
     case 'hole':
+    case 'unknown':
       return e
 
     case 'app': {

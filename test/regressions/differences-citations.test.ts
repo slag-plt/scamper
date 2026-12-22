@@ -120,15 +120,15 @@ const ANCHORS: Record<string, string | undefined> = {
   // The shape of a program
   '`src/scheme/syntax.grammar:94-108`': 'Struct { paren<kw<"struct">',
   '`src/scheme/syntax.grammar:44-52`': 'CondElseClause {',
-  '`src/scheme/expansion.ts:124-143`': "case 'begin':",
+  '`src/scheme/expansion.ts:128-147`': "case 'begin':",
   '`src/scheme/syntax.grammar:170`': 'LineComment',
   // Binding and control
   '`src/scheme/scope.ts:170-195`': 'letrec: every binder is in scope throughout',
-  '`src/scheme/expansion.ts:144-193`': "case 'and':",
-  '`src/scheme/expansion.ts:194-240`': "case 'cond':",
+  '`src/scheme/expansion.ts:148-197`': "case 'and':",
+  '`src/scheme/expansion.ts:198-244`': "case 'cond':",
   '`src/scheme/syntax.grammar:147-153`': 'Amp { "&" }',
   // No macros / no quotation
-  '`src/scheme/expansion.ts:316-345`': "case 'struct':",
+  '`src/scheme/expansion.ts:320-349`': "case 'struct':",
   '`src/scheme/syntax.grammar:145`': 'baseIdentifier',
   // Numbers
   '`src/scheme/syntax.grammar:121-126`': 'Number {',
@@ -143,7 +143,7 @@ const ANCHORS: Record<string, string | undefined> = {
   '`src/lpm/limits.ts:23`': 'MAX_CALL_STACK_DEPTH = 200_000',
   // The module system
   '`src/scheme/syntax.grammar:98`': 'kw<"import">',
-  '`src/scheme/scope.ts:505-516`': 'This matches Racket module semantics',
+  '`src/scheme/scope.ts:511-522`': 'This matches Racket module semantics',
   // Summary table
   '`lang.ts:707`': "We follow Clojure's lead",
   '`syntax.grammar:5-9`': 'is a map literal',
@@ -155,7 +155,7 @@ const ANCHORS: Record<string, string | undefined> = {
   '`src/scheme/syntax.grammar:5-9`': 'is a map literal',
   '`:67`': 'Clojure-style map literal',
   '`:78`': 'Clojure-style anonymous function',
-  '`src/scheme/ast.ts:247`': 'Clojure-style anonymous function',
+  '`src/scheme/ast.ts:262`': 'Clojure-style anonymous function',
   '`src/scheme/anon-tokens.ts:4`': 'Clojure-style anonymous function',
   // Scamper's own
   '`src/lib/index.ts:25-35`': 'js-var is the FFI root primitive',
