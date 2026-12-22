@@ -707,9 +707,14 @@ function appendOne_(l1: L.List, l2: L.List): L.List {
   }
 }
 
-export function prelude_append(...ls: L.List[]): L.List {
+export function prelude_append(...ls: L.Value[]): L.List {
   let ret: L.List = null
   for (const rest of ls) {
+    // As length: `sort-merge` names `append` at top level, so the `list?`
+    // contract never runs on that call (#553).
+    if (!L.isList(rest)) {
+      throw new L.ScamperError('Runtime', 'append: expected lists')
+    }
     ret = appendOne_(ret, rest)
   }
   return ret

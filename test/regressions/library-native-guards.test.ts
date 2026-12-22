@@ -40,6 +40,8 @@ describe('#553: each live native re-narrows what its contract narrows', () => {
     ['prelude_div', '', '/: expected at least 1 argument', 'TypeError: Reduce of empty array'],
     ['prelude_length', '5', 'length: expected a list', 'a TypeError, after walking off a non-list'],
     ['prelude_reverse', '5', 'reverse: expected a list', 'a TypeError'],
+    ['prelude_append', '5', 'append: expected lists', '5, the argument itself'],
+    ['prelude_append', '5 null', 'append: expected lists', 'a TypeError'],
     ['prelude_quotient', '"a" 2', 'quotient: expected numbers', 'NaN'],
     // The fifteen Math.* wrappers (#650). Each handed its argument straight to
     // Math, so anything non-numeric was NaN -- a value that propagates

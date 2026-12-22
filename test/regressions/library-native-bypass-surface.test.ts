@@ -92,6 +92,7 @@ const KNOWN_SURFACE: Record<string, string> = {
   canvas_canvasWidth: 'guarded',
   canvas_pixelsQ: 'total: the argument is any -- it is the `pixels?` predicate itself',
   canvas_pixelsToCanvas: 'guarded',
+  prelude_append: 'guarded',
   prelude_apply: 'a bytecode closure rather than a Javascript native: it has no arguments of its own to read',
   prelude_car: 'guarded',
   prelude_cdr: 'guarded',

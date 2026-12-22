@@ -645,50 +645,62 @@ export function snapshot(
 
 /** @return true if the two L.Values are structurally equal to each other. */
 export function equals(v: L.Value, u: L.Value): boolean {
-  // N.B., performing a strict equality check covers atomic L.Values and pointer
-  // equality without the need for excessive identity checks. We reserve the
-  // identity checks for our aggregate L.Values.
-  if (v === u) {
-    return true
-  } else if (isArray(v) && isArray(u)) {
-    if (v.length !== u.length) {
-      return false
-    }
-    for (let i = 0; i < v.length; i++) {
-      if (!equals(v[i], u[i])) {
+  // Goes round again only to step from two structs to their `tail`s.
+  for (;;) {
+    // N.B., performing a strict equality check covers atomic L.Values and pointer
+    // equality without the need for excessive identity checks. We reserve the
+    // identity checks for our aggregate L.Values.
+    if (v === u) {
+      return true
+    } else if (isArray(v) && isArray(u)) {
+      if (v.length !== u.length) {
         return false
       }
-    }
-    return true
-  } else if (isChar(v) && isChar(u)) {
-    return v.value === u.value
-  } else if (isStruct(v) && isStruct(u)) {
-    if (v[L.structKind] !== u[L.structKind]) {
-      return false
-    }
-    const vFields = getFieldsOfStruct(v)
-    const uFields = getFieldsOfStruct(u)
-    if (vFields.length !== uFields.length) {
-      return false
-    }
-    for (const f of vFields) {
-      if (!equals(v[f], u[f])) {
+      for (let i = 0; i < v.length; i++) {
+        if (!equals(v[i], u[i])) {
+          return false
+        }
+      }
+      return true
+    } else if (isChar(v) && isChar(u)) {
+      return v.value === u.value
+    } else if (isStruct(v) && isStruct(u)) {
+      if (v[L.structKind] !== u[L.structKind]) {
         return false
       }
-    }
-    return true
-  } else if (isObj(v) && isObj(u)) {
-    // Two maps are equal when they have the same keys bound to equal values.
-    // Key *order* is not part of a map's identity, so it is not compared.
-    const vKeys = Object.keys(v)
-    if (vKeys.length !== Object.keys(u).length) {
+      const fields = getFieldsOfStruct(v)
+      if (fields.length !== getFieldsOfStruct(u).length) {
+        return false
+      }
+      // A `tail` is walked to rather than recurred into, as in `snapshot`:
+      // recurring costs a frame per element of a list. Going round cannot last
+      // forever: a cycle takes a ref, vector or map to make, and those recur.
+      for (const f of fields) {
+        if (f !== 'tail' && !equals(v[f], u[f])) {
+          return false
+        }
+      }
+      if (!('tail' in v)) {
+        return true
+      }
+      v = v.tail
+      u = u.tail
+    } else if (isObj(v) && isObj(u)) {
+      // Two maps are equal when they have the same keys bound to equal values.
+      // Key *order* is not part of a map's identity, so it is not compared.
+      // N.B., named again because a closure loses the narrowing of `v` and `u`.
+      const vMap = v
+      const uMap = u
+      const vKeys = Object.keys(vMap)
+      if (vKeys.length !== Object.keys(uMap).length) {
+        return false
+      }
+      return vKeys.every(
+        (k) => Object.prototype.hasOwnProperty.call(uMap, k) && equals(vMap[k], uMap[k]),
+      )
+    } else {
       return false
     }
-    return vKeys.every(
-      (k) => Object.prototype.hasOwnProperty.call(u, k) && equals(v[k], u[k]),
-    )
-  } else {
-    return false
   }
 }
 
