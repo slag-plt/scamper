@@ -207,7 +207,7 @@ describe('color', () => {
 `),
     ).toEqual([
       '(rgba 255 0 0 255)',
-      'Runtime error: (color-name->rgb) unknown color name not-a-color',
+      'Runtime error: (color-name->rgb) unknown color name "not-a-color"',
       'Runtime error: (color-name->rgb) expected a string as the first argument, received number',
     ])
   })

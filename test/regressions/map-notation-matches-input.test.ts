@@ -4,7 +4,7 @@ import type { Value } from '../../src/lpm'
 import HtmlRenderer from '../../src/lpm/renderers/html'
 import TextRenderer from '../../src/lpm/renderers/text'
 import ValueRenderer from '../../src/lpm/renderers/vue/ValueRenderer.vue'
-import * as U from '../../src/lpm/util'
+import { toString } from '../../src/lpm/debug'
 import { initialize } from '../../src/scamper'
 import { runProgram } from '../harness.js'
 import '../../src/app/web/renderers'
@@ -36,7 +36,7 @@ describe('#751: a map prints the way it is written', () => {
   const map = { a: 1, b: 2 }
 
   test('toString and the text renderer', () => {
-    expect(U.toString(map)).toBe('{"a" 1 "b" 2}')
+    expect(toString(map)).toBe('{"a" 1 "b" 2}')
     expect(TextRenderer.render(map)).toBe('{"a" 1 "b" 2}')
   })
 
@@ -49,7 +49,7 @@ describe('#751: a map prints the way it is written', () => {
   })
 
   test('the empty map is {} on every surface', () => {
-    expect(U.toString({})).toBe('{}')
+    expect(toString({})).toBe('{}')
     expect(TextRenderer.render({})).toBe('{}')
     expect(HtmlRenderer.render({}).textContent).toBe('{}')
     expect(vueText({})).toBe('{}')

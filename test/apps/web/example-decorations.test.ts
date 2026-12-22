@@ -7,6 +7,7 @@ import {
   exampleMarkTitle,
   setExampleDecorations,
 } from '../../../src/app/web/codemirror/extensions/examples'
+import { test_testResultOk } from '../../../src/js/test/index.js'
 import type { ExampleOutcome } from '../../../src/scheme/examples'
 
 const doc = [
@@ -70,6 +71,21 @@ describe('exampleMarkTitle', () => {
     )
     expect(title).toContain('120')
     expect(title).toContain('121')
+  })
+
+  test('writes the values as code', () => {
+    const result = test_testResultOk('adds')
+    expect(exampleMarkTitle(outcome(2, { status: 'fail', actual: result, expected: 1 })))
+      .toBe('Expected 1, but got (test-result-ok "adds").')
+  })
+
+  test('shows where two long values differ', () => {
+    const upTo = (last: number) => [...Array.from({ length: 200 }, () => 0), last]
+    const title = exampleMarkTitle(
+      outcome(2, { status: 'fail', actual: upTo(1), expected: upTo(2) }),
+    )
+    expect(title).toContain('0 2), but got')
+    expect(title).toContain('0 1).')
   })
 
   test('gives the error message on an error', () => {

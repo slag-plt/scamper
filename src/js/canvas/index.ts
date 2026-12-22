@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import MessageRenderer from '../../lpm/renderers/message.js'
 import { Drawing, drawing_normalize, drawing_render } from '../image/drawing.js'
 import { Rgb, color_colorToRgb, color_rgb, color_rgbToString } from '../image/color.js'
 import { Font, font_font, font_fontToFontString } from '../image/font.js'
@@ -48,7 +49,7 @@ export function canvas_canvasRectangle(canvas: HTMLCanvasElement, x: number, y: 
   } else if (mode === 'outline') {
     ctx.strokeRect(x, y, width, height)
   } else {
-    throw new L.ScamperError('Runtime', `canvas-rectangle!: expected "solid" or "outline", but got ${mode}`)
+    throw new L.ScamperError('Runtime', `canvas-rectangle!: expected "solid" or "outline", but got ${MessageRenderer.render(mode)}`)
   }
 }
 
@@ -63,7 +64,7 @@ export function canvas_canvasEllipse(canvas: HTMLCanvasElement, x: number, y: nu
   } else if (mode === 'outline') {
     ctx.stroke()
   } else {
-    throw new L.ScamperError('Runtime', `canvas-ellipse!: expected "solid" or "outline", but got ${mode}`)
+    throw new L.ScamperError('Runtime', `canvas-ellipse!: expected "solid" or "outline", but got ${MessageRenderer.render(mode)}`)
   }
 }
 
@@ -78,7 +79,7 @@ export function canvas_canvasCircle(canvas: HTMLCanvasElement, x: number, y: num
   } else if (mode === 'outline') {
     ctx.stroke()
   } else {
-    throw new L.ScamperError('Runtime', `canvas-circle!: expected "solid" or "outline", but got ${mode}`)
+    throw new L.ScamperError('Runtime', `canvas-circle!: expected "solid" or "outline", but got ${MessageRenderer.render(mode)}`)
   }
 }
 
@@ -94,7 +95,7 @@ export function canvas_canvasText(canvas: HTMLCanvasElement, x: number, y: numbe
   } else if (mode === 'outline') {
     ctx.strokeText(text, x, y)
   } else {
-    throw new L.ScamperError('Runtime', `canvas-text!: expected "solid" or "outline", but got ${mode}`)
+    throw new L.ScamperError('Runtime', `canvas-text!: expected "solid" or "outline", but got ${MessageRenderer.render(mode)}`)
   }
 }
 
@@ -107,7 +108,7 @@ export function canvas_canvasPath(canvas: HTMLCanvasElement, lst: L.List, mode: 
   const ctx = context2d(canvas)
   const pairs = L.listToVector(lst)
   if (mode !== 'solid' && mode !== 'outline') {
-    throw new L.ScamperError('Runtime', `canvas-path!: expected "solid" or "outline", but got ${mode}`)
+    throw new L.ScamperError('Runtime', `canvas-path!: expected "solid" or "outline", but got ${MessageRenderer.render(mode)}`)
   }
   if (pairs.length === 0) {
     return

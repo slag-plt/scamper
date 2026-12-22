@@ -3173,7 +3173,7 @@ test('digit-value-not-digit', async () => {
 (digit-value #\\a)
 `),
   ).toEqual([
-    'Runtime error: (digit-value) digit-value: a is not a decimal digit',
+    'Runtime error: (digit-value) digit-value: #\\a is not a decimal digit',
   ])
 })
 
@@ -3542,7 +3542,7 @@ void
     'Runtime error: Not a function or closure: null',
     'Runtime error: Not a function or closure: 3.141592653589793',
     'Runtime error: Not a function or closure: 3.141592653589793',
-    'Runtime error: Not a function or closure: undefined',
+    'Runtime error: Not a function or closure: void',
   ])
 })
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { ScamperError } from '../lpm/error'
+import MessageRenderer from '../lpm/renderers/message'
 import { isBinaryName, isHiddenName, refuseBinary, type Bytes, type FS, type FileEntry } from './fs'
 
 /**
@@ -40,7 +41,7 @@ export class NodeFileSystem implements FS {
     if (target !== this.root && !target.startsWith(this.root + path.sep)) {
       throw new ScamperError(
         'Runtime',
-        `Cannot access "${filename}": the file is outside the working directory`,
+        `Cannot access ${MessageRenderer.render(filename)}: the file is outside the working directory`,
       )
     }
     return target

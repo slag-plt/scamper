@@ -589,7 +589,7 @@ export function snapshot(
     // Walked rather than recurred through. A list is a chain of structs one
     // cell deep per element, so the struct branch below would cost a frame per
     // element and overflow the stack on a list the renderers draw without
-    // trouble -- they walk it here too (see valueToString).
+    // trouble -- they walk it here too (see renderers/text.ts).
     //
     // The spine is copied first, with every cell registered, and only then are
     // the heads filled in. Registering the whole spine up front is what makes
@@ -728,7 +728,7 @@ export function eqv(v: L.Value, u: L.Value): boolean {
 /**
  * Builds a map from alternating keys and values -- what a `{k1 v1 ...}`
  * literal and `make-hash` both do, defined once here so the literal and the
- * procedure cannot drift (#751), as {@link objToString} is for the printed
+ * procedure cannot drift (#751), as the text renderer is for the printed
  * form.
  *
  * Raises rather than reporting a blame name: a caller reached through an
@@ -769,23 +769,6 @@ export function objFromArgs(args: L.Value[]): Record<string, L.Value> {
     }
   }
   return ret
-}
-
-/**
- * @returns the printed form of a map value: the `{"k1" v1 "k2" v2}` literal a
- * student writes (`{}` when empty), so what Scamper prints reads back as the
- * same map (#751) -- so far as its values do, a closure being the usual value
- * that does not. Shared by every backend so the text and web renderings
- * cannot drift.
- */
-export function objToString(
-  v: Record<string, L.Value>,
-  render: (v: L.Value) => string,
-): string {
-  const entries = Object.keys(v).map(
-    (k) => `"${escapeStringLiteral(k)}" ${render(v[k])}`,
-  )
-  return `{${entries.join(' ')}}`
 }
 
 /**
@@ -849,81 +832,4 @@ export function typeOf(v: L.Value): string {
   } else {
     return typeof v
   }
-}
-
-/**
- * The dispatch that every *textual* rendering of a value shares: one branch per
- * value shape, with `render` deciding how a value nested inside an aggregate
- * comes out. {@link toString} passes itself; the text renderer passes its own
- * `render`, so a custom renderer still claims a nested value. Written once so
- * the two cannot drift (#545), the same reason {@link objToString} takes a
- * renderer.
- *
- * @param render how to render a value nested inside an aggregate.
- */
-export function valueToString(
-  v: L.Value,
-  render: (v: L.Value) => string,
-): string {
-  switch (typeof v) {
-    case 'boolean':
-      return v ? '#t' : '#f'
-    case 'number':
-      return v.toString()
-    case 'string':
-      return `"${escapeStringLiteral(v)}"`
-    case 'undefined':
-      return 'void'
-    default:
-      if (v === null) {
-        return 'null'
-      } else if (isArray(v)) {
-        return v.length === 0
-          ? '(vector)'
-          : `(vector ${v.map((x) => render(x)).join(' ')})`
-      } else if (isClosure(v)) {
-        return `[Function: ${v.name ?? '##anonymous##'}]`
-      } else if (isFunction(v)) {
-        return `[Function: ${v.name ?? '##anonymous##'}]`
-      } else if (isChar(v)) {
-        return `#\\${charToName(v.value)}`
-      } else if (isList(v)) {
-        return `(list ${listToVector(v).map((x) => render(x)).join(' ')})`
-      } else if (isPair(v)) {
-        return `(pair ${render(v.fst)} ${render(v.snd)})`
-      } else if (typeof HTMLElement !== 'undefined' && v instanceof HTMLElement) {
-        // N.B., the `typeof` guard is what lets this answer "no" outside the
-        // browser, where the global is undeclared rather than merely undefined.
-        return '[HTMLElement]'
-      } else if (isStruct(v)) {
-        const name = v[L.structKind]
-        const fields = getFieldsOfStruct(v)
-        if (fields.length === 0) {
-          return `(${name})`
-        } else {
-          const args = fields.map((f) => render(v[f])).join(' ')
-          return `(${name} ${args})`
-        }
-      } else if (v instanceof ScamperError) {
-        return v.toString()
-      } else if (v instanceof ICE) {
-        return v.toString()
-      } else if (v instanceof Error) {
-        return v.toString()
-      } else if (isObj(v)) {
-        return objToString(v, render)
-      } else {
-        return `[Blob: ${JSON.stringify(v)}]`
-      }
-  }
-}
-
-/**
- * @return a generic string representation of value v.
- *
- * N.B., a hoisted `function` rather than a `const`: `error.ts` imports this and
- * is imported back, so the cycle must not depend on evaluation order.
- */
-export function toString(v: L.Value): string {
-  return valueToString(v, toString)
 }

@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import MessageRenderer from '../../lpm/renderers/message.js'
 import { requireBrowser } from '../browser.js'
 
 // N.B., lazily instantiate AudioContext to avoid issues with non-web contexts
@@ -20,7 +21,7 @@ export function audio_sampleNode(data: number[]): SampleNode {
     if (typeof sample !== 'number' || sample < -1.0 || sample > 1.0) {
       throw new L.ScamperError(
         'Runtime',
-        `expected a list of numbers between -1.0 and 1.0, received ${sample.toString()}`,
+        `expected a list of numbers between -1.0 and 1.0, received ${MessageRenderer.render(sample)}`,
       )
     }
   }

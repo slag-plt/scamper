@@ -66,6 +66,7 @@ Import these from `src/lpm/`:
 
 +   `lang.ts` defines `Value` and the tagged-object shapes, and `util.ts` provides the query and construction helpers (`isStructKind`, `mkPair`, `nameFn`); `src/lpm/index.ts` re-exports both.
 +   `error.ts` defines `ScamperError`, the exception library code should throw, and `ICE` for conditions that indicate a bug in Scamper itself.
++   `renderers/message.ts` exports `MessageRenderer`, which writes a value inside an error message, e.g., `` `no value for key ${MessageRenderer.render(key)}` ``.
 
 Javascript code cannot call back into Scamper.
 A procedure that needs to apply a caller-supplied function belongs in the `.scm` half instead, written against `with-handler` and the other special forms, e.g., `test-case` and `test-exn`.

@@ -4,6 +4,7 @@ import { Closure, HOLE, JsFunction, Let, Ops, Provenance, Scope, UNBOUND, Value 
 import { Frame } from '../frame'
 import { Range } from '../range'
 import { compileContract, resolveNative } from '../native-contract'
+import MessageRenderer from '../renderers/message'
 import { isClosure, isJsFunction, isList, letScopeNames, listToVector, mkClosure, pMatch, popRequired, typeOf, vectorToList } from '../util'
 
 /* Definition */
@@ -365,7 +366,7 @@ export function applyFn(
   }
   throw new ScamperError(
     'Runtime',
-    `Not a function or closure: ${JSON.stringify(fn)}`,
+    `Not a function or closure: ${MessageRenderer.render(fn)}`,
     siteModName,
     siteRange,
     undefined

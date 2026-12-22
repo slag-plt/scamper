@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import MessageRenderer from '../../lpm/renderers/message.js'
 
 import colorsys from 'colorsys'
 
@@ -412,17 +413,17 @@ export function color_hsv(...args: number[]): Hsv {
   }
   
   if (args[0] < 0 || args[0] > 360) {
-    throw new L.ScamperError('Runtime', `expected hue to be an angle between 0 and 360, received ${args[0]}`)
+    throw new L.ScamperError('Runtime', `expected hue to be an angle between 0 and 360, received ${MessageRenderer.render(args[0])}`)
   }
   const hue = args[0]
 
   if (args[1] < 0 || args[1] > 100) {
-    throw new L.ScamperError('Runtime', `expected saturation to be a percentage between 0 and 100, received ${args[1]}`)
+    throw new L.ScamperError('Runtime', `expected saturation to be a percentage between 0 and 100, received ${MessageRenderer.render(args[1])}`)
   }
   const saturation = args[1]
 
   if (args[2] < 0 || args[2] > 100) {
-    throw new L.ScamperError('Runtime', `expected value to be a percentage between 0 and 100, received ${args[2]}`)
+    throw new L.ScamperError('Runtime', `expected value to be a percentage between 0 and 100, received ${MessageRenderer.render(args[2])}`)
   }
   const value = args[2]
 
@@ -431,7 +432,7 @@ export function color_hsv(...args: number[]): Hsv {
   // element type therefore reads as `number` (#154).
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   if (args[3] !== undefined && (args[3] < 0 || args[3] > 255)) {
-    throw new L.ScamperError('Runtime', `expected alpha to be between 0 and 255, received ${args[3]}`)
+    throw new L.ScamperError('Runtime', `expected alpha to be between 0 and 255, received ${MessageRenderer.render(args[3])}`)
   }
   const alpha = args[3] ?? 255
   return ({
@@ -537,7 +538,7 @@ export function color_colorNameToRgb(name: string): Rgb {
   const canonical = canonicalColorName(name)
   const rgb = canonical === undefined ? undefined : namedCssColors.get(canonical)
   if (rgb === undefined) {
-    throw new L.ScamperError('Runtime', `unknown color name ${name}`)
+    throw new L.ScamperError('Runtime', `unknown color name ${MessageRenderer.render(name)}`)
   }
   return rgb
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { ICE, ScamperError, Value, scamperTag, structKind } from '../../src/lpm'
+import { toString } from '../../src/lpm/debug'
 import * as U from '../../src/lpm/util'
 import { parseStringLiteral } from '../../src/scheme/literals'
 import { anyRange } from '../scheme/util'
@@ -205,21 +206,21 @@ describe('toString', () => {
   ]
 
   test.for(cases)('%s', ([, v, expected]) => {
-    expect(U.toString(v)).toBe(expected)
+    expect(toString(v)).toBe(expected)
   })
 
   test('HTMLElement, ScamperError, ICE, and generic Error values delegate to their own toString', () => {
     const el = document.createElement('div')
-    expect(U.toString(el)).toBe('[HTMLElement]')
+    expect(toString(el)).toBe('[HTMLElement]')
 
     const scamperErr = new ScamperError('Runtime', 'boom')
-    expect(U.toString(scamperErr)).toBe(scamperErr.toString())
+    expect(toString(scamperErr)).toBe(scamperErr.toString())
 
     const ice = new ICE('someFn', 'unreachable')
-    expect(U.toString(ice)).toBe(ice.toString())
+    expect(toString(ice)).toBe(ice.toString())
 
     const jsErr = new Error('oops')
-    expect(U.toString(jsErr)).toBe(jsErr.toString())
+    expect(toString(jsErr)).toBe(jsErr.toString())
   })
 
   test('falls back to a Blob representation for an unrecognized value', () => {
@@ -228,7 +229,7 @@ describe('toString', () => {
     const v = new (class {
       foo = 1
     })()
-    expect(U.toString(v)).toBe(`[Blob: ${JSON.stringify(v)}]`)
+    expect(toString(v)).toBe(`[Blob: ${JSON.stringify(v)}]`)
   })
 })
 
