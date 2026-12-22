@@ -1,0 +1,35 @@
+import { Value } from '../lang.js'
+import * as Text from './text.js'
+
+/** The most characters of a value that a message shows. */
+const MAX_LENGTH = 200
+
+/**
+ * Renders a value to go inside a sentence, such as an error message: as code,
+ * and cut short if it is long. It does not share the text renderer's custom
+ * renderers, since those lay a value out to be shown on its own; one registered
+ * here should fit in a sentence.
+ */
+class Renderer extends Text.Renderer {
+  public override render(v: Value): string {
+    return this.renderUpTo(MAX_LENGTH, v)
+  }
+
+  /** Renders `v` for somewhere with a different amount of room. */
+  public renderUpTo(maxLength: number, v: Value): string {
+    // Every value writes at least one character, so no more than this many can
+    // show. Stopping there keeps a long list cheap, and a value that contains
+    // itself finite.
+    let left = maxLength
+    const write = (x: Value): string => {
+      if (left-- <= 0) return ''
+      const customRenderer = this.getCustomRendererFor(x)
+      return customRenderer ? customRenderer(x) : this.renderCode(x, write)
+    }
+    const text = write(v)
+    return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text
+  }
+}
+
+const MessageRenderer = new Renderer()
+export default MessageRenderer

@@ -73,10 +73,19 @@ describe('exampleMarkTitle', () => {
     expect(title).toContain('121')
   })
 
-  test('renders the values, custom renderers included', () => {
+  test('writes the values as code', () => {
     const result = test_testResultOk('adds')
     expect(exampleMarkTitle(outcome(2, { status: 'fail', actual: result, expected: 1 })))
-      .toBe('Expected 1, but got Test "adds"\n✅ Passed!.')
+      .toBe('Expected 1, but got (test-result-ok "adds").')
+  })
+
+  test('shows where two long values differ', () => {
+    const upTo = (last: number) => [...Array.from({ length: 200 }, () => 0), last]
+    const title = exampleMarkTitle(
+      outcome(2, { status: 'fail', actual: upTo(1), expected: upTo(2) }),
+    )
+    expect(title).toContain('0 2), but got')
+    expect(title).toContain('0 1).')
   })
 
   test('gives the error message on an error', () => {

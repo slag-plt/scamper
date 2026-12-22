@@ -1,5 +1,5 @@
 import * as L from '../../lpm'
-import TextRenderer from '../../lpm/renderers/text.js'
+import MessageRenderer from '../../lpm/renderers/message.js'
 
 export * from './files.js'
 
@@ -434,7 +434,7 @@ export function prelude_stringToNumber(s: string, radix?: number): number | bool
   if (radix < 2 || radix > 36) {
     throw new L.ScamperError(
       'Runtime',
-      `string->number: radix ${radix} is not between 2 and 36`,
+      `string->number: radix ${MessageRenderer.render(radix)} is not between 2 and 36`,
     )
   }
   // Validate before parseInt: it prefix-parses ("12abc" -> 12), tolerates
@@ -798,7 +798,7 @@ export function prelude_listRef(l: L.List, n: number): L.Value {
   if (n < 0) {
     throw new L.ScamperError(
       'Runtime',
-      `list-ref: index ${n} out of bounds of list`,
+      `list-ref: index ${MessageRenderer.render(n)} out of bounds of list`,
     )
   }
   let i = n
@@ -809,7 +809,7 @@ export function prelude_listRef(l: L.List, n: number): L.Value {
   if (l === null) {
     throw new L.ScamperError(
       'Runtime',
-      `list-ref: index ${n} out of bounds of list`,
+      `list-ref: index ${MessageRenderer.render(n)} out of bounds of list`,
     )
   } else {
     return l.head
@@ -870,7 +870,7 @@ export function prelude_assocRef(v: L.Value, l: L.List): L.Value {
   }
   throw new L.ScamperError(
     'Runtime',
-    `assoc-ref: key ${TextRenderer.render(v)} not found in association list`,
+    `assoc-ref: key ${MessageRenderer.render(v)} not found in association list`,
   )
 }
 
@@ -979,7 +979,7 @@ export function prelude_digitalValue(c: L.Char): number {
   if (isNaN(n)) {
     throw new L.ScamperError(
       'Runtime',
-      `digit-value: ${c.value} is not a decimal digit`,
+      `digit-value: ${MessageRenderer.render(c)} is not a decimal digit`,
     )
   } else {
     return n
@@ -1005,7 +1005,7 @@ export function prelude_integerToChar(n: number): L.Char {
   if (n < 0 || n > 0x10ffff) {
     throw new L.ScamperError(
       'Runtime',
-      `integer->char: code point ${n} out of bounds of Unicode`,
+      `integer->char: code point ${MessageRenderer.render(n)} out of bounds of Unicode`,
     )
   }
   return L.mkChar(String.fromCodePoint(n))
@@ -1072,7 +1072,7 @@ export function prelude_stringRef(s: string, i: number): L.Char {
   if (i < 0 || i >= s.length) {
     throw new L.ScamperError(
       'Runtime',
-      `string-ref: index ${i} out of bounds of string`,
+      `string-ref: index ${MessageRenderer.render(i)} out of bounds of string`,
     )
   }
   return L.mkChar(s[i])
@@ -1162,19 +1162,19 @@ export function prelude_substring(s: string, start: number, end?: number): strin
   if (start < 0 || start > s.length) {
     throw new L.ScamperError(
       'Runtime',
-      `substring: start index ${start} out of bounds of string`,
+      `substring: start index ${MessageRenderer.render(start)} out of bounds of string`,
     )
   }
   if (stop < 0 || stop > s.length) {
     throw new L.ScamperError(
       'Runtime',
-      `substring: end index ${stop} out of bounds of string`,
+      `substring: end index ${MessageRenderer.render(stop)} out of bounds of string`,
     )
   }
   if (start > stop) {
     throw new L.ScamperError(
       'Runtime',
-      `substring: start index ${start} is greater than end index ${stop}`,
+      `substring: start index ${MessageRenderer.render(start)} is greater than end index ${MessageRenderer.render(stop)}`,
     )
   }
   return s.substring(start, stop)
@@ -1337,7 +1337,7 @@ export function prelude_vectorRef(v: L.Value, i: L.Value): L.Value {
   if (i < 0 || i >= v.length) {
     throw new L.ScamperError(
       'Runtime',
-      `vector-ref: index ${i} out of bounds of vector`,
+      `vector-ref: index ${MessageRenderer.render(i)} out of bounds of vector`,
     )
   }
   return v[i]
@@ -1353,7 +1353,7 @@ export function prelude_vectorSet(v: L.Value, i: L.Value, x: L.Value): void {
   if (i < 0 || i >= v.length) {
     throw new L.ScamperError(
       'Runtime',
-      `vector-set!: index ${i} out of bounds of vector`,
+      `vector-set!: index ${MessageRenderer.render(i)} out of bounds of vector`,
     )
   }
   v[i] = x
@@ -1454,19 +1454,19 @@ export function prelude_vectorCopy(
   if (from < 0 || from > v.length) {
     throw new L.ScamperError(
       'Runtime',
-      `vector-copy: start index ${from} out of bounds of vector`,
+      `vector-copy: start index ${MessageRenderer.render(from)} out of bounds of vector`,
     )
   }
   if (to < 0 || to > v.length) {
     throw new L.ScamperError(
       'Runtime',
-      `vector-copy: end index ${to} out of bounds of vector`,
+      `vector-copy: end index ${MessageRenderer.render(to)} out of bounds of vector`,
     )
   }
   if (from > to) {
     throw new L.ScamperError(
       'Runtime',
-      `vector-copy: start index ${from} is greater than end index ${to}`,
+      `vector-copy: start index ${MessageRenderer.render(from)} is greater than end index ${MessageRenderer.render(to)}`,
     )
   }
   return v.slice(from, to)
@@ -1576,7 +1576,7 @@ export function prelude_setMaximumRecursionDepth(n: number): never {
   if (!Number.isInteger(n) || n < 1 || n > L.MAX_CALL_STACK_DEPTH) {
     throw new L.ScamperError(
       'Runtime',
-      `expects a whole number between 1 and ${L.MAX_CALL_STACK_DEPTH.toString()}, but was given ${n.toString()}`,
+      `expects a whole number between 1 and ${L.MAX_CALL_STACK_DEPTH.toString()}, but was given ${MessageRenderer.render(n)}`,
     )
   }
   throw new L.SetRecursionDepthSignal(n)
@@ -1662,7 +1662,7 @@ export function prelude_hashQ(v: L.Value): boolean {
 export function prelude_hashRef(h: Record<string, L.Value>, k: L.Value): L.Value {
   const key = checkKey('hash-ref', k)
   if (!Object.prototype.hasOwnProperty.call(h, key)) {
-    throw new L.ScamperError('Runtime', `hash-ref: no value for key "${key}"`)
+    throw new L.ScamperError('Runtime', `hash-ref: no value for key ${MessageRenderer.render(key)}`)
   }
   return h[key]
 }

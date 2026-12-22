@@ -4,6 +4,7 @@ import { EMBED_CLASS, runEmbeds } from '../../src/app/web/embed/embed'
 import HtmlRenderer from '../../src/lpm/renderers/html'
 import TextRenderer from '../../src/lpm/renderers/text'
 import ValueRenderer from '../../src/lpm/renderers/vue/ValueRenderer.vue'
+import { toString } from '../../src/lpm/debug'
 import * as U from '../../src/lpm/util'
 import { initialize } from '../../src/scamper'
 import { query } from '../dom'
@@ -28,7 +29,7 @@ await initialize()
 // keeps a fourth surface from reopening the question a third time.
 describe('#668: the empty list is spelled null on every surface', () => {
   test('toString and the text renderer', () => {
-    expect(U.toString(null)).toBe('null')
+    expect(toString(null)).toBe('null')
     expect(TextRenderer.render(null)).toBe('null')
   })
 

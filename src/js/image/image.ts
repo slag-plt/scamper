@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import MessageRenderer from '../../lpm/renderers/message.js'
 import { extensionOf } from '../../fs/fs.js'
 import { context2d } from './context.js'
 import { imageToCanvas, loadImage } from './decode.js'
@@ -71,7 +72,7 @@ function imageMimeTypeOf(filename: string): string {
   if (type === undefined) {
     throw new L.ScamperError(
       'Runtime',
-      `Cannot load "${filename}" as an image: its name must end in one of ${READABLE_FORMATS}`,
+      `Cannot load ${MessageRenderer.render(filename)} as an image: its name must end in one of ${READABLE_FORMATS}`,
     )
   }
   return type
@@ -89,7 +90,7 @@ function savedImageMimeTypeOf(filename: string): string {
   if (type === undefined) {
     throw new L.ScamperError(
       'Runtime',
-      `Cannot save "${filename}": an image can be saved as ${SAVEABLE_FORMATS}`,
+      `Cannot save ${MessageRenderer.render(filename)}: an image can be saved as ${SAVEABLE_FORMATS}`,
     )
   }
   return type
@@ -104,7 +105,7 @@ export function image_blockOnFetchImage(url: string): L.Value {
   requireBrowser()
   throw new L.SuspendSignal(async () => {
     const canvas = imageToCanvas(
-      await loadImage(url, `Failed to load image from "${url}"`),
+      await loadImage(url, `Failed to load image from ${MessageRenderer.render(url)}`),
     )
     // Trigger the cross-origin taint check now, so it surfaces as a clean
     // runtime error rather than deep inside a later pixel operation.
@@ -146,7 +147,7 @@ export function image_imageLoad(filename: string): L.Value {
     const { getFS } = await import('../../fs')
     const fs = getFS()
     if (!(await fs.fileExists(filename))) {
-      throw new L.ScamperError('Runtime', `File "${filename}" does not exist`)
+      throw new L.ScamperError('Runtime', `File ${MessageRenderer.render(filename)} does not exist`)
     }
     let bytes
     try {
@@ -156,14 +157,14 @@ export function image_imageLoad(filename: string): L.Value {
       // something more specific than this can (e.g. a name reaching outside the
       // working directory, #340), so it passes through untouched.
       if (e instanceof L.ScamperError) { throw e }
-      throw new L.ScamperError('Runtime', `Could not read the file "${filename}"`)
+      throw new L.ScamperError('Runtime', `Could not read the file ${MessageRenderer.render(filename)}`)
     }
     // The type comes from the name: a blob URL is served with its blob's own
     // type, and an empty one leaves the decoder to guess.
     const url = URL.createObjectURL(new Blob([bytes], { type }))
     try {
       return imageToCanvas(
-        await loadImage(url, `Could not read "${filename}" as an image`),
+        await loadImage(url, `Could not read ${MessageRenderer.render(filename)} as an image`),
       )
     } finally {
       // On both paths -- the image has finished decoding by the time its load
@@ -185,7 +186,7 @@ export function image_imageSave(
     if (blob === null) {
       throw new L.ScamperError(
         'Runtime',
-        `Could not encode the image to save it to "${filename}"`,
+        `Could not encode the image to save it to ${MessageRenderer.render(filename)}`,
       )
     }
     const { getFS } = await import('../../fs')
@@ -195,7 +196,7 @@ export function image_imageSave(
       if (e instanceof L.ScamperError) { throw e }
       throw new L.ScamperError(
         'Runtime',
-        `Could not write the image to "${filename}"`,
+        `Could not write the image to ${MessageRenderer.render(filename)}`,
       )
     }
     return undefined

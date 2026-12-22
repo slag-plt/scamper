@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, test } from 'vitest'
 import { ICE, ScamperError } from '../../src/lpm'
+import { toString } from '../../src/lpm/debug'
 import * as U from '../../src/lpm/util'
 
 // #514: `toString` tests `v instanceof HTMLElement` before it tests for a
@@ -20,21 +21,21 @@ describe('#514: toString where there is no DOM', () => {
   })
 
   test('a struct stringifies rather than throwing', () => {
-    expect(U.toString(U.mkStruct('point', ['x', 'y'], [1, 2]))).toBe('(point 1 2)')
+    expect(toString(U.mkStruct('point', ['x', 'y'], [1, 2]))).toBe('(point 1 2)')
   })
 
   // Reordering the struct branch above the HTMLElement one would rescue only
   // the first of these; everything else still falls past it.
   test('so does every other value that falls past the pair branch', () => {
-    expect(U.toString({ a: 1 })).toBe('{"a" 1}')
+    expect(toString({ a: 1 })).toBe('{"a" 1}')
     for (const e of [
       new ScamperError('Runtime', 'boom'),
       new ICE('someFn', 'unreachable'),
       new Error('oops'),
     ]) {
-      expect(U.toString(e)).toBe(e.toString())
+      expect(toString(e)).toBe(e.toString())
     }
     const blob = new (class { foo = 1 })()
-    expect(U.toString(blob)).toBe(`[Blob: ${JSON.stringify(blob)}]`)
+    expect(toString(blob)).toBe(`[Blob: ${JSON.stringify(blob)}]`)
   })
 })

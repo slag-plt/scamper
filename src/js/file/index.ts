@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import MessageRenderer from '../../lpm/renderers/message.js'
 
 // The `file` library's blocking primitives (issue #315). Each suspends the
 // current fiber, hands the scheduler an async filesystem action, and resumes
@@ -26,13 +27,13 @@ async function readFile(filename: string): Promise<string> {
   const { getFS } = await import('../../fs')
   const fs = getFS()
   if (!(await fs.fileExists(filename))) {
-    throw new L.ScamperError('Runtime', `File "${filename}" does not exist`)
+    throw new L.ScamperError('Runtime', `File ${MessageRenderer.render(filename)} does not exist`)
   }
   try {
     return await fs.loadFile(filename)
   } catch (e) {
     if (e instanceof L.ScamperError) { throw e }
-    throw new L.ScamperError('Runtime', `Could not read the file "${filename}"`)
+    throw new L.ScamperError('Runtime', `Could not read the file ${MessageRenderer.render(filename)}`)
   }
 }
 
@@ -43,7 +44,7 @@ async function writeFile(filename: string, contents: string): Promise<void> {
     await getFS().saveFile(filename, contents)
   } catch (e) {
     if (e instanceof L.ScamperError) { throw e }
-    throw new L.ScamperError('Runtime', `Could not write to the file "${filename}"`)
+    throw new L.ScamperError('Runtime', `Could not write to the file ${MessageRenderer.render(filename)}`)
   }
 }
 

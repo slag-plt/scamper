@@ -6,8 +6,7 @@ import { runProgram } from '../harness.js'
 // Calling something that is not a procedure printed it as JSON of the runtime's
 // own representation: `{"##scamperTag##":"struct","##structKind##":"pair",...}`
 // for a pair, and a closure's compiled ops for a list that held one. The value
-// now goes through the text renderer, so it reads as it does when displayed --
-// custom renderers included, which `toString` knows nothing of.
+// is now written as Scamper code (see src/lpm/renderers/message.ts).
 
 describe('#800: "Not a function or closure" shows the value as Scamper code', () => {
   test.for([
@@ -33,11 +32,11 @@ describe('#800: "Not a function or closure" shows the value as Scamper code', ()
   })
 
   test('a value with a text renderer of its own', async () => {
+    // Laid out over two lines when displayed, which does not suit a message.
     const result = '(test-case "adds" equal? 2 (lambda () (+ 1 1)))'
-    const [displayed, error] = await runProgram(
-      `(import test)\n${result}\n(${result} 1)`)
-    expect(displayed).toBe('Test "adds"\n✅ Passed!')
-    expect(error).toBe(
-      `Runtime error [3:1-3:51]: Not a function or closure: ${displayed}`)
+    expect(await runProgram(`(import test)\n${result}\n(${result} 1)`)).toEqual([
+      'Test "adds"\n✅ Passed!',
+      'Runtime error [3:1-3:51]: Not a function or closure: (test-result-ok "adds")',
+    ])
   })
 })

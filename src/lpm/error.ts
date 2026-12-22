@@ -1,6 +1,5 @@
 import { Range, isNoRange, rangeToString } from './range.js'
-import { Value } from './lang'
-import { toString } from './util'
+import type { Value } from './lang'
 
 /** Phases of scamper execution, used for the purposes of error reporting. */
 type Phase = 'Parser' | 'Runtime' | 'Docstring'
@@ -107,15 +106,6 @@ export class SubthreadErrors extends Error {
     const msg = errors.map((e) => e.toString()).join(' ')
     super(msg)
     this.errors = [...errors]
-  }
-}
-
-export class ReportError extends ScamperError {
-  constructor(
-    public value: Value,
-    public range: Range,
-  ) {
-    super('Runtime', `Reported value: ${toString(value)}`)
   }
 }
 

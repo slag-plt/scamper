@@ -51,6 +51,13 @@ describe('#340: the Node file system contains names to its root', () => {
     )
   })
 
+  test('a line break in the name does not break the message', async () => {
+    const fs = await NodeFileSystem.create(root)
+    await expect(fs.loadFile('../a\nb')).rejects.toThrow(
+      'Cannot access "../a\\nb": the file is outside the working directory',
+    )
+  })
+
   test('a write that climbs out of the root is rejected and creates nothing', async () => {
     const fs = await NodeFileSystem.create(root)
     await expect(fs.saveFile('../escaped.txt', 'PWNED')).rejects.toThrow(

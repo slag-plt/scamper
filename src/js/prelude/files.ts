@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import MessageRenderer from '../../lpm/renderers/message.js'
 
 ///// Blocking file read ///////////////////////////////////////////////////////
 
@@ -17,7 +18,7 @@ export function prelude_blockOnReadFile(filename: string): L.Value {
     const { getFS } = await import('../../fs')
     const fs = getFS()
     if (!(await fs.fileExists(filename))) {
-      throw new L.ScamperError('Runtime', `File "${filename}" does not exist`)
+      throw new L.ScamperError('Runtime', `File ${MessageRenderer.render(filename)} does not exist`)
     }
     return fs.loadFile(filename)
   })

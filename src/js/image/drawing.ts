@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import MessageRenderer from '../../lpm/renderers/message.js'
 import { Rgb, color_rgb, color_colorToRgb, color_rgbAverage, color_rgbToString, color_describeColor } from './color.js'
 import { Font, font_font, font_fontToFontString } from './font.js'
 import { context2d } from './context.js'
@@ -22,7 +23,7 @@ function strokeWidth(mode: Mode, lineWidth?: number): number | undefined {
   if (mode !== 'outline') { return undefined }
   const width = lineWidth ?? defaultLineWidth
   if (width <= 0) {
-    throw new L.ScamperError('Runtime', `expected a positive line width, received ${width.toString()}`)
+    throw new L.ScamperError('Runtime', `expected a positive line width, received ${MessageRenderer.render(width)}`)
   }
   return width
 }
@@ -298,7 +299,7 @@ const wedgePrim = (radius: number, angle: number, mode: Mode, color: L.Value, li
   // Checked here rather than left to the canvas, which raises a DOM
   // IndexSizeError on a negative radius -- not an error a student can catch.
   if (radius < 0) {
-    throw new L.ScamperError('Runtime', `expected a non-negative radius, received ${radius.toString()}`)
+    throw new L.ScamperError('Runtime', `expected a non-negative radius, received ${MessageRenderer.render(radius)}`)
   }
   const box = wedgeBox(radius, angle)
   const { width, height, ...rest } = shapeFields(box.width, box.height, mode, color, lineWidth, description)
@@ -541,7 +542,7 @@ function checkDashSpec(dashSpec: L.List): number[] {
     if (!Number.isFinite(v) || v < 0) {
       throw new L.ScamperError(
         'Runtime',
-        `expected a finite, non-negative dash length, received ${v.toString()}`
+        `expected a finite, non-negative dash length, received ${MessageRenderer.render(v)}`
       )
     }
     return v

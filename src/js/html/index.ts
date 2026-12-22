@@ -1,5 +1,5 @@
 import * as L from '../../lpm'
-import TextRenderer from '../../lpm/renderers/text.js'
+import MessageRenderer from '../../lpm/renderers/message.js'
 import { requireBrowser } from '../browser.js'
 
 export function html_isElement(v: L.Value): boolean {
@@ -48,9 +48,9 @@ export function html_tag(name: string, ...children: L.Value[]): HTMLElement {
       if (L.isPair(attr)) {
         const pair = attr
         if (!L.isString(pair.fst)) {
-          throw new L.ScamperError('Runtime', `attribute must be a string: ${TextRenderer.render(pair.fst)}`)
+          throw new L.ScamperError('Runtime', `attribute must be a string: ${MessageRenderer.render(pair.fst)}`)
         } else if (!L.isString(pair.snd)) {
-          throw new L.ScamperError('Runtime', `attribute value must be a string: ${TextRenderer.render(pair.snd)}`)
+          throw new L.ScamperError('Runtime', `attribute value must be a string: ${MessageRenderer.render(pair.snd)}`)
         } else {
           elt.setAttribute(pair.fst, pair.snd)
         }

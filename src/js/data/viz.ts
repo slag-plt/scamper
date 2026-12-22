@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import MessageRenderer from '../../lpm/renderers/message.js'
 
 ///// Basic Types //////////////////////////////////////////////////////////////
 
@@ -65,7 +66,7 @@ function updatePlotOption (key: string, value: L.Value, opts: ChartConfig): void
       updateObject(['options', 'plugins', 'title', 'text'], value, opts)
       return
     default:
-      throw new L.ScamperError('Runtime', `Unknown plot option provided: ${key}`)
+      throw new L.ScamperError('Runtime', `Unknown plot option provided: ${MessageRenderer.render(key)}`)
   }
 }
 
@@ -94,7 +95,7 @@ function updateDatasetOption (key: string, value: L.Value, opts: ChartConfig): v
       updateObject(['borderColor'], value, opts)
       return
     default:
-      throw new L.ScamperError('Runtime', `Unknown dataset option provided: ${key}`)
+      throw new L.ScamperError('Runtime', `Unknown dataset option provided: ${MessageRenderer.render(key)}`)
   }
 }
 

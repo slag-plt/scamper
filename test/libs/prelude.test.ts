@@ -3173,7 +3173,7 @@ test('digit-value-not-digit', async () => {
 (digit-value #\\a)
 `),
   ).toEqual([
-    'Runtime error: (digit-value) digit-value: a is not a decimal digit',
+    'Runtime error: (digit-value) digit-value: #\\a is not a decimal digit',
   ])
 })
 

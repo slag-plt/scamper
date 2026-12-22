@@ -169,12 +169,12 @@ describe('tag', () => {
     expect(() => html_tag('div', attrs)).toThrow(/attribute must be a string/)
   })
 
-  test('renders the value it rejects, custom renderers included', () => {
+  test('writes the value it rejects as code', () => {
     const result = test_testResultOk('adds')
     expect(() => html_tag('div', L.mkList(L.mkPair(result, 'x'))))
-      .toThrow('attribute must be a string: Test "adds"\n✅ Passed!')
+      .toThrow('attribute must be a string: (test-result-ok "adds")')
     expect(() => html_tag('div', L.mkList(L.mkPair('x', result))))
-      .toThrow('attribute value must be a string: Test "adds"\n✅ Passed!')
+      .toThrow('attribute value must be a string: (test-result-ok "adds")')
   })
 })
 

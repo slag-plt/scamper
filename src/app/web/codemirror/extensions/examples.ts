@@ -6,7 +6,8 @@ import {
   EditorView,
   WidgetType,
 } from '@codemirror/view'
-import TextRenderer from '../../../../lpm/renderers/text'
+import type { Value } from '../../../../lpm'
+import MessageRenderer from '../../../../lpm/renderers/message'
 import type { ExampleOutcome } from '../../../../scheme/examples'
 
 /**
@@ -27,13 +28,20 @@ const marks: Record<ExampleOutcome['status'], string> = {
   timeout: '⏱️',
 }
 
+/**
+ * A value in a tooltip, which has more room than a message has. It needs it:
+ * two long values that differ can start the same.
+ */
+const renderInTooltip = (v: Value): string =>
+  MessageRenderer.renderUpTo(1000, v)
+
 /** The tooltip on a mark: what the example did, in one line. */
 export function exampleMarkTitle(outcome: ExampleOutcome): string {
   switch (outcome.status) {
     case 'pass':
       return 'This example agrees with your code.'
     case 'fail':
-      return `Expected ${TextRenderer.render(outcome.expected)}, but got ${TextRenderer.render(outcome.actual)}.`
+      return `Expected ${renderInTooltip(outcome.expected)}, but got ${renderInTooltip(outcome.actual)}.`
     case 'timeout':
       return 'This example took too long to finish, so Scamper stopped it.'
     case 'error':
