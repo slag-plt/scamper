@@ -465,20 +465,15 @@ jobs:
 
         exit "${failed}"
 
-  # Whether this commit changes the version, which is the only thing that
-  # publishes a preview. Split out from `preview` below, and deliberately
-  # outside its concurrency group: a run that publishes nothing must not be
-  # able to sit in that group, because a later arrival cancels a *pending*
-  # member rather than queueing behind it -- which would cancel the release
-  # preview on behalf of an unrelated pull request.
+  # Which previews this commit publishes, as a JSON list of the directories they
+  # go in: `main` for every push to main, and the version itself for a commit
+  # that changes it. Empty for an ordinary pull request.
   preview-check:
 
     runs-on: ubuntu-latest
 
     outputs:
-      publish: ${{ steps.version.outputs.publish }}
-      version: ${{ steps.version.outputs.version }}
-      release: ${{ steps.version.outputs.release }}
+      previews: ${{ steps.previews.outputs.previews }}
 
     steps:
     - uses: actions/checkout@v4
@@ -488,8 +483,8 @@ jobs:
         fetch-depth: 2
         persist-credentials: false
 
-    - id: version
-      name: Is this a version change?
+    - id: previews
+      name: What should be published?
       env:
         EVENT: ${{ github.event_name }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -513,26 +508,25 @@ jobs:
         fi
         base="$(printf '%s' "${base_json}" | jq -r '.version // "none"')"
 
-        if [ "${head}" = "${base}" ]; then
-          echo "The version is unchanged; there is no preview to publish."
-          echo "publish=false" >> "${GITHUB_OUTPUT}"
-          exit 0
+        previews='[]'
+        if [ "${EVENT}" = "push" ]; then
+          previews='["main"]'
+        fi
+        if [ "${head}" != "${base}" ]; then
+          previews="$(jq -cn --argjson previews "${previews}" --arg version "${head}" \
+            '$previews + [$version]')"
         fi
 
-        echo "Publishing a preview of ${head}."
-        {
-          echo "publish=true"
-          echo "version=${head}"
-          # Everything belonging to this release survives the prune below.
-          echo "release=${head%%-*}"
-        } >> "${GITHUB_OUTPUT}"
+        echo "Previews to publish: ${previews}"
+        echo "previews=${previews}" >> "${GITHUB_OUTPUT}"
 
   # A version pull request publishes a client-side-only build of itself, so a
   # release can be opened and clicked around before it exists (#565). Scamper
   # used to get this for free: it was a purely static app and `scripts/deploy`
   # gave every release its own directory. The live app is server-backed now, so
   # this puts the preview somewhere else -- GitHub Pages -- rather than beside
-  # it.
+  # it. Every merge to main publishes one too, always at `main/`, so what has
+  # merged since the last release can be tried without a checkout.
   #
   # Client-side only is not a special build: the IDE keeps files in the browser
   # unless it can fetch a `config.json` naming a server, and none is served
@@ -547,7 +541,7 @@ jobs:
     # red X. Skipped instead: `preview` is not a required check, so nothing is
     # blocked by its absence.
     if: >-
-      needs.preview-check.outputs.publish == 'true' &&
+      needs.preview-check.outputs.previews != '[]' &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
 
@@ -557,12 +551,21 @@ jobs:
       contents: write
       pull-requests: write
 
-    # One branch, and every publishing run pushes to it. Not
-    # cancel-in-progress: a half-finished push would leave the site
-    # inconsistent.
+    # A release publishes two: its own version, and main.
+    strategy:
+      fail-fast: false
+      matrix:
+        preview: ${{ fromJSON(needs.preview-check.outputs.previews) }}
+
+    env:
+      PREVIEW: ${{ matrix.preview }}
+
+    # One branch, and every publishing job pushes to it, so they take turns.
+    # `queue: max` because by default a new arrival cancels whichever job is
+    # already waiting: a merge to main would cancel a release's preview.
     concurrency:
       group: gh-pages
-      cancel-in-progress: false
+      queue: max
 
     steps:
     - uses: actions/checkout@v4
@@ -579,23 +582,37 @@ jobs:
 
     - run: npm ci
 
+    # Built files are named by version, not by content, and browsers keep them
+    # for ten minutes. Main's version changes only at a release, so without this
+    # two builds of it would share names and a browser could mix them. It also
+    # shows which commit is being looked at, in the corner of the IDE.
+    - name: Name a build of main after its commit
+      if: matrix.preview == 'main'
+      run: npm version "$(jq -r .version package.json)-main-${GITHUB_SHA::7}" --no-git-tag-version
+
     # `--base` is what makes a subdirectory deploy work: every asset URL in the
     # bundle is written with this prefix. scripts/build forwards it to both
     # Vite builds. Through `env` rather than `${{ }}` interpolation, since the
     # version is a value the pull request itself controls.
     - name: Build it for the subdirectory it will live in
-      env:
-        VERSION: ${{ needs.preview-check.outputs.version }}
-      run: npm run build -- --base="/${GITHUB_REPOSITORY##*/}/${VERSION}/"
+      run: npm run build -- --base="/${GITHUB_REPOSITORY##*/}/${PREVIEW}/"
 
     - name: Publish it to gh-pages
       env:
         GH_TOKEN: ${{ github.token }}
-        VERSION: ${{ needs.preview-check.outputs.version }}
-        RELEASE: ${{ needs.preview-check.outputs.release }}
       run: |
         set -euo pipefail
         remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+        # Two merges close together can finish their tests out of order, and the
+        # older must not replace the newer.
+        if [ "${PREVIEW}" = main ]; then
+          tip="$(git ls-remote "${remote}" refs/heads/main | cut -f1)"
+          if [ "${tip}" != "${GITHUB_SHA}" ]; then
+            echo "main is now at ${tip}, which publishes itself."
+            exit 0
+          fi
+        fi
 
         # Cloned rather than checked out, so the build in ./dist is untouched.
         # The branch is made here on the first run rather than by hand, so this
@@ -622,7 +639,7 @@ jobs:
         # Since #704 a release's bundle carries its version and sits at the root,
         # so a shipped release's directory is disposable rather than reduced.
         "${GITHUB_WORKSPACE}/scripts/compose-preview-site" \
-          . ../dist "${VERSION}" "${RELEASE}"
+          . ../dist "${PREVIEW}" "${PREVIEW%%-*}"
 
         # One orphan commit, force-pushed, rather than a growing history. Each
         # build is several megabytes and its asset names carry the version, so
@@ -636,11 +653,11 @@ jobs:
           git checkout --quiet -b publish
         fi
         git add -A
-        git commit --quiet -m "Preview ${VERSION} (${GITHUB_SHA})"
+        git commit --quiet -m "Preview ${PREVIEW} (${GITHUB_SHA})"
         git push --quiet --force "${remote}" publish:gh-pages
 
         pages_host="$(echo "${GITHUB_REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]').github.io"
-        echo "Preview published: https://${pages_host}/${GITHUB_REPOSITORY##*/}/${VERSION}/" \
+        echo "Preview published: https://${pages_host}/${GITHUB_REPOSITORY##*/}/${PREVIEW}/" \
           >> "${GITHUB_STEP_SUMMARY}"
 
     # One comment per pull request, edited in place, so re-cutting a candidate
@@ -649,16 +666,15 @@ jobs:
       if: github.event_name == 'pull_request'
       env:
         GH_TOKEN: ${{ github.token }}
-        VERSION: ${{ needs.preview-check.outputs.version }}
         PR: ${{ github.event.pull_request.number }}
       run: |
         set -euo pipefail
         pages_host="$(echo "${GITHUB_REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]').github.io"
-        url="https://${pages_host}/${GITHUB_REPOSITORY##*/}/${VERSION}/"
+        url="https://${pages_host}/${GITHUB_REPOSITORY##*/}/${PREVIEW}/"
         marker="<!-- scamper-preview -->"
 
         body="$(printf '%s\n**Preview:** %s\n\nA client-side-only build of `%s`. Files are kept in your browser — signing in, server storage, and history are not part of a preview.\n\nTo publish another, re-cut the candidate with `npm version prerelease --workspaces --include-workspace-root --no-git-tag-version`; this comment follows the newest one. See docs/releasing.md.' \
-          "${marker}" "${url}" "${VERSION}")"
+          "${marker}" "${url}" "${PREVIEW}")"
 
         # --paginate: the comment is normally the first, but a long review
         # would push it off page one and each re-cut would then add another

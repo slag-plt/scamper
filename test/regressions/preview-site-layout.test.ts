@@ -219,6 +219,44 @@ describe('the preview site keeps one bundle per release, at its root', () => {
     expect(existsSync(path.join(site, '.nojekyll'))).toBe(true)
   })
 
+  // A build of main is published on every merge, so anything it disturbed would
+  // be disturbed many times between releases.
+  test('a build of main replaces the last one and nothing else', () => {
+    const others = {
+      '4.8.0/index.html': 'the last release',
+      '4.8.0/scamper-embed-4.8.0.js': 'bundle 4.8.0',
+      '4.9.0-rc.1/index.html': 'a candidate under review',
+      '4.6.0/scamper-embed.js': 'bundle 4.6.0',
+      'scamper-embed-4.7.5.js': 'bundle 4.7.5',
+    }
+    const site = compose(
+      { ...others, 'main/index.html': 'old', 'main/assets/old.js': 'old' },
+      'main',
+      'main',
+    )
+
+    for (const [rel, contents] of Object.entries(others)) {
+      expect(readFileSync(path.join(site, rel), 'utf-8')).toBe(contents)
+    }
+    expect(readFileSync(path.join(site, 'main/index.html'), 'utf-8')).toBe(
+      '<!doctype html>',
+    )
+    expect(existsSync(path.join(site, 'main/assets/old.js'))).toBe(false)
+    // Main is not a release, so no reading should find a bundle of it to pin.
+    expect(existsSync(path.join(site, 'scamper-embed-main.js'))).toBe(false)
+  })
+
+  test.each([
+    ['4.8.0-rc.1', '4.8.0'],
+    ['4.8.0', '4.8.0'],
+  ])('publishing %s leaves main alone', (version, release) => {
+    const site = compose({ 'main/index.html': 'main' }, version, release)
+
+    expect(readFileSync(path.join(site, 'main/index.html'), 'utf-8')).toBe('main')
+    const index = readFileSync(path.join(site, 'index.html'), 'utf-8')
+    expect(index.match(/href="main\/"/g)).toHaveLength(1)
+  })
+
   test('nothing outside the site root is touched', () => {
     const site = compose({ '4.6.0/scamper-embed.js': 'bundle' }, '4.8.0', '4.8.0')
 

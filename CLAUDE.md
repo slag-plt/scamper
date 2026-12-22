@@ -81,6 +81,7 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 + A release is a commit on main that changes `version` in `package.json`; that is what deploys to a server and what decides the patch notes a student is shown. Ordinary merges deploy nowhere. See `docs/releasing.md`
 + Cut one with `npm version <patch|minor|major> --workspaces --include-workspace-root --no-git-tag-version`, which writes `package.json`, `server/package.json`, and `package-lock.json`. The `version` job checks that they agree, that the version rose, and that a minor or major release has an entry in `patch-notes.md`
 + A release is previewed before it lands. The release pull request carries a release-candidate version (`4.4.0-rc.1`), and the `preview` job publishes a client-side-only build of it to GitHub Pages at `slag-plt.github.io/scamper/<version>/`, commenting the URL. `version` deliberately fails while the version carries an `-rc` suffix, so dropping it is what makes the pull request mergeable and a candidate never reaches main
++ Every push to main publishes the same kind of build to `slag-plt.github.io/scamper/main/`, for trying what has merged but not been released
 
 ### Patch notes
 
