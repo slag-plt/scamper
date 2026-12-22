@@ -1,26 +1,16 @@
-interface YieldingScheduler {
-  yield(): Promise<void>
-}
-
-// Feature support doesn't change at runtime, so detect once at module load
-// instead of on every call. Absent in Node, so this is `undefined` for the
-// CLI, which always takes the MessageChannel fallback below.
-const nativeScheduler = (
-  globalThis as { scheduler?: YieldingScheduler }
-).scheduler
-
 /**
- * Yields control back to the event loop between scheduler execution rounds.
- * Prefers the browser's native Prioritized Task Scheduling API when present;
- * falls back to a MessageChannel-based macrotask otherwise (Node, jsdom,
- * browsers without native support). Unlike setTimeout, MessageChannel isn't
+ * Yields control back to the event loop between scheduler execution rounds, by
+ * way of a MessageChannel macrotask. Unlike setTimeout, MessageChannel isn't
  * subject to the 4ms-nesting/background-tab throttling clamps, which is why
- * schedulers like React's use the same fallback.
+ * schedulers like React's use it too.
+ *
+ * Not the browser's own `scheduler.yield()`, though it is made for this:
+ * Chromium resumes its continuations ahead of timers, so a program that never
+ * finishes starves every `setTimeout` on the page -- including the time limits
+ * that exist to stop such a program (#802). A MessageChannel costs a
+ * compute-bound program about 2% more.
  */
 export function schedulerYield(): Promise<void> {
-  if (nativeScheduler && typeof nativeScheduler.yield === 'function') {
-    return nativeScheduler.yield()
-  }
   return new Promise((resolve) => {
     const channel = new MessageChannel()
     channel.port1.onmessage = () => {
