@@ -45,25 +45,10 @@ export function useExampleChecks(options: ExampleChecksOptions = {}) {
    */
   let generation = 0
 
-  /**
-   * Runs one example, giving up on it after `limitMs`.
-   *
-   * A cancelled run never settles -- the scheduler drops the task without
-   * completing it -- so the timeout is raced against it rather than awaited
-   * after it.
-   */
+  /** Runs one example, giving up on it after `limitMs`. */
   async function runOne(example: CompiledExample): Promise<ExampleOutcome> {
-    const scamper = Scamper.getInstance()
-    const { id, done } = scamper.checkExample(example.prog)
-    let watchdogId: ReturnType<typeof setTimeout> | undefined
-    const timedOut = new Promise<'timeout'>((resolve) => {
-      watchdogId = setTimeout(() => {
-        scamper.cancel(id)
-        resolve('timeout')
-      }, limitMs)
-    })
-    const reported = await Promise.race([done, timedOut])
-    clearTimeout(watchdogId)
+    const reported = await Scamper.getInstance().runAside(example.prog, limitMs)
+      .done
     return reported === 'timeout'
       ? { range: example.range, status: 'timeout' }
       : { range: example.range, ...classifyExampleRun(reported) }

@@ -110,6 +110,13 @@ export class SubthreadErrors extends Error {
   }
 }
 
+/** Raised when a program nests more calls than its fiber allows. */
+export class CallDepthError extends ScamperError {
+  constructor(public depth: number) {
+    super('Runtime', `Max call stack depth ${depth.toString()} exceeded!`)
+  }
+}
+
 export class ReportError extends ScamperError {
   constructor(
     public value: Value,

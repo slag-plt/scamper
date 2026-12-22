@@ -7,7 +7,7 @@ import {
   StmtExpHandler,
 } from './handlers/stmt-handlers'
 import { Frame } from './frame'
-import { ICE, ScamperError } from './error'
+import { CallDepthError, ICE, ScamperError } from './error'
 import { defaultMaxCallStackDepth } from './limits'
 import { Range, noRange } from './range'
 import {
@@ -306,10 +306,7 @@ export class Fiber {
 
   pushFrame(frame: Frame) {
     if (this.frames.length >= this._maxCallStackDepth) {
-      throw new ScamperError(
-        'Runtime',
-        `Max call stack depth ${this._maxCallStackDepth.toString()} exceeded!`,
-      )
+      throw new CallDepthError(this._maxCallStackDepth)
     }
     this.frames.push(frame)
   }
