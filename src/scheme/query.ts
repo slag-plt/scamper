@@ -1,7 +1,6 @@
 import {
   Loc,
   Range,
-  Value,
   locToString,
   rangeContains,
   rangeContainsRange,
@@ -328,25 +327,11 @@ export type RecordingResult =
   | { ok: true; recording: Recording }
   | { ok: false; diagnostics: ScamperDiagnostic[] }
 
-const callName = '##call##'
+/** Has each evaluation of `body` noted as a call of the function it is in. */
+const recordCalls = (body: A.Exp, rec: ValueRecorder): A.Exp =>
+  A.withProbes(body, { before: [rec.enter], after: [] })
 
-/** Builds a call to one of a recorder's methods, embedded as a literal. */
-function mkRecorderCall(method: Value, args: A.Exp[], range: Range): A.Exp {
-  return A.mkApp(A.mkLit(method, range), args, range)
-}
-
-/** Wraps the body of a function so that each call of it is noted. */
-function recordCalls(body: A.Exp, params: A.Identifier[], rec: ValueRecorder): A.Exp {
-  const range = body.range
-  const call = A.mkId(callName, range)
-  return A.mkLet(
-    [{ pat: call, value: mkRecorderCall(rec.enter, params, range) }],
-    mkRecorderCall(rec.leave, [call, body], range),
-    range,
-  )
-}
-
-/** An expression rewritten to record part of itself. */
+/** An expression marked to record part of itself. */
 interface Recorded {
   exp: A.Exp
   /** Where the part being recorded is. */
@@ -356,7 +341,7 @@ interface Recorded {
 }
 
 /**
- * Rewrites `exp` to record the smallest expression in it that covers `range`.
+ * Marks the smallest expression in `exp` that covers `range` to be recorded.
  * A function's name in call position stands for the whole call, since the
  * function itself is rarely what is being asked about.
  */
@@ -364,10 +349,8 @@ function recordExp(exp: A.Exp, range: Range, rec: ValueRecorder): Recorded {
   const slot = slotsOf(exp).find((s) => rangeContainsRange(s.exp.range, range))
   const isCallee = exp.tag === 'app' && slot?.exp === exp.head && A.isVar(exp.head)
   if (slot === undefined || isCallee) {
-    const call = A.mkId(callName, exp.range)
-    const reached = mkRecorderCall(rec.reach, [call], exp.range)
     return {
-      exp: mkRecorderCall(rec.record, [reached, exp], exp.range),
+      exp: A.withProbes(exp, { before: [rec.reach], after: [rec.record] }),
       range: exp.range,
     }
   }
@@ -379,7 +362,7 @@ function recordExp(exp: A.Exp, range: Range, rec: ValueRecorder): Recorded {
   const fn = rebuilt.tag === 'anonfn' ? expandExpr(rebuilt) : rebuilt
   if (fn.tag !== 'lam') return { ...inner, exp: rebuilt }
   const params = fn.restParam ? [...fn.params, fn.restParam] : fn.params
-  const body = recordCalls(fn.body, params, rec)
+  const body = recordCalls(fn.body, rec)
   return {
     exp: A.mkLam(fn.params, body, fn.range, fn.restParam, fn.provenance),
     range: inner.range,
@@ -428,10 +411,12 @@ export function recordingProgram(
   const recorded = recordExp(value, target, recorder)
   const exp =
     recorded.params === undefined
-      ? recordCalls(recorded.exp, [], recorder)
+      ? recordCalls(recorded.exp, recorder)
       : recorded.exp
   const params = (recorded.params ?? []).map((p) => p.name)
-  const start = A.mkStmtExp(mkRecorderCall(recorder.start, [], stmt.range))
+  const start = A.mkStmtExp(
+    A.withProbes(A.mkLit(undefined), { before: [recorder.start], after: [] }),
+  )
   const rewritten = replaceValue(stmt, exp)
 
   if (isDefine && recorded.params !== undefined) {

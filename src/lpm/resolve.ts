@@ -75,6 +75,7 @@ function resolveBlk(blk: L.Blk, scopes: Scopes): void {
       case 'pop-scope':
       case 'push-handler':
       case 'pop-handler':
+      case 'probe':
         break
     }
   }

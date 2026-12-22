@@ -1,7 +1,9 @@
+import type { Fiber } from '../lpm/fiber.js'
+import type { Frame } from '../lpm/frame.js'
 import {
-  CallDepthError,
   isList,
   noRange,
+  ProbeFn,
   ReportError,
   ScamperError,
   snapshot,
@@ -41,6 +43,7 @@ interface Call {
   order: number
   args: Value[]
   parent?: Call
+  reached: boolean
   finished: boolean
   value?: Value
 }
@@ -48,15 +51,9 @@ interface Call {
 /**
  * Notes every value an expression takes while a program runs.
  *
- * `recordingProgram` (see query.ts) wraps the expression and the function
- * around it in calls to one of these:
- *
- *     (lambda (n)
- *       (let ([##call## (enter n)])
- *         (leave ##call## ... (record (reach ##call##) <expression>) ...)))
- *
- * The methods are called by the running program, so they are arrow functions,
- * and each does nothing until `start` is called: the file's own calls are not
+ * `recordingProgram` (see query.ts) sets these methods as probes on the
+ * expression and on the body of the function around it. The program itself is
+ * not changed. Each does nothing until `start`: the file's own calls are not
  * the ones being asked about.
  */
 export class ValueRecorder {
@@ -66,57 +63,48 @@ export class ValueRecorder {
   full = false
 
   private calls = 0
-  private current: Call | undefined
   private readonly reached: Call[] = []
 
   constructor(private readonly maxRows: number = MAX_RECORDED_ROWS) {}
 
-  readonly start = (): Value => {
+  readonly start: ProbeFn = () => {
     this.started = true
-    return undefined
   }
 
-  /** Notes a call, and what it was called with. */
-  readonly enter = (...args: Value[]): Value => {
-    if (!this.started) return undefined
-    this.current = {
+  /** Before the function's body: notes a call, and what it was called with. */
+  readonly enter: ProbeFn = (frame, fiber) => {
+    if (!this.started) return
+    const call: Call = {
       order: this.calls++,
-      args: args.map(keep),
-      parent: this.current,
+      // Nothing has run yet, so the innermost scope is the parameters', and
+      // unlike a let's it has no holes.
+      args: ((frame.env.scope?.values ?? []) as Value[]).map(keep),
+      parent: callAround(frame, fiber),
+      reached: false,
       finished: false,
     }
-    return this.current
+    frame.probed = call
   }
 
-  /** Notes that a call is about to evaluate the expression. */
-  readonly reach = (call: Value): Value => {
-    if (call === undefined) return undefined
+  /** Before the expression. */
+  readonly reach: ProbeFn = (frame) => {
+    const call = frame.probed as Call | undefined
+    if (call === undefined) return
     if (this.reached.length >= this.maxRows) {
       this.full = true
       // The one error a program's own with-handler never catches.
       throw new ReportError(undefined, noRange)
     }
-    this.reached.push(call as Call)
-    return call
+    call.reached = true
+    this.reached.push(call)
   }
 
-  readonly record = (call: Value, value: Value): Value => {
-    if (call !== undefined) {
-      const c = call as Call
-      c.finished = true
-      c.value = keep(value)
-    }
-    return value
-  }
-
-  /**
-   * Notes that a call is over. Returning to the call's own parent, rather than
-   * to the parent of whichever call is current, skips any that a with-handler
-   * abandoned.
-   */
-  readonly leave = (call: Value, value: Value): Value => {
-    if (call !== undefined) this.current = (call as Call).parent
-    return value
+  /** After the expression, whose value is then on top of the frame's stack. */
+  readonly record: ProbeFn = (frame) => {
+    const call = frame.probed as Call | undefined
+    if (call === undefined) return
+    call.finished = true
+    call.value = keep(frame.values.at(-1))
   }
 
   /** @returns what has been recorded so far, in the order the calls were made. */
@@ -136,17 +124,23 @@ export class ValueRecorder {
   }
 }
 
+/** @returns the call that the one starting in `frame` was made from. */
+function callAround(frame: Frame, fiber: Fiber): Call | undefined {
+  const replaced = frame.probed as Call | undefined
+  if (replaced !== undefined) {
+    // A tail call, which ended the call that made it. If that never got to the
+    // expression it has no row, so don't keep it: a loop makes many of them.
+    return replaced.reached ? replaced : replaced.parent
+  }
+  const around = fiber.frames.findLast((f) => f.probed !== undefined)
+  return around?.probed as Call | undefined
+}
+
 /** Why a recording ended. */
 export type RecordingEnd =
   | { tag: 'finished' }
   | { tag: 'full' }
   | { tag: 'timeout' }
-  /**
-   * Too many nested calls. Not simply an error, since recording can cause it:
-   * a call being recorded has work left to do when it returns, so a tail call
-   * takes up stack that it would not in the program itself.
-   */
-  | { tag: 'depth'; depth: number }
   | { tag: 'error'; message: string }
 
 /** @returns why the run that reported `errors` ended. */
@@ -158,7 +152,5 @@ export function classifyRecordingRun(
   if (errors === 'timeout') return { tag: 'timeout' }
   const first = errors.at(0)
   if (first === undefined) return { tag: 'finished' }
-  return first instanceof CallDepthError
-    ? { tag: 'depth', depth: first.depth }
-    : { tag: 'error', message: first.message }
+  return { tag: 'error', message: first.message }
 }

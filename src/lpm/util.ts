@@ -285,6 +285,11 @@ export const mkPopHandler = (range: Range = noRange): L.PopHandler => ({
   tag: 'pop-handler',
   range,
 })
+export const mkProbe = (fn: L.ProbeFn, range: Range = noRange): L.Probe => ({
+  tag: 'probe',
+  fn,
+  range,
+})
 
 // Pattern constructors
 export const mkPWild = (range: Range = noRange): L.PWild => ({

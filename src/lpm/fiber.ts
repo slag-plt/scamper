@@ -7,7 +7,7 @@ import {
   StmtExpHandler,
 } from './handlers/stmt-handlers'
 import { Frame } from './frame'
-import { CallDepthError, ICE, ScamperError } from './error'
+import { ICE, ScamperError } from './error'
 import { defaultMaxCallStackDepth } from './limits'
 import { Range, noRange } from './range'
 import {
@@ -21,6 +21,7 @@ import {
   LitHandler,
   MatchHandler,
   PopHandlerHandler,
+  ProbeHandler,
   PopScopeHandler,
   PushHandlerHandler,
   VarHandler,
@@ -306,7 +307,10 @@ export class Fiber {
 
   pushFrame(frame: Frame) {
     if (this.frames.length >= this._maxCallStackDepth) {
-      throw new CallDepthError(this._maxCallStackDepth)
+      throw new ScamperError(
+        'Runtime',
+        `Max call stack depth ${this._maxCallStackDepth.toString()} exceeded!`,
+      )
     }
     this.frames.push(frame)
   }
@@ -321,6 +325,7 @@ export class Fiber {
     // (#478). One-way: a hidden frame's replacement is hidden, never the
     // reverse, or a student tail-calling `map` would drag `map` into view.
     frame.hidden ||= this.currentFrame?.hidden ?? false
+    frame.probed = this.currentFrame?.probed
     this.popFrame()
     this.pushFrame(frame)
   }
@@ -488,6 +493,9 @@ export class Fiber {
         break
       case 'pop-handler':
         isMajorStep = PopHandlerHandler(currOp, frame, this)
+        break
+      case 'probe':
+        isMajorStep = ProbeHandler(currOp, frame, this)
         break
     }
 

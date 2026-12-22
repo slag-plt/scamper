@@ -17,6 +17,17 @@ function lowerPat(p: A.Pat): L.Pat {
 }
 
 function lowerExpr(e: A.Exp): L.Blk {
+  const blk = lowerForm(e)
+  if (e.probes === undefined) return blk
+  const { before, after } = e.probes
+  return [
+    ...before.map((fn) => L.mkProbe(fn, e.range)),
+    ...blk,
+    ...after.map((fn) => L.mkProbe(fn, e.range)),
+  ]
+}
+
+function lowerForm(e: A.Exp): L.Blk {
   switch (e.tag) {
     case 'lit':
       return [L.mkLit(e.value, e.range, e.provenance)]
@@ -79,7 +90,7 @@ function lowerExpr(e: A.Exp): L.Blk {
         L.mkPopScope(e.range),
       ]
     default:
-      throw new L.ICE('lowerExpr', `Non-core expression encountered: ${e.tag}`)
+      throw new L.ICE('lowerForm', `Non-core expression encountered: ${e.tag}`)
   }
 }
 

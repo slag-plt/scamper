@@ -209,8 +209,9 @@ export function raiseFrame(
         break
       }
 
-      case 'pop-scope': {
-        // Runtime scope bookkeeping only; nothing to reconstruct.
+      case 'pop-scope':
+      case 'probe': {
+        // Not part of what the student wrote; nothing to reconstruct.
         break
       }
 

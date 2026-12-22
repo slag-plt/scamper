@@ -132,6 +132,38 @@ describe('recording an expression in a function', () => {
     expect(r.rows.map((x) => x.parent)).toEqual([undefined, 0, 1, 1, 0])
   })
 
+  test('notes the call a tail call was made from, though its frame is gone', async () => {
+    const src = `;;; (walk t) -> any
+;;;   t : any
+;;; Visits a tree.
+;;; @example (walk (pair (pair 1 2) 3)) -> 0
+(define walk
+  (lambda (t)
+    (if (number? t)
+        t
+        (begin
+          (walk (car t))
+          (walk (cdr t))))))`
+    const r = await record(src, '(number? t)')
+    expect(r.rows.map((row) => row.parent)).toEqual([undefined, 0, 1, 1, 0])
+  })
+
+  test('forgets the calls that an error cut short', async () => {
+    const src = `;;; (f n) -> any
+;;;   n : number?
+;;; Fails, and starts over.
+;;; @example (f 2) -> 0
+(define f
+  (lambda (n)
+    (cond
+      [(= n 0) 0]
+      [(= n 1) (car null)]
+      [else (with-handler (lambda (e) (f 0)) (lambda () (+ 1 (f 1))))])))`
+    const r = await record(src, '(= n 0)')
+    expect(r.rows.map((row) => row.args)).toEqual([[2], [1], [0]])
+    expect(r.rows.map((row) => row.parent)).toEqual([undefined, 0, 0])
+  })
+
   test('has no rows for a branch that never ran', async () => {
     const src = `;;; (sign n) -> string?
 ;;;   n : number?
@@ -247,11 +279,11 @@ describe('a recording that does not finish', () => {
     expect(r.end).toEqual({ tag: 'timeout' })
   })
 
-  test('says when a long loop ran out of stack, which recording makes it use', async () => {
+  test('lets a loop go on past the depth limit, as it can when run', async () => {
     const src = documented('(if (= n 0) "done" (f (- n 1)))', '(f 20000)')
     const r = await record(src, '"done"')
-    expect(r.rows).toEqual([])
-    expect(r.end).toEqual({ tag: 'depth', depth: 10000 })
+    expect(show(r.rows)).toEqual(['0 => "done"'])
+    expect(r.end).toEqual({ tag: 'finished' })
   })
 
   test('tells apart a file that failed before its example ran', async () => {

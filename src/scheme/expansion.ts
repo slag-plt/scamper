@@ -28,6 +28,13 @@ function collectAndNormalizePercent(
   e: A.Exp,
   acc: { maxNum: number; hasRest: boolean },
 ): A.Exp {
+  return A.carryProbes(e, collectInForm(e, acc))
+}
+
+function collectInForm(
+  e: A.Exp,
+  acc: { maxNum: number; hasRest: boolean },
+): A.Exp {
   const rec = (x: A.Exp) => collectAndNormalizePercent(x, acc)
   switch (e.tag) {
     case 'lit':
@@ -76,6 +83,10 @@ function collectAndNormalizePercent(
 }
 
 export function expandExpr(e: A.Exp): A.Exp {
+  return A.carryProbes(e, expandForm(e))
+}
+
+function expandForm(e: A.Exp): A.Exp {
   switch (e.tag) {
     // Core forms
     case 'id':
