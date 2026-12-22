@@ -75,6 +75,10 @@ const adapter = makeMockCodeMirrorEditorAdapter(
     selectRange(from: number, to: number) {
       mockEditorHandle.selection = { from, to }
     },
+    getQueriedRange: () => mockEditorHandle.highlighted,
+    markQueried(range) {
+      mockEditorHandle.queried = range
+    },
     status: () => ({
       // The real editor's no-file state is read-only, and the menus grey
       // themselves out from this, so the stub keeps that tie. An internal file
@@ -96,6 +100,7 @@ onMounted(() => {
   mockEditorHandle.commands.length = 0
   mockEditorHandle.exampleMarks = []
   mockEditorHandle.selection = null
+  mockEditorHandle.queried = null
   reportCursor()
 })
 

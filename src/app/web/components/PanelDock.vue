@@ -44,14 +44,36 @@ function hasStrip(slot: SlotId): boolean {
   return panels.tabs(slot).length > 1
 }
 
+/**
+ * How the grid is laid out. A lone slot is usually A, but not always: a panel
+ * keeps its place while it is closed, so A can hold only panels that are not
+ * open.
+ */
+const arrangement = computed(() => {
+  if (slots.value.length > 1) return `split-${panels.effective.value.axis}`
+  return slots.value[0] === 'b' ? 'single-b' : 'single'
+})
+
 const isSplit = computed(() => slots.value.length > 1)
+
+/**
+ * The grid areas of a side-by-side split. A slot with no strip takes the strip
+ * row for itself, so that opening a tab in one does not push the other down.
+ */
+const rowAreas = computed(() => {
+  const top = (slot: SlotId) => (hasStrip(slot) ? 'tabs' : 'body') + `-${slot}`
+  return `'${top('a')} gutter ${top('b')}' 'body-a gutter body-b'`
+})
 </script>
 
 <template>
   <div
     class="dock"
-    :class="isSplit ? `split-${panels.effective.value.axis}` : 'single'"
-    :style="{ '--split-a': `${String(panels.effective.value.splitPercent)}%` }"
+    :class="arrangement"
+    :style="{
+      '--split-a': `${String(panels.effective.value.splitPercent)}%`,
+      '--row-areas': rowAreas,
+    }"
   >
     <PanelTabs
       v-if="hasStrip('a')"
@@ -93,11 +115,15 @@ const isSplit = computed(() => slots.value.length > 1)
     'body-a';
 }
 
+.dock.single-b {
+  grid-template-areas:
+    'tabs-b'
+    'body-b';
+}
+
 .dock.split-row {
   grid-template-columns: minmax(0, var(--split-a)) auto minmax(0, 1fr);
-  grid-template-areas:
-    'tabs-a gutter tabs-b'
-    'body-a gutter body-b';
+  grid-template-areas: var(--row-areas);
 }
 
 .dock.split-column {

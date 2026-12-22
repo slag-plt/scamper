@@ -87,6 +87,7 @@ const props = defineProps<{
   openRepl?: () => void
   /** Opens the syntax tree panel on the open file. */
   showAst?: () => void
+  showValues?: () => void
   /** Opens the preferences pane (#497). */
   preferences?: () => void
   about?: () => void
@@ -320,12 +321,12 @@ const runMenu = computed<MenuItem[]>(() => [
     run: () => props.openRepl?.(),
   },
   { separator: true },
-  // A query is shown inline in the source, which the notebook is not showing,
-  // so there is nowhere to put one there (#410).
+  // Asked by highlighting code in the source view, which the notebook is not
+  // showing (#410).
   {
-    label: 'Query Value at Cursor',
+    label: 'Show Values of Expression',
     disabled: props.isNotebook,
-    run: () => session.query(),
+    run: () => props.showValues?.(),
   },
 ])
 

@@ -10,8 +10,6 @@ import { initialize } from '../../../src/scamper'
 import type { PanelId } from '../../../src/app/web/panel-layout'
 import { query, required } from '../../dom'
 
-// CodeMirror's query extension reaches for the Scamper singleton as it builds
-// its initial state, so the language has to be up before any editor mounts.
 await initialize()
 
 // The half of the dock that needs a real browser.
@@ -30,6 +28,7 @@ await initialize()
 const LABELS: Record<PanelId, string> = {
   editor: 'Source',
   output: 'Output',
+  values: 'Values',
   trace: 'Step',
   repl: 'REPL',
   ast: 'Syntax Tree',
@@ -190,6 +189,39 @@ describe('the splitter', () => {
       wrapper.unmount()
     }
   })
+})
+
+// A closed panel keeps its place, so A can be holding one -- the values, here --
+// while everything on screen is in B. The code still has to fill the dock.
+test('the code fills the dock from either slot', async () => {
+  const { wrapper } = mountDock()
+  try {
+    panels.float('editor')
+    panels.float('output')
+    panels.dock('editor')
+    await settle()
+    expect(panels.slots.value).toEqual(['b'])
+    expect(rect(frame('editor')).width).toBeCloseTo(DOCK_W, 0)
+    expect(rect(frame('editor')).height).toBeCloseTo(DOCK_H, 0)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+test('a tab opening beside the code does not push it down', async () => {
+  const { wrapper } = mountDock()
+  try {
+    await settle()
+    const before = rect(frame('editor'))
+    panels.dock('trace')
+    await settle()
+    // The strip is there, over the output's side alone.
+    expect(rect(query(host, '[role="tablist"]')).height).toBeGreaterThan(0)
+    expect(rect(frame('editor')).top).toBe(before.top)
+    expect(rect(frame('editor')).height).toBe(before.height)
+  } finally {
+    wrapper.unmount()
+  }
 })
 
 describe('a floating panel', () => {

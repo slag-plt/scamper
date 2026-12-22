@@ -118,7 +118,7 @@ function libraryDocs(): Docs {
   if (docs === undefined) {
     docs = { functions: new Map(), modules: new Map() }
     for (const [name, src] of librarySources) {
-      const { program } = tokenizeAndParse(src, undefined, {
+      const { program } = tokenizeAndParse(src, {
         allowInternalNames: name === 'runtime',
       })
       docs.functions.set(name, program ? extractDocs(program) : new Map<string, FunctionDoc>())

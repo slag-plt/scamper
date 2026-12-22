@@ -57,7 +57,7 @@ function jsVarOf(value: A.Exp): string | undefined {
 function bypassSurface(): Map<string, string[]> {
   const surface = new Map<string, string[]>()
   for (const [mod, src] of librarySources) {
-    const prog = tokenizeAndParse(src, undefined, { allowInternalNames: true }).program ?? []
+    const prog = tokenizeAndParse(src, { allowInternalNames: true }).program ?? []
     const defines = prog.filter(
       (s): s is A.Define | A.DefineExport => s.tag === 'define' || s.tag === 'defexport',
     )

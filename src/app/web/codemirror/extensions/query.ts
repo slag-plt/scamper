@@ -1,77 +1,69 @@
-import type { Text } from '@codemirror/state'
 import { StateEffect, StateField, Transaction } from '@codemirror/state'
-import {
-  Decoration,
-  DecorationSet,
-  EditorView,
-  WidgetType,
-} from '@codemirror/view'
-import Scamper, { type QueryMap } from '../../../../scamper'
-import {
-  ConnectorHeight,
-  ModalPadding,
-  ModalRows,
-} from '../../components/query/query-utils'
+import type { EditorState } from '@codemirror/state'
+import { Decoration, DecorationSet, EditorView } from '@codemirror/view'
+import { mkLoc, mkRange, type Range } from '../../../../lpm'
+import { lineColumnAt } from '../enclosing-form'
 
-export function getIdForGhostLine(line: number) {
-  return `query-ghost-line-${line.toString()}`
+/**
+ * What the Values panel is asked about: the highlighted code, less any space
+ * around it, or the code at the caret. A caret just past an expression means
+ * that expression, as it does when an editor matches brackets.
+ */
+export function queriedRange(state: EditorState): Range {
+  const { from, to } = state.selection.main
+  const src = state.doc.toString()
+  const isBlank = (i: number) => /\s/.test(src.charAt(i))
+  let first = from
+  let last = to - 1
+  while (first < last && isBlank(first)) first++
+  while (last > first && isBlank(last)) last--
+  if (from === to) {
+    const isPastCode =
+      /^[\s)\]}]?$/.test(src.charAt(from)) && /[^\s([{]/.test(src.charAt(from - 1))
+    first = last = isPastCode ? from - 1 : from
+  }
+  const locAt = (i: number) => {
+    const { line, columnOffset } = lineColumnAt(state.doc, i)
+    return mkLoc(line, columnOffset, i)
+  }
+  return mkRange(locAt(first), locAt(last))
 }
 
-export const CMContainerHeight = ModalPadding * 2 + ModalRows + ConnectorHeight
+const setMark = StateEffect.define<Range | null>()
 
-class GhostLineWidget extends WidgetType {
-  constructor(readonly line: number) {
-    super()
-  }
-
-  toDOM(): HTMLElement {
-    const containerEl = document.createElement('div')
-    containerEl.id = getIdForGhostLine(this.line)
-    containerEl.style.height = `${CMContainerHeight.toString()}lh`
-    return containerEl
-  }
-
-  eq(other: WidgetType): boolean {
-    return other instanceof GhostLineWidget && other.line === this.line
-  }
-}
-
-function buildGhostLines(queries: QueryMap, doc: Text): DecorationSet {
-  if (doc.length === 0) {
-    return Decoration.none
-  }
-  const widgets = [...queries.keys()].map((line) =>
-    Decoration.widget({
-      widget: new GhostLineWidget(line),
-      block: true,
-    }).range(doc.line(line).from),
-  )
-  return Decoration.set(widgets, true)
-}
-
-export const queryDecorationsSet = StateEffect.define<DecorationSet>()
-
-export function syncQueryDecorations(view: EditorView) {
+/** Underlines the expression the Values panel is about, or nothing. */
+export function markQueried(view: EditorView, range: Range | null): void {
   view.dispatch({
-    effects: queryDecorationsSet.of(
-      buildGhostLines(Scamper.getInstance().queries, view.state.doc),
-    ),
+    effects: setMark.of(range),
     annotations: Transaction.addToHistory.of(false),
   })
 }
 
-export const QueryExtension = StateField.define<DecorationSet>({
-  create(state) {
-    return buildGhostLines(Scamper.getInstance().queries, state.doc)
-  },
-  update(deco, tr) {
+/** An edit drops the underline, since the values are then old. */
+const queriedMark = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, tr) {
+    if (tr.docChanged) return Decoration.none
     for (const e of tr.effects) {
-      if (e.is(queryDecorationsSet)) return e.value
+      if (!e.is(setMark)) continue
+      // A range's end is inclusive; a decoration's is not.
+      const to = e.value === null ? 0 : e.value.end.idx + 1
+      if (e.value === null || to > tr.state.doc.length) return Decoration.none
+      return Decoration.set([
+        Decoration.mark({ class: 'cm-queried' }).range(e.value.begin.idx, to),
+      ])
     }
-    if (tr.docChanged) {
-      return buildGhostLines(Scamper.getInstance().queries, tr.state.doc)
-    }
-    return deco.map(tr.changes)
+    return marks
   },
   provide: (f) => EditorView.decorations.from(f),
 })
+
+export const QueryExtension = [
+  queriedMark,
+  EditorView.baseTheme({
+    '.cm-queried': {
+      textDecoration: 'underline 2px var(--brand)',
+      textUnderlineOffset: '3px',
+    },
+  }),
+]

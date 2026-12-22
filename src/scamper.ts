@@ -9,9 +9,7 @@ import {
   mkStmtExp,
   OutputChannel,
   Prog,
-  Range,
   rangeContains,
-  rangesEqual,
   ScamperError,
   setRunResolver,
   type RunHandle,
@@ -53,11 +51,6 @@ export interface EmbeddedExecutionConfig extends ExecutionConfig {
   env?: Env
 }
 
-interface QueryExecutionConfig extends ExecutionConfig {
-  err: ErrorChannel
-  queryLoc: Loc
-}
-
 interface RunRequest {
   id: SchedulerId
   done: Promise<void>
@@ -65,7 +58,6 @@ interface RunRequest {
 export interface DisplayRequest extends RunRequest {
   tracing: boolean
 }
-export type QueryRequest = RunRequest
 
 // Re-exported because `EmbeddedExecutionConfig` and `EmbeddedRequest` are
 // written in terms of it: an embedder should not have to reach into src/lpm to
@@ -135,20 +127,6 @@ export interface ReplSession {
   /** Ends the session: whatever is running, and every handler it registered. */
   end: () => void
 }
-
-// TODO: this and all query-related code should
-//  honestly be moved out into a separate singleton
-export interface QueryEntry {
-  id: SchedulerId
-  queriedRange: Range
-  err: ErrorChannel
-  done: Promise<void>
-}
-
-export type QueryMap = ReadonlyMap<number, readonly QueryEntry[]>
-
-export const QUERIES_CHANGED = 'scamper:querieschanged'
-export const QUERY_EXPANDED_CHANGED = 'scamper:queryexpandedchanged'
 
 let defaultEnv: Env | undefined
 let initialized = false
@@ -244,9 +222,6 @@ export default class Scamper {
 
   /*  =====  instance-related fields  =====  */
   private scheduler: Scheduler
-  private _queries = new Map<number, QueryEntry[]>()
-  private _expandedQueryId: SchedulerId | null = null
-  private queryBus = new EventTarget()
   // Every program currently running on this instance, by scheduler id.
   //
   // A page can hold several at once -- the reading widgets are the reason
@@ -937,162 +912,6 @@ export default class Scamper {
 
   public calibrateScheduler(): void {
     void this.scheduler.setTimeQuantumFromFPS()
-  }
-
-  /*  =====  querying  =====  */
-  get queryEvents(): EventTarget {
-    return this.queryBus
-  }
-
-  get queries(): QueryMap {
-    return new Map(
-      [...this._queries].map(
-        ([line, bucket]) => [line, bucket.slice()] as const,
-      ),
-    )
-  }
-
-  get expandedQueryId(): SchedulerId | null {
-    return this._expandedQueryId
-  }
-
-  private updateQueries(mutate: (queries: Map<number, QueryEntry[]>) => void): void {
-    mutate(this._queries)
-    this.queryBus.dispatchEvent(new Event(QUERIES_CHANGED))
-  }
-
-  private setExpandedQueryId(id: SchedulerId | null): void {
-    if (this._expandedQueryId === id) return
-    this._expandedQueryId = id
-    this.queryBus.dispatchEvent(new Event(QUERY_EXPANDED_CHANGED))
-  }
-
-  public async query({
-    src,
-    err,
-    queryLoc,
-  }: QueryExecutionConfig): Promise<void> {
-    const { prog, queriedRange, diagnostics } = await compile(src, { queryLoc })
-    diagnostics.forEach((d) => {
-      err.report(diagnosticToError(d))
-    })
-    if (prog === undefined || queriedRange === undefined) {
-      // diagnostics reported above
-      return
-    }
-
-    if (
-      this._queries
-        .get(queriedRange.begin.line)
-        ?.some((q) => rangesEqual(q.queriedRange, queriedRange))
-    ) {
-      console.warn('attempted duplicate query')
-      return
-    }
-
-    // make new fiber with prelude as initial environment
-    const fiber = new Fiber(prog, getDefaultEnv())
-
-    // schedule query task
-    const id = crypto.randomUUID()
-    const { promise, resolve } = deferred()
-    this.scheduler.schedule({
-      id,
-      fiber,
-      err,
-      onComplete: () => {
-        resolve()
-      },
-      // As in execute(): surface the failure and settle, rather than leaving
-      // `done` pending forever on a run that has already died.
-      onFatal: (e: unknown) => {
-        err.report(
-          new ScamperError(
-            'Runtime',
-            e instanceof Error ? e.toString() : String(e),
-          ),
-        )
-        resolve()
-      },
-    })
-    const entry: QueryEntry = {
-      id,
-      err,
-      done: promise,
-      queriedRange,
-    }
-    this.registerQueryEntry(entry)
-  }
-
-  public invalidateAllQueries() {
-    for (const bucket of this._queries.values()) {
-      for (const q of bucket) {
-        this.cancel(q.id)
-      }
-    }
-    this.setExpandedQueryId(null)
-    this.updateQueries((queries) => {
-      queries.clear()
-    })
-  }
-
-  public invalidateQuery(id: SchedulerId) {
-    this.cancel(id)
-    if (this._expandedQueryId === id) {
-      this.setExpandedQueryId(null)
-    }
-    this.updateQueries((queries) => {
-      for (const [line, bucket] of queries) {
-        const i = bucket.findIndex((q) => q.id === id)
-        if (i === -1) continue
-        bucket.splice(i, 1)
-        if (bucket.length === 0) {
-          queries.delete(line)
-        }
-        return
-      }
-    })
-  }
-
-  public expandQuery(id: SchedulerId) {
-    this.setExpandedQueryId(id)
-  }
-
-  public collapseQuery() {
-    this.setExpandedQueryId(null)
-  }
-
-  public toggleQueryExpanded(id: SchedulerId) {
-    if (this._expandedQueryId === id) {
-      this.collapseQuery()
-    } else {
-      this.expandQuery(id)
-    }
-  }
-
-  public getQuery(id: SchedulerId) {
-    for (const bucket of this._queries.values()) {
-      const query = bucket.find((q) => q.id === id)
-      if (query) {
-        return query
-      }
-    }
-  }
-
-  /** Adds a query entry to the line bucket and notifies listeners. */
-  registerQueryEntry(entry: QueryEntry): void {
-    this.updateQueries((queries) => {
-      const line = entry.queriedRange.begin.line
-      const bucket = queries.get(line)
-      if (bucket) {
-        bucket.push(entry)
-        bucket.sort(
-          (a, b) => a.queriedRange.begin.col - b.queriedRange.begin.col,
-        )
-      } else {
-        queries.set(line, [entry])
-      }
-    })
   }
 }
 

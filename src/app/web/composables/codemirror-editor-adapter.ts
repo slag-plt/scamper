@@ -10,8 +10,7 @@ import {
 import { foldAll, unfoldAll } from '@codemirror/language'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { findReferences, jumpToDefinition } from '@codemirror/lsp-client'
-import { mkLoc } from '../../../lpm'
-import Scamper, { QUERIES_CHANGED } from '../../../scamper'
+import { mkLoc, type Range } from '../../../lpm'
 import {
   mkFreshEditorState,
   mkNoFileEditorState,
@@ -23,7 +22,7 @@ import {
 } from '../codemirror/extensions/comment'
 import { formatScamperDocument } from '../codemirror/extensions/reformat'
 import { lineColumnAt, type CursorStatus } from '../codemirror/enclosing-form'
-import { syncQueryDecorations } from '../codemirror/extensions/query'
+import { markQueried, queriedRange } from '../codemirror/extensions/query'
 import { setExampleDecorations } from '../codemirror/extensions/examples'
 import type { ExampleOutcome } from '../../../scheme/examples'
 import { identifierAt } from '../../../scheme/token'
@@ -41,13 +40,6 @@ export function createCodeMirrorEditorAdapter(
   // EditorState because the menus ask for it (`status()`) and an extension
   // list cannot be interrogated for what it left out.
   let mode: EditorMode = scamperMode
-  const scamper = Scamper.getInstance()
-  const onQueriesChanged = () => {
-    syncQueryDecorations(view)
-  }
-
-  scamper.queryEvents.addEventListener(QUERIES_CHANGED, onQueriesChanged)
-  syncQueryDecorations(view)
 
   return {
     getDoc() {
@@ -163,6 +155,16 @@ export function createCodeMirrorEditorAdapter(
       const idx = view.state.selection.main.from
       const { line, columnOffset } = lineColumnAt(view.state.doc, idx)
       return mkLoc(line, columnOffset, idx)
+    },
+
+    /** What the Values panel is being asked about; see `queriedRange`. */
+    getQueriedRange() {
+      return queriedRange(view.state)
+    },
+
+    /** Underlines the expression the Values panel is showing, or nothing. */
+    markQueried(range: Range | null) {
+      markQueried(view, range)
     },
 
     coordsAtIdx(idx: number) {
@@ -306,10 +308,6 @@ export function createCodeMirrorEditorAdapter(
     },
     findReferences() {
       findReferences(view)
-    },
-
-    destroy() {
-      scamper.queryEvents.removeEventListener(QUERIES_CHANGED, onQueriesChanged)
     },
   }
 }

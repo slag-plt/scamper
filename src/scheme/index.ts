@@ -1,16 +1,14 @@
 import * as S from '../lpm'
-import { Loc, Range, firstLineSpan, rangeContains } from '../lpm'
+import { Range } from '../lpm'
 import { lowerProgram } from './codegen.js'
 import { expandProgram } from './expansion.js'
-import { ScamperDiagnostic, mkDiagnostic } from './diagnostic.js'
+import { ScamperDiagnostic } from './diagnostic.js'
 import { scopeCheckProgram } from './scope.js'
 import { FiberRaiser } from '../lpm/raiser.js'
 import { raiseFiber } from './raise.js'
 import { ParseOptions, parseProgramFromSource } from './lezer-bridge.js'
-import { Exp, mkDisp, Prog } from './ast.js'
-import { getQueriedProgram, Recording, recordingProgram } from './query'
-import { isExampleTag } from './docstring/tags/example-tag'
-import { parseFunctionDocFromComments } from './docstring/docstring.js'
+import { Exp, Prog } from './ast.js'
+import { Recording, recordingProgram } from './query'
 import { collectExamples, mkCheckProgram } from './examples.js'
 import { contractProgram } from './contract.js'
 // N.B., src/lib/index.ts compiles and runs its own Scamper source (the
@@ -34,109 +32,23 @@ export interface ParseResult {
   diagnostics: ScamperDiagnostic[]
 }
 
-/** A ParseResult from a query parse, additionally carrying the reported range. */
-export interface QueryParseResult extends ParseResult {
-  queriedRange?: Range
-}
-
 /**
- * Parses source to a raw AST. With a `queryLoc`, instead rewrites the queried
- * definition's example for on-demand evaluation (see the query/example-tag
- * feature) and reports the queried range.
- * @param queryLoc a cursor position to build a query program around, if any
+ * Parses source to a raw AST.
  * @param opts parse-level knobs; see ParseOptions
- * @returns the program (absent on a fatal parse or query error) and any diagnostics
+ * @returns the program (absent on a fatal parse error) and any diagnostics
  */
 export function tokenizeAndParse(
   src: string,
-  queryLoc?: undefined,
-  opts?: ParseOptions,
-): ParseResult
-export function tokenizeAndParse(
-  src: string,
-  queryLoc: Loc,
-  opts?: ParseOptions,
-): QueryParseResult
-export function tokenizeAndParse(
-  src: string,
-  queryLoc?: Loc,
   opts: ParseOptions = {},
-): ParseResult | QueryParseResult {
+): ParseResult {
   const diagnostics: ScamperDiagnostic[] = []
   const program = parseProgramFromSource(diagnostics, src, opts)
-  if (diagnostics.length > 0) {
-    // A parse error leaves no usable program.
-    return { diagnostics }
-  }
-
-  if (!queryLoc) {
-    return { program, diagnostics }
-  }
-
-  // given cursor position, find the deepest queried sub-expression and wrap
-  // it in a report expression
-  const queried = getQueriedProgram(program, queryLoc)
-  if (!queried.ok) {
-    return { diagnostics: [queried.diagnostic] }
-  }
-  const queriedProgram = queried.prog
-  const queriedRange = firstLineSpan(queried.range, src)
-
-  // determine if query loc inside define statement
-  const queriedStmt = queriedProgram.find((s) => rangeContains(s.range, queryLoc))
-  if (
-    (queriedStmt?.tag !== 'define' && queriedStmt?.tag !== 'defexport') ||
-    queriedStmt.docComments === undefined
-  ) {
-    return {
-      diagnostics: [
-        mkDiagnostic(
-          'Query',
-          'error',
-          'Querying is only allowed within function definitions with docstrings',
-        ),
-      ],
-    }
-  }
-  // docstring parsing is deferred until here, since it's only ever needed
-  // for this on-demand query/example-tag feature -- a malformed docstring
-  // fails the query itself rather than blocking compilation altogether.
-  const { doc, diagnostics: docDiagnostics } = parseFunctionDocFromComments(
-    queriedStmt.docComments,
-  )
-  if (docDiagnostics.length > 0) {
-    return { diagnostics: docDiagnostics }
-  }
-  if (doc === undefined) {
-    return {
-      diagnostics: [
-        mkDiagnostic(
-          'Query',
-          'error',
-          'Querying is only allowed within function definitions with docstrings',
-        ),
-      ],
-    }
-  }
-  // find example tag if exists
-  const exampleTags = doc.tags.filter((t) => isExampleTag(t))
-  // TODO: only choosing first example tag for input prototype
-  const firstExample = exampleTags.at(0)
-  if (!firstExample) {
-    return {
-      diagnostics: [
-        mkDiagnostic('Query', 'error', 'Querying requires an example tag'),
-      ],
-    }
-  }
-  queriedProgram.push(mkDisp(firstExample.contents.functionCall))
-  return { program: queriedProgram, queriedRange, diagnostics: [] }
+  // A parse error leaves no usable program.
+  return diagnostics.length > 0 ? { diagnostics } : { program, diagnostics }
 }
 
 /** Knobs for {@link compile}. */
 export interface CompileOptions extends ParseOptions {
-  /** A cursor position for the on-demand query/example feature. */
-  queryLoc?: Loc
   /** Whether to wrap documented definitions in runtime contract checks. */
   insertContracts?: boolean
   /** Whether to run the (optional) scope-check pass, collecting its diagnostics. */
@@ -149,11 +61,6 @@ export interface CompileResult {
   diagnostics: ScamperDiagnostic[]
 }
 
-/** A CompileResult from a query compile, additionally carrying the reported range. */
-export interface QueryCompileResult extends CompileResult {
-  queriedRange?: Range
-}
-
 /**
  * Compiles source to a lowered LPM program: parse, optional scope check,
  * optional contract insertion, expand, and lower.
@@ -162,29 +69,18 @@ export interface QueryCompileResult extends CompileResult {
  */
 export async function compile(
   src: string,
-  opts: CompileOptions & { queryLoc: Loc },
-): Promise<QueryCompileResult>
-export async function compile(
-  src: string,
-  opts?: CompileOptions,
-): Promise<CompileResult>
-export async function compile(
-  src: string,
   opts: CompileOptions = {},
-): Promise<CompileResult | QueryCompileResult> {
+): Promise<CompileResult> {
   const {
-    queryLoc,
     insertContracts = false,
     scopeCheck = false,
     allowInternalNames = false,
   } = opts
 
-  const parsed = queryLoc
-    ? tokenizeAndParse(src, queryLoc, { allowInternalNames })
-    : tokenizeAndParse(src, undefined, { allowInternalNames })
+  const parsed = tokenizeAndParse(src, { allowInternalNames })
   const diagnostics = [...parsed.diagnostics]
   if (parsed.program === undefined) {
-    return queryLoc ? { queriedRange: undefined, diagnostics } : { diagnostics }
+    return { diagnostics }
   }
   const program = parsed.program
 
@@ -200,9 +96,7 @@ export async function compile(
     ? contractProgram(diagnostics, program)
     : program
   const prog = lowerProgram(expandProgram(contracted))
-  return queryLoc
-    ? { prog, queriedRange: (parsed as QueryParseResult).queriedRange, diagnostics }
-    : { prog, diagnostics }
+  return { prog, diagnostics }
 }
 
 /** A {@link Recording} lowered to a program that can run. */

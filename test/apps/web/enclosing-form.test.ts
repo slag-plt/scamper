@@ -5,17 +5,12 @@ import { ScamperSupport } from '../../../src/app/web/codemirror/extensions/langu
 import { mkFreshEditorState } from '../../../src/app/web/codemirror/codemirror'
 import { scamperMode } from '../../../src/app/web/codemirror/modes'
 import { mkParsedState } from './parsed-state'
-import { initialize } from '../../../src/scamper'
 import {
   cursorStatus,
   dedupeCursorStatus,
   formPathAt,
   type CursorStatus,
 } from '../../../src/app/web/codemirror/enclosing-form'
-
-// mkFreshEditorState installs QueryExtension, whose state field reaches the
-// Scamper singleton; initialize it before building a real editor state.
-await initialize()
 
 // Cursor position is marked with a `|` placed strictly inside the target token
 // (so resolveInner's left-bias lands on that token, not an adjacent one). The

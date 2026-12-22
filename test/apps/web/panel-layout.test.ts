@@ -25,6 +25,12 @@ import {
 // lives; only the geometry that needs a real box belongs in a browser test.
 
 const ALL = PANEL_IDS
+/**
+ * Every panel but the values, which are docked beside the output even while
+ * they are closed, as they usually are. The cases about where the code and the
+ * output end up are about the panels that are open.
+ */
+const NO_VALUES = PANEL_IDS.filter((id) => id !== 'values')
 /** Before anything is stepped, the trace does not exist. */
 const NO_TRACE: PanelId[] = ['editor', 'output']
 /** Nor does the REPL until it is opened, which is the usual case (#399). */
@@ -71,7 +77,14 @@ describe('normalize', () => {
     checkInvariants(l)
     // The duplicate is collapsed, and the absent ones are appended in the
     // default's priority order rather than the canonical one.
-    expect(l.recency).toEqual(['output', 'ast', 'repl', 'trace', 'editor'])
+    expect(l.recency).toEqual([
+      'output',
+      'ast',
+      'repl',
+      'trace',
+      'values',
+      'editor',
+    ])
   })
 
   test('a nonsense placement falls back to that panel default', () => {
@@ -108,8 +121,8 @@ describe('normalize', () => {
       },
     })
     checkInvariants(l)
-    expect(tabsIn(l, 'a', ALL)).toEqual(['output', 'trace'])
-    expect(tabsIn(l, 'b', ALL)).toEqual([])
+    expect(tabsIn(l, 'a', NO_VALUES)).toEqual(['output', 'trace'])
+    expect(tabsIn(l, 'b', NO_VALUES)).toEqual([])
   })
 })
 
@@ -138,36 +151,36 @@ describe('the verbs keep every panel in exactly one place', () => {
 describe('docking', () => {
   test('dock always targets the far side', () => {
     const l = dock(OUTPUT_FLOATING, 'output')
-    expect(tabsIn(l, 'a', ALL)).toEqual(['editor'])
-    expect(tabsIn(l, 'b', ALL)).toEqual(['output'])
+    expect(tabsIn(l, 'a', NO_VALUES)).toEqual(['editor'])
+    expect(tabsIn(l, 'b', NO_VALUES)).toEqual(['output'])
   })
 
   test('moveToOtherSlot turns a split into tabs', () => {
     const split = dock(OUTPUT_FLOATING, 'output')
     const tabbed = moveToOtherSlot(split, 'output')
-    expect(tabsIn(tabbed, 'a', ALL)).toEqual(['editor', 'output'])
-    expect(occupiedSlots(tabbed, ALL)).toEqual(['a'])
+    expect(tabsIn(tabbed, 'a', NO_VALUES)).toEqual(['editor', 'output'])
+    expect(occupiedSlots(tabbed, NO_VALUES)).toEqual(['a'])
   })
 
   test('moveToOtherSlot turns tabs back into a split', () => {
     const tabbed = moveToOtherSlot(dock(OUTPUT_FLOATING, 'output'), 'output')
     const split = moveToOtherSlot(tabbed, 'output')
-    expect(tabsIn(split, 'a', ALL)).toEqual(['editor'])
-    expect(tabsIn(split, 'b', ALL)).toEqual(['output'])
+    expect(tabsIn(split, 'a', NO_VALUES)).toEqual(['editor'])
+    expect(tabsIn(split, 'b', NO_VALUES)).toEqual(['output'])
   })
 
   test('moving the only docked panel is a no-op, not an empty dock', () => {
     // It would land in B, and normalize pulls it straight back to A: there is
     // nothing for it to sit beside.
     const moved = moveToOtherSlot(OUTPUT_FLOATING, 'editor')
-    expect(tabsIn(moved, 'a', ALL)).toEqual(['editor'])
-    expect(occupiedSlots(moved, ALL)).toEqual(['a'])
+    expect(tabsIn(moved, 'a', NO_VALUES)).toEqual(['editor'])
+    expect(occupiedSlots(moved, NO_VALUES)).toEqual(['a'])
   })
 
   test('floating the last docked panel leaves the dock empty, which is allowed', () => {
     const l = float(OUTPUT_FLOATING, 'editor')
     checkInvariants(l)
-    expect(occupiedSlots(l, ALL)).toEqual([])
+    expect(occupiedSlots(l, NO_VALUES)).toEqual([])
   })
 
   test('docking and floating again returns the window to where it was', () => {
@@ -217,7 +230,7 @@ describe('recency', () => {
   })
 
   test('a slot with nothing present has no active tab', () => {
-    expect(activeIn(OUTPUT_FLOATING, 'b', ALL)).toBeNull()
+    expect(activeIn(OUTPUT_FLOATING, 'b', NO_VALUES)).toBeNull()
   })
 
   test('floating panels stack by recency, based at 4', () => {
@@ -234,6 +247,7 @@ describe('presence', () => {
     expect(tabsIn(tabbed, 'a', ALL)).toEqual([
       'editor',
       'output',
+      'values',
       'trace',
       'repl',
       'ast',
@@ -244,6 +258,24 @@ describe('presence', () => {
     const tabbed = reveal(compact(DEFAULT_LAYOUT), 'trace')
     expect(activeIn(tabbed, 'a', ALL)).toBe('trace')
     expect(activeIn(tabbed, 'a', NO_TRACE)).toBe('output')
+  })
+})
+
+describe('the values', () => {
+  test('open as a tab beside the output', () => {
+    const l = reveal(DEFAULT_LAYOUT, 'values')
+    expect(tabsIn(l, 'b', ALL)).toEqual(['output', 'values'])
+    expect(activeIn(l, 'b', ALL)).toBe('values')
+  })
+
+  test('take that place in a layout saved before they existed', () => {
+    const { values: _, ...placement } = DEFAULT_LAYOUT.placement
+    const saved = {
+      ...DEFAULT_LAYOUT,
+      placement,
+      recency: DEFAULT_LAYOUT.recency.filter((id) => id !== 'values'),
+    }
+    expect(normalize(saved).placement.values).toEqual({ kind: 'docked', slot: 'b' })
   })
 })
 

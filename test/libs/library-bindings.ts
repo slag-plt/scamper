@@ -37,7 +37,7 @@ export interface LibraryBinding {
 export function libraryBindings(): LibraryBinding[] {
   const bindings: LibraryBinding[] = []
   for (const [module, src] of librarySources) {
-    const { program } = tokenizeAndParse(src, undefined, {
+    const { program } = tokenizeAndParse(src, {
       allowInternalNames: module === 'runtime',
     })
     for (const stmt of program ?? []) {

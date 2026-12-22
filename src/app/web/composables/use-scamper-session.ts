@@ -2,24 +2,13 @@ import {
   computed,
   inject,
   type InjectionKey,
-  onScopeDispose,
   provide,
-  reactive,
   ref,
   type Ref,
-  shallowRef,
 } from 'vue'
-import Scamper, {
-  type DisplayRequest,
-  QUERIES_CHANGED,
-  QUERY_EXPANDED_CHANGED,
-  type QueryMap,
-} from '../../../scamper'
-import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
-import type { SchedulerId } from '../../../lpm/scheduler'
+import Scamper, { type DisplayRequest } from '../../../scamper'
 import type { ResultsPaneType } from './use-results-pane'
 import type { EditorAccessor } from './editor-context'
-import { throwNull } from '../../../utils'
 
 export interface ScamperSessionOptions {
   editor: EditorAccessor
@@ -47,31 +36,6 @@ function createScamperSession(
   const activeRun = ref<DisplayRequest | null>(null)
   const scamper = Scamper.getInstance()
 
-  const queries = shallowRef<QueryMap>(scamper.queries)
-  const expandedQueryId = shallowRef<SchedulerId | null>(
-    scamper.expandedQueryId,
-  )
-
-  const syncQueries = () => {
-    queries.value = scamper.queries
-  }
-  const syncExpandedQueryId = () => {
-    expandedQueryId.value = scamper.expandedQueryId
-  }
-
-  scamper.queryEvents.addEventListener(QUERIES_CHANGED, syncQueries)
-  scamper.queryEvents.addEventListener(
-    QUERY_EXPANDED_CHANGED,
-    syncExpandedQueryId,
-  )
-  onScopeDispose(() => {
-    scamper.queryEvents.removeEventListener(QUERIES_CHANGED, syncQueries)
-    scamper.queryEvents.removeEventListener(
-      QUERY_EXPANDED_CHANGED,
-      syncExpandedQueryId,
-    )
-  })
-
   const currentRun = computed(() => activeRun.value?.id ?? null)
   const isTracing = computed(() => activeRun.value?.tracing ?? false)
 
@@ -88,35 +52,6 @@ function createScamperSession(
     if (!run) return
     scamper.cancel(run.id)
     activeRun.value = null
-  }
-
-  function invalidateAllQueries() {
-    scamper.invalidateAllQueries()
-  }
-
-  function invalidateQuery(id: SchedulerId) {
-    scamper.invalidateQuery(id)
-  }
-
-  function expandQuery(id: SchedulerId) {
-    scamper.expandQuery(id)
-  }
-
-  function collapseQuery() {
-    scamper.collapseQuery()
-  }
-
-  function toggleQueryExpanded(id: SchedulerId) {
-    scamper.toggleQueryExpanded(id)
-  }
-
-  function getQueryOrThrow(id: SchedulerId) {
-    return scamper.getQuery(id) ?? throwNull(`query ${id} doesn't exist`)
-  }
-
-  function stopAll() {
-    scamper.invalidateAllQueries()
-    stopRun()
   }
 
   const execute = async ({
@@ -158,14 +93,6 @@ function createScamperSession(
     onRunScheduled?.()
   }
 
-  const query = async () => {
-    const err = reactive(new SimpleErrorChannel())
-    const queryLoc = editor().getCursorLoc()
-    const src = editor().getDoc()
-    await scamper.query({ src, err, queryLoc })
-    onRunScheduled?.()
-  }
-
   // Step controls for a stepping run (see execute({ stepping: true })). They
   // target the active run's id; no-op when nothing is running.
   const step = () => {
@@ -188,25 +115,15 @@ function createScamperSession(
   }
 
   return {
-    queries,
-    expandedQueryId,
     currentRun,
     isTracing,
     resetOutput,
     stopRun,
-    invalidateAllQueries,
-    invalidateQuery,
-    expandQuery,
-    collapseQuery,
-    toggleQueryExpanded,
-    stopAll,
     execute,
-    query,
     step,
     stepStmt,
     stepAll,
     abortStep,
-    getQueryOrThrow,
   }
 }
 

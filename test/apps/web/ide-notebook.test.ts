@@ -278,11 +278,11 @@ describe('IDE notebook view', () => {
     const wrapper = await mountIde('(define x 5)')
     try {
       expect(
-        getByRole(document.body, 'button', { name: 'Query value' }),
+        getByRole(document.body, 'button', { name: 'Show values' }),
       ).not.toBeDisabled()
       await showNotebook()
       expect(
-        getByRole(document.body, 'button', { name: 'Query value' }),
+        getByRole(document.body, 'button', { name: 'Show values' }),
       ).toBeDisabled()
     } finally {
       wrapper.unmount()
