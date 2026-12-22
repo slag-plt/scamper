@@ -64,6 +64,9 @@ The submission's score is then a number from 0 to 1, but never more than the cap
 Use `1` for no limit.
 Set the assignment's point value to 1 to match, however many tests there are.
 
+The cap needs a release of Scamper later than 4.11.0.
+An older one, pinned as [Versioning](#versioning) describes, rejects the second argument, and every submission scores zero.
+
 The fraction is points earned over points possible, so a case built by hand counts for its own maximum score.
 Students still see each test and whether it passed.
 

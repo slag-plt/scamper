@@ -178,6 +178,18 @@ describe('a suite given a cap', () => {
     ])
   })
 
+  // 99 is the one to expect: a percentage, which would never limit anything.
+  test.each(['99', '-1', '(sqrt -1)'])('cannot be %s', async (cap) => {
+    expect(
+      await runProgram(`
+      (import gradescope)
+      (gradescope-test-suite null ${cap})
+      `),
+    ).toEqual([
+      'Runtime error: (error) gradescope-test-suite: expected a cap from 0 to 1, ex. 0.99',
+    ])
+  })
+
   test('is what the score accessor reads, which is #f without one', async () => {
     expect(
       await runProgram(`

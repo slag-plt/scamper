@@ -131,12 +131,20 @@
           [possible (fold + 0 (map gradescope-test-result-max-score cases))])
       (if (zero? possible) 0 (/ earned possible)))))
 
+;; The fraction earned, or `cap` if that is smaller. A cap that is not itself a
+;; fraction is refused: 99, meant as a percentage, would never limit anything.
+(define capped-score
+  (lambda (cap cases)
+    (if (<= 0 cap 1)
+        (min cap (fraction-earned cases))
+        (error "gradescope-test-suite: expected a cap from 0 to 1, ex. 0.99"))))
+
 ;;; (gradescope-test-suite tests [cap]) -> gradescope-test-suite-output?
 ;;;  tests : list?
 ;;;   a list of test-result? values, and any gradescope-test-result? cases
 ;;;   built by hand
 ;;;  cap : number?
-;;;   the highest score to report, as a fraction, ex. 0.99; 1 for no limit
+;;;   the highest score to report, from 0 to 1, ex. 0.99; 1 for no limit
 ;;; Collects `tests` into the results Gradescope expects of an autograder: each
 ;;; test result is worth one point, awarded only if it passed, and carries its
 ;;; usual message as its output; a hand-built case is kept as it is. The result
@@ -151,4 +159,4 @@
     (let ([cases (map test-result->case tests)])
       (mk-suite-output
         cases
-        (if (void? cap) #f (min cap (fraction-earned cases)))))))
+        (if (void? cap) #f (capped-score cap cases))))))
