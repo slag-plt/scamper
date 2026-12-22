@@ -3,7 +3,7 @@
 // reader.ts/parser.ts pipeline used to build. This lets
 // expansion.ts/scope.ts/codegen.ts stay untouched: they only ever see the
 // ast.ts contract, never the parser that produced it.
-import type { SyntaxNode } from '@lezer/common'
+import type { SyntaxNode, Tree } from '@lezer/common'
 import * as A from './ast.js'
 import { parser } from './generated/parser.js'
 import * as L from '../lpm/index.js'
@@ -13,6 +13,7 @@ import {
   parseNumberLiteral,
   parseStringLiteral,
 } from './literals.js'
+import { repairBrackets, type Stretch } from './repair.js'
 import { reservedWords } from './reserved-words.js'
 import { pairs } from './util.js'
 
@@ -50,8 +51,11 @@ class Ctx {
   public anonFnDepth = 0
 
   constructor(
-    public src: string,
-    public lineStarts: number[],
+    /** The source as it was written, which every range is an offset into. */
+    private readonly src: string,
+    private readonly lineStarts: number[],
+    /** What was parsed: a stretch of `src` that was repaired, or all of it. */
+    private readonly parsed: Stretch,
     public diagnostics: ScamperDiagnostic[],
     // See ParseOptions.allowInternalNames.
     public allowInternalNames = false,
@@ -62,15 +66,31 @@ class Ctx {
   // up by 1" comment in linter.ts that compensates for this when talking to
   // CodeMirror). Lezer's node.to is exclusive, so it's adjusted back by one
   // here to match reader.ts's convention exactly.
+  //
+  // A form closed by a repair ends where its bracket was put, which is past the
+  // last character of `src` when that is the end of the file. That is what puts
+  // a caret waiting there inside the form.
   range(node: SyntaxNode): L.Range {
-    return L.mkRange(
-      locOf(node.from, this.lineStarts),
-      locOf(Math.max(node.from, node.to - 1), this.lineStarts),
+    return this.rangeOf(
+      this.parsed.toSource(node.from),
+      this.parsed.toSource(Math.max(node.from, node.to - 1)),
     )
   }
 
+  /** The range of `node` to underline: only text, not the space a repair took in. */
+  errorRange(node: SyntaxNode): L.Range {
+    const { begin, end } = this.range(node)
+    const text = this.src.slice(begin.idx, end.idx + 1).trimEnd()
+    return this.rangeOf(begin.idx, begin.idx + Math.max(0, text.length - 1))
+  }
+
+  /** The range from `begin` to `end`, both offsets in `src` and both included. */
+  rangeOf(begin: number, end: number): L.Range {
+    return L.mkRange(locOf(begin, this.lineStarts), locOf(end, this.lineStarts))
+  }
+
   text(node: SyntaxNode): string {
-    return this.src.slice(node.from, node.to)
+    return this.parsed.text.slice(node.from, node.to)
   }
 }
 
@@ -161,14 +181,14 @@ const formDescriptions: Record<string, string> = {
 function reportSyntaxError(ctx: Ctx, node: SyntaxNode): void {
   if (node.type.isError) {
     ctx.diagnostics.push(
-      mkDiagnostic('Parse', 'error', 'Malformed syntax.', ctx.range(node)),
+      mkDiagnostic('Parse', 'error', 'Malformed syntax.', ctx.errorRange(node)),
     )
     return
   }
   const desc =
     formDescriptions[node.type.name] ?? `${node.type.name.toLowerCase()} expression`
   ctx.diagnostics.push(
-    mkDiagnostic('Parse', 'error', `Malformed ${desc}.`, ctx.range(node)),
+    mkDiagnostic('Parse', 'error', `Malformed ${desc}.`, ctx.errorRange(node)),
   )
 }
 
@@ -814,18 +834,29 @@ export interface ParseOptions {
   allowInternalNames?: boolean
 }
 
-export function parseProgramFromSource(
-  diagnostics: ScamperDiagnostic[],
-  src: string,
-  opts: ParseOptions = {},
-): A.Prog {
-  const tree = parser.parse(src)
-  const ctx = new Ctx(
-    src,
-    computeLineStarts(src),
-    diagnostics,
-    opts.allowInternalNames,
-  )
+/** @returns whether any part of `tree` did not parse. */
+function hasSyntaxError(tree: Tree): boolean {
+  let found = false
+  tree.iterate({
+    enter: (node) => {
+      found ||= node.type.isError
+      return !found
+    },
+  })
+  return found
+}
+
+/** Orders diagnostics by where they start in the source. */
+const byPosition = (a: ScamperDiagnostic, b: ScamperDiagnostic): number =>
+  (a.range?.begin.idx ?? 0) - (b.range?.begin.idx ?? 0)
+
+/** Reads the statements of `tree`, which is what the text `parsed` parses to. */
+function progFromTree(ctx: Ctx, tree: Tree, { repairs }: Stretch): A.Prog {
+  for (const { message, from, to } of repairs) {
+    ctx.diagnostics.push(
+      mkDiagnostic('Parse', 'error', message, ctx.rangeOf(from, to - 1)),
+    )
+  }
   const prog: A.Prog = []
   for (const node of children(tree.topNode)) {
     // N.B., a stray error node here (e.g. an extra unmatched closing paren)
@@ -837,5 +868,32 @@ export function parseProgramFromSource(
     }
     prog.push(stmtFromNode(ctx, node))
   }
+  return prog
+}
+
+/**
+ * Parses `src` as far as it can be, whatever is wrong with it. A program that
+ * does not parse has its brackets repaired first (see repair.ts).
+ * @param diagnostics gains an error for everything wrong, and is untouched
+ *        only if the program is one that can run
+ */
+export function parseProgramFromSource(
+  diagnostics: ScamperDiagnostic[],
+  src: string,
+  opts: ParseOptions = {},
+): A.Prog {
+  const lineStarts = computeLineStarts(src)
+  const found: ScamperDiagnostic[] = []
+  const read = (stretch: Stretch, tree: Tree) =>
+    progFromTree(
+      new Ctx(src, lineStarts, stretch, found, opts.allowInternalNames),
+      tree,
+      stretch,
+    )
+  const tree = parser.parse(src)
+  const prog = hasSyntaxError(tree)
+    ? repairBrackets(src).flatMap((s) => read(s, parser.parse(s.text)))
+    : read({ text: src, toSource: (i) => i, repairs: [], forms: [], unclosed: [] }, tree)
+  diagnostics.push(...found.sort(byPosition))
   return prog
 }

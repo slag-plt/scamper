@@ -158,7 +158,7 @@ describe('error range reporting (end-to-end)', () => {
 
   test('a parse error reports its source range', async () => {
     expect(await runProgram('(+ 1 2')).toEqual([
-      'Parser error [1:1-1:6]: Malformed function application.',
+      'Parser error [1:1-1:1]: This "(" is never closed.',
     ])
   })
 })

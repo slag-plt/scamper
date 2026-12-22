@@ -121,6 +121,6 @@ describe('run_autograder', { timeout: 40_000 }, () => {
       submission: { 'hw01.scm': '(define double (lambda (n) (* 2 n)' },
     })
     expect(results).toMatchObject({ score: 0 })
-    expect((results as { output: string }).output).toContain('Malformed define')
+    expect((results as { output: string }).output).toContain('is never closed')
   })
 })

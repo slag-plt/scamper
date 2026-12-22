@@ -173,3 +173,19 @@ kw<term> { @specialize[@name={term}]<Identifier, term> }
 }
 
 @detectDelim
+
+// The program as a flat list of tokens, for repair.ts, which matches brackets
+// itself. Every token is allowed anywhere, so only text that is no token at all,
+// such as the quote that opens an unfinished string, is an error.
+@top Tokens { token* }
+
+token {
+  Open { "(" | "[" | "{" } |
+  Close { ")" | "]" | "}" } |
+  AnonHash | Amp |
+  Number | Identifier | String | Boolean | Char |
+  kw<"??"> | kw<"and"> | kw<"begin"> | kw<"cond"> | kw<"define"> |
+  kw<"define-export"> | kw<"display"> | kw<"else"> | kw<"export"> | kw<"if"> |
+  kw<"import"> | kw<"lambda"> | kw<"let"> | kw<"match"> | kw<"or"> |
+  kw<"struct">
+}

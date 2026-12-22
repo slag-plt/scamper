@@ -30,7 +30,7 @@ test('importing a file that does not compile reports it and finishes', async () 
   (import "broken.scm")
   "after"
   `)
-  expect(log[0]).toContain('Malformed define statement')
+  expect(log[0]).toContain('This "(" is never closed')
   // The run continues rather than hanging -- the statement after the failed
   // import still executes.
   expect(log[log.length - 1]).toBe('"after"')
