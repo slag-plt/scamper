@@ -22,10 +22,12 @@ interface TestResult extends L.Struct {
   output: L.Value
 }
 
-/** A whole suite: the `tests` array Gradescope reads. */
+/** A whole suite: the `tests` array Gradescope reads, and its overall score. */
 interface SuiteOutput extends L.Struct {
   [L.structKind]: 'gradescope-test-suite-output'
   tests: L.List
+  /** False when Gradescope is to add up the tests' own scores. */
+  score: number | false
 }
 
 /** @returns true iff `v` is a `gradescope-test-result`. */
@@ -60,6 +62,17 @@ function testResultToJson(v: TestResult): object {
 }
 
 /**
+ * @returns the suite `v` as a plain object. A top-level `score` overrides the
+ *   sum of the tests' scores in Gradescope, so it is there only when asked for.
+ */
+function suiteToJson(v: SuiteOutput): object {
+  const tests = L.listToVector(v.tests).map((t) =>
+    testResultToJson(t as TestResult),
+  )
+  return v.score === false ? { tests } : { score: v.score, tests }
+}
+
+/**
  * @param v a `gradescope-test-result` or a `gradescope-test-suite-output`
  * @returns it as the JSON text Gradescope reads, indented two spaces
  *
@@ -69,11 +82,7 @@ function testResultToJson(v: TestResult): object {
  */
 export function toJsonText(v: L.Value): string {
   const json = isSuiteOutput(v)
-    ? {
-        tests: L.listToVector((v as SuiteOutput).tests).map((t) =>
-          testResultToJson(t as TestResult),
-        ),
-      }
+    ? suiteToJson(v as SuiteOutput)
     : testResultToJson(v as TestResult)
   return JSON.stringify(json, null, 2)
 }

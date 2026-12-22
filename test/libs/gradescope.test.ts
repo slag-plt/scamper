@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { runProgram } from './harness.js'
 
 /** One case of Gradescope's results JSON, as the renderer emits it. */
@@ -125,6 +125,79 @@ test('a hand-built case passes through a suite unchanged', async () => {
         output: 'Nicely done.',
       },
     ],
+  })
+})
+
+// #723: an assignment graded out of 1 wants the fraction of tests passed, held
+// below full marks. The overall score is Gradescope's own field, which takes
+// the place of the sum of the tests' scores.
+describe('a suite given a cap', () => {
+  /** The JSON of a suite of `cases`, scored as a fraction up to `cap`. */
+  const suite = (cases: string, cap: string) =>
+    runJson<{ score: number; tests: Case[] }>(`
+    (import test)
+    (import gradescope)
+    (gradescope-test-suite (list ${cases}) ${cap})
+    `)
+
+  const PASS = '(test-result-ok "a")'
+  const FAIL = '(test-result-error-gen "b" "because")'
+
+  test.each([
+    { name: 'half passed', cases: `${PASS} ${FAIL}`, cap: '0.99', score: 0.5 },
+    { name: 'none passed', cases: `${FAIL} ${FAIL}`, cap: '0.99', score: 0 },
+    { name: 'all passed', cases: `${PASS} ${PASS}`, cap: '0.99', score: 0.99 },
+    { name: 'all passed, no limit', cases: PASS, cap: '1', score: 1 },
+    { name: 'no tests', cases: '', cap: '0.99', score: 0 },
+  ])('$name: scores $score', async ({ cases, cap, score }) => {
+    expect((await suite(cases, cap)).score).toBe(score)
+  })
+
+  test('weighs a hand-built case by its own points', async () => {
+    const style = '(gradescope-test-result "style" "passed" 2 3 "Nice.")'
+    // 1 of 1 and 2 of 3.
+    expect((await suite(`${PASS} ${style}`, '0.99')).score).toBe(0.75)
+  })
+
+  test('still reports every test as it would without one', async () => {
+    const { tests } = await suite(`${PASS} ${FAIL}`, '0.99')
+    expect(tests.map((t) => [t.name, t.status, t.score, t.max_score])).toEqual([
+      ['a', 'passed', 1, 1],
+      ['b', 'failed', 0, 1],
+    ])
+  })
+
+  test('must be a number', async () => {
+    expect(
+      await runProgram(`
+      (import gradescope)
+      (gradescope-test-suite null "0.99")
+      `),
+    ).toEqual([
+      'Runtime error: (gradescope-test-suite) expected a number as the second argument, received string',
+    ])
+  })
+
+  // 99 is the one to expect: a percentage, which would never limit anything.
+  test.each(['99', '-1', '(sqrt -1)'])('cannot be %s', async (cap) => {
+    expect(
+      await runProgram(`
+      (import gradescope)
+      (gradescope-test-suite null ${cap})
+      `),
+    ).toEqual([
+      'Runtime error: (error) gradescope-test-suite: expected a cap from 0 to 1, ex. 0.99',
+    ])
+  })
+
+  test('is what the score accessor reads, which is #f without one', async () => {
+    expect(
+      await runProgram(`
+      (import gradescope)
+      (gradescope-test-suite-output-score (gradescope-test-suite null 1))
+      (gradescope-test-suite-output-score (gradescope-test-suite null))
+      `),
+    ).toEqual(['0', '#f'])
   })
 })
 

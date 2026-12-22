@@ -284,7 +284,7 @@ export const ARGS = new Map<string, string[]>([
   ['image:image-load', ['"no-such-image.png"']],
 
   // gradescope: a suite is built out of test results.
-  ['gradescope:gradescope-test-suite', ['(list (test-result-ok "ok"))']],
+  ['gradescope:gradescope-test-suite', ['(list (test-result-ok "ok"))', '0.99']],
   ['gradescope:gradescope-test-result', ['"case"', '"passed"', '1', '1', '"ok"']],
 
   // music: a sample of numbers, not the generic vector.
