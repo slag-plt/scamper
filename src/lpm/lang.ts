@@ -63,15 +63,6 @@ export class Scope {
   indexOf(name: string): number {
     return this.names.lastIndexOf(name)
   }
-
-  /**
-   * Opaque to JSON, as the `Map` it replaced was. A closure bound in a scope
-   * captures that scope, so walking it would loop, and "Not a function or
-   * closure" stringifies whatever was applied.
-   */
-  toJSON(): object {
-    return {}
-  }
 }
 
 // A closure test local to this module (util.ts's isClosure would be circular).

@@ -32,6 +32,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - Highlight an expression and choose Show Values to see every value it takes, one row for each call, in a tab beside the output.
 - A program that never finishes no longer freezes the page, so Autorun and example checks can stop it.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
+- Calling something that is not a procedure now shows the value as Scamper code, ex. (pair 1 2), instead of the runtime's internal data.
 
 # 4.11.0
 

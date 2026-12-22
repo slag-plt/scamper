@@ -3542,7 +3542,7 @@ void
     'Runtime error: Not a function or closure: null',
     'Runtime error: Not a function or closure: 3.141592653589793',
     'Runtime error: Not a function or closure: 3.141592653589793',
-    'Runtime error: Not a function or closure: undefined',
+    'Runtime error: Not a function or closure: void',
   ])
 })
 
