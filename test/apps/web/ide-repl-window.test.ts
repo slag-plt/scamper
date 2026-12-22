@@ -91,8 +91,7 @@ describe('IDE REPL window', () => {
   })
 
   // The whole of how an entry is run. Worth a test of the window rather than
-  // of the cell alone: the binding is wired here, and a cell that does not ask
-  // for it gets an ordinary newline instead (#410).
+  // of the cell alone, since the binding is wired here.
   test('Enter at the prompt runs what was typed', async () => {
     const wrapper = await mountIde()
     try {

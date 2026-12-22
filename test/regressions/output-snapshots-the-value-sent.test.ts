@@ -12,8 +12,6 @@ import { SimpleErrorChannel } from '../../src/lpm/output/simple-error'
 import { TRACE_MARKER } from '../../src/lpm/trace'
 import { listToVector, mkCons, snapshot, vectorToList } from '../../src/lpm/util'
 import { VueDisplay } from '../../src/lpm/output/vue'
-import { NotebookDisplay } from '../../src/app/web/notebook-display'
-import { captionOf, splitIntoCells } from '../../src/app/web/notebook-cells'
 import { useRepl } from '../../src/app/web/composables/use-repl'
 
 await initialize()
@@ -25,9 +23,9 @@ await initialize()
 // *both* occurrences of `vec`, as if `vector-set!` had run before the first
 // one.
 //
-// The four channels that defer rendering -- the output pane (VueDisplay), the
-// notebook (NotebookDisplay), the REPL transcript and the trace collector --
-// kept the Value they were sent and let a framework draw it later. A vector is
+// The channels that defer rendering -- the output pane (VueDisplay), the REPL
+// transcript and the trace collector -- kept the Value they were sent and let a
+// framework draw it later. A vector is
 // a JavaScript array, so what they kept was the live one, and by the time
 // anything drew it `vector-set!` had mutated it. The channels
 // that render on the way past, the CLI's text channel and the embed widget's
@@ -77,26 +75,6 @@ describe('#750: a side effect does not change output already sent', () => {
       '(vector 0 0 0 0 0)',
       'void',
       '(vector 0 1 0 0 0)',
-    ])
-  })
-
-  test("the notebook files each cell's vector as it was", async () => {
-    const cells = splitIntoCells(MUTATED_VECTOR)
-    if (cells === null) throw new Error('the program does not split into cells')
-    const display = new NotebookDisplay()
-    display.setSlots(
-      cells.map((cell) => ({
-        from: cell.from,
-        to: cell.to,
-        caption: cell.kind === 'code' ? captionOf(cell, MUTATED_VECTOR) : '',
-      })),
-    )
-    await run(MUTATED_VECTOR, display)
-    expect(cells.map((_, i) => asDrawnLater(display.outputOf(i)))).toEqual([
-      [],
-      ['(vector 0 0 0 0 0)'],
-      ['void'],
-      ['(vector 0 1 0 0 0)'],
     ])
   })
 

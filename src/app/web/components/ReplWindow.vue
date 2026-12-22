@@ -12,9 +12,9 @@ import type { MenuItem } from '../menu'
  * The REPL: a transcript of what has been tried, and a prompt to try the next
  * thing (#399).
  *
- * Reads as the file continued -- the entries are cells like the ones a notebook
- * will show -- but nothing here touches the file. What it is working from is
- * said once, in the banner, rather than repeated beside every entry.
+ * Reads as the file continued, but nothing here touches the file. What it is
+ * working from is said once, in the banner, rather than repeated beside every
+ * entry.
  */
 const props = defineProps<{
   entries: ReplEntry[]
@@ -241,7 +241,6 @@ defineExpose({
           ref="promptRef"
           :lsp-uri="PROMPT_URI"
           :context="context"
-          run-on-enter
           @submit="onSubmit"
           @history="onHistory"
         />

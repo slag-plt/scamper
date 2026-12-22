@@ -12,7 +12,6 @@ import {
   toggleShowSourceWithOutput,
 } from '../output-prefs'
 import { showHiddenFiles, toggleShowHiddenFiles } from '../file-prefs'
-import { fileView, toggleFileView } from '../view-prefs'
 import {
   checkExamples,
   liveEvaluation,
@@ -57,8 +56,6 @@ const props = defineProps<{
   signedInAs?: string | null
   /** Required, unlike the callbacks: the View menu ticks the item from it. */
   isSidebarVisible: boolean
-  /** Whether the file is being shown as a notebook rather than as source. */
-  isNotebook?: boolean
   /** Files to offer under "Recent", newest first, already filtered. */
   recentFiles?: string[]
   create?: () => void
@@ -321,11 +318,8 @@ const runMenu = computed<MenuItem[]>(() => [
     run: () => props.openRepl?.(),
   },
   { separator: true },
-  // Asked by highlighting code in the source view, which the notebook is not
-  // showing (#410).
   {
     label: 'Show Values of Expression',
-    disabled: props.isNotebook,
     run: () => props.showValues?.(),
   },
 ])
@@ -333,19 +327,8 @@ const runMenu = computed<MenuItem[]>(() => [
 const viewMenu = computed<MenuItem[]>(() => {
   const s = editorStatus.value
   return [
-    // Which of the two views of the file is on screen (#410). First in the
-    // menu because it is the largest thing in it: everything below is a detail
-    // of whichever view is showing.
-    {
-      label: 'Notebook',
-      checked: fileView.value === 'notebook',
-      // A notebook is a program's forms; a file that is not a program has
-      // none (#385).
-      disabled: !s.loaded || !s.isScamper,
-      run: () => { toggleFileView() },
-    },
-    // Another way of looking at the program, though in a window of its own
-    // rather than in place of the source.
+    // Another way of looking at the program, in a window of its own. First in
+    // the menu because it is the largest thing in it.
     {
       label: 'Syntax Tree',
       disabled: !s.loaded || !s.isScamper,

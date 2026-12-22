@@ -44,10 +44,9 @@ export const VarHandler: OpHandler<'var'> = (op, currFrame) => {
   // The scope check already warns at that same spot before the program runs
   // (scope.ts's `Undefined variable`, which the IDE squiggles), so this is not
   // the student's only signal. What only this error can say is which reference
-  // the run actually *reached* -- which of two identical typos -- and it is the
-  // range that files the error under a notebook cell. A builtin frame falls
-  // back to its call site, as `match`, `let` and `if` do: a library naming a
-  // name it cannot see is not something the student can open.
+  // the run actually *reached* -- which of two identical typos. A builtin frame
+  // falls back to its call site, as `match`, `let` and `if` do: a library naming
+  // a name it cannot see is not something the student can open.
   if (slot === UNBOUND) {
     throw new ScamperError(
       'Runtime',

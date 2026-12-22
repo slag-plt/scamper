@@ -112,7 +112,7 @@ describe('#449: suggestions while typing are opt-in', () => {
     }
   })
 
-  test('a REPL or notebook cell follows the same preference', () => {
+  test('the REPL prompt follows the same preference', () => {
     const quiet = mount(
       mkCellEditorState('', { lspUri: 'inmemory://cell-449-a.scm' }),
     )

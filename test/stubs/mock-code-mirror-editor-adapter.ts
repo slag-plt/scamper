@@ -30,13 +30,7 @@ export function makeMockCodeMirrorEditorAdapter(
     replaceDoc: () => {
       /* noop */
     },
-    replaceRange: () => {
-      /* noop; a test that cares overrides this */
-    },
     getCursorLoc: () => mkLoc(0, 0, 0),
-    setCursor: () => {
-      /* noop; a test that cares overrides this */
-    },
     selectRange: () => {
       /* noop; a test that cares overrides this */
     },

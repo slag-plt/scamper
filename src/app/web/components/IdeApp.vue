@@ -42,11 +42,8 @@ import {
 } from '../composables/use-live-evaluation'
 import { useExampleChecks } from '../composables/use-example-checks'
 import { canStepEntry, useRepl, type ReplEntry } from '../composables/use-repl'
-import { useNotebook } from '../composables/use-notebook'
 import { useSyntaxTree } from '../composables/use-syntax-tree'
 import { useValues } from '../composables/use-values'
-import NotebookView from './NotebookView.vue'
-import { fileView } from '../view-prefs'
 import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
 import { providePanels } from '../composables/use-panels'
 import type { PanelId } from '../panel-layout'
@@ -193,31 +190,6 @@ provide(FormatModeKey, formatMode)
 const editor = provideEditor()
 const resultsRef = shallowRef<ResultsPaneType | null>(null)
 
-// ---------- the notebook view (#410) ----------
-
-// A second view of the file the editor holds, not a second copy of it: its
-// cells are stretches of that document. See composables/use-notebook.ts.
-const notebook = useNotebook(editor)
-
-/** True when the file is being shown as a notebook rather than as source. */
-const isNotebook = computed(
-  () =>
-    fileView.value === 'notebook' &&
-    currentFile.value !== null &&
-    // A notebook is a program's forms, so only a program has one. Anything
-    // else -- a text file, a CSV, an image -- is shown as itself (#385).
-    fileKindOf(currentFile.value) === 'scamper',
-)
-
-/**
- * Where a run's output goes: the output pane, or the notebook, which shows it
- * under the cell that produced it instead.
- */
-const runTarget = computed<ResultsPaneType | null>(() =>
-  isNotebook.value ? notebook : resultsRef.value,
-)
-
-
 // ---------- example checks (#374) ----------
 
 const examples = useExampleChecks()
@@ -236,7 +208,7 @@ const syntaxTree = useSyntaxTree()
 // The Values panel: every value an expression took, recorded when asked for.
 const values = useValues()
 
-const session = provideScamperSession(runTarget, {
+const session = provideScamperSession(resultsRef, {
   editor,
   onRunScheduled: () => {
     isDirty.value = false
@@ -303,10 +275,7 @@ const live = useLiveEvaluation({
     !isCollectingTrace.value &&
     isEditorLoaded(),
   reportTimeout: (limitMs) => {
-    // Wherever this run's output was going: in the notebook there is no output
-    // pane to say it in, and a program stopped with nothing said is a program
-    // that looks like it did nothing.
-    runTarget.value?.display?.report(
+    resultsRef.value?.display?.report(
       new ScamperError(
         'Runtime',
         `This program was still running after ${(limitMs / 1000).toString()} seconds, so live evaluation stopped it. ` +
@@ -315,28 +284,6 @@ const live = useLiveEvaluation({
     )
   },
 })
-
-/**
- * The cells are of a particular file: opening another, or turning the view on,
- * is the moment to take the split. After that the notebook keeps up with the
- * document by itself, since it re-splits at the start of every run.
- *
- * Turning the view on also runs the file, for the same reason opening one does
- * (#378): a notebook of empty cells says nothing about the program, and the
- * output it wants is under the cells rather than in the pane the last run went
- * to. `runNow` refuses by itself where a run cannot happen -- with live
- * evaluation off it does nothing, and the cells fill when Run is pressed.
- */
-watch(
-  [isNotebook, currentFile],
-  ([showing], [wasShowing]) => {
-    if (!showing || !isEditorLoaded()) return
-    notebook.refresh()
-    // Only on the way in. A file switch runs the new file by itself.
-    if (wasShowing !== true) void live.runNow()
-  },
-  { immediate: true },
-)
 
 // Turning it on should show something rather than waiting for the next
 // keystroke, so the file runs at once; turning it off drops a run the last
@@ -374,27 +321,23 @@ const liveStatus = computed<LiveStatus>(() => {
 })
 
 /** What each panel is called, wherever it needs a name. */
-const panelLabels = computed<Record<PanelId, string>>(() => ({
-  editor: isNotebook.value ? 'Notebook' : 'Source',
+const panelLabels: Record<PanelId, string> = {
+  editor: 'Source',
   output: 'Output',
   values: 'Values',
   trace: 'Step',
   repl: 'REPL',
   ast: 'Syntax Tree',
-}))
+}
 
 /**
  * Neither the values, the trace, the REPL nor the syntax tree exists until it
- * has been asked for, and the output pane does not exist in the notebook: there
- * the output is under the cell that produced it, and a pane beside it would be
- * the same run twice. Nor do the values, whose code the notebook does not show.
+ * has been asked for.
  */
 const presentPanels = computed<PanelId[]>(() => [
   'editor',
-  ...(isNotebook.value ? [] : (['output'] as const)),
-  ...(isNotebook.value || values.snapshot.value === null
-    ? []
-    : (['values'] as const)),
+  'output',
+  ...(values.snapshot.value === null ? [] : (['values'] as const)),
   ...(trace.value === null ? [] : (['trace'] as const)),
   ...(repl.session.value === null ? [] : (['repl'] as const)),
   ...(syntaxTree.snapshot.value === null ? [] : (['ast'] as const)),
@@ -417,7 +360,7 @@ const panelPlacement = computed(() =>
   isCompact.value
     ? []
     : presentPanels.value.map((id) => ({
-        label: panelLabels.value[id],
+        label: panelLabels[id],
         floating: panels.effective.value.placement[id].kind === 'floating',
         toggle: () => {
           if (panels.effective.value.placement[id].kind === 'floating') {
@@ -456,7 +399,7 @@ watch(isCompact, (compact) => {
  * listing it has simply vanished.
  */
 const minimizedWindows = computed(() =>
-  panels.minimized.value.map((id) => ({ id, label: panelLabels.value[id] })),
+  panels.minimized.value.map((id) => ({ id, label: panelLabels[id] })),
 )
 
 /** Brings a minimized window back, without disturbing the others. */
@@ -657,7 +600,7 @@ function handleAstRefresh() {
 
 /**
  * Selects the code a node stands for and moves to it, as the original viewer
- * did. In the notebook the editor is hidden, so this only moves the caret.
+ * did.
  */
 function handleAstSelect(range: Range) {
   if (!isEditorLoaded()) return
@@ -972,11 +915,6 @@ function makeDirty() {
   // Nor is the syntax tree, which would be rebuilt under someone navigating it.
   syntaxTree.noteEdit()
   values.noteEdit()
-  // The notebook *is* a view of the file, so an edit is something it has to
-  // mark up. Its cells are re-taken at the start of the run this edit
-  // schedules, not here: cells coming and going under the caret while someone
-  // is typing is nobody's idea of an editor.
-  notebook.noteEdit()
 }
 
 function handleCursorChange(status: CursorStatus) {
@@ -2010,7 +1948,6 @@ onUnmounted(() => {
         :can-sign-in="canSignIn"
         :signed-in-as="signedInAs"
         :is-sidebar-visible="isSidebarVisible"
-        :is-notebook="isNotebook"
         :recent-files="recentFiles"
         :create="handleCreate"
         :upload="handlePickUpload"
@@ -2042,7 +1979,6 @@ onUnmounted(() => {
         :is-stepping="isCollectingTrace"
         :live-status="liveStatus"
         :can-run="isRunnableFile"
-        :is-notebook="isNotebook"
         @toggle-sidebar="toggleSidebar"
         @step-statement="handleStepStatement"
         @open-repl="handleOpenRepl"
@@ -2060,24 +1996,18 @@ onUnmounted(() => {
           :closeable="['values', 'trace', 'repl', 'ast']"
           @close="handlePanelClose"
         >
-          <PanelFrame id="editor" :title="panelLabels.editor">
-            <!-- The editor is not unmounted for the notebook: it holds the
-                 document the notebook is a view of, and everything else in the
-                 IDE reaches the open file through it. -->
-            <div v-show="!isNotebook" class="view-holder">
-              <CodeMirrorEditor
-                :binary-file="binaryFile"
-                @dirty="makeDirty"
-                @cursor-change="handleCursorChange"
-              />
-            </div>
-            <NotebookView v-if="isNotebook" :notebook="notebook" />
+          <PanelFrame id="editor" title="Source">
+            <CodeMirrorEditor
+              :binary-file="binaryFile"
+              @dirty="makeDirty"
+              @cursor-change="handleCursorChange"
+            />
           </PanelFrame>
-          <PanelFrame v-if="!isNotebook" id="output" title="Output">
+          <PanelFrame id="output" title="Output">
             <ResultsPane ref="resultsRef" :is-dirty="isDirty" />
           </PanelFrame>
           <PanelFrame
-            v-if="!isNotebook && values.snapshot.value !== null"
+            v-if="values.snapshot.value !== null"
             id="values"
             title="Values"
             closeable
@@ -2249,27 +2179,6 @@ onUnmounted(() => {
 
 /* The dock takes the space the taskbar strip does not. */
 .content-area > .dock {
-  flex: 1;
-  min-height: 0;
-}
-
-/*
- * Holds the editor while the notebook is on screen instead of it.
- *
- * `v-show` rather than `v-if`, so the editor keeps the document, its undo
- * history and its place in the file while someone works in the notebook -- and
- * so the adapter the rest of the IDE talks through never goes away. The
- * wrapper is what `v-show` needs: the editor component has more than one root
- * node.
- */
-.view-holder {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.view-holder > :deep(.codemirror-editor) {
   flex: 1;
   min-height: 0;
 }

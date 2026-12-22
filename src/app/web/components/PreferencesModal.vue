@@ -32,7 +32,6 @@ import {
   showSourceWithOutput,
 } from '../output-prefs'
 import { setShowHiddenFiles, showHiddenFiles } from '../file-prefs'
-import { fileView, setFileView } from '../view-prefs'
 import { currentTheme, setTheme } from '../../../theme'
 
 /**
@@ -48,9 +47,9 @@ import { currentTheme, setTheme } from '../../../theme'
  * rather than a choice carried into tomorrow, and they belong in View.
  *
  * It takes no preferences as props. Every one is a module-level ref that
- * persists itself (run-prefs, editor-prefs, output-prefs, file-prefs,
- * view-prefs, theme), read here exactly as IdeMenuBar reads them, so the pane
- * and the menus cannot disagree about what is set.
+ * persists itself (run-prefs, editor-prefs, output-prefs, file-prefs, theme),
+ * read here exactly as IdeMenuBar reads them, so the pane and the menus cannot
+ * disagree about what is set.
  */
 defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -174,15 +173,6 @@ const sections: Section[] = [
     rows: [
       {
         kind: 'toggle',
-        label: 'Show programs as a notebook',
-        note: 'Enable notebook view where Scamper source code and output is interleaved together.',
-        get: () => fileView.value === 'notebook',
-        set: (on) => {
-          setFileView(on ? 'notebook' : 'source')
-        },
-      },
-      {
-        kind: 'toggle',
         label: 'Source with output',
         note: 'Prepends each outputted value with the source code that generated it.',
         get: () => showSourceWithOutput.value,
@@ -210,7 +200,7 @@ const sections: Section[] = [
 // One base id, suffixed per row and per heading. A note is tied to its control
 // by aria-describedby, so a screen reader reaches the cost along with the
 // setting, and each section names itself, so "Trace step limit" is heard as
-// part of Running rather than as one of twelve loose controls.
+// part of Running rather than as one of a dozen loose controls.
 const idBase = useId()
 
 function noteId(section: number, row: number): string {
@@ -295,7 +285,7 @@ function onNumber(row: NumberRow, event: Event): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
-  /* Twelve settings is more than fits a short window; the footer stays put. */
+  /* More settings than fit a short window; the footer stays put. */
   max-height: 60vh;
   overflow-y: auto;
 }

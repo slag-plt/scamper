@@ -179,7 +179,7 @@ describe('the browser-files page', () => {
 
   test('clears the IDE settings without touching the files', async () => {
     localStorage.setItem('scamper.config', '{"lastOpenedFilename":"big.scm"}')
-    localStorage.setItem('scamper.view', 'notebook')
+    localStorage.setItem('scamper.output.showSource', 'false')
     localStorage.setItem('scamper-theme', 'dark')
     root.files.set('hello.scm', { contents: '(display 1)', lastModified: 1 })
     await mountPage()
@@ -191,7 +191,7 @@ describe('the browser-files page', () => {
     await flushPromises()
 
     expect(localStorage.getItem('scamper.config')).toBeNull()
-    expect(localStorage.getItem('scamper.view')).toBeNull()
+    expect(localStorage.getItem('scamper.output.showSource')).toBeNull()
     // A different prefix, and light/dark cannot wedge anything.
     expect(localStorage.getItem('scamper-theme')).toBe('dark')
     expect(root.removed).toEqual([])

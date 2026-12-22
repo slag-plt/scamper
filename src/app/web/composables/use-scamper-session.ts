@@ -4,7 +4,7 @@ import {
   type InjectionKey,
   provide,
   ref,
-  type Ref,
+  type ShallowRef,
 } from 'vue'
 import Scamper, { type DisplayRequest } from '../../../scamper'
 import type { ResultsPaneType } from './use-results-pane'
@@ -21,14 +21,9 @@ export interface ScamperSessionOptions {
   onRunSettled?: (src: string) => void
 }
 
-/**
- * @param pane where a run's output goes. Not always the output pane: in the
- *        notebook view it is the notebook, which takes the same three
- *        operations (#410). A ref rather than a value, since the person can
- *        change their mind between one run and the next.
- */
+/** @param pane where a run's output goes; null until the pane has mounted. */
 function createScamperSession(
-  pane: Readonly<Ref<ResultsPaneType | null>>,
+  pane: ShallowRef<ResultsPaneType | null>,
   editor: EditorAccessor,
   onRunScheduled?: () => void,
   onRunSettled?: (src: string) => void,
@@ -132,7 +127,7 @@ export type ScamperSession = ReturnType<typeof createScamperSession>
 const ScamperSessionKey: InjectionKey<ScamperSession> = Symbol('ScamperSession')
 
 export function provideScamperSession(
-  pane: Readonly<Ref<ResultsPaneType | null>>,
+  pane: ShallowRef<ResultsPaneType | null>,
   options: ScamperSessionOptions,
 ): ScamperSession {
   const session = createScamperSession(
