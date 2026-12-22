@@ -679,16 +679,17 @@
 (define-export assoc-set (js-var "prelude_assocSet"))
 
 ;; N.B., internal helper for sort: merges two lists that are each already
-;; sorted by lt? into one sorted list. Undocumented (like all-satisfy?) so the
-;; contract-check codegen leaves it alone. Ties favor xs (the left list) to
-;; keep sort stable.
+;; sorted by lt? into one sorted list, onto `acc`, which holds the elements
+;; merged so far in reverse. Tail-recursive (#794) and undocumented for the
+;; reasons given above map-onto. Ties favor xs (the left list) to keep sort
+;; stable.
 (define-export sort-merge
-  (lambda (lt? xs ys)
+  (lambda (lt? xs ys acc)
     (cond
-      [(null? xs) ys]
-      [(null? ys) xs]
-      [(lt? (car ys) (car xs)) (cons (car ys) (sort-merge lt? xs (cdr ys)))]
-      [else (cons (car xs) (sort-merge lt? (cdr xs) ys))])))
+      [(null? xs) (append (reverse acc) ys)]
+      [(null? ys) (append (reverse acc) xs)]
+      [(lt? (car ys) (car xs)) (sort-merge lt? xs (cdr ys) (cons (car ys) acc))]
+      [else (sort-merge lt? (cdr xs) ys (cons (car xs) acc))])))
 
 ;;; (sort l lt?) -> list?
 ;;;  l : list?
@@ -703,7 +704,8 @@
         (let ([mid (quotient (length l) 2)])
           (sort-merge lt?
                       (sort (list-take l mid) lt?)
-                      (sort (list-drop l mid) lt?))))))
+                      (sort (list-drop l mid) lt?)
+                      null)))))
 
 ;;; (char? v) -> boolean?
 ;;;  v : any
