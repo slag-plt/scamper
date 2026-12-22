@@ -3,7 +3,7 @@ import * as LPM from '../../../../lpm'
 import { ScamperDiagnostic, isPlaceable, mkDiagnostic } from '../../../../scheme/diagnostic'
 import { expandProgram } from '../../../../scheme/expansion'
 import { scopeCheckProgram } from '../../../../scheme/scope'
-import { tokenizeAndParse } from '../../../../scheme'
+import { parseProgramFromSource } from '../../../../scheme/lezer-bridge'
 import { rangeFromOffsets } from './positions'
 
 // DiagnosticSeverity values (vscode-languageserver-protocol).
@@ -13,7 +13,8 @@ const SEVERITY_WARNING = 2
 /**
  * Runs the standard analysis (parse -> expand -> scope-check) and returns the
  * results as LSP diagnostics, pushed to the editor via publishDiagnostics.
- * This is the sole diagnostics source (it replaced the CodeMirror linter).
+ * This is the sole diagnostics source (it replaced the CodeMirror linter). A
+ * syntax error does not hide what is wrong with the rest of the program.
  */
 export async function computeDiagnostics(
   src: string,
@@ -21,11 +22,8 @@ export async function computeDiagnostics(
 ): Promise<Diagnostic[]> {
   const diagnostics: ScamperDiagnostic[] = []
   try {
-    const { program, diagnostics: parseDiagnostics } = tokenizeAndParse(src)
-    diagnostics.push(...parseDiagnostics)
-    if (program !== undefined) {
-      await scopeCheckProgram(diagnostics, expandProgram(program))
-    }
+    const program = parseProgramFromSource(diagnostics, src)
+    await scopeCheckProgram(diagnostics, expandProgram(program))
   } catch (e) {
     if (e instanceof LPM.ScamperError) {
       diagnostics.push(
@@ -38,18 +36,23 @@ export async function computeDiagnostics(
       )
     }
   }
-  return diagnostics.map((d) => toLspDiagnostic(d, lineStarts))
+  return diagnostics.map((d) => toLspDiagnostic(d, src, lineStarts))
 }
 
-function toLspDiagnostic(d: ScamperDiagnostic, lineStarts: number[]): Diagnostic {
+function toLspDiagnostic(
+  d: ScamperDiagnostic,
+  src: string,
+  lineStarts: number[],
+): Diagnostic {
   // A diagnostic about another file has no place in this one -- its offsets are
   // into that file -- so it is reported at the top of the document with the
   // file named in words, rather than underlining whatever sits at those
   // coordinates here (#557). That is also what an unlocated diagnostic does.
   const placed = isPlaceable(d)
   const from = placed ? d.range.begin.idx : 0
-  // +1 to cover the token's right edge (Scamper ranges are end-inclusive).
-  const to = placed ? d.range.end.idx + 1 : 0
+  // +1 to cover the token's right edge (Scamper ranges are end-inclusive), but
+  // an unfinished form's range already runs to the end of the document.
+  const to = placed ? Math.min(d.range.end.idx + 1, src.length) : 0
   return {
     range: rangeFromOffsets(from, to, lineStarts),
     severity: d.severity === 'error' ? SEVERITY_ERROR : SEVERITY_WARNING,

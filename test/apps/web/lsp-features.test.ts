@@ -47,6 +47,45 @@ describe('completionsFor', () => {
   })
 })
 
+describe('completionsFor: a program that does not parse', () => {
+  /** The labels offered at the `|` in `src`. */
+  const labelsAt = async (src: string) => {
+    const offset = src.indexOf('|')
+    return (await completionsFor(src.replace('|', ''), offset)).map((i) => i.label)
+  }
+
+  test.each([
+    '(define helper 1)\n(define f (lambda (count) (+ cou|',
+    '(define helper 1)\n(define f (lambda (count) (if (zero? |',
+    '(define f (lambda (count)\n  |\n\n(define helper 1)',
+    '(define f (let ([count 1] [m (+ |]) m)\n(define helper 1)',
+    '(define helper (if))\n(define f (lambda (count) |))',
+  ])('offers what is in scope in %j', async (src) => {
+    const labels = await labelsAt(src)
+    expect(labels).toContain('count')
+    expect(labels).toContain('helper')
+    expect(labels).toContain('car')
+  })
+
+  test('offers what a pattern binds where the body is still missing', async () => {
+    const src = '(match (pair 1 2) [(pair first-one b)  |  ])'
+    expect(await labelsAt(src)).toContain('first-one')
+  })
+
+  test('a local is not offered outside of its unfinished function', async () => {
+    expect(await labelsAt('(define f (lambda (count) (+ 1\n(define g |)')).not.toContain(
+      'count',
+    )
+  })
+
+  test('does not offer the name being bound at the cursor', async () => {
+    expect(await labelsAt('(define hel|')).not.toContain('hel')
+    expect(await labelsAt('(define f (lambda (cou|')).not.toContain('cou')
+    // Only that binding of it, not one it shadows.
+    expect(await labelsAt('(define n 1)\n(lambda (n|) n)')).toContain('n')
+  })
+})
+
 describe('completionsFor: qualified imports', () => {
   const prelude = '(import image img)\n'
   const labelsOf = async (src: string, offset: number) =>

@@ -58,14 +58,11 @@ describe('a document analysed inside a context', () => {
     expect(labels).toContain('sq')
   })
 
-  test('a cell that does not parse falls back to the standard library', async () => {
-    // The same fallback the file editor has, and for the same reason: a scope
-    // tree needs a program. Recorded rather than desired -- what is lost is the
-    // context's own names, until the brackets balance again.
+  test('a cell that does not parse still has the names of its context', async () => {
     const cell = await openCell('(sq', '(define sq (lambda (n) (* n n)))')
     const labels = (await cell.completions(3)).map((c) => c.label)
     expect(labels).toContain('map')
-    expect(labels).not.toContain('sq')
+    expect(labels).toContain('sq')
   })
 
   test('hovers a name the context defined, in the cell\'s own coordinates', async () => {

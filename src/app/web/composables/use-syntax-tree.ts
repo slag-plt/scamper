@@ -1,34 +1,36 @@
 import { ref, shallowRef, type Ref, type ShallowRef } from 'vue'
-import { tokenizeAndParse } from '../../../scheme'
 import {
   buildAstTree,
   describeAstTree,
   type AstTreeNode,
 } from '../../../scheme/ast-tree'
+import type { ScamperDiagnostic } from '../../../scheme/diagnostic'
+import { parseProgramFromSource } from '../../../scheme/lezer-bridge'
 
-/** What the syntax tree panel shows: a program's tree, or why there is none. */
-export type AstSnapshot =
-  | { kind: 'tree'; nodes: AstTreeNode[]; description: string }
-  | { kind: 'error'; message: string }
+/** What the syntax tree panel shows of a program. */
+export interface AstSnapshot {
+  nodes: AstTreeNode[]
+  description: string
+  /** The first reason the program does not parse, if that is so. */
+  error?: string
+}
 
-/** The syntax tree of `src`, or the first reason it does not parse. */
+/** The syntax tree of `src`, which is a best guess if it does not parse. */
 export function snapshotOf(src: string): AstSnapshot {
-  const { program, diagnostics } = tokenizeAndParse(src)
-  if (program === undefined) {
-    const first = diagnostics.at(0)
-    const begin = first?.range?.begin
-    // Worded as the output pane words a location.
-    const where =
-      begin === undefined || begin.line < 0
-        ? ''
-        : ` (line ${String(begin.line)}, column ${String(begin.col)})`
-    return {
-      kind: 'error',
-      message: `${first?.message ?? 'The program could not be parsed.'}${where}`,
-    }
+  const diagnostics: ScamperDiagnostic[] = []
+  const nodes = buildAstTree(parseProgramFromSource(diagnostics, src), src)
+  return {
+    nodes,
+    description: describeAstTree(nodes),
+    error: diagnostics.map(describeError).at(0),
   }
-  const nodes = buildAstTree(program, src)
-  return { kind: 'tree', nodes, description: describeAstTree(nodes) }
+}
+
+/** The message of `d` and where it is, worded as the output pane words it. */
+function describeError({ message, range }: ScamperDiagnostic): string {
+  if (range === undefined || range.begin.line < 0) return message
+  const { line, col } = range.begin
+  return `${message} (line ${String(line)}, column ${String(col)})`
 }
 
 export interface SyntaxTree {

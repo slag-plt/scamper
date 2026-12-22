@@ -32,6 +32,20 @@ describe('hoverAt', () => {
     expect(hoverAt(src, offset)?.contents.value).toContain('Doubles')
   })
 
+  test('documents a user-defined function in a program that does not parse', () => {
+    const src = [
+      '(define broken (if',
+      ';;; (double x) -> number?',
+      ';;;  x : number?',
+      ';;; Doubles `x`.',
+      '(define double (lambda (x) (* x 2)))',
+      '(double',
+    ].join('\n')
+    expect(hoverAt(src, src.lastIndexOf('double'))?.contents.value).toContain(
+      'Doubles',
+    )
+  })
+
   test('documents a qualified reference through its module', () => {
     const src = '(import image img)\n(img.rgb 1 2 3)'
     const offset = src.indexOf('img.rgb') + 5 // on the `rgb` half

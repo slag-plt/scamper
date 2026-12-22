@@ -107,6 +107,8 @@ export function astChildNodes(node: A.SchemeNode): A.SchemeNode[] {
       return node.exps
     case 'obj':
       return node.pairs.flatMap((p) => [p.key, p.value])
+    case 'unknown':
+      return node.parts
     case 'import':
     case 'lit':
     case 'id':

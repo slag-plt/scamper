@@ -272,13 +272,14 @@ describe('IDE syntax tree window', () => {
     }
   })
 
-  test('a program that does not parse says why, and where, instead', async () => {
-    const wrapper = await mountIde('(+ 1 2)\n(define)')
+  test('a program that does not parse shows what can be read, and says why', async () => {
+    const wrapper = await mountIde('(+ 1 2)\n(define f (if a . b))')
     try {
       await showTree()
-      expect(outline()).toBeNull()
+      expect(queryByRole(panel(), 'button', { name: /^Define/ })).not.toBeNull()
+      expect(getByRole(panel(), 'button', { name: /^Error \./ })).toBeTruthy()
       const said = statuses().join(' ')
-      expect(said).toContain('The syntax tree needs a program that parses')
+      expect(said).toContain('This tree is a best guess, because of a syntax error')
       expect(said).toMatch(/\(line 2, column \d+\)/)
     } finally {
       wrapper.unmount()
@@ -302,7 +303,7 @@ describe('IDE syntax tree window', () => {
         expect(region).toBe(before[i])
       })
       expect(statuses().join(' ')).toContain(
-        'The syntax tree needs a program that parses',
+        'This tree is a best guess, because of a syntax error',
       )
     } finally {
       wrapper.unmount()

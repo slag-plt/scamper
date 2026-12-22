@@ -54,9 +54,10 @@ Three consequences bite immediately.
 ~~~
 > (define f (lambda (x) (display x) x))
 Parser error [1:11-1:36]: Malformed lambda expression (a list of parameters and a body).
+Parser error [1:23-1:33]: Malformed function application.
 ~~~
 
-`begin` (`reference.html#begin`) is how a sequence is written, and it is sugar for nested `let`, not a primitive: `(begin e1 ... ek)` expands to `(let ([_ e1]) ... ek)` (`src/scheme/expansion.ts:124-143`).
+`begin` (`reference.html#begin`) is how a sequence is written, and it is sugar for nested `let`, not a primitive: `(begin e1 ... ek)` expands to `(let ([_ e1]) ... ek)` (`src/scheme/expansion.ts:128-147`).
 **By design.**
 
 **There are no internal definitions.**
@@ -65,6 +66,7 @@ A `define` is a statement, and statements appear only at the top level.
 ~~~
 > (define f (lambda (x) (let ([y 1]) (define z 2) z)))
 Parser error [1:23-1:50]: Malformed let expression (a list of bindings and a body).
+Parser error [1:36-1:47]: Malformed function application.
 ~~~
 
 **By design.**
@@ -74,7 +76,7 @@ A procedure is defined by binding a `lambda`.
 
 ~~~
 > (define (f x) (+ x 1))
-Parser error [1:1-1:8]: Malformed define statement (a name and a value).
+Parser error [1:1-1:7]: Malformed define statement (a name and a value).
 ~~~
 
 **By design.**
@@ -99,7 +101,7 @@ There are no block comments (`#| ... |#`) and no datum comments (`#;`); `;` to e
 ### Binding and control
 
 **`let` (`reference.html#let`) is `letrec`.**
-This is the single most surprising difference, and it is deliberate: every binder in a `let` is in scope throughout all of the binding values *and* the body (`src/scheme/scope.ts:170-195`).
+This is the single most surprising difference, and it is deliberate: every binder in a `let` is in scope throughout all of the binding values *and* the body (`src/scheme/scope.ts:179-204`).
 A forward reference is not a scope error but a runtime one, raised only if the value is actually needed before it is built:
 
 ~~~
@@ -126,7 +128,7 @@ Named `let` is not an unbound variable but a parse error, since `let`'s own rule
 
 ~~~
 > (let loop ([x 1]) x)
-Parser error [1:1-1:5]: Malformed let expression (a list of bindings and a body).
+Parser error [1:1-1:4]: Malformed let expression (a list of bindings and a body).
 ~~~
 
 **By design**; `let` already covers what they were for, and iteration is written as tail recursion.
@@ -144,7 +146,7 @@ There is no truthiness: only `#f` is false, and only `#t` is true.
 **By design.**
 
 **`and` and `or` (`reference.html#and`, `reference.html#or`) are boolean-valued, not value-returning.**
-Both expand to nested `if` (`src/scheme/expansion.ts:144-193`), so each operand must be a boolean and the result is a boolean:
+Both expand to nested `if` (`src/scheme/expansion.ts:148-197`), so each operand must be a boolean and the result is a boolean:
 
 ~~~
 > (and 1 2)
@@ -163,7 +165,7 @@ The R7RS idiom `(or x default)` therefore does not work.
 Runtime error [1:1-1:13]: (error) No matching clause in cond
 ~~~
 
-The raise is built into the expansion and uses a runtime primitive rather than the prelude's `error`, so it fires whether or not the user has rebound that name (`src/scheme/expansion.ts:194-240`, issue #336).
+The raise is built into the expansion and uses a runtime primitive rather than the prelude's `error`, so it fires whether or not the user has rebound that name (`src/scheme/expansion.ts:198-244`, issue #336).
 **By design.**
 
 **`else` is a reserved word, not auxiliary syntax.**
@@ -193,7 +195,7 @@ The derived forms Scamper does have -- `and`, `or`, `begin`, `cond`, `struct`, `
 
 This is the deepest difference in the document, because R7RS's own prose defines much of the language by macro-expansion, and a course that teaches `syntax-rules` has nothing to teach it with here.
 
-`define-record-type` is replaced by `struct` (`reference.html#struct`), which expands to a constructor, a predicate, and one accessor per field (`src/scheme/expansion.ts:316-345`):
+`define-record-type` is replaced by `struct` (`reference.html#struct`), which expands to a constructor, a predicate, and one accessor per field (`src/scheme/expansion.ts:320-349`):
 
 ~~~
 > (struct posn (x y))
@@ -474,7 +476,7 @@ R7RS's `define-library`, its `(scheme base)`-style library names, and its `impor
 
 ~~~
 > (import (scheme base))
-Parser error [1:1-1:8]: Malformed import statement (a built-in library name, or a quoted file name).
+Parser error [1:1-1:7]: Malformed import statement (a built-in library name, or a quoted file name).
 ~~~
 
 Scamper's module system is five statement forms (`reference.html#import`, `src/scheme/syntax.grammar:98`): `(import name)`, `(import "file.scm")`, `(import name alias)`, `(import "file.scm" alias)`, and `export` / `define-export`.
@@ -491,7 +493,7 @@ The top level is one mutually-recursive scope, so definition order does not matt
 0
 ~~~
 
-The source names this: "This matches Racket module semantics -- every module-level definition and import shares one mutually-recursive scope covering the whole body" (`src/scheme/scope.ts:505-516`).
+The source names this: "This matches Racket module semantics -- every module-level definition and import shares one mutually-recursive scope covering the whole body" (`src/scheme/scope.ts:513-524`).
 R7RS's top level is sequential by contrast.
 Name collisions between two user-introduced bindings are reported symmetrically, also following Racket.
 **By design.**
@@ -545,7 +547,7 @@ Racket is the language the TypeScript names most often.
   `make-hash` is the `{...}` literal written as a call, sharing its implementation, so a map can be built without reaching for braces (#751).
   The name is *not* Racket's, despite the section: Racket's `make-hash` takes an association list and returns a mutable table, and its alternating-arguments constructor is spelled `hash`.
 + **Module semantics.**
-  One mutually-recursive top-level scope, and symmetric collision reporting: "This matches Racket module semantics" (`src/scheme/scope.ts:505-516`).
+  One mutually-recursive top-level scope, and symmetric collision reporting: "This matches Racket module semantics" (`src/scheme/scope.ts:513-524`).
 + **Indentation.**
   "Scamper formats code by DrRacket's rules, in the editor and in the output and step panes" (`docs/formatting.md:3`, `src/scheme/style.ts:2`).
 
@@ -585,7 +587,7 @@ What is Clojure, each attributed in the source:
   `(...)` is an application or special form, `[...]` a vector, `{...}` a map, and each means exactly one thing (`src/scheme/syntax.grammar:5-9`).
   This is why `[...]` can be the vector literal at all.
 + **The map literal `{k1 v1 ...}`** -- "A Clojure-style map literal" (`:67`).
-+ **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:247`, `src/scheme/anon-tokens.ts:4`).
++ **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:262`, `src/scheme/anon-tokens.ts:4`).
   Nesting is disallowed, matching Clojure (#605, settling issue #571).
 + **The `&` rest-parameter marker** -- "Clojure-style" (`src/scheme/syntax.grammar:147-153`).
 + **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:707-709`), echoed at `src/js/prelude/index.ts`.

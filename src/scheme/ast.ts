@@ -164,7 +164,22 @@ export interface PVec extends Tagged, Node {
   tag: 'pvec'
   args: Pat[]
 }
-export type Pat = PWild | Identifier | PLit | PCtor | PVec
+export type Pat = PWild | Identifier | PLit | PCtor | PVec | Unknown
+
+// Source that does not parse, where an expression or a pattern should be
+// (#804). Like Identifier, it is a member of both the Exp and Pat unions. The
+// form around it keeps its shape, so `(define f )` still defines `f`, with an
+// Unknown for its value; a statement too broken to keep is a StmtExp of one.
+//
+// Only the language services ever see one: a program that has any does not
+// compile (see tokenizeAndParse), and lowering one is an ICE.
+export interface Unknown extends Tagged, Node {
+  tag: 'unknown'
+  /** The source as it was written, or '' if something is missing altogether. */
+  text: string
+  /** The expressions that could still be read inside it. */
+  parts: Exp[]
+}
 
 ///// Expressions /////
 
@@ -269,6 +284,7 @@ export type Exp =
   | AnonFn
   | Vec
   | Obj
+  | Unknown
 
 ///// Statements /////
 
@@ -407,6 +423,11 @@ export const mkPVec = (
   args: Pat[],
   range: L.Range = L.noRange,
 ): PVec => ({ tag: 'pvec', args, range })
+export const mkUnknown = (
+  text: string,
+  parts: Exp[],
+  range: L.Range = L.noRange,
+): Unknown => ({ tag: 'unknown', text, parts, range })
 
 // Expressions (exp)
 // Omit `provenance` when unset so it is a truly optional key (absent, not
@@ -591,7 +612,10 @@ function isNode(v: unknown): v is Tagged & Node {
 }
 
 export function isPat(v: unknown): v is Pat {
-  return isNode(v) && ['pwild', 'id', 'plit', 'pctor', 'pvec'].includes(v.tag)
+  return (
+    isNode(v) &&
+    ['pwild', 'id', 'plit', 'pctor', 'pvec', 'unknown'].includes(v.tag)
+  )
 }
 
 export function isExp(v: unknown): v is Exp {
@@ -613,6 +637,7 @@ export function isExp(v: unknown): v is Exp {
       'anonfn',
       'vec',
       'obj',
+      'unknown',
     ].includes(v.tag)
   )
 }
@@ -847,6 +872,8 @@ function patLayout(pat: Pat): Layout {
       ])
     case 'pvec':
       return brackets(pat.args.map(patToLayout))
+    case 'unknown':
+      return tok(pat.text)
   }
 }
 
@@ -927,6 +954,8 @@ function expLayout(e: Exp): Layout {
           unit([expToLayout(key), expToLayout(value)]),
         ),
       )
+    case 'unknown':
+      return tok(e.text)
   }
 }
 
@@ -1049,6 +1078,8 @@ export function patEquals(p1: Pat, p2: Pat): boolean {
       p1.args.length === p2.args.length &&
       p1.args.every((arg, i) => patEquals(arg, p2.args[i]))
     )
+  } else if (p1.tag === 'unknown' && p2.tag === 'unknown') {
+    return p1.text === p2.text
   } else {
     return false
   }
@@ -1141,6 +1172,8 @@ export function expEquals(e1: Exp, e2: Exp): boolean {
           expEquals(key, e2.pairs[i].key) && expEquals(value, e2.pairs[i].value),
       )
     )
+  } else if (e1.tag === 'unknown' && e2.tag === 'unknown') {
+    return e1.text === e2.text
   } else {
     return false
   }

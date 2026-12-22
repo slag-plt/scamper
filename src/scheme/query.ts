@@ -19,10 +19,12 @@ interface Slot {
 
 function slotsOf(exp: A.Exp): Slot[] {
   switch (exp.tag) {
-    // Atomic: a hole, like a literal or a name, has no sub-expression to query.
+    // Atomic: a hole, like a literal or a name, has no sub-expression to query,
+    // and nothing with an unknown in it gets this far.
     case 'lit':
     case 'id':
     case 'hole':
+    case 'unknown':
       return []
 
     case 'app':

@@ -10,7 +10,6 @@ import * as A from '../../../../scheme/ast'
 import type { Prog } from '../../../../scheme/ast'
 import * as SymbolDB from '../../../../scheme/symbol-db'
 import { parseProgramFromSource } from '../../../../scheme/lezer-bridge'
-import { ScamperDiagnostic } from '../../../../scheme/diagnostic'
 import { findBuiltinDoc, functionDocMarkdown } from './docs'
 import { rangeAtOffset } from './scope'
 import {
@@ -34,8 +33,7 @@ const TRAILING_TOKEN = /[^\s()[\]{}'";&]*$/
  * tree -- builtins from prelude/imported modules, the program's own top-level
  * definitions, and locals (lambda/let/match bindings) enclosing the cursor.
  * Inner bindings shadow outer ones. Documented names carry their signature and
- * docs. On a buffer that doesn't parse, falls back to prelude so completion
- * still works mid-edit. The editor filters this list by the typed prefix.
+ * docs. The editor filters this list by the typed prefix.
  *
  * @param toRange maps an offset span in `src` to a range in the document, for
  *        the edits a completion carries. Defaults to treating `src` as the
@@ -47,12 +45,7 @@ export async function completionsFor(
   toRange: RangeMapper = (from, to) =>
     rangeFromOffsets(from, to, computeLineStarts(src)),
 ): Promise<CompletionItem[]> {
-  // Parse tolerantly (not tokenizeAndParse, which yields no program on any
-  // error): a half-typed qualified name like `img.` doesn't parse, but the
-  // earlier import statements do, and the qualified branch below needs them to
-  // resolve the alias mid-edit.
-  const diagnostics: ScamperDiagnostic[] = []
-  const program = parseProgramFromSource(diagnostics, src)
+  const program = parseProgramFromSource([], src)
   // Make sure imported file modules are in the symbol DB before we resolve
   // either qualified members or the flat scope tree (both read from it).
   await SymbolDB.loadTransitiveImports(program)
@@ -64,22 +57,19 @@ export async function completionsFor(
     return qualified
   }
 
-  // Outside a qualified context, a buffer that doesn't parse cleanly falls back
-  // to prelude so completion still works mid-edit.
-  if (diagnostics.length > 0) {
-    return preludeFallback()
-  }
-
   const userDocs = topLevelUserDocs(program)
   const tree = await makeScopeTreeFromProgram(program)
   const scope = tree.getInnermostScope(rangeAtOffset(offset)) ?? tree
 
   const items: CompletionItem[] = []
   const seen = new Set<string>()
+  // A name being bound at the cursor is in scope only because it was typed there.
+  const isBeingTyped = ({ range: { begin, end } }: A.Identifier) =>
+    begin.idx >= 0 && begin.idx < offset && offset <= end.idx + 1
   for (const id of scope.getVisibleIdentifiers()) {
     // `##...##` names are internal machinery; the first (innermost) binding of
     // a name wins, so later duplicates are dropped.
-    if (id.name.includes('##') || seen.has(id.name)) {
+    if (id.name.includes('##') || isBeingTyped(id) || seen.has(id.name)) {
       continue
     }
     seen.add(id.name)
@@ -191,13 +181,4 @@ function topLevelUserDocs(program: Prog): Map<string, FunctionDoc> {
     }
   }
   return docs
-}
-
-/** Documented prelude bindings, used when the buffer doesn't parse into a scope tree. */
-function preludeFallback(): CompletionItem[] {
-  const entries = docRegistry().get('prelude')
-  if (entries === undefined) {
-    return []
-  }
-  return [...entries].map(([name, doc]) => documentedItem(name, doc, 'prelude'))
 }

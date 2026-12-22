@@ -113,7 +113,7 @@ describe('an error in an imported file says which file (#557)', () => {
   test("a module's own parse errors name the module", async () => {
     mockFS({ 'm.scm': '(define x\n   (1 2' })
     expect(await runProgram('(import "m.scm")\n"after"')).toEqual([
-      'Parser error [m.scm 1:1-2:7]: Malformed define statement (a name and a value).',
+      'Parser error [m.scm 1:1-1:1]: This "(" is never closed: 2 closing brackets are missing.',
       '"after"',
     ])
   })

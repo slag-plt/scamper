@@ -10,9 +10,11 @@ Paths in the tree below are relative to `test/`.
         - `core.test.ts` — parsing of each language feature
         - `corpus.test.ts` — parsing of realistic, multi-statement programs
         - `errors.test.ts` — error recovery and reporting on malformed input
+        - `partial-programs.test.ts` (#804) — what is kept of a program that does not parse, and that no damage to one makes a pass over its AST throw
         - `grammar-keyword-parity.test.ts` — every reserved word has a matching grammar keyword production, and the reverse
         - `generated-parser-freshness.test.ts` — the generated parser matches `src/scheme/syntax.grammar`
         - `test-utils.ts` — shared parsing helpers
+    - `repair.test.ts` (#804) — balancing the brackets of a program that does not parse
     - `literals.test.ts` — literal tokens: numbers, strings, chars, identifiers
     - `ast.test.ts` — AST helpers such as `expToString`
     - `ast-tree.test.ts` — the syntax tree panel's model: each node's label, name, and range, and the prose description

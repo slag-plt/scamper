@@ -132,8 +132,8 @@ request has to decide which release it belongs to.
 
 ### Front-end
 
-1. **Parsing** (`src/scheme/syntax.grammar` and `lezer-bridge.ts`): handled by Lezer
-2. **AST definitions** (`src/scheme/ast.ts`)
+1. **Parsing** (`src/scheme/syntax.grammar` and `lezer-bridge.ts`): handled by Lezer. A program that does not parse has its brackets balanced (`repair.ts`) and still yields an AST, which only the editor's services use: anything that runs or rewrites code goes through `tokenizeAndParse`, which returns no program after an error (#804)
+2. **AST definitions** (`src/scheme/ast.ts`): an `Unknown` stands for source that does not parse
 3. **Contract insertion** (`src/scheme/contract.ts`): wraps a library's documented functions in checks of their docstrings, on the AST before expansion
 4. **AST expansion** (`src/scheme/expansion.ts`): rewrites the derived forms into the core
 5. **Scope checking** (`src/scheme/scope.ts`): an optional pass over its own expanded copy, for the editor's diagnostics and the CLI's `--check`

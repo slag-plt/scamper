@@ -1,5 +1,5 @@
 import { identifierAt, identifierOccurrences } from '../../../../scheme/token'
-import { tokenizeAndParse } from '../../../../scheme'
+import { parseProgramFromSource } from '../../../../scheme/lezer-bridge'
 import { makeScopeTreeFromProgram } from '../../../../scheme/scope-tree'
 import { hasSourceRange, resolveBinder } from './scope'
 import type { Span } from './definition'
@@ -23,11 +23,7 @@ export async function documentHighlightsAt(
   if (ident === undefined) {
     return []
   }
-  const { program } = tokenizeAndParse(src)
-  if (program === undefined) {
-    return []
-  }
-  const tree = await makeScopeTreeFromProgram(program)
+  const tree = await makeScopeTreeFromProgram(parseProgramFromSource([], src))
   const target = resolveBinder(tree, ident.name, offset)
   if (target === undefined) {
     return []

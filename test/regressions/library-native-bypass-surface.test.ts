@@ -29,6 +29,7 @@ function subExps(e: A.Exp): A.Exp[] {
     case 'match': return [e.scrutinee, ...e.branches.map((b) => b.body)]
     case 'cond': return e.branches.flatMap((b) => [b.test, b.body])
     case 'obj': return e.pairs.flatMap((p) => [p.key, p.value])
+    case 'unknown': return e.parts
   }
 }
 

@@ -2,7 +2,7 @@ import builtinLibs from '../lib'
 import * as A from './ast'
 import * as L from '../lpm/lang'
 import { Range, behindContracts, isFunction } from '../lpm'
-import { ScamperDiagnostic, diagnosticToError } from './diagnostic.js'
+import { ScamperDiagnostic } from './diagnostic.js'
 import { parseProgramFromSource } from './lezer-bridge'
 
 // A global collection of external symbols from importable modules.
@@ -11,6 +11,9 @@ import { parseProgramFromSource } from './lezer-bridge'
 // but I'll defer those design decisions till later. This is enough to support
 // scope checking and the scope tree for now.
 let modules: Map<string, A.Identifier[]> | undefined
+
+/** The files whose names are in `modules` but which do not parse. */
+const broken = new Set<string>()
 
 /** @returns the module map, throwing if the DB has not been initialized */
 function table(): Map<string, A.Identifier[]> {
@@ -41,8 +44,8 @@ export function addModule(name: string, mod: L.Module): void {
 }
 
 /**
- * Reads and parses a file-system module to its AST.
- * @throws the first ScamperError raised if the module fails to parse
+ * Reads and parses a file-system module to its AST, or as much of one as there
+ * is if it does not parse, which is what makes it `broken`.
  */
 async function parseFile(filename: string): Promise<A.Prog> {
   // N.B., load the file system lazily: importing '../fs' statically would pull
@@ -54,7 +57,9 @@ async function parseFile(filename: string): Promise<A.Prog> {
   const diagnostics: ScamperDiagnostic[] = []
   const prog = parseProgramFromSource(diagnostics, src)
   if (diagnostics.length > 0) {
-    throw diagnosticToError(diagnostics[0])
+    broken.add(filename)
+  } else {
+    broken.delete(filename)
   }
   return prog
 }
@@ -64,29 +69,31 @@ async function parseFile(filename: string): Promise<A.Prog> {
  *   `define-export` statements declare (the union), restricted to those it
  *   actually binds at top level. A module with no export statement exports
  *   nothing. Mirrors the runtime (Fiber.getModule / getTopLevelAsModule).
+ *
+ *   They have no range: theirs are offsets into the module's file, and would be
+ *   taken for offsets into the importing one.
  */
 function moduleIdentifiers(prog: A.Prog): A.Identifier[] {
   // The names the module binds at top level, and which of them it exports.
-  const defined = new Map<string, A.Identifier>()
+  const defined = new Set<string>()
   const exported = new Set<string>()
-  const bind = (id: A.Identifier) => defined.set(id.name, id)
   for (const stmt of prog) {
     switch (stmt.tag) {
       case 'define':
-        bind(stmt.name)
+        defined.add(stmt.name.name)
         break
       case 'defexport':
-        bind(stmt.name)
+        defined.add(stmt.name.name)
         exported.add(stmt.name.name)
         break
       case 'struct':
         // A struct binds the constructor plus the synthesized `${name}?`
         // predicate and `${name}-${field}` accessors (see expansion.ts); any of
         // them may be named by an export statement.
-        bind(stmt.name)
-        bind(A.mkId(`${stmt.name.name}?`, stmt.name.range))
+        defined.add(stmt.name.name)
+        defined.add(`${stmt.name.name}?`)
         for (const field of stmt.fields) {
-          bind(A.mkId(`${stmt.name.name}-${field.name}`, stmt.name.range))
+          defined.add(`${stmt.name.name}-${field.name}`)
         }
         break
       case 'export':
@@ -98,23 +105,7 @@ function moduleIdentifiers(prog: A.Prog): A.Identifier[] {
   }
   // Export only names actually bound here (re-exporting an import is a no-op, as
   // at runtime -- imports aren't top-level bindings of this module).
-  const ids: A.Identifier[] = []
-  for (const name of exported) {
-    const id = defined.get(name)
-    if (id !== undefined) {
-      ids.push(id)
-    }
-  }
-  return ids
-}
-
-/**
- * Loads a file-system module: parses `filename` and files its top-level
- * definitions under `filename` in the DB.
- * @throws the first ScamperError raised if the module fails to parse
- */
-export async function loadModuleFromFile(filename: string): Promise<void> {
-  table().set(filename, moduleIdentifiers(await parseFile(filename)))
+  return [...exported].filter((name) => defined.has(name)).map((name) => A.mkId(name))
 }
 
 /** @returns the file-import statements in `prog`, in source order */
@@ -122,11 +113,6 @@ function fileImportStmts(prog: A.Prog): A.Import[] {
   return prog.filter(
     (stmt): stmt is A.Import => stmt.tag === 'import' && stmt.kind === 'file',
   )
-}
-
-/** @returns the file-system modules directly imported by `prog` */
-export function fileImports(prog: A.Prog): string[] {
-  return fileImportStmts(prog).map((stmt) => stmt.module)
 }
 
 /** A file-import failure discovered while loading the transitive import graph. */
@@ -140,35 +126,13 @@ export interface ImportFailure {
 }
 
 /**
- * Walks `prog` and every file-system module it imports, recursively.
- * @returns every transitively-imported file, in discovery order, with
- *          duplicates and cycles collapsed
- * @throws the first ScamperError raised if any imported file fails to parse
- */
-export async function transitiveFileImports(prog: A.Prog): Promise<string[]> {
-  const result: string[] = []
-  const seen = new Set<string>()
-  const visit = async (p: A.Prog): Promise<void> => {
-    for (const filename of fileImports(p)) {
-      if (seen.has(filename)) {
-        continue
-      }
-      seen.add(filename)
-      result.push(filename)
-      await visit(await parseFile(filename))
-    }
-  }
-  await visit(prog)
-  return result
-}
-
-/**
  * Loads every file transitively imported by `prog` into the DB. A module that
- * is missing or fails to parse is skipped (its symbols won't be available).
+ * is missing is skipped; one that fails to parse is `isBroken`, and offers the
+ * symbols that could still be read.
  *
  * The top-level program's own direct-import failures are reported separately by
- * scope checking (which detects them via the absent DB entry and the import's
- * own range -- see scope.ts). This function therefore collects only the
+ * scope checking (which detects them via the DB entry and the import's own
+ * range -- see scope.ts). This function therefore collects only the
  * failures found *below* the top level -- inside an imported file -- which
  * nothing else surfaces, and returns them so the caller can report them.
  *
@@ -194,19 +158,27 @@ export async function loadTransitiveImports(
         continue
       }
       seen.add(filename)
-      try {
-        const imported = await parseFile(filename)
-        table().set(filename, moduleIdentifiers(imported))
-        await visit(imported, filename, origin ?? stmt)
-      } catch {
-        // A missing / unparseable module. Skip it, but if it is below the top
-        // level record the failure: the diagnostic points at the top-level
-        // import that pulled it in (a location in the program being checked)
-        // and names the broken file and its direct importer.
+      // Below the top level, a missing or unparseable module is recorded: the
+      // diagnostic points at the top-level import that pulled it in (a location
+      // in the program being checked) and names the broken file and its direct
+      // importer.
+      const fail = () => {
         if (importer !== undefined && origin !== undefined) {
           failures.push({ filename, importer, range: origin.range })
         }
       }
+      let imported: A.Prog
+      try {
+        imported = await parseFile(filename)
+      } catch {
+        fail()
+        continue
+      }
+      if (isBroken(filename)) {
+        fail()
+      }
+      table().set(filename, moduleIdentifiers(imported))
+      await visit(imported, filename, origin ?? stmt)
     }
   }
   await visit(prog, undefined, undefined)
@@ -240,6 +212,14 @@ export function exportSameBinding(a: string, b: string, name: string): boolean {
   }
   const va = behindContracts(ba.get(name))
   return isFunction(va) && va === behindContracts(bb.get(name))
+}
+
+/**
+ * @returns whether the file `filename` does not parse, so that only the names
+ *   that could still be read are in the DB
+ */
+export function isBroken(filename: string): boolean {
+  return broken.has(filename)
 }
 
 /** @returns the identifiers for the given module, or undefined if absent */

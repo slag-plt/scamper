@@ -26,7 +26,7 @@ export function hoverAt(src: string, offset: number): HoverResult | null {
   }
   // Modules first: inside an import the name is a module, and asking about
   // functions there would answer about a function that merely shares its name
-  // (#411). Everywhere else this finds nothing and costs one tolerant parse.
+  // (#411). Everywhere else this finds nothing and costs one parse.
   const module = lookupModuleDoc(src, ident.name, offset)
   if (module !== undefined) {
     return {
