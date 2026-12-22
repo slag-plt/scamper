@@ -11,6 +11,7 @@ import {
   html_textAreaGet,
   html_textAreaQ,
 } from '../../src/js/html/index.js'
+import { test_testResultOk } from '../../src/js/test/index.js'
 import * as L from '../../src/lpm/index.js'
 
 // html.scm binds directly to the DOM. Every HTMLElement prints as
@@ -166,6 +167,14 @@ describe('tag', () => {
   test('throws when an attribute name is not a string', () => {
     const attrs = L.mkList(L.mkPair(5, 'five'))
     expect(() => html_tag('div', attrs)).toThrow(/attribute must be a string/)
+  })
+
+  test('renders the value it rejects, custom renderers included', () => {
+    const result = test_testResultOk('adds')
+    expect(() => html_tag('div', L.mkList(L.mkPair(result, 'x'))))
+      .toThrow('attribute must be a string: Test "adds"\n✅ Passed!')
+    expect(() => html_tag('div', L.mkList(L.mkPair('x', result))))
+      .toThrow('attribute value must be a string: Test "adds"\n✅ Passed!')
   })
 })
 

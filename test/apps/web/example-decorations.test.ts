@@ -7,6 +7,7 @@ import {
   exampleMarkTitle,
   setExampleDecorations,
 } from '../../../src/app/web/codemirror/extensions/examples'
+import { test_testResultOk } from '../../../src/js/test/index.js'
 import type { ExampleOutcome } from '../../../src/scheme/examples'
 
 const doc = [
@@ -70,6 +71,12 @@ describe('exampleMarkTitle', () => {
     )
     expect(title).toContain('120')
     expect(title).toContain('121')
+  })
+
+  test('renders the values, custom renderers included', () => {
+    const result = test_testResultOk('adds')
+    expect(exampleMarkTitle(outcome(2, { status: 'fail', actual: result, expected: 1 })))
+      .toBe('Expected 1, but got Test "adds"\n✅ Passed!.')
   })
 
   test('gives the error message on an error', () => {

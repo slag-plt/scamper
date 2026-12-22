@@ -6,7 +6,7 @@ import {
   EditorView,
   WidgetType,
 } from '@codemirror/view'
-import { toString } from '../../../../lpm'
+import TextRenderer from '../../../../lpm/renderers/text'
 import type { ExampleOutcome } from '../../../../scheme/examples'
 
 /**
@@ -33,7 +33,7 @@ export function exampleMarkTitle(outcome: ExampleOutcome): string {
     case 'pass':
       return 'This example agrees with your code.'
     case 'fail':
-      return `Expected ${toString(outcome.expected)}, but got ${toString(outcome.actual)}.`
+      return `Expected ${TextRenderer.render(outcome.expected)}, but got ${TextRenderer.render(outcome.actual)}.`
     case 'timeout':
       return 'This example took too long to finish, so Scamper stopped it.'
     case 'error':
