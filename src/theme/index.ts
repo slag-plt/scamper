@@ -49,6 +49,42 @@ export function effectiveTheme(): Theme {
 /** Reactive current theme, for Vue components (e.g. the toggle icon). */
 export const currentTheme = ref<Theme>(effectiveTheme())
 
+/**
+ * The color schemes the page says it supports, e.g. `light dark`: from its
+ * stylesheet, else its `<meta name="color-scheme">`, which the computed style
+ * does not reflect. `normal` when it says nothing, which draws as light.
+ */
+function pageColorScheme(): string {
+  const { colorScheme } = getComputedStyle(document.documentElement)
+  return colorScheme === 'normal'
+    ? (document
+        .querySelector('meta[name="color-scheme"]')
+        ?.getAttribute('content') ?? 'normal')
+    : colorScheme
+}
+
+/**
+ * Whether the page is drawn in dark mode right now, for native code to ask as
+ * it runs. A Vue component should read {@link currentTheme}, which is reactive.
+ *
+ * Asks the page rather than the stored preference: a reading that embeds
+ * Scamper is drawn in the scheme *it* declares, so it is light unless it says
+ * otherwise, however dark the reader's system is.
+ *
+ * @returns false where there is no page, e.g. under the CLI.
+ */
+export function isDarkMode(): boolean {
+  if (!hasDocument) {
+    return false
+  }
+  const scheme = pageColorScheme()
+  if (!scheme.includes('dark')) {
+    return false
+  }
+  // A page that supports both is drawn as the system prefers.
+  return scheme.includes('light') ? systemPrefersDark() : true
+}
+
 /** Applies and persists an explicit theme choice. */
 export function setTheme(theme: Theme): void {
   try {

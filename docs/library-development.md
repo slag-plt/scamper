@@ -68,6 +68,8 @@ Import these from `src/lpm/`:
 +   `error.ts` defines `ScamperError`, the exception library code should throw, and `ICE` for conditions that indicate a bug in Scamper itself.
 +   `renderers/message.ts` exports `MessageRenderer`, which writes a value inside an error message, e.g., `` `no value for key ${MessageRenderer.render(key)}` ``.
 
+To draw something differently in dark mode, use `src/theme/index.ts`: `isDarkMode()` says whether the page is dark right now, `readColorToken` resolves a color from `theme.css`, and `onThemeChange` says when to redraw.
+
 Javascript code cannot call back into Scamper.
 A procedure that needs to apply a caller-supplied function belongs in the `.scm` half instead, written against `with-handler` and the other special forms, e.g., `test-case` and `test-exn`.
 

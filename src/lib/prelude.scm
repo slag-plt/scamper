@@ -1367,6 +1367,11 @@
 ;;; @category other
 (define-export ignore (js-var "prelude_ignore"))
 
+;;; (dark-mode?) -> boolean?
+;;; Returns `#t` if and only if the page is in dark mode, so that a program can choose colors that suit it, ex. `(if (dark-mode?) "white" "black")`. The answer is for the moment of the call: after switching between light and dark, run the program again to see the difference. Always `#f` outside of a browser.
+;;; @category other, color, predicates
+(define-export dark-mode? (js-var "prelude_darkModeQ"))
+
 ;;; (set-maximum-recursion-depth! n) -> void?
 ;;;  n : integer?
 ;;;   a whole number between 1 and 200000

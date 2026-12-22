@@ -58,6 +58,7 @@ Paths in the tree below are relative to `test/`.
     - `backends.test.ts` — the fs/history pairing invariant
     - `config.test.ts` — how a deployment names its server
 + `history/` — a file's save history (#42), one file per backing
++ `theme/` — whether the page is in dark mode (#781)
 + `server/` — the file server: its route layer, accounts, and the MariaDB stores
 + `samples/` — runs the samples in `samples/` (#405) and requires that they report no errors.
   `scm-samples.test.ts` covers `samples/showcase.scm` and `samples/libs.scm`; `reading-page.test.ts` covers `samples/reading.html`.
