@@ -4,7 +4,7 @@ import {
   type InjectionKey,
   provide,
   ref,
-  type Ref,
+  type ShallowRef,
 } from 'vue'
 import Scamper, { type DisplayRequest } from '../../../scamper'
 import type { ResultsPaneType } from './use-results-pane'
@@ -23,7 +23,7 @@ export interface ScamperSessionOptions {
 
 /** @param pane where a run's output goes; null until the pane has mounted. */
 function createScamperSession(
-  pane: Readonly<Ref<ResultsPaneType | null>>,
+  pane: ShallowRef<ResultsPaneType | null>,
   editor: EditorAccessor,
   onRunScheduled?: () => void,
   onRunSettled?: (src: string) => void,
@@ -127,7 +127,7 @@ export type ScamperSession = ReturnType<typeof createScamperSession>
 const ScamperSessionKey: InjectionKey<ScamperSession> = Symbol('ScamperSession')
 
 export function provideScamperSession(
-  pane: Readonly<Ref<ResultsPaneType | null>>,
+  pane: ShallowRef<ResultsPaneType | null>,
   options: ScamperSessionOptions,
 ): ScamperSession {
   const session = createScamperSession(

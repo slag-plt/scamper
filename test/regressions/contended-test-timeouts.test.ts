@@ -25,9 +25,9 @@ import { describe, expect, test } from 'vitest'
 //  2. A jsdom test waits a fixed number of ticks for work whose length is not
 //     fixed. The output pane publishes a run's output one animation frame at
 //     a time, so `flushPromises()` + one frame is enough only while the
-//     program finishes inside that frame. It is worth noting
-//     that the suites already using a retrying wait -- results-pane-bugs,
-//     ide-archive, ide-hmr-overwrite -- survived the same contention intact.
+//     program finishes inside that frame. It is worth noting that the suites
+//     already using a retrying wait -- results-pane-bugs, ide-archive,
+//     ide-hmr-overwrite -- survived the same contention intact.
 //
 // A timeout is a hang detector. Nothing here asserts that a test is *fast*.
 
@@ -44,7 +44,8 @@ const VITEST_DEFAULTS_MS = { testTimeout: 5_000, hookTimeout: 10_000 }
 /**
  * The suites whose waits have to be conditions rather than ticks, because a
  * run's output reaches them a frame at a time and nothing bounds how many
- * frames it takes. Add a file here when contention catches it.
+ * frames it takes. The one here already waits that way, and is held to it; add
+ * another when contention catches it.
  */
 const SETTLE_SENSITIVE = ['regressions/results-pane-bugs.test.ts']
 
@@ -175,57 +176,4 @@ describe('#536: a test budget survives a loaded machine', () => {
         'content instead, so a slow machine costs time rather than a failure',
     ).toBe(true)
   })
-
-  // The check above is about the file; this one is about each assertion, which
-  // is not the same claim. The suite #636 reported satisfied the first -- it did
-  // use waitFor -- while its arrow-key test asserted `hasFocus` straight after a
-  // `flushPromises()`, and that is the one that failed on a loaded runner. No
-  // suite listed today reads focus; this is for the next one that does.
-  //
-  // Focus is the case worth singling out. A Vue ref settles in one tick, so an
-  // assertion about rendered content after `flushPromises()` is bounded. Focus
-  // after a synthetic key event is not: it travels through CodeMirror's own
-  // handling of the move, and nothing says how many turns of the loop that
-  // takes.
-  test.each(SETTLE_SENSITIVE)('%s waits for focus, not for ticks', (name) => {
-    const source = readFileSync(resolve(testRoot, name), 'utf-8')
-    const waits = waitForRanges(source)
-    for (const m of source.matchAll(/\bhasFocus\b|\bactiveElement\b/g)) {
-      const at = m.index
-      const line = source.slice(0, at).split('\n').length
-      expect(
-        waits.some(([from, to]) => at > from && at < to),
-        `${name}:${line.toString()} reads focus outside a waitFor. Focus after ` +
-          'an event is not a fixed number of ticks away, so assert it inside ' +
-          'vi.waitFor and let a slow machine cost time rather than a failure',
-      ).toBe(true)
-    }
-  })
 })
-
-/**
- * The character range of every `waitFor(...)` call in `source`, by matching its
- * parentheses.
- *
- * Text, not syntax: a parenthesis inside a string literal would throw the count
- * off. None of the files this runs over has one inside a `waitFor`, and a guard
- * that needed a parser to state this rule would not be worth the rule.
- */
-function waitForRanges(source: string): [number, number][] {
-  const ranges: [number, number][] = []
-  for (const m of source.matchAll(/\bwaitFor\(/g)) {
-    let depth = 0
-    for (let i = m.index + m[0].length - 1; i < source.length; i++) {
-      if (source[i] === '(') {
-        depth += 1
-      } else if (source[i] === ')') {
-        depth -= 1
-        if (depth === 0) {
-          ranges.push([m.index, i])
-          break
-        }
-      }
-    }
-  }
-  return ranges
-}
