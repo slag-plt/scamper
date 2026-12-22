@@ -38,6 +38,7 @@ const emit = defineEmits<{
   stepStatement: []
   openRepl: []
   showAst: []
+  showValues: []
 }>()
 
 const session = useScamperSession()
@@ -236,19 +237,19 @@ function searchOpenWindow(searchTerm: string) {
         :disabled="!canRun"
         @click="emit('showAst')"
       ></button>
-      <!-- A query is shown inline in the source, which the notebook is not
-           showing, so there is nowhere to put one there (#410). -->
+      <!-- Asked by highlighting code in the source view, which the notebook is
+           not showing (#410). -->
       <button
         type="button"
         class="icon-button fa-solid fa-clipboard-question"
         :title="
           isNotebook
-            ? 'Querying a value needs the source view'
-            : 'Show the value of the expression under the cursor'
+            ? 'Showing values needs the source view'
+            : 'Show every value of the highlighted expression'
         "
-        aria-label="Query value"
-        :disabled="isNotebook"
-        @click="session.query()"
+        aria-label="Show values"
+        :disabled="isNotebook || !canRun"
+        @click="emit('showValues')"
       ></button>
       <!-- The two ways of looking at the file (#410): as source with its
            output beside it, or as a notebook with the output under each form.

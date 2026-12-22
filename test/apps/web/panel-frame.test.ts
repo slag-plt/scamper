@@ -22,6 +22,7 @@ import type { PanelId } from '../../../src/app/web/panel-layout'
 const LABELS: Record<PanelId, string> = {
   editor: 'Source',
   output: 'Output',
+  values: 'Values',
   trace: 'Step',
   repl: 'REPL',
   ast: 'Syntax Tree',

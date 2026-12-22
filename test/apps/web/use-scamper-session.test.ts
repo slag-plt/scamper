@@ -2,12 +2,8 @@
 import { defineComponent, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { LoggingChannel, rangeOf } from '../../../src/lpm'
-import Scamper, {
-  initialize,
-  type DisplayRequest,
-  type QueryMap,
-} from '../../../src/scamper'
+import { LoggingChannel } from '../../../src/lpm'
+import Scamper, { initialize, type DisplayRequest } from '../../../src/scamper'
 import type { EditorAccessor } from '../../../src/app/web/composables/editor-context'
 import IdeHeader from '../../../src/app/web/components/IdeHeader.vue'
 import {
@@ -19,14 +15,6 @@ import type { ResultsPaneType } from '../../../src/app/web/composables/use-resul
 import { makeMockCodeMirrorEditorAdapter } from '../../stubs/mock-code-mirror-editor-adapter'
 
 await initialize()
-
-function queryCount(map: QueryMap): number {
-  let count = 0
-  for (const bucket of map.values()) {
-    count += bucket.length
-  }
-  return count
-}
 
 interface MockRun extends DisplayRequest {
   resolve(): void
@@ -50,35 +38,11 @@ function makeMockRun(id: string, tracing = false): MockRun {
   }
 }
 
-const mockQueriedRange = rangeOf(0, 0, 0, 0, 0, 0)
-
-function pendingPromise(): Promise<void> {
-  return new Promise(vi.fn())
-}
-
 /** Mimics Scamper.execute returning a DisplayRun handle. */
 function mockExecute(scamper: Scamper) {
   return vi.spyOn(scamper, 'execute').mockImplementation(() => {
     return Promise.resolve(makeMockRun(crypto.randomUUID()))
   })
-}
-
-function mockScheduledQuery(
-  scamper: Scamper,
-  id: string,
-  done = pendingPromise(),
-) {
-  return vi
-    .spyOn(scamper, 'query')
-    .mockImplementation(({ err }) => {
-      scamper.registerQueryEntry({
-        id,
-        err,
-        queriedRange: mockQueriedRange,
-        done,
-      })
-      return Promise.resolve()
-    })
 }
 
 function makePane(): ResultsPaneType {
@@ -112,7 +76,6 @@ function mountSession(
 
 describe('useScamperSession', () => {
   afterEach(() => {
-    Scamper.getInstance().invalidateAllQueries()
     vi.restoreAllMocks()
   })
 
@@ -138,92 +101,19 @@ describe('useScamperSession', () => {
     expect(session.currentRun.value).not.toBe(firstId)
   })
 
-  test('stopRun does not cancel queries', async () => {
+  test('stopRun cancels the display task', async () => {
     const scamper = Scamper.getInstance()
     const cancel = vi.spyOn(scamper, 'cancel')
-    mockScheduledQuery(scamper, 'query-1')
     mockExecute(scamper)
 
     const session = mountSession()
-    await session.query()
     await session.execute()
     const runId = session.currentRun.value
     session.stopRun()
 
     expect(runId).not.toBeNull()
     expect(cancel).toHaveBeenCalledWith(runId)
-    expect(cancel).not.toHaveBeenCalledWith('query-1')
-    expect(queryCount(session.queries.value)).toBe(1)
     expect(session.currentRun.value).toBeNull()
-  })
-
-  test('stopAll cancels display task and all queries', async () => {
-    const scamper = Scamper.getInstance()
-    const cancel = vi.spyOn(scamper, 'cancel')
-    vi.spyOn(scamper, 'query')
-      .mockImplementationOnce(({ err }) => {
-        scamper.registerQueryEntry({
-          id: 'query-1',
-          err,
-          queriedRange: rangeOf(0, 0, 0, 0, 1, 0),
-          done: pendingPromise(),
-        })
-        return Promise.resolve()
-      })
-      .mockImplementationOnce(({ err }) => {
-        scamper.registerQueryEntry({
-          id: 'query-2',
-          err,
-          queriedRange: rangeOf(0, 1, 1, 0, 2, 1),
-          done: pendingPromise(),
-        })
-        return Promise.resolve()
-      })
-    mockExecute(scamper)
-
-    const session = mountSession()
-    await session.query()
-    await session.query()
-    await session.execute()
-    const runId = session.currentRun.value
-    session.stopAll()
-
-    expect(cancel).toHaveBeenCalledWith('query-1')
-    expect(cancel).toHaveBeenCalledWith('query-2')
-    expect(runId).not.toBeNull()
-    expect(cancel).toHaveBeenCalledWith(runId)
-    expect(queryCount(session.queries.value)).toBe(0)
-    expect(session.currentRun.value).toBeNull()
-  })
-
-  test('expanded query state mirrors Scamper actions', () => {
-    const session = mountSession()
-
-    expect(session.expandedQueryId.value).toBeNull()
-
-    session.expandQuery('query-1')
-    expect(session.expandedQueryId.value).toBe('query-1')
-
-    session.toggleQueryExpanded('query-1')
-    expect(session.expandedQueryId.value).toBeNull()
-
-    session.toggleQueryExpanded('query-2')
-    expect(session.expandedQueryId.value).toBe('query-2')
-
-    session.collapseQuery()
-    expect(session.expandedQueryId.value).toBeNull()
-  })
-
-  test('invalidating an expanded query clears expanded state', async () => {
-    const scamper = Scamper.getInstance()
-    mockScheduledQuery(scamper, 'query-1')
-    const session = mountSession()
-
-    await session.query()
-    session.expandQuery('query-1')
-    session.invalidateQuery('query-1')
-
-    expect(session.expandedQueryId.value).toBeNull()
   })
 
   test('done clears currentRun when display task completes', async () => {
@@ -291,16 +181,13 @@ describe('useScamperSession', () => {
   test('execute is a no-op when the results pane is unavailable', async () => {
     const scamper = Scamper.getInstance()
     const execute = vi.spyOn(scamper, 'execute')
-    mockScheduledQuery(scamper, 'query-1')
     const onRunScheduled = vi.fn()
 
     const session = mountSession({ onRunScheduled }, null)
-    await session.query()
     await session.execute()
 
     expect(execute).not.toHaveBeenCalled()
-    expect(queryCount(session.queries.value)).toBe(1)
-    expect(onRunScheduled).toHaveBeenCalledTimes(1)
+    expect(onRunScheduled).not.toHaveBeenCalled()
   })
 
   test('onRunScheduled is called when execute is scheduled', async () => {

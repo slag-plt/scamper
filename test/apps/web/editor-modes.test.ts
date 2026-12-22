@@ -5,12 +5,6 @@ import { language } from '@codemirror/language'
 import { ScamperLanguage } from '../../../src/app/web/codemirror/extensions/language'
 import { modeFor, scamperMode } from '../../../src/app/web/codemirror/modes'
 import { mkFreshEditorState } from '../../../src/app/web/codemirror/codemirror'
-import { initialize } from '../../../src/scamper'
-
-// A Scamper state installs QueryExtension, whose state field reaches the
-// Scamper singleton. That a *text* state does not is half of what this file
-// checks, but the singleton has to exist for the .scm half to build at all.
-await initialize()
 
 // #385: the file's name decides how it is edited. A .scm file gets everything;
 // anything else gets a plain editor, with highlighting where we have it.

@@ -27,6 +27,7 @@ import IdeMenuBar from './IdeMenuBar.vue'
 import TraceWindow from './TraceWindow.vue'
 import ReplWindow from './ReplWindow.vue'
 import AstWindow from './AstWindow.vue'
+import ValuesWindow from './ValuesWindow.vue'
 import IdeHeader from './IdeHeader.vue'
 import ResultsPane from './ResultsPane.vue'
 import CodeMirrorEditor from './CodeMirrorEditor.vue'
@@ -43,6 +44,7 @@ import { useExampleChecks } from '../composables/use-example-checks'
 import { canStepEntry, useRepl, type ReplEntry } from '../composables/use-repl'
 import { useNotebook } from '../composables/use-notebook'
 import { useSyntaxTree } from '../composables/use-syntax-tree'
+import { useValues } from '../composables/use-values'
 import NotebookView from './NotebookView.vue'
 import { fileView } from '../view-prefs'
 import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
@@ -63,8 +65,6 @@ import {
 import { FileSession } from '../file-session'
 import { appShortcut } from '../edit-commands'
 import { archiveFilename, buildArchive } from '../archive'
-import QueryGhostLine from './query/QueryGhostLine.vue'
-import ExpandedQueryModal from './query/ExpandedQueryModal.vue'
 import ModalHost from './ModalHost.vue'
 import {
   modalAlert,
@@ -233,6 +233,9 @@ const repl = useRepl()
 // Like the REPL, the panel exists only while there is a snapshot to show.
 const syntaxTree = useSyntaxTree()
 
+// The Values panel: every value an expression took, recorded when asked for.
+const values = useValues()
+
 const session = provideScamperSession(runTarget, {
   editor,
   onRunScheduled: () => {
@@ -245,7 +248,6 @@ const session = provideScamperSession(runTarget, {
     void examples.runChecks(src)
   },
 })
-const { queries, expandedQueryId } = session
 
 // The marks are drawn from whatever the last sweep found; an empty list is how
 // they are cleared.
@@ -375,20 +377,24 @@ const liveStatus = computed<LiveStatus>(() => {
 const panelLabels = computed<Record<PanelId, string>>(() => ({
   editor: isNotebook.value ? 'Notebook' : 'Source',
   output: 'Output',
+  values: 'Values',
   trace: 'Step',
   repl: 'REPL',
   ast: 'Syntax Tree',
 }))
 
 /**
- * Neither the trace, the REPL nor the syntax tree exists until it has been
- * asked for, and the output pane does not exist in the notebook: there the
- * output is under the cell that produced it, and a pane beside it would be the
- * same run twice.
+ * Neither the values, the trace, the REPL nor the syntax tree exists until it
+ * has been asked for, and the output pane does not exist in the notebook: there
+ * the output is under the cell that produced it, and a pane beside it would be
+ * the same run twice. Nor do the values, whose code the notebook does not show.
  */
 const presentPanels = computed<PanelId[]>(() => [
   'editor',
   ...(isNotebook.value ? [] : (['output'] as const)),
+  ...(isNotebook.value || values.snapshot.value === null
+    ? []
+    : (['values'] as const)),
   ...(trace.value === null ? [] : (['trace'] as const)),
   ...(repl.session.value === null ? [] : (['repl'] as const)),
   ...(syntaxTree.snapshot.value === null ? [] : (['ast'] as const)),
@@ -593,8 +599,9 @@ function handleReplClose() {
   panels.focusPanel('editor')
 }
 
-/** The dock's tab strip closes by id, since three of the panels can be closed. */
+/** The dock's tab strip closes by id, since four of the panels can be closed. */
 function handlePanelClose(id: PanelId) {
+  if (id === 'values') handleValuesClose()
   if (id === 'trace') handleTraceClose()
   if (id === 'repl') handleReplClose()
   if (id === 'ast') handleAstClose()
@@ -607,6 +614,28 @@ function handleTraceClose() {
   // editor is where someone closing a trace is going back to.
   panels.focusPanel('editor')
 }
+
+// ---------- the values of an expression ----------
+
+/** Shows every value of the highlighted expression, beside the output. */
+function handleShowValues() {
+  if (!isRunnableFile.value || !isEditorLoaded()) return
+  void values.take(editor().getDoc(), editor().getQueriedRange())
+  panels.reveal('values')
+  panels.focusPanel('values')
+}
+
+function handleValuesClose() {
+  values.close()
+  // As with the trace: the control that was clicked goes away with the panel.
+  panels.focusPanel('editor')
+}
+
+// The expression on show is underlined for as long as its values are current.
+watch([values.snapshot, values.isStale], ([shown, isStale]) => {
+  if (!isEditorLoaded()) return
+  editor().markQueried(shown?.kind === 'values' && !isStale ? shown.range : null)
+})
 
 // ---------- the syntax tree ----------
 
@@ -936,13 +965,13 @@ function stopAutosaving() {
 
 function makeDirty() {
   isDirty.value = true
-  session.invalidateAllQueries()
   live.noteEdit()
   // The REPL is not re-seeded by an edit -- it is scratch work, not a view of
   // the file -- so all it can do is say that what it started from has moved on.
   repl.noteEdit()
   // Nor is the syntax tree, which would be rebuilt under someone navigating it.
   syntaxTree.noteEdit()
+  values.noteEdit()
   // The notebook *is* a view of the file, so an edit is something it has to
   // mark up. Its cells are re-taken at the start of the run this edit
   // schedules, not here: cells coming and going under the caret while someone
@@ -1034,7 +1063,7 @@ async function switchToFile(filename: string): Promise<void> {
   if (!fs || !fileSession) return
   isLoadingFile = true
   stopAutosaving()
-  session.stopAll()
+  session.stopRun()
   // A run scheduled by the last keystroke, and any example marks, are about
   // the file being left.
   live.cancel()
@@ -1061,6 +1090,7 @@ async function switchToFile(filename: string): Promise<void> {
   // At once, not after the listing below: until then it would show the old
   // file's tree over the new one, and a click would select the wrong code.
   moveAstToOpenFile()
+  values.close()
 
   session.resetOutput()
   config.lastOpenedFilename = currentFile.value
@@ -1387,12 +1417,13 @@ function closeOpenFile() {
   editor().initializeDummyDoc()
   config.lastOpenedFilename = null
   saveConfig()
-  session.stopAll()
+  session.stopRun()
   live.cancel()
   examples.cancel()
   session.resetOutput()
   // Its ranges were into the file that has gone.
   syntaxTree.close()
+  values.close()
   isDirty.value = false
 }
 
@@ -1928,7 +1959,7 @@ onUnmounted(() => {
   stopAutosaving()
   stopWatchingConnection?.()
   Connectivity.stop()
-  session.stopAll()
+  session.stopRun()
   // The REPL's handlers outlive its entries by design -- a timer an entry
   // started keeps firing -- so the window going away has to be what ends them.
   repl.close()
@@ -2001,6 +2032,7 @@ onUnmounted(() => {
         :step-statement="handleStepStatement"
         :open-repl="handleOpenRepl"
         :show-ast="handleShowAst"
+        :show-values="handleShowValues"
         :preferences="handlePreferences"
         :about="handleAbout"
         :whats-new="handleWhatsNew"
@@ -2015,8 +2047,9 @@ onUnmounted(() => {
         @step-statement="handleStepStatement"
         @open-repl="handleOpenRepl"
         @show-ast="handleShowAst"
+        @show-values="handleShowValues"
       />
-      <!-- Editor, output, trace, REPL and syntax tree are all panels: the
+      <!-- Editor, output, values, trace, REPL and syntax tree are all panels: the
            editor and the output are docked side by side by default with the
            others floating over them, and any of them can be docked, tabbed or
            floated from there. Too narrow to float anything and the dock tabs
@@ -2024,7 +2057,7 @@ onUnmounted(() => {
       <div ref="contentAreaRef" class="content-area">
         <PanelDock
           :labels="panelLabels"
-          :closeable="['trace', 'repl', 'ast']"
+          :closeable="['values', 'trace', 'repl', 'ast']"
           @close="handlePanelClose"
         >
           <PanelFrame id="editor" :title="panelLabels.editor">
@@ -2042,6 +2075,19 @@ onUnmounted(() => {
           </PanelFrame>
           <PanelFrame v-if="!isNotebook" id="output" title="Output">
             <ResultsPane ref="resultsRef" :is-dirty="isDirty" />
+          </PanelFrame>
+          <PanelFrame
+            v-if="!isNotebook && values.snapshot.value !== null"
+            id="values"
+            title="Values"
+            closeable
+            @close="handleValuesClose"
+          >
+            <ValuesWindow
+              :snapshot="values.snapshot.value"
+              :is-stale="values.isStale.value"
+              @choose-example="(example: number) => void values.chooseExample(example)"
+            />
           </PanelFrame>
           <PanelFrame
             v-if="trace !== null"
@@ -2122,16 +2168,6 @@ onUnmounted(() => {
   <div v-show="isLoading" class="loading">
     <div class="loading-content">{{ loadingContent }}</div>
   </div>
-  <QueryGhostLine
-    v-for="[line, qs] in queries"
-    :key="line"
-    :line="line"
-    :queries="qs"
-  />
-  <ExpandedQueryModal
-    v-if="expandedQueryId !== null"
-    :query-id="expandedQueryId"
-  />
   <SignInModal
     :open="showSignIn"
     :methods="signInMethods"

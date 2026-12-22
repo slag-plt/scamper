@@ -1,10 +1,4 @@
-import {
-  Loc,
-  Range,
-  locToString,
-  rangeContains,
-  rangeContainsRange,
-} from '../lpm'
+import { Range, rangeContainsRange } from '../lpm'
 import { ScamperDiagnostic, mkDiagnostic } from './diagnostic.js'
 import * as A from './ast.js'
 import { parseFunctionDocFromComments } from './docstring/docstring.js'
@@ -13,86 +7,10 @@ import { expandExpr } from './expansion.js'
 import { ValueRecorder } from './recorder.js'
 
 /**
- * The result of locating a queried statement: either the rewritten program
- * and reported range, or a diagnostic explaining why the location is invalid.
- */
-export type QueryResult =
-  | { ok: true; prog: A.Prog; range: Range }
-  | { ok: false; diagnostic: ScamperDiagnostic }
-
-/**
- * @returns on success, prog with the statement at [queryLoc] having its
- *          deepest queried sub-expression wrapped in an `(##report## ...)`
- *          application, plus the range of that inner reported expression;
- *          otherwise a diagnostic
- */
-export function getQueriedProgram(prog: A.Prog, queryLoc: Loc): QueryResult {
-  const queriedI = prog.findIndex((stmt) => rangeContains(stmt.range, queryLoc))
-  if (queriedI < 0) {
-    return {
-      ok: false,
-      diagnostic: mkDiagnostic(
-        'Query',
-        'error',
-        `Received invalid query location: ${locToString(queryLoc)}`,
-      ),
-    }
-  }
-  const { stmt, range } = getReportedStmt(prog[queriedI], queryLoc)
-  return {
-    ok: true,
-    prog: prog.map((s, i) => (i === queriedI ? stmt : s)),
-    range,
-  }
-}
-
-/**
- * Precondition: stmt.range contains queryLoc
- */
-export function getReportedStmt(
-  stmt: A.Stmt,
-  queryLoc: Loc,
-): { stmt: A.Stmt; range: Range } {
-  switch (stmt.tag) {
-    case 'define': {
-      const inner = getReportedExp(stmt.value, queryLoc)
-      return {
-        stmt: A.mkDefine(stmt.name, inner.exp, stmt.range, stmt.docComments),
-        range: inner.range,
-      }
-    }
-    case 'defexport': {
-      const inner = getReportedExp(stmt.value, queryLoc)
-      return {
-        stmt: A.mkDefineExport(stmt.name, inner.exp, stmt.range, stmt.docComments),
-        range: inner.range,
-      }
-    }
-    case 'display': {
-      const inner = getReportedExp(stmt.value, queryLoc)
-      return { stmt: A.mkDisp(inner.exp, stmt.range), range: inner.range }
-    }
-    case 'stmtexp': {
-      const inner = getReportedExp(stmt.expr, queryLoc)
-      return { stmt: A.mkStmtExp(inner.exp, stmt.range), range: inner.range }
-    }
-    case 'import':
-    case 'struct':
-    case 'export':
-      // N.B., these have no expression content to report on. In practice
-      // this is unreachable from the UI: the caller (tokenizeAndParse) only
-      // ever acts on the result when the queried statement is a `define`/
-      // `define-export` with a docstring, so querying one of these is always
-      // rejected downstream regardless of what's returned here.
-      return { stmt, range: stmt.range }
-  }
-}
-
-/**
  * The ordered list of an expression's immediate sub-expression "slots" --
  * each one pairs the child expression with a function that rebuilds the
- * parent with that one child replaced. Used by getReportedExp to find the
- * most specific sub-expression containing the query location.
+ * parent with that one child replaced. Used by recordExp to find the smallest
+ * sub-expression covering a range.
  */
 interface Slot {
   exp: A.Exp
@@ -285,32 +203,6 @@ function slotsOf(exp: A.Exp): Slot[] {
   }
 }
 
-/**
- * Precondition: exp.range contains queryLoc
- */
-export function getReportedExp(
-  exp: A.Exp,
-  queryLoc: Loc,
-): { exp: A.Exp; range: Range } {
-  for (const slot of slotsOf(exp)) {
-    if (rangeContains(slot.exp.range, queryLoc)) {
-      const inner = getReportedExp(slot.exp, queryLoc)
-      return { exp: slot.rebuild(inner.exp), range: inner.range }
-    }
-  }
-  // N.B., none of this expression's sub-expression slots contain the query
-  // location, but the expression itself does (by precondition) -- so the
-  // query must have landed on syntax that belongs to this node itself (a
-  // keyword, a bracket, or a leaf with no children at all). Wrap the whole
-  // thing.
-  return {
-    exp: A.mkApp(A.mkId('##report##', exp.range), [exp], exp.range),
-    range: exp.range,
-  }
-}
-
-///// Recording every value /////
-
 /** A program that records every value an expression takes. */
 export interface Recording {
   prog: A.Prog
@@ -393,10 +285,10 @@ export function recordingProgram(
   const index = prog.findIndex((s) => rangeContainsRange(s.range, range))
   const stmt = prog.at(index)
   if (index < 0 || stmt === undefined) {
-    return queryError('Highlight one expression to see its values')
+    return queryError('Highlight one expression to see its values.')
   }
   if (stmt.tag === 'import' || stmt.tag === 'struct' || stmt.tag === 'export') {
-    return queryError(`This ${stmt.tag} has no value to show`)
+    return queryError(`This ${stmt.tag} has no value to show.`)
   }
 
   const isDefine = stmt.tag === 'define' || stmt.tag === 'defexport'
@@ -441,7 +333,7 @@ export function recordingProgram(
     }
     if (isFunction) {
       return queryError(
-        `${stmt.name.name} needs an @example, so there is a call to show values from`,
+        `${stmt.name.name} needs an @example in its comment, so that there is a call to show values from.`,
       )
     }
   }

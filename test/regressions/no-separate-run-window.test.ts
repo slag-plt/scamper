@@ -69,7 +69,7 @@ describe('#372: the separate run window is gone', () => {
       // A sibling from the same toolbar, so this cannot pass merely because
       // the header failed to render at all.
       expect(
-        queryByRole(document.body, 'button', { name: 'Query value' }),
+        queryByRole(document.body, 'button', { name: 'Show values' }),
       ).not.toBeNull()
     } finally {
       wrapper.unmount()
@@ -87,7 +87,7 @@ describe('#372: the separate run window is gone', () => {
       expect(queryByRole(menu, 'menuitem', { name: 'Open Run Window' })).toBeNull()
       // The menu did open, so this is not passing vacuously.
       expect(
-        queryByRole(menu, 'menuitem', { name: 'Query Value at Cursor' }),
+        queryByRole(menu, 'menuitem', { name: 'Show Values of Expression' }),
       ).not.toBeNull()
     } finally {
       wrapper.unmount()

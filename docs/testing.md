@@ -20,7 +20,7 @@ Paths in the tree below are relative to `test/`.
     - `expansion.test.ts` — expansion of each sugared form at the AST level
     - `scope.test.ts` — scope-checking behavior; scope checking is an optional pass, run by the editor's diagnostics and the CLI's `--check`
     - `codegen.test.ts` — codegen of each language feature to LPM ops
-    - `query.test.ts` — querying of runtime values
+    - `recorder.test.ts` — recording every value an expression takes, for the Values panel
     - `raise.test.ts` — raising a running fiber's LPM state back to the AST
     - `tracing.test.ts` — execution tracing
     - `index.test.ts` — the front-end pipeline end to end: tokenize, parse, compile

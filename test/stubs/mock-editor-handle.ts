@@ -1,5 +1,6 @@
 import type { CodeMirrorEditorAdapter } from '../../src/app/web/composables/codemirror-editor-adapter'
 import type { ExampleOutcome } from '../../src/scheme/examples'
+import { noRange, type Range } from '../../src/lpm'
 
 export const mockEditorHandle: {
   adapter: CodeMirrorEditorAdapter | null
@@ -21,10 +22,16 @@ export const mockEditorHandle: {
   exampleMarks: ExampleOutcome[]
   /** The range the IDE last asked the editor to select, half-open. */
   selection: { from: number; to: number } | null
+  /** What a test has highlighted for the Values panel to be asked about. */
+  highlighted: Range
+  /** The expression the IDE last asked the editor to underline. */
+  queried: Range | null
 } = {
   adapter: null,
   commands: [],
   cursorPath: [],
   exampleMarks: [],
   selection: null,
+  highlighted: noRange,
+  queried: null,
 }

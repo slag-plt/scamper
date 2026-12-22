@@ -1,8 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, test } from 'vitest'
-import TextRenderer from '../../src/lpm/renderers/text'
 import Scamper, { initialize } from '../../src/scamper'
 import * as LPM from '../../src/lpm'
-import { mkLoc } from '../../src/lpm/range'
+import { mkLoc, mkRange } from '../../src/lpm/range'
+import { compileRecording } from '../../src/scheme'
 import { getFS, localBackend, setBackend } from '../../src/fs'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import { runProgram } from '../harness.js'
@@ -109,7 +109,7 @@ describe('#366: a program with no statements', () => {
 
 // The other three `scheduler.schedule` call sites *in src/scamper.ts* take the
 // same shape, but each is guarded by an earlier early-return: `traceStatement`
-// finds no statement under the cursor, `query` compiles no queried range, and
+// finds no statement under the cursor, `compileRecording` finds none to record, and
 // `spawnClosure` always builds a one-statement program. These pin that, so a
 // future change that drops one of those guards fails here rather than at a
 // user's keyboard. The fifth site, in the scheduler itself, was genuinely
@@ -126,20 +126,11 @@ describe('#366: the sibling entry points on an empty program', () => {
     expect(result).toBeNull()
   })
 
-  test('query reports a diagnostic rather than scheduling', async () => {
-    const ch = new LPM.LoggingChannel()
-    await Scamper.getInstance().query({
-      src: '',
-      err: ch,
-      queryLoc: mkLoc(1, 1, 0),
-    })
-    // No queried range compiles out of an empty program, so query returns on a
-    // diagnostic. The point is only that it never reaches the scheduler, so
-    // assert that rather than pinning an unrelated parser message.
-    expect(ch.log).toHaveLength(1)
-    expect(ch.log.map((v) => TextRenderer.render(v)).join()).not.toContain(
-      'Scheduling invariant',
-    )
+  test('a recording of nothing is a diagnostic, not a program', () => {
+    const start = mkLoc(1, 1, 0)
+    const { recording, diagnostics } = compileRecording('', mkRange(start, start))
+    expect(recording).toBeUndefined()
+    expect(diagnostics).toHaveLength(1)
   })
 })
 

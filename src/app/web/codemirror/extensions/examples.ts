@@ -16,8 +16,7 @@ import type { ExampleOutcome } from '../../../../scheme/examples'
  * Decorations, never diagnostics: an example the code disagrees with is
  * something to notice, not a squiggle under otherwise valid code.
  *
- * Unlike the query extension, which reads the Scamper singleton, this is told
- * its outcomes -- see {@link setExampleDecorations} -- so it can be tested
+ * Told its outcomes -- see {@link setExampleDecorations} -- so it can be tested
  * with nothing but an editor.
  */
 

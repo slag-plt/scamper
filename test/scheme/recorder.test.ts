@@ -177,6 +177,35 @@ describe('recording an expression in a function', () => {
   })
 })
 
+// Every form with expressions inside it has to be looked into. Each highlights
+// one part of a top-level form and names the value that part has.
+describe('the parts of each form can be recorded', () => {
+  test.each([
+    ['an argument', '(+ 1 (* 2 3))', '(* 2 3)', '6'],
+    ['a computed head', '((begin (lambda (x) x)) 5)', '(begin', '[Function'],
+    ['an if guard', '(if (= 1 1) 2 3)', '(= 1 1)', '#t'],
+    ['an if branch', '(if #t (+ 1 1) 3)', '(+ 1 1)', '2'],
+    ['an if alternative', '(if #f 2 (+ 1 2))', '(+ 1 2)', '3'],
+    ['an if itself', '(if #f 2 3)', 'if', '3'],
+    ['an and', '(and #t (= 1 2))', '(= 1 2)', '#f'],
+    ['an or', '(or #f (= 1 1))', '(= 1 1)', '#t'],
+    ['a begin', '(begin 1 (+ 1 1))', '(+ 1 1)', '2'],
+    ['a let binding', '(let ([x (+ 1 2)]) x)', '(+ 1 2)', '3'],
+    ['a let body', '(let ([x 1]) (+ x 1))', '(+ x 1)', '2'],
+    ['a cond test', '(cond [(= 1 1) 2] [else 3])', '(= 1 1)', '#t'],
+    ['a cond body', '(cond [#t (+ 1 1)] [else 3])', '(+ 1 1)', '2'],
+    ['a cond else', '(cond [#f 2] [else (+ 1 2)])', '(+ 1 2)', '3'],
+    ['a match scrutinee', '(match (+ 1 1) [x 3])', '(+ 1 1)', '2'],
+    ['a match branch', '(match 1 [x (+ x 1)])', '(+ x 1)', '2'],
+    ['a vector element', '[1 (+ 1 1)]', '(+ 1 1)', '2'],
+    ['a map value', '{"a" (+ 1 1)}', '(+ 1 1)', '2'],
+  ])('%s', async (_name, src, text, expected) => {
+    const r = await record(src, text)
+    expect(show(r.rows)).toHaveLength(1)
+    expect(show(r.rows)[0]).toContain(` => ${expected}`)
+  })
+})
+
 describe('the function around the expression', () => {
   const doubled = (fn: string) => `;;; (doubled lst) -> list?
 ;;;   lst : list?
@@ -225,16 +254,16 @@ describe('recording outside a documented function', () => {
 
   test('says so when a function has no example', () => {
     expect(messageFor('(define f (lambda (x) (* x x)))', '(* x x)')).toEqual([
-      'f needs an @example, so there is a call to show values from',
+      'f needs an @example in its comment, so that there is a call to show values from.',
     ])
   })
 
   test('says so when nothing there has a value', () => {
     expect(messageFor('(import image)\n(+ 1 2)', 'import')).toEqual([
-      'This import has no value to show',
+      'This import has no value to show.',
     ])
     expect(messageFor('(+ 1 2)\n(+ 3 4)', '2)\n(+ 3')).toEqual([
-      'Highlight one expression to see its values',
+      'Highlight one expression to see its values.',
     ])
   })
 })

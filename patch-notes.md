@@ -29,6 +29,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 - Greatly sped up function contract-checking.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.
+- Highlight an expression and choose Show Values to see every value it takes, one row for each call, in a tab beside the output.
 - A program that never finishes no longer freezes the page, so Autorun and example checks can stop it.
 
 # 4.11.0

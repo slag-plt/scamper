@@ -1,7 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
 import ValueRenderer from '../../src/lpm/renderers/vue/ValueRenderer.vue'
-import ModalContents from '../../src/app/web/components/query/modal/ModalContents.vue'
+import ValuesWindow from '../../src/app/web/components/ValuesWindow.vue'
+import { noRange } from '../../src/lpm'
 import { mkCons } from '../../src/lpm/util'
 import type { Value } from '../../src/lpm/lang'
 
@@ -15,9 +16,31 @@ import type { Value } from '../../src/lpm/lang'
 // itself was never wrong: it picks the string strategy for `''` and the text
 // and CLI renderers print it correctly, which is why only the IDE showed this.
 
+/** What the Values panel draws for an expression whose one value is `value`. */
+function drawnInValuesPanel(value: Value): string {
+  return mount(ValuesWindow, {
+    props: {
+      isStale: false,
+      snapshot: {
+        kind: 'values',
+        expression: 'x',
+        range: noRange,
+        examples: [],
+        example: 0,
+        params: [],
+        rows: [{ args: [], finished: true, value }],
+        started: true,
+        end: { tag: 'finished' },
+      },
+    },
+  })
+    .get('td')
+    .text()
+}
+
 test('the empty string renders as "" rather than #t (#444)', () => {
   expect(mount(ValueRenderer, { props: { value: '' } }).text()).toBe('""')
-  expect(mount(ModalContents, { props: { value: '' } }).text()).toBe('""')
+  expect(drawnInValuesPanel('')).toBe('""')
 })
 
 // The other half of Vue's casting rule: a value equal to the prop's own
@@ -27,9 +50,7 @@ test('a string equal to the prop\'s name renders as itself (#444)', () => {
   expect(mount(ValueRenderer, { props: { value: 'value' } }).text()).toBe(
     '"value"',
   )
-  expect(mount(ModalContents, { props: { value: 'value' } }).text()).toBe(
-    '"value"',
-  )
+  expect(drawnInValuesPanel('value')).toBe('"value"')
 })
 
 test('an empty string inside a list renders as "" (#444)', () => {
@@ -54,16 +75,6 @@ test('other values are unaffected (#444)', () => {
   }
 })
 
-// The fix rewrote ModalContents' `clip` from withDefaults to a runtime default,
-// so this pins the behaviour that rewrite had to preserve.
-test('ModalContents still clips by default (#444)', () => {
-  expect(
-    mount(ModalContents, { props: { value: '' } }).find('#query-contents')
-      .classes(),
-  ).toContain('clip')
-  expect(
-    mount(ModalContents, { props: { value: '', clip: false } })
-      .find('#query-contents')
-      .classes(),
-  ).not.toContain('clip')
+test('the Values panel names void, which otherwise draws as nothing', () => {
+  expect(drawnInValuesPanel(undefined)).toBe('void')
 })

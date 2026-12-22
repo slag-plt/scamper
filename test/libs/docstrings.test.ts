@@ -54,7 +54,7 @@ test('the known exceptions are still broken, so they can be retired when fixed',
 
 /** The program a library source parses to, or undefined if it does not. */
 function programOf(module: string, src: string) {
-  return tokenizeAndParse(src, undefined, {
+  return tokenizeAndParse(src, {
     allowInternalNames: module === 'runtime',
   }).program
 }
