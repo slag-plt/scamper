@@ -80,21 +80,17 @@ describe('errors', () => {
 })
 
 describe('schedulerYield', () => {
-  test('prefers the native scheduler API when present', async () => {
+  test('leaves the native scheduler API alone (#802)', async () => {
     const nativeYield = vi.fn().mockResolvedValue(undefined)
-    const globalWithScheduler = globalThis as typeof globalThis & {
-      scheduler?: { yield(): Promise<void> }
-    }
-    globalWithScheduler.scheduler = { yield: nativeYield }
-    // nativeScheduler is captured at module load, so a fresh import is
-    // needed to pick up the mocked global.
+    vi.stubGlobal('scheduler', { yield: nativeYield })
+    // A fresh import, so the API is there from the moment the module loads.
     vi.resetModules()
     try {
       const { schedulerYield } = await import('../../src/lpm/scheduler-yield')
       await schedulerYield()
-      expect(nativeYield).toHaveBeenCalledOnce()
+      expect(nativeYield).not.toHaveBeenCalled()
     } finally {
-      delete globalWithScheduler.scheduler
+      vi.unstubAllGlobals()
       vi.resetModules()
     }
   })

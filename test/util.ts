@@ -172,7 +172,7 @@ export function waitForSteps(fiber: StepTrackedFiber, n: number): Promise<void> 
 let schedulerYieldPatched = false
 
 /**
- * In vitest/jsdom, `schedulerYield()`'s MessageChannel-based fallback can
+ * In vitest/jsdom, `schedulerYield()`'s MessageChannel round trip can
  * still resolve ahead of pending `setTimeout`-based sleeps, so a running
  * `execute()` loop can starve them. Patch yield once per test file so
  * quanta still use the real implementation but timers can interleave.
