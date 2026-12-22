@@ -54,6 +54,7 @@ Three consequences bite immediately.
 ~~~
 > (define f (lambda (x) (display x) x))
 Parser error [1:11-1:36]: Malformed lambda expression (a list of parameters and a body).
+Parser error [1:23-1:33]: Malformed function application.
 ~~~
 
 `begin` (`reference.html#begin`) is how a sequence is written, and it is sugar for nested `let`, not a primitive: `(begin e1 ... ek)` expands to `(let ([_ e1]) ... ek)` (`src/scheme/expansion.ts:128-147`).
@@ -65,6 +66,7 @@ A `define` is a statement, and statements appear only at the top level.
 ~~~
 > (define f (lambda (x) (let ([y 1]) (define z 2) z)))
 Parser error [1:23-1:50]: Malformed let expression (a list of bindings and a body).
+Parser error [1:36-1:47]: Malformed function application.
 ~~~
 
 **By design.**
@@ -74,7 +76,7 @@ A procedure is defined by binding a `lambda`.
 
 ~~~
 > (define (f x) (+ x 1))
-Parser error [1:1-1:8]: Malformed define statement (a name and a value).
+Parser error [1:1-1:7]: Malformed define statement (a name and a value).
 ~~~
 
 **By design.**
@@ -99,7 +101,7 @@ There are no block comments (`#| ... |#`) and no datum comments (`#;`); `;` to e
 ### Binding and control
 
 **`let` (`reference.html#let`) is `letrec`.**
-This is the single most surprising difference, and it is deliberate: every binder in a `let` is in scope throughout all of the binding values *and* the body (`src/scheme/scope.ts:170-195`).
+This is the single most surprising difference, and it is deliberate: every binder in a `let` is in scope throughout all of the binding values *and* the body (`src/scheme/scope.ts:179-204`).
 A forward reference is not a scope error but a runtime one, raised only if the value is actually needed before it is built:
 
 ~~~
@@ -126,7 +128,7 @@ Named `let` is not an unbound variable but a parse error, since `let`'s own rule
 
 ~~~
 > (let loop ([x 1]) x)
-Parser error [1:1-1:5]: Malformed let expression (a list of bindings and a body).
+Parser error [1:1-1:4]: Malformed let expression (a list of bindings and a body).
 ~~~
 
 **By design**; `let` already covers what they were for, and iteration is written as tail recursion.
@@ -474,7 +476,7 @@ R7RS's `define-library`, its `(scheme base)`-style library names, and its `impor
 
 ~~~
 > (import (scheme base))
-Parser error [1:1-1:8]: Malformed import statement (a built-in library name, or a quoted file name).
+Parser error [1:1-1:7]: Malformed import statement (a built-in library name, or a quoted file name).
 ~~~
 
 Scamper's module system is five statement forms (`reference.html#import`, `src/scheme/syntax.grammar:98`): `(import name)`, `(import "file.scm")`, `(import name alias)`, `(import "file.scm" alias)`, and `export` / `define-export`.
@@ -491,7 +493,7 @@ The top level is one mutually-recursive scope, so definition order does not matt
 0
 ~~~
 
-The source names this: "This matches Racket module semantics -- every module-level definition and import shares one mutually-recursive scope covering the whole body" (`src/scheme/scope.ts:511-522`).
+The source names this: "This matches Racket module semantics -- every module-level definition and import shares one mutually-recursive scope covering the whole body" (`src/scheme/scope.ts:513-524`).
 R7RS's top level is sequential by contrast.
 Name collisions between two user-introduced bindings are reported symmetrically, also following Racket.
 **By design.**
@@ -545,7 +547,7 @@ Racket is the language the TypeScript names most often.
   `make-hash` is the `{...}` literal written as a call, sharing its implementation, so a map can be built without reaching for braces (#751).
   The name is *not* Racket's, despite the section: Racket's `make-hash` takes an association list and returns a mutable table, and its alternating-arguments constructor is spelled `hash`.
 + **Module semantics.**
-  One mutually-recursive top-level scope, and symmetric collision reporting: "This matches Racket module semantics" (`src/scheme/scope.ts:511-522`).
+  One mutually-recursive top-level scope, and symmetric collision reporting: "This matches Racket module semantics" (`src/scheme/scope.ts:513-524`).
 + **Indentation.**
   "Scamper formats code by DrRacket's rules, in the editor and in the output and step panes" (`docs/formatting.md:3`, `src/scheme/style.ts:2`).
 

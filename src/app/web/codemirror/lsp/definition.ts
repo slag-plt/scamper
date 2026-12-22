@@ -1,5 +1,5 @@
 import { identifierAt } from '../../../../scheme/token'
-import { tokenizeAndParse } from '../../../../scheme'
+import { parseProgramFromSource } from '../../../../scheme/lezer-bridge'
 import { makeScopeTreeFromProgram } from '../../../../scheme/scope-tree'
 import { hasSourceRange, resolveBinder } from './scope'
 
@@ -24,11 +24,7 @@ export async function definitionAt(
   if (ident === undefined) {
     return null
   }
-  const { program } = tokenizeAndParse(src)
-  if (program === undefined) {
-    return null
-  }
-  const tree = await makeScopeTreeFromProgram(program)
+  const tree = await makeScopeTreeFromProgram(parseProgramFromSource([], src))
   const binder = resolveBinder(tree, ident.name, offset)
   if (binder === undefined || !hasSourceRange(binder)) {
     return null

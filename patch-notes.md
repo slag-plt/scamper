@@ -37,6 +37,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - Error messages now show values as Scamper code, ex. (pair 1 2) when you call a pair as a procedure, and cut long ones short.
 - The notebook view is gone; every file now opens as its source with the output beside it.
 - Preferences has a new Vim keys setting, off to begin with, which gives the editor the modes and commands of the Vim editor.
+- Suggestions, warnings, documentation, jumping to a definition, and the syntax tree now keep working while your code has a syntax error, and a missing bracket or quote is marked where it was left open.
 
 # 4.11.0
 

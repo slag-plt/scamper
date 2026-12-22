@@ -333,6 +333,16 @@ describe('scope checking', () => {
         "Could not load module 'bad.scm'",
       ])
     })
+    test('an unparseable file still offers the names that can be read', async () => {
+      mockFS({ 'bad.scm': '(define-export f (if))\n(define-export g (lambda (n) n)' })
+      expect(await scopeErrors('(import "bad.scm")\n(f g h)')).toEqual([
+        "Could not load module 'bad.scm'",
+        "Undefined variable 'h'",
+      ])
+      // Until it is mended.
+      mockFS({ 'bad.scm': '(define-export f 1)' })
+      expect(await scopeErrors('(import "bad.scm")\n(f 1)')).toEqual([])
+    })
     test('multiple import failures are all collected', async () => {
       mockFS({ 'bad.scm': '(1 2' })
       expect(
@@ -681,4 +691,47 @@ test('shadowing is legal and produces the expected runtime values', async () => 
 x
 `),
   ).toEqual(['0', '6', '105', '-5'])
+})
+
+describe('scope-checking a program that does not parse', () => {
+  /** What is reported about `src` besides its syntax errors. */
+  async function warnings(src: string): Promise<string[]> {
+    const diagnostics: ScamperDiagnostic[] = []
+    const prog = parseProgramFromSource(diagnostics, src)
+    expect(diagnostics, 'test source should not parse').not.toEqual([])
+    await scopeCheckProgram(diagnostics, expandProgram(prog))
+    return diagnostics.filter((d) => d.phase !== 'Parse').map((d) => d.message)
+  }
+
+  test('what is wrong in the rest of it is still reported', async () => {
+    expect(await warnings('(define f (if))\n(f zzz)')).toEqual([
+      "Undefined variable 'zzz'",
+    ])
+  })
+
+  test.each([
+    ['a definition with no value yet', '(define f)\n(f 1)'],
+    ['a definition missing a bracket', '(define f (lambda (n) n)\n(f 1)'],
+    ['a binding with no value yet', '(let ([x 1] [y]) (+ x y))'],
+    ['a function with two bodies', '(define f (lambda (x) (f x) (g x)))\n(define g f)'],
+    ['a definition with no usable name', '(struct (helper x))\n(helper 1)'],
+    ['a pattern that is not one', '(match 1 [(1 a) a])'],
+    ['a struct with its fields in the wrong brackets', '(struct p [x y])\n(p-x (p 1 2))'],
+    ['a struct with no fields yet', '(struct p\n\n(define f (lambda (q) (p-x q)))'],
+    ['an unfinished import', '(import image i\n(anything (at all.x))'],
+    ['an import that is not one', '(import foo.scm)\n(anything 1)'],
+    ['half of a qualified name', '(import image img)\n(display (img.))'],
+  ])('%s does not make other code wrong', async (_name, src) => {
+    expect(await warnings(src)).toEqual([])
+  })
+
+  test('half a definition is not held to its docstring', async () => {
+    const doc = ';;; (f a b) -> number?\n;;;   a: number?\n;;;   b: number?\n;;; F.\n'
+    expect(await warnings(`${doc}(define f (lambda (a`)).toEqual([])
+    expect(await warnings(`${doc}(define f)`)).toEqual([])
+    // The next one is a whole definition.
+    expect(await warnings(`(define g (if))\n${doc}(define f (lambda (a) a))`)).toEqual([
+      'Docstring describes unknown function parameter "b"',
+    ])
+  })
 })

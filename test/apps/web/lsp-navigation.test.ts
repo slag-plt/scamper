@@ -3,7 +3,9 @@ import type {
   InitializeResult,
   Location,
 } from 'vscode-languageserver-protocol'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
+import * as fs from '../../../src/fs'
+import { MockFileSystem } from '../../stubs/mock-file-system'
 import { definitionAt } from '../../../src/app/web/codemirror/lsp/definition'
 import { referencesAt } from '../../../src/app/web/codemirror/lsp/references'
 import { documentHighlightsAt } from '../../../src/app/web/codemirror/lsp/highlight'
@@ -25,6 +27,28 @@ describe('definitionAt', () => {
       from: defOffset,
       to: defOffset + 3,
     })
+  })
+
+  test('jumps to a definition in a program that does not parse', async () => {
+    const src = '(define foo (if 1))\n(define g (lambda (n) (foo n'
+    expect(await definitionAt(src, src.lastIndexOf('foo'))).toEqual({
+      from: 8,
+      to: 11,
+    })
+    const param = src.indexOf('(n)') + 1
+    expect(await definitionAt(src, src.length)).toEqual({
+      from: param,
+      to: param + 1,
+    })
+  })
+
+  test('returns null for a name imported from a file', async () => {
+    const files = new MockFileSystem()
+    await files.saveFile('utils.scm', '(define-export helper 1)')
+    vi.spyOn(fs, 'getFS').mockReturnValue(files)
+    const src = '(import "utils.scm")\n(display helper)'
+    expect(await definitionAt(src, src.indexOf('helper'))).toBeNull()
+    vi.restoreAllMocks()
   })
 
   test('returns null for a builtin (no in-source definition)', async () => {
@@ -51,6 +75,12 @@ describe('referencesAt', () => {
 })
 
 describe('documentHighlightsAt', () => {
+  test('finds the uses of a name in a program that does not parse', async () => {
+    const src = '(define x (if 1))\n(define g (lambda (y) (+ x (* x'
+    const highlights = await documentHighlightsAt(src, src.lastIndexOf('x'))
+    expect(highlights.map((h) => h.write)).toEqual([true, false, false])
+  })
+
   test('flags the binder as write and uses as read', async () => {
     // (lambda (x) (+ x x)): parameter x at index 9, two uses after.
     const highlights = await documentHighlightsAt('(lambda (x) (+ x x))', 15)

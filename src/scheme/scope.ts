@@ -1,7 +1,8 @@
 import * as L from '../lpm'
 import { ICE } from '../lpm'
-import { ScamperDiagnostic, mkDiagnostic } from './diagnostic.js'
+import { ScamperDiagnostic, isPlaceable, mkDiagnostic } from './diagnostic.js'
 import * as A from './ast.js'
+import { astChildNodes } from './comments.js'
 import {
   ComplexPred,
   FunctionDoc,
@@ -92,6 +93,11 @@ function scopeCheckPat(
  */
 type QualifiedModules = Map<string, { module: string; exports: Set<string> }>
 
+/** The names that are, or for all that can be told may be, bound at top level. */
+interface Names {
+  includes: (name: string) => boolean
+}
+
 /**
  * Scope-checks an expression, reporting references to names bound in neither
  * `locals` (lexical scope) nor `globals` (top level), plus duplicate binders. A
@@ -99,13 +105,16 @@ type QualifiedModules = Map<string, { module: string; exports: Set<string> }>
  */
 function scopeCheckExp(
   diagnostics: ScamperDiagnostic[],
-  globals: string[],
+  globals: Names,
   qualified: QualifiedModules,
   locals: string[],
   e: A.Exp,
 ) {
   switch (e.tag) {
     case 'id': {
+      if (locals.includes(e.name) || globals.includes(e.name)) {
+        return
+      }
       if (A.isQualifiedName(e.name)) {
         // A qualified reference resolves only through its module's alias -- never
         // against locals/globals (a binder can never be qualified).
@@ -132,22 +141,22 @@ function scopeCheckExp(
         }
         return
       }
-      if (!locals.includes(e.name) && !globals.includes(e.name)) {
-        diagnostics.push(
-          mkDiagnostic(
-            'Scope',
-            'warning',
-            `Undefined variable '${e.name}'`,
-            e.range,
-          ),
-        )
-      }
+      diagnostics.push(
+        mkDiagnostic(
+          'Scope',
+          'warning',
+          `Undefined variable '${e.name}'`,
+          e.range,
+        ),
+      )
       return
     }
 
-    // Neither a literal nor a hole references a name or binds one.
+    // Neither a literal nor a hole references a name or binds one, and any name
+    // in what does not parse may be bound (see mentionedNames).
     case 'lit':
     case 'hole':
+    case 'unknown':
       return
 
     case 'app': {
@@ -208,12 +217,6 @@ function scopeCheckExp(
       })
       return
     }
-    case 'unknown': {
-      e.parts.forEach((part) => {
-        scopeCheckExp(diagnostics, globals, qualified, locals, part)
-      })
-      return
-    }
     default:
       throw new ICE('scopeCheckExp', `Non-core expression encountered ${e.tag}`)
   }
@@ -227,7 +230,7 @@ function scopeCheckExp(
 function scopeCheckPred(
   diagnostics: ScamperDiagnostic[],
   predicate: Pred,
-  globals: string[],
+  globals: Names,
 ) {
   if (A.isVar(predicate)) {
     if (!globals.includes(predicate.name)) {
@@ -247,7 +250,7 @@ function scopeCheckPred(
 function scopeCheckComplexPred(
   diagnostics: ScamperDiagnostic[],
   { head: { name }, args, range }: ComplexPred,
-  globals: string[],
+  globals: Names,
 ) {
   if (!globals.includes(name)) {
     diagnostics.push(
@@ -286,7 +289,7 @@ function scopeCheckFunctionDoc(
   diagnostics: ScamperDiagnostic[],
   doc: FunctionDoc,
   { name: nameId, value }: A.Define,
-  globals: string[],
+  globals: Names,
   shapes: ShapeEnv,
 ): void {
   const name = nameId.name
@@ -415,8 +418,7 @@ function scopeCheckFunctionDoc(
 
 /**
  * Resolves an import to the identifiers it exports, reporting a diagnostic (and
- * returning undefined) if the module is an unknown built-in, a missing file, or
- * a file that failed to parse.
+ * returning undefined) if the module is an unknown built-in or a missing file.
  */
 async function resolveImport(
   diagnostics: ScamperDiagnostic[],
@@ -465,10 +467,10 @@ async function resolveImport(
     return undefined
   }
   // Imported files' symbols were loaded into the DB before scope checking (see
-  // SymbolDB.loadTransitiveImports). A missing DB entry for a file that exists
-  // means it failed to parse.
+  // SymbolDB.loadTransitiveImports). One that failed to parse is reported, but
+  // still offers the names that could be read.
   const mod = SymbolDB.get(s.module)
-  if (mod === undefined) {
+  if (mod === undefined || SymbolDB.isBroken(s.module)) {
     diagnostics.push(
       mkDiagnostic('Scope', 'warning', `Could not load module '${s.module}'`, s.range),
     )
@@ -629,13 +631,71 @@ async function collectTopLevelBindings(
   }
 }
 
+/** @returns whether any of the syntax errors in `diagnostics` is within `s` */
+function hasSyntaxError(diagnostics: ScamperDiagnostic[], s: A.Stmt): boolean {
+  const { begin, end } = s.range
+  return diagnostics.some(
+    (d) =>
+      d.phase === 'Parse' &&
+      isPlaceable(d) &&
+      begin.idx <= d.range.begin.idx &&
+      d.range.begin.idx <= end.idx,
+  )
+}
+
+/** @returns everything within `node` that does not parse */
+function unknownsIn(node: A.SchemeNode): A.Unknown[] {
+  return node.tag === 'unknown' ? [node] : astChildNodes(node).flatMap(unknownsIn)
+}
+
+/** @returns whether `s` is an import that does not parse */
+function isBrokenImport(diagnostics: ScamperDiagnostic[], s: A.Stmt): boolean {
+  if (s.tag === 'import') return hasSyntaxError(diagnostics, s)
+  return (
+    s.tag === 'stmtexp' &&
+    s.expr.tag === 'unknown' &&
+    /^\(\s*import\b/.test(s.expr.text)
+  )
+}
+
+/**
+ * @returns the names that what does not parse in `prog` may bind or refer to,
+ *   so that a mistake in a definition does not make every use of it one too:
+ *   any name spelled there, any accessor of a struct, and any name at all if it
+ *   is an import
+ */
+function mentionedNames(
+  diagnostics: ScamperDiagnostic[],
+  prog: A.Prog,
+  qualified: QualifiedModules,
+): Names {
+  if (prog.some((s) => isBrokenImport(diagnostics, s))) {
+    return { includes: () => true }
+  }
+  const broken = prog.filter((s) => hasSyntaxError(diagnostics, s))
+  // Half a struct lacks fields, and with them accessors such as `point-x`.
+  const prefixes = broken.flatMap((s) =>
+    s.tag === 'define' ? [`${s.name.name}-`] : [],
+  )
+  const texts = prog.flatMap(unknownsIn).map((u) => u.text)
+  const spelled = new Set([
+    ...texts.flatMap((text) => text.split(/[\s()[\]{}"';]+/)),
+    // `img.`, half of a qualified name, is read as a reference to `img`.
+    ...(texts.length > 0 ? qualified.keys() : []),
+  ])
+  return {
+    includes: (name) =>
+      spelled.has(name) || prefixes.some((prefix) => name.startsWith(prefix)),
+  }
+}
+
 /**
  * Second pass over the top level: scope-checks each statement's bodies (and a
  * define's docstring) against the fully-populated `globals`.
  */
 function scopeCheckStmtBodies(
   diagnostics: ScamperDiagnostic[],
-  globals: string[],
+  globals: Names,
   qualified: QualifiedModules,
   sources: Map<string, ImportSource>,
   shapes: ShapeEnv,
@@ -676,7 +736,8 @@ function scopeCheckStmtBodies(
         const { doc, diagnostics: docDiagnostics } =
           parseFunctionDocFromComments(s.docComments)
         diagnostics.push(...docDiagnostics)
-        if (doc) {
+        // Half a definition cannot be held to its docstring.
+        if (doc && !hasSyntaxError(diagnostics, s)) {
           scopeCheckFunctionDoc(diagnostics, doc, s, globals, shapes)
         }
       }
@@ -704,6 +765,8 @@ function scopeCheckStmtBodies(
  * transitively-imported file's symbols first, seeds the runtime and prelude
  * globals, then checks it in two passes so top-level definitions are mutually
  * recursive: collect all top-level bindings, then check every statement's body.
+ * @param diagnostics the syntax errors in `prog`, which has an Unknown for what
+ *        does not parse; gains whatever else is found
  */
 export async function scopeCheckProgram(
   diagnostics: ScamperDiagnostic[],
@@ -744,7 +807,11 @@ export async function scopeCheckProgram(
   // classifies each top-level definition, which the per-statement pass below
   // then only consults (#745).
   const shapes = shapeEnvFor(prog)
+  const mentioned = mentionedNames(diagnostics, prog, qualified)
+  const names: Names = {
+    includes: (name) => globals.includes(name) || mentioned.includes(name),
+  }
   for (const s of prog) {
-    scopeCheckStmtBodies(diagnostics, globals, qualified, sources, shapes, s)
+    scopeCheckStmtBodies(diagnostics, names, qualified, sources, shapes, s)
   }
 }

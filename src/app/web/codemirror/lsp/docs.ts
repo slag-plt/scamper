@@ -1,5 +1,4 @@
 import type { MarkupContent } from 'vscode-languageserver-protocol'
-import { tokenizeAndParse } from '../../../../scheme'
 import { parseProgramFromSource } from '../../../../scheme/lezer-bridge'
 import { docRegistry, moduleDocRegistry } from '../../../../lib'
 import * as A from '../../../../scheme/ast'
@@ -29,10 +28,8 @@ export function findBuiltinDoc(name: string): DocLookup | undefined {
 
 /**
  * Resolves an identifier name to its documentation: first the builtin doc
- * registry (robust -- no reparse of the user's buffer), then, as a best
- * effort, a top-level `define` with a docstring in the current source. The
- * user-definition path is skipped silently when the buffer doesn't fully
- * parse, so builtins still resolve mid-edit.
+ * registry (no reparse of the user's buffer), then a top-level `define` with a
+ * docstring in the current source.
  */
 export function lookupFunctionDoc(
   src: string,
@@ -47,11 +44,7 @@ export function lookupFunctionDoc(
   if (builtin !== undefined) {
     return builtin
   }
-  const { program } = tokenizeAndParse(src)
-  if (program === undefined) {
-    return undefined
-  }
-  for (const stmt of program) {
+  for (const stmt of parseProgramFromSource([], src)) {
     if (
       (stmt.tag === 'define' || stmt.tag === 'defexport') &&
       stmt.name.name === name &&
@@ -74,11 +67,7 @@ export function lookupFunctionDoc(
  */
 function lookupQualifiedDoc(src: string, name: string): DocLookup | undefined {
   const { qualifier, member } = A.splitQualifiedName(name)
-  // Parse tolerantly (not tokenizeAndParse, which yields no program on any
-  // error) so hover keeps working while the rest of the buffer is mid-edit --
-  // the import statements survive an error elsewhere.
-  const program = parseProgramFromSource([], src)
-  const imp = A.qualifiedImportMap(program).get(qualifier)
+  const imp = A.qualifiedImportMap(parseProgramFromSource([], src)).get(qualifier)
   if (imp === undefined) {
     return undefined
   }
@@ -117,10 +106,7 @@ export function lookupModuleDoc(
   if (moduleDocRegistry().size === 0) {
     return undefined
   }
-  // Parse tolerantly, as lookupQualifiedDoc does, so hover keeps working while
-  // the rest of the buffer is mid-edit.
-  const program = parseProgramFromSource([], src)
-  for (const stmt of program) {
+  for (const stmt of parseProgramFromSource([], src)) {
     if (
       stmt.tag !== 'import' ||
       offset < stmt.range.begin.idx ||

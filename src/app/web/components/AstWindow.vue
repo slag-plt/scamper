@@ -74,13 +74,13 @@ const INSTRUCTIONS =
 
     <div class="ast-body">
       <!-- Always present, like the out-of-sync note, so an error that Refresh
-           brings is announced rather than silently replacing the tree. -->
+           brings is announced rather than silently changing the tree. -->
       <div role="status">
-        <p v-if="snapshot.kind === 'error'" class="ast-error">
-          The syntax tree needs a program that parses: {{ snapshot.message }}
+        <p v-if="snapshot.error !== undefined" class="ast-error">
+          This tree is a best guess, because of a syntax error: {{ snapshot.error }}
         </p>
       </div>
-      <template v-if="snapshot.kind === 'tree' && mode === 'outline'">
+      <template v-if="mode === 'outline'">
         <h2 class="ast-heading" tabindex="0" :aria-label="INSTRUCTIONS">
           Abstract Syntax Tree
         </h2>
@@ -112,7 +112,7 @@ const INSTRUCTIONS =
           {{ snapshot.description }}
         </div>
       </template>
-      <div v-else-if="snapshot.kind === 'tree'" class="ast-diagram">
+      <div v-else class="ast-diagram">
         <div v-for="(node, i) in snapshot.nodes" :key="i" class="tree">
           <ul>
             <AstDiagramNode :node="node" />
@@ -195,7 +195,7 @@ const INSTRUCTIONS =
 }
 
 .ast-error {
-  margin: 0;
+  margin: 0 0 var(--space-md);
   font-style: italic;
 }
 

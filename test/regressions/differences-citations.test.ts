@@ -123,7 +123,7 @@ const ANCHORS: Record<string, string | undefined> = {
   '`src/scheme/expansion.ts:128-147`': "case 'begin':",
   '`src/scheme/syntax.grammar:170`': 'LineComment',
   // Binding and control
-  '`src/scheme/scope.ts:170-195`': 'letrec: every binder is in scope throughout',
+  '`src/scheme/scope.ts:179-204`': 'letrec: every binder is in scope throughout',
   '`src/scheme/expansion.ts:148-197`': "case 'and':",
   '`src/scheme/expansion.ts:198-244`': "case 'cond':",
   '`src/scheme/syntax.grammar:147-153`': 'Amp { "&" }',
@@ -143,7 +143,7 @@ const ANCHORS: Record<string, string | undefined> = {
   '`src/lpm/limits.ts:23`': 'MAX_CALL_STACK_DEPTH = 200_000',
   // The module system
   '`src/scheme/syntax.grammar:98`': 'kw<"import">',
-  '`src/scheme/scope.ts:511-522`': 'This matches Racket module semantics',
+  '`src/scheme/scope.ts:513-524`': 'This matches Racket module semantics',
   // Summary table
   '`lang.ts:707`': "We follow Clojure's lead",
   '`syntax.grammar:5-9`': 'is a map literal',
