@@ -5,7 +5,7 @@ import { getCM, Vim } from '@replit/codemirror-vim'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../../src/fs'
-import { setVimBindings, vimBindings } from '../../../src/app/web/editor-prefs'
+import { setVimBindings } from '../../../src/app/web/editor-prefs'
 import { MockFileSystem } from '../../stubs/mock-file-system'
 import { query, required } from '../../dom'
 import { initialize } from '../../../src/scamper'
@@ -83,8 +83,16 @@ describe('Vim key bindings', () => {
     await flushPromises()
   }
 
-  test('are off to begin with', () => {
-    expect(vimBindings.value).toBe(false)
+  /** The preference as a page loaded now would find it. */
+  async function rememberedSetting(): Promise<boolean> {
+    vi.resetModules()
+    const fresh = await import('../../../src/app/web/editor-prefs')
+    return fresh.vimBindings.value
+  }
+
+  test('are off to begin with', async () => {
+    localStorage.clear()
+    expect(await rememberedSetting()).toBe(false)
     expect(status()).toBeNull()
     press('d', 'd')
     expect(doc()).toBe(SOURCE)
@@ -99,9 +107,7 @@ describe('Vim key bindings', () => {
     await flushPromises()
     expect(status()).toContain('NORMAL')
 
-    vi.resetModules()
-    const fresh = await import('../../../src/app/web/editor-prefs')
-    expect(fresh.vimBindings.value).toBe(true)
+    expect(await rememberedSetting()).toBe(true)
   })
 
   test('apply to the open file at once, and come off again', async () => {
@@ -163,6 +169,31 @@ describe('Vim key bindings', () => {
     pressCtrl('s')
     await flushPromises()
     expect(await fs.loadFile('a.scm')).toBe('(+ 3 4)\n')
+  })
+
+  // Vim used to stay in visual mode over the text that was cut, so the next
+  // command took more of the line with it.
+  test('a cut from the menu ends the selection for Vim too', async () => {
+    // jsdom has no clipboard to cut to.
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.resolve() },
+      configurable: true,
+    })
+    try {
+      await turnOn()
+      press('l', 'v', 'l')
+      expect(status()).toContain('VISUAL')
+      fireEvent.click(getByRole(document.body, 'menuitem', { name: 'Edit' }))
+      await flushPromises()
+      fireEvent.click(getByRole(document.body, 'menuitem', { name: /^Cut/ }))
+      await flushPromises()
+      expect(doc()).toBe('(1 2)\n(+ 3 4)\n')
+      expect(status()).toContain('NORMAL')
+      press('x')
+      expect(doc()).toBe('( 2)\n(+ 3 4)\n')
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
   })
 
   test(':w saves the file', async () => {

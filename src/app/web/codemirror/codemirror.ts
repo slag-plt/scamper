@@ -182,9 +182,21 @@ export function completionExtension(auto: boolean): Extension {
   return autocompletion({ activateOnTyping: auto })
 }
 
+/**
+ * Says outright where a cut leaves the caret, which CodeMirror otherwise leaves
+ * to be worked out from the text removed. Vim looks again at the selection only
+ * when an edit sets one, so without this it stays in visual mode over text that
+ * is gone, and its next command deletes code nobody selected.
+ */
+const cutSetsCaret = EditorState.transactionFilter.of((tr) =>
+  tr.isUserEvent('delete.cut') && tr.selection === undefined
+    ? [tr, { selection: tr.newSelection, sequential: true }]
+    : tr,
+)
+
 /** Vim's key bindings, with a line below the editor naming the mode, or nothing. */
 export function vimExtension(on: boolean): Extension {
-  return on ? vim({ status: true }) : []
+  return on ? [vim({ status: true }), cutSetsCaret] : []
 }
 
 export interface EditorStateConfig {
