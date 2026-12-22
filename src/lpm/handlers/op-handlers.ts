@@ -606,3 +606,8 @@ export const PopHandlerHandler: OpHandler<'pop-handler'> = (_op, currFrame, fibe
   fiber.handlerStack.pop()
   return minorStep
 }
+
+export const ProbeHandler: OpHandler<'probe'> = (op, currFrame, fiber) => {
+  op.fn(currFrame, fiber)
+  return minorStep
+}

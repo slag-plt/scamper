@@ -56,7 +56,7 @@ Three consequences bite immediately.
 Parser error [1:11-1:36]: Malformed lambda expression (a list of parameters and a body).
 ~~~
 
-`begin` (`reference.html#begin`) is how a sequence is written, and it is sugar for nested `let`, not a primitive: `(begin e1 ... ek)` expands to `(let ([_ e1]) ... ek)` (`src/scheme/expansion.ts:113-132`).
+`begin` (`reference.html#begin`) is how a sequence is written, and it is sugar for nested `let`, not a primitive: `(begin e1 ... ek)` expands to `(let ([_ e1]) ... ek)` (`src/scheme/expansion.ts:124-143`).
 **By design.**
 
 **There are no internal definitions.**
@@ -144,7 +144,7 @@ There is no truthiness: only `#f` is false, and only `#t` is true.
 **By design.**
 
 **`and` and `or` (`reference.html#and`, `reference.html#or`) are boolean-valued, not value-returning.**
-Both expand to nested `if` (`src/scheme/expansion.ts:133-182`), so each operand must be a boolean and the result is a boolean:
+Both expand to nested `if` (`src/scheme/expansion.ts:144-193`), so each operand must be a boolean and the result is a boolean:
 
 ~~~
 > (and 1 2)
@@ -163,7 +163,7 @@ The R7RS idiom `(or x default)` therefore does not work.
 Runtime error [1:1-1:13]: (error) No matching clause in cond
 ~~~
 
-The raise is built into the expansion and uses a runtime primitive rather than the prelude's `error`, so it fires whether or not the user has rebound that name (`src/scheme/expansion.ts:183-229`, issue #336).
+The raise is built into the expansion and uses a runtime primitive rather than the prelude's `error`, so it fires whether or not the user has rebound that name (`src/scheme/expansion.ts:194-240`, issue #336).
 **By design.**
 
 **`else` is a reserved word, not auxiliary syntax.**
@@ -193,7 +193,7 @@ The derived forms Scamper does have -- `and`, `or`, `begin`, `cond`, `struct`, `
 
 This is the deepest difference in the document, because R7RS's own prose defines much of the language by macro-expansion, and a course that teaches `syntax-rules` has nothing to teach it with here.
 
-`define-record-type` is replaced by `struct` (`reference.html#struct`), which expands to a constructor, a predicate, and one accessor per field (`src/scheme/expansion.ts:305-334`):
+`define-record-type` is replaced by `struct` (`reference.html#struct`), which expands to a constructor, a predicate, and one accessor per field (`src/scheme/expansion.ts:316-345`):
 
 ~~~
 > (struct posn (x y))
@@ -319,7 +319,7 @@ By contrast `(eqv? (sqrt -1) (sqrt -1))` is `#f`: `NaN` is not `eqv?` to itself,
 
 ### Pairs, lists and mutation
 
-**A pair and a cons cell are different types**, following Clojure (`src/lpm/lang.ts:714-716`, `src/js/prelude/index.ts`).
+**A pair and a cons cell are different types**, following Clojure (`src/lpm/lang.ts:716-718`, `src/js/prelude/index.ts`).
 A cons cell's tail must be a list; a pair holds any two values.
 So `cons` does not build a pair:
 
@@ -438,7 +438,7 @@ Runtime error [1:1-1:17]: (error) Arity mismatch in function call: expected 1 ar
 The one-argument contract is deliberate, and its docstring gives the reason: the message is all that is shown, "so accepting more would silently drop them" (`src/lib/prelude.scm`).
 
 Two comments in the tree used to describe `with-handler` as a reserved-word special form; #616 removed them.
-It is a library binding, as `src/scheme/raise.ts:230` notes and as the grammar confirms by having no rule for it.
+It is a library binding, as `src/scheme/raise.ts:231` notes and as the grammar confirms by having no rule for it.
 
 ### Recursion
 
@@ -446,7 +446,7 @@ It is a library binding, as `src/scheme/raise.ts:230` notes and as the grammar c
 A 200,000-deep tail loop and a 200,000-deep mutual recursion both return normally.
 
 **Non-tail recursion is capped by an explicit counter.**
-The default limit is 10,000 frames (`src/lpm/limits.ts:10`), enforced in `Fiber.pushFrame` (`src/lpm/fiber.ts:307-315`):
+The default limit is 10,000 frames (`src/lpm/limits.ts:10`), enforced in `Fiber.pushFrame` (`src/lpm/fiber.ts:308-316`):
 
 ~~~
 > (define sum (lambda (n) (if (zero? n) 0 (+ n (sum (- n 1))))))
@@ -503,7 +503,7 @@ Name collisions between two user-introduced bindings are reported symmetrically,
 | 6.1 Equivalence | all three present; `eq?` is a second name for `eqv?` | added in issue #641 once `ref`/`hash-set!` made identity worth asking about. Deviations: `2` is `eqv?` to `2.0`, and `0` to `-0` |
 | 6.2 Numbers | JS doubles; no exactness, rationals, complex, bignums, or radix syntax; division by zero raises; `square` is `sqr`; `string->number` takes a radix, `number->string` does not | design: "the Javascript numeric stack" (`index.ts`); `sqr` frees `square` for the image library (`prelude.scm`). `gcd`/`lcm` **not yet** (`index.ts`) |
 | 6.3 Booleans | `not`, `boolean?`; no `boolean=?` | unremarked. Extensions: `nand`, `nor`, `implies`, `xor`, `true?`, `false?` |
-| 6.4 Pairs and lists | pair and cons are distinct types; `null` not `'()`; immutable; no `member`/`assoc` family, but a boolean `member?` | design: Clojure's split (`lang.ts:714`); "the pure, functional subset" (`index.ts`) |
+| 6.4 Pairs and lists | pair and cons are distinct types; `null` not `'()`; immutable; no `member`/`assoc` family, but a boolean `member?` | design: Clojure's split (`lang.ts:716`); "the pure, functional subset" (`index.ts`) |
 | 6.5 Symbols | none | **not yet** by the label (`index.ts`), but the note itself doubts it |
 | 6.6 Characters | essentially complete | -- |
 | 6.7 Strings | immutable; no `string-set!`, `string-copy`, `string-fill!`, 1-arg `make-string` | design: "don't make sense in an immutable context" (`index.ts`); `string-set!` "since it is effectful" (`index.ts`) |
@@ -585,10 +585,10 @@ What is Clojure, each attributed in the source:
   `(...)` is an application or special form, `[...]` a vector, `{...}` a map, and each means exactly one thing (`src/scheme/syntax.grammar:5-9`).
   This is why `[...]` can be the vector literal at all.
 + **The map literal `{k1 v1 ...}`** -- "A Clojure-style map literal" (`:67`).
-+ **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:237`, `src/scheme/anon-tokens.ts:4`).
++ **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:247`, `src/scheme/anon-tokens.ts:4`).
   Nesting is disallowed, matching Clojure (#605, settling issue #571).
 + **The `&` rest-parameter marker** -- "Clojure-style" (`src/scheme/syntax.grammar:147-153`).
-+ **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:714-716`), echoed at `src/js/prelude/index.ts`.
++ **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:716-718`), echoed at `src/js/prelude/index.ts`.
 + **`true?` and `false?`** (#772), which ask whether a value *is* `#t` or `#f` and accept any value, as Clojure's do (`src/js/prelude/index.ts`).
   Racket's `racket/bool` has `false?` but no `true?`.
   Without truthiness, `false?` differs from `not` only in accepting a non-boolean: `(false? 0)` is `#f` where `(not 0)` raises.

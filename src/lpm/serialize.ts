@@ -108,6 +108,8 @@ function writeOp(op: L.Ops): JsonObject {
     case 'push-handler':
     case 'pop-handler':
       return { tag: op.tag, range }
+    case 'probe':
+      throw new ICE('serializeProg', 'a probe cannot be written')
   }
 }
 

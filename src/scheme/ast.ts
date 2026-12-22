@@ -12,6 +12,10 @@ export interface Node {
   // threaded through to the LPM op and back on raise so sugaring can recover the
   // derived form exactly. Undefined on parsed nodes. See L.Provenance.
   provenance?: L.Provenance
+  // What to call just before and just after this expression is evaluated, to
+  // observe a run (see L.Probe). Unset except in a recording (query.ts). A pass
+  // that rebuilds expressions has to keep these: see carryProbes.
+  probes?: Probes
   // Source comments attached to this node (issue #304). Populated only on demand
   // (see attachComments in comments.ts) -- normal compilation leaves them unset,
   // so the compiler pays nothing. Structural equality ignores them.
@@ -22,6 +26,12 @@ export interface Node {
   leading?: Comment[]
   trailing?: Comment[]
   dangling?: Comment[]
+}
+
+/** The functions observing an expression, in the order they are called. */
+export interface Probes {
+  before: L.ProbeFn[]
+  after: L.ProbeFn[]
 }
 
 /** A single line comment, tracked so docstrings can be reassembled from it. */
@@ -350,6 +360,23 @@ export function progToNode(prog: Prog): ProgNode {
       ? L.noRange
       : L.mkRange(prog[0].range.begin, prog[prog.length - 1].range.end)
   return { tag: 'prog', body: prog, range }
+}
+
+/** @returns `exp` observed by `probes`, outside any it already has. */
+export function withProbes(exp: Exp, { before, after }: Probes): Exp {
+  const inner = exp.probes ?? { before: [], after: [] }
+  return {
+    ...exp,
+    probes: {
+      before: [...before, ...inner.before],
+      after: [...inner.after, ...after],
+    },
+  }
+}
+
+/** @returns `to`, which a pass has made out of `from`, with `from`'s probes. */
+export function carryProbes(from: Exp, to: Exp): Exp {
+  return from.probes === undefined || to === from ? to : withProbes(to, from.probes)
 }
 
 ///// Constructor Functions ////////////////////////////////////////////////////

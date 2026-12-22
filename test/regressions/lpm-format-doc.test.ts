@@ -11,7 +11,8 @@ const doc = readFileSync(resolve(import.meta.dirname, '../../docs/lpm-format.md'
 
 // Records rather than arrays, so a new op, statement or pattern in lang.ts is
 // a type error here until it is listed -- and then a failure until documented.
-const opTags: Record<L.Ops['tag'], true> = {
+// A probe is never written, so it is not part of the format.
+const opTags: Record<Exclude<L.Ops['tag'], 'probe'>, true> = {
   lit: true, var: true, cls: true, ap: true, 'ap-spread': true, let: true, if: true,
   match: true, hole: true, 'pop-scope': true, 'push-handler': true, 'pop-handler': true,
 }

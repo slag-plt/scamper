@@ -1,3 +1,5 @@
+import type { Fiber } from './fiber.js'
+import type { Frame } from './frame.js'
 import { Range } from './range.js'
 import { ICE, ScamperError } from './error.js'
 
@@ -877,6 +879,19 @@ export interface PopHandler {
   range: Range
 }
 
+/** Observes a run from outside the program. It must not change the run. */
+export type ProbeFn = (frame: Frame, fiber: Fiber) => void
+
+// N.B., tells something outside the program that a run has got this far, as the
+// Values panel needs (src/scheme/recorder.ts). An op rather than a call to a
+// native, so that nothing about the program's own calls, scopes or errors
+// changes for being watched. Never in a program that is written out.
+export interface Probe {
+  tag: 'probe'
+  fn: ProbeFn
+  range: Range
+}
+
 export type Ops =
   | Lit
   | Var
@@ -890,6 +905,7 @@ export type Ops =
   | ApSpread
   | PushHandler
   | PopHandler
+  | Probe
 export type Blk = Ops[]
 
 export interface Disp {

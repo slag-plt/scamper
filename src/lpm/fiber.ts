@@ -21,6 +21,7 @@ import {
   LitHandler,
   MatchHandler,
   PopHandlerHandler,
+  ProbeHandler,
   PopScopeHandler,
   PushHandlerHandler,
   VarHandler,
@@ -324,6 +325,7 @@ export class Fiber {
     // (#478). One-way: a hidden frame's replacement is hidden, never the
     // reverse, or a student tail-calling `map` would drag `map` into view.
     frame.hidden ||= this.currentFrame?.hidden ?? false
+    frame.probed = this.currentFrame?.probed
     this.popFrame()
     this.pushFrame(frame)
   }
@@ -491,6 +493,9 @@ export class Fiber {
         break
       case 'pop-handler':
         isMajorStep = PopHandlerHandler(currOp, frame, this)
+        break
+      case 'probe':
+        isMajorStep = ProbeHandler(currOp, frame, this)
         break
     }
 

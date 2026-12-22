@@ -213,6 +213,7 @@ op ::= lit(value)                          [0/1]
      | pop-scope                           [0/0]
      | push-handler                        [0/0]    ; reads the handler and thunk on top
      | pop-handler                         [2/1]    ; drops the handler under the result
+     | probe(fn)                           [0/0]    ; observes the run, when recording values
 
 stmt ::= define(name, expr) | disp(expr) | stmtexp(expr)
        | import(name, kind, alias)                  ; kind is builtin or file

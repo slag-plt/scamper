@@ -37,7 +37,7 @@ Five rules say how each field is written:
    | void | `{"##scamperTag##": "void"}` |
    | `Infinity`, `-Infinity`, `NaN`, `-0` | `{"##scamperTag##": "number", "value": "Infinity"}`, and so on |
 
-   A closure, a Javascript function or a host object cannot be written, and trying is an internal error. None occurs in a compiled program.
+   A closure, a Javascript function or a host object cannot be written, and trying is an internal error. Nor can a `probe` op, which holds a Javascript function. None occurs in a compiled program.
 
 ## Ops
 

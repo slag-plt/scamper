@@ -605,52 +605,69 @@ export default class Scamper {
   }
 
   /**
-   * Runs one `@example` checking program (issue #374) as a side run.
+   * Runs `prog` as a side run: an `@example` check (#374), or a recording of
+   * an expression's values.
    *
    * Scheduled with an error channel and no output channel, which makes it a
-   * report task: the `(##report## ...)` the program ends with stops the fiber
-   * and lands on the channel, and the student's own `display`s go nowhere.
+   * report task: the first error ends it, a check's `(##report## ...)`
+   * included, and the student's own `display`s go nowhere.
    *
    * Deliberately not registered as a run, as in
-   * {@link traceStatement}: a check is a side run, and adopting it would point
-   * spawned event handlers at it and leave the editor's own program behind.
+   * {@link traceStatement}: adopting it would point spawned event handlers at
+   * it and leave the editor's own program behind.
    *
-   * @returns the run's id, so a caller that gets bored can {@link cancel} it,
-   *          and what it reported once it is over -- which, for a cancelled
-   *          run, is never.
+   * @param limitMs how long it may take. The scheduler has no step budget, so
+   *        a program that loops forever has to be stopped from outside.
+   * @returns what it reported once it is over, or `'timeout'`; and a way to
+   *          abandon it, after which `done` never settles.
    */
-  public checkExample(prog: Prog): {
-    id: SchedulerId
-    done: Promise<readonly ScamperError[]>
+  public runAside(
+    prog: Prog,
+    limitMs: number,
+  ): {
+    cancel: () => void
+    done: Promise<readonly ScamperError[] | 'timeout'>
   } {
     const err = new SimpleErrorChannel()
     const id = crypto.randomUUID()
     const fiber = new Fiber(prog, getDefaultEnv())
     // A completed fiber is rejected by `schedule` (#366); nothing to report.
     if (fiber.isDone()) {
-      return { id, done: Promise.resolve(err.errors) }
+      return { cancel: () => undefined, done: Promise.resolve(err.errors) }
     }
-    const { promise, resolve } = deferred()
-    this.scheduler.schedule({
-      id,
-      fiber,
-      err,
-      onComplete: () => {
-        resolve()
-      },
-      // As in execute(): surface the failure and settle, rather than leaving
-      // the caller waiting on a run that has already died.
-      onFatal: (e: unknown) => {
-        err.report(
-          new ScamperError(
-            'Runtime',
-            e instanceof Error ? e.toString() : String(e),
-          ),
-        )
-        resolve()
-      },
+    let watchdog: ReturnType<typeof setTimeout> | undefined
+    const cancel = () => {
+      clearTimeout(watchdog)
+      this.cancel(id)
+    }
+    const done = new Promise<readonly ScamperError[] | 'timeout'>((resolve) => {
+      const settle = () => {
+        clearTimeout(watchdog)
+        resolve(err.errors)
+      }
+      watchdog = setTimeout(() => {
+        cancel()
+        resolve('timeout')
+      }, limitMs)
+      this.scheduler.schedule({
+        id,
+        fiber,
+        err,
+        onComplete: settle,
+        // As in execute(): surface the failure and settle, rather than leaving
+        // the caller waiting on a run that has already died.
+        onFatal: (e: unknown) => {
+          err.report(
+            new ScamperError(
+              'Runtime',
+              e instanceof Error ? e.toString() : String(e),
+            ),
+          )
+          settle()
+        },
+      })
     })
-    return { id, done: promise.then(() => err.errors) }
+    return { cancel, done }
   }
 
   /**

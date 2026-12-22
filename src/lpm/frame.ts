@@ -71,6 +71,10 @@ export class Frame {
   // is the one the editor is showing, so an error from it needs no file named
   // (see ScamperError.modName).
   modName?: string
+  // Whatever a probe (see L.Probe) has noted about this call. A tail call hands
+  // it to the frame that replaces this one (see Fiber.replaceFrame), which is
+  // how a probe there can tell what it was called from.
+  probed?: unknown
 
   constructor(
     name: string,

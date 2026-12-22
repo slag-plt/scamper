@@ -8,7 +8,7 @@ import { FiberRaiser } from '../lpm/raiser.js'
 import { raiseFiber } from './raise.js'
 import { ParseOptions, parseProgramFromSource } from './lezer-bridge.js'
 import { Exp, mkDisp, Prog } from './ast.js'
-import { getQueriedProgram } from './query'
+import { getQueriedProgram, Recording, recordingProgram } from './query'
 import { isExampleTag } from './docstring/tags/example-tag'
 import { parseFunctionDocFromComments } from './docstring/docstring.js'
 import { collectExamples, mkCheckProgram } from './examples.js'
@@ -203,6 +203,29 @@ export async function compile(
   return queryLoc
     ? { prog, queriedRange: (parsed as QueryParseResult).queriedRange, diagnostics }
     : { prog, diagnostics }
+}
+
+/** A {@link Recording} lowered to a program that can run. */
+export type CompiledRecording = Omit<Recording, 'prog'> & { prog: S.Prog }
+
+/**
+ * Compiles the program that records every value of the smallest expression
+ * covering `range`; see `recordingProgram`. Like {@link compileExamples}, it
+ * inserts no contracts, so what is recorded is what the Run button runs.
+ * @param example which of the function's `@example`s to run
+ * @returns the recording, or the diagnostics saying why there is none
+ */
+export function compileRecording(
+  src: string,
+  range: Range,
+  example = 0,
+): { recording?: CompiledRecording; diagnostics: ScamperDiagnostic[] } {
+  const { program, diagnostics } = tokenizeAndParse(src)
+  if (program === undefined) return { diagnostics }
+  const result = recordingProgram(program, range, example)
+  if (!result.ok) return { diagnostics: result.diagnostics }
+  const prog = lowerProgram(expandProgram(result.recording.prog))
+  return { recording: { ...result.recording, prog }, diagnostics: [] }
 }
 
 /** One `@example` line, lowered to a program that checks it. */
