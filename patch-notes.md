@@ -36,6 +36,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
 - Error messages now show values as Scamper code, ex. (pair 1 2) when you call a pair as a procedure, and cut long ones short.
 - The notebook view is gone; every file now opens as its source with the output beside it.
+- Preferences has a new Vim keys setting, off to begin with, which gives the editor the modes and commands of the Vim editor.
 
 # 4.11.0
 

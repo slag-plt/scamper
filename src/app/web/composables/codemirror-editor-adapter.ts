@@ -196,7 +196,8 @@ export function createCodeMirrorEditorAdapter(
       } catch {
         return // don't delete the text if it couldn't be copied to the clipboard
       }
-      view.dispatch({ changes: { from, to } })
+      // Named as CodeMirror names its own cut, which the Vim bindings look for.
+      view.dispatch({ changes: { from, to }, userEvent: 'delete.cut' })
     },
 
     paste() {
