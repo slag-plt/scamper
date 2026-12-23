@@ -16,6 +16,9 @@ Given a Github issue number:
 6. Execute the approved (potentially modified) plan, spawning subagents as needed, indicated by the plan.
 7. Add a line to `patch-notes.md` summarizing the feature, following the guidance found in `CLAUDE.md`.
 8. Spawn a subagent to run an independent code review of your work. Resolve suggestions on your own, prompting the user when a resolution would result in a non-trivial change to the code or feature design.
-8. Once completed and verified, file a pull request on Github for user review. Give a summary of your work to the user.
-9. At this point, if the user gives you approval to accept any of these PRs on their behalf, you may do so.
+8. Once completed and verified, ask the user to review the change, with the `agent-code-review` skill if it is available. Once the user approves it, file a pull request on Github. Give a summary of your work to the user.
+9. The user's approval of a change also approves merging its pull request. Once every CI check has passed, merge it without asking again. If a job hangs or fails while setting up, rerun it. Stop and ask the user instead if:
+    + CI finds a real failure.
+    + The code has changed since the user approved it, even to fix CI or a merge conflict.
+    + Someone has asked for changes, or left a question unanswered, on the pull request.
 10. Finally, once the user says that you are done, please clean up all auxiliary data from this work including worktrees, local branches, and the `.claude/feature-plan.md` file.
