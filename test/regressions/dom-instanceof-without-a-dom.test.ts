@@ -48,7 +48,7 @@ describe('#535: bare `instanceof` against a DOM class where there is no DOM', ()
     expect(() => audio_audioPipeline(stubContext(), 6 as never)).toThrow(
       new ScamperError(
         'Runtime',
-        'expected an audio node or a sample, received number',
+        'expected an audio node or a sample, received 6',
       ),
     )
   })
@@ -61,7 +61,7 @@ describe('#535: bare `instanceof` against a DOM class where there is no DOM', ()
         6 as never,
       ),
     ).toThrow(
-      new ScamperError('Runtime', 'expected an audio node, received number'),
+      new ScamperError('Runtime', 'expected an audio node, received 6'),
     )
   })
 

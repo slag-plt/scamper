@@ -145,36 +145,6 @@ describe('equals', () => {
   })
 })
 
-describe('typeOf', () => {
-  function namedFn(x: number): number {
-    return x * 2
-  }
-
-  const cases: [string, Value, string][] = [
-    ['number', 42, 'number'],
-    ['boolean', true, 'boolean'],
-    ['string', 'hi', 'string'],
-    ['null', null, 'null'],
-    ['void', undefined, 'void'],
-    ['vector', [1, 2, 3], 'vector'],
-    ['JS function', namedFn, '[Function: namedFn]'],
-    [
-      'closure',
-      U.mkClosure([], [], undefined, () => null, 'add-one'),
-      '[Function: add-one]',
-    ],
-    ['char', U.mkChar('a'), 'char'],
-    ['map', { a: 1 }, 'object'],
-    ['pair', U.mkPair(1, 2), 'pair'],
-    ['list', U.mkList(1, 2), 'list'],
-    ['struct', U.mkStruct('point', ['x', 'y'], [1, 2]), '[Struct: point]'],
-  ]
-
-  test.for(cases)('%s', ([, v, expected]) => {
-    expect(U.typeOf(v)).toBe(expected)
-  })
-})
-
 describe('toString', () => {
   function namedFn(x: number): number {
     return x * 3

@@ -38,25 +38,25 @@ const REJECTED: [
     'dataset-bar given a number',
     '(dataset-bar "t" 5)',
     'dataset-bar',
-    'expected a list of numbers as the second argument, received number',
+    'expected a list of numbers as the second argument, received 5',
   ],
   [
     'dataset-line given a string',
     '(dataset-line "t" "nope")',
     'dataset-line',
-    'expected a list of numbers or pairs as the second argument, received string',
+    'expected a list of numbers or pairs as the second argument, received "nope"',
   ],
   [
     'dataset-bubble given a vector',
     '(dataset-bubble "t" (vector 1 2 3))',
     'dataset-bubble',
-    'expected a list of lists as the second argument, received vector',
+    'expected a list of lists as the second argument, received (vector 1 2 3)',
   ],
   [
     'dataset-pie given a boolean',
     '(dataset-pie "t" #t)',
     'dataset-pie',
-    'expected a list of numbers as the second argument, received boolean',
+    'expected a list of numbers as the second argument, received #t',
   ],
   // The rest parameter is checked per *argument*, not against the collected
   // list, so its predicate is the element type (`dataset?`) -- as rex-concat's
@@ -70,32 +70,32 @@ const REJECTED: [
     'plot-linear given a non-dataset',
     '(plot-linear 5)',
     'plot-linear',
-    'expected every value of datasets to be a dataset, but at least one was not',
+    'expected a dataset as the first argument, received 5',
   ],
   [
     'plot-radial given a non-dataset',
     '(plot-radial (list "a") "not-a-dataset")',
     'plot-radial',
-    'expected every value of datasets to be a dataset, but at least one was not',
+    'expected a dataset as the second argument, received "not-a-dataset"',
   ],
   // A fixed parameter ahead of a rest parameter is checked first.
   [
     'plot-category given non-list labels',
     '(plot-category 5 (dataset-bar "c" (list 1 2)))',
     'plot-category',
-    'expected a list of strings as the first argument, received number',
+    'expected a list of strings as the first argument, received 5',
   ],
   [
     'with-plot-options given non-list options',
     '(with-plot-options 5 (plot-linear (dataset-line "xs" (list (pair 1 1)))))',
     'with-plot-options',
-    'expected a list as the first argument, received number',
+    'expected a list as the first argument, received 5',
   ],
   [
     'with-dataset-options given non-list options',
     '(with-dataset-options "border-color" (dataset-bar "c" (list 1 2)))',
     'with-dataset-options',
-    'expected a list as the first argument, received string',
+    'expected a list as the first argument, received "border-color"',
   ],
 ]
 

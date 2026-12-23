@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { runProgram } from './harness.js'
 
 // Tests for src/js/runtime/index.ts's helpers (runtime_mkCtorFn,
-// runtime_mkPredFn, runtime_mkGetFn, runtime_typeOf, runtime_any), exercised
+// runtime_mkPredFn, runtime_mkGetFn, runtime_any), exercised
 // indirectly through the struct form they power at compile time.
 
 test('constructing a struct and accessing its fields', async () => {
@@ -74,7 +74,7 @@ test('accessor called on a value of the wrong struct type fails', async () => {
 (point-x (circle (point 0 0) 5))
 `),
   ).toEqual([
-    'Runtime error: (point-x) Accessor function expects a point, received [Struct: circle]',
+    'Runtime error: (point-x) Accessor function expects a point, received (circle (point 0 0) 5)',
   ])
 })
 
@@ -86,7 +86,7 @@ test('accessor called on a non-struct value fails', async () => {
 (point-x 5)
 `),
   ).toEqual([
-    'Runtime error: (point-x) Accessor function expects a point, received number',
+    'Runtime error: (point-x) Accessor function expects a point, received 5',
   ])
 })
 

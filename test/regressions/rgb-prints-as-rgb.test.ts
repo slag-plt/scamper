@@ -33,7 +33,7 @@ describe('#829: an rgb color is written as a call to rgb', () => {
 
   test('in a message about the wrong kind of value', async () => {
     expect(await runProgram('(import image)\n(car (rgb 255 128 0))')).toEqual([
-      'Runtime error [2:1-2:21]: (car) expected pair or nonempty-list as the first argument, received [Struct: rgb]',
+      'Runtime error [2:1-2:21]: (car) expected pair or nonempty-list as the first argument, received (rgb 255 128 0 255)',
     ])
   })
 
@@ -79,7 +79,7 @@ ${own}
 (circle 10 "solid" ${made})
 `)).toEqual([
       '#f',
-      expect.stringMatching(/\(circle\) expected a color as the third argument, received \[Struct: (rgb|hsv)\]/),
+      expect.stringContaining(`(circle) expected a color as the third argument, received ${made}`),
     ])
   })
 
@@ -97,7 +97,7 @@ ${own}
 (struct rgb (r g b))
 (pixels->canvas (vector (rgb 1 2 3)) 1 1)
 `)).toEqual([
-      'Runtime error [3:1-3:41]: (pixels->canvas) expected a pixels as the first argument, received vector',
+      'Runtime error [3:1-3:41]: (pixels->canvas) expected a pixels as the first argument, received (vector (rgb 1 2 3))',
     ])
   })
 })

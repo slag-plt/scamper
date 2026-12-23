@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { builtinLibs, docRegistry } from '../../src/lib'
 import { librarySources } from '../../src/lib/generated/sources'
 import * as L from '../../src/lpm'
+import MessageRenderer from '../../src/lpm/renderers/message'
 import { FunctionDoc } from '../../src/scheme/docstring/docstring'
 import { functionDocSignature } from '../../src/scheme/docstring/render'
 
@@ -217,7 +218,7 @@ function arityDisagreements(): Map<string, string> {
       // Rule 3: a function's signature must name something callable.
       if (!L.isFunction(value)) {
         complain(
-          `documented as a function, but the binding is a ${L.typeOf(value)} -- document it as a constant, "${name}: <predicate>"`,
+          `documented as a function, but the binding is ${MessageRenderer.render(value)} -- document it as a constant, "${name}: <predicate>"`,
         )
         continue
       }

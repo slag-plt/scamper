@@ -24,7 +24,7 @@ describe('#633: a struct accessor called by a library function names itself', ()
     expect(
       await runProgram('(struct point (x y))\n(map point-x (list 1 2))'),
     ).toEqual([
-      'Runtime error [2:1-2:24]: (point-x) Accessor function expects a point, received number',
+      'Runtime error [2:1-2:24]: (point-x) Accessor function expects a point, received 1',
     ])
   })
 
@@ -32,7 +32,7 @@ describe('#633: a struct accessor called by a library function names itself', ()
     expect(
       await runProgram('(struct point (x y))\n(filter point-x (list 1 2))'),
     ).toEqual([
-      'Runtime error [2:1-2:27]: (point-x) Accessor function expects a point, received number',
+      'Runtime error [2:1-2:27]: (point-x) Accessor function expects a point, received 1',
     ])
   })
 
@@ -40,7 +40,7 @@ describe('#633: a struct accessor called by a library function names itself', ()
     expect(
       await runProgram('(struct point (x y))\n(sort (list 1 2) point-x)'),
     ).toEqual([
-      'Runtime error [2:1-2:25]: (point-x) Accessor function expects a point, received number',
+      'Runtime error [2:1-2:25]: (point-x) Accessor function expects a point, received 2',
     ])
   })
 
@@ -56,7 +56,7 @@ describe('#633: a struct accessor called by a library function names itself', ()
     expect(
       await runProgram('(struct point (x y))\n(point-x 5)'),
     ).toEqual([
-      'Runtime error [2:1-2:11]: (point-x) Accessor function expects a point, received number',
+      'Runtime error [2:1-2:11]: (point-x) Accessor function expects a point, received 5',
     ])
   })
 })

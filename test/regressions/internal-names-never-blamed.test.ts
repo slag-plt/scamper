@@ -35,7 +35,7 @@ describe('#683: an internal `##...##` name is never the blamed procedure', () =>
     // and the CLI use.
     const out = await runProgram('{1 2}', { stripRanges: true })
     expect(out).toHaveLength(1)
-    expect(out[0]).toContain('A map key must be a string, received number')
+    expect(out[0]).toContain('A map key must be a string, received 1')
     expect(out[0]).not.toContain('##')
   })
 

@@ -27,7 +27,7 @@ describe('#592: a struct accessor is blamed at its own call', () => {
         '(struct point (x y))\n(define f (lambda (p) (point-x p)))\n(f 5)',
       ),
     ).toEqual([
-      'Runtime error [2:23-2:33]: (point-x) Accessor function expects a point, received number',
+      'Runtime error [2:23-2:33]: (point-x) Accessor function expects a point, received 5',
     ])
   })
 
@@ -35,7 +35,7 @@ describe('#592: a struct accessor is blamed at its own call', () => {
     expect(
       await runProgram('(struct point (x y))\n(point-x 5)'),
     ).toEqual([
-      'Runtime error [2:1-2:11]: (point-x) Accessor function expects a point, received number',
+      'Runtime error [2:1-2:11]: (point-x) Accessor function expects a point, received 5',
     ])
   })
 
@@ -45,7 +45,7 @@ describe('#592: a struct accessor is blamed at its own call', () => {
         '(struct point (x y))\n((lambda (p) (point-x p)) 5)',
       ),
     ).toEqual([
-      'Runtime error [2:14-2:24]: (point-x) Accessor function expects a point, received number',
+      'Runtime error [2:14-2:24]: (point-x) Accessor function expects a point, received 5',
     ])
   })
 
@@ -66,7 +66,7 @@ describe('#592: a struct accessor is blamed at its own call', () => {
     expect(
       await runProgram('(struct point (x y))\n(map point-x (list 1 2))'),
     ).toEqual([
-      'Runtime error [2:1-2:24]: (point-x) Accessor function expects a point, received number',
+      'Runtime error [2:1-2:24]: (point-x) Accessor function expects a point, received 1',
     ])
   })
 })

@@ -62,7 +62,7 @@ test('add1-sub1 reject a non-number', async () => {
   // own contract and turns a non-number away itself.
   for (const name of ['add1', 'sub1', 'increment', 'decrement']) {
     expect(await runProgram(`(${name} "a")`)).toEqual([
-      `Runtime error: (${name}) expected a number as the first argument, received string`,
+      `Runtime error: (${name}) expected a number as the first argument, received "a"`,
     ])
   }
 })
@@ -846,11 +846,11 @@ test('cons-pair', async () => {
   ).toEqual([
     // `cons` requires a list tail, and since #541 its contract is what says so,
     // in the same words as every other rejected argument.
-    'Runtime error: (cons) expected a list as the second argument, received boolean',
-    'Runtime error: (cons) expected a list as the second argument, received number',
-    'Runtime error: (cons) expected a list as the second argument, received string',
-    'Runtime error: (cons) expected a list as the second argument, received string',
-    'Runtime error: (cons) expected a list as the second argument, received number',
+    'Runtime error: (cons) expected a list as the second argument, received #f',
+    'Runtime error: (cons) expected a list as the second argument, received 2',
+    'Runtime error: (cons) expected a list as the second argument, received "bye"',
+    'Runtime error: (cons) expected a list as the second argument, received "b"',
+    'Runtime error: (cons) expected a list as the second argument, received 100',
     '(pair 1 2)',
     '(pair #t #f)',
     '(pair "hi" "bye")',
@@ -865,7 +865,7 @@ test('contract-check-map', async () => {
 (map char-upcase (list "h" "e" "l" "l" "o"))
 `),
   ).toEqual([
-    'Runtime error: (char-upcase) expected a char as the first argument, received string',
+    'Runtime error: (char-upcase) expected a char as the first argument, received "h"',
   ])
 })
 
@@ -1223,7 +1223,7 @@ test('member?', async () => {
     // chars and numbers compare as equal? does, not by identity
     '#t',
     '#t',
-    'Runtime error: (member?) expected a list as the second argument, received number',
+    'Runtime error: (member?) expected a list as the second argument, received 5',
   ])
 })
 
@@ -1279,7 +1279,7 @@ test('l-s-r-s', async () => {
 test('l-s-r-s reject a non-procedure', async () => {
   for (const name of ['l-s', 'r-s']) {
     expect(await runProgram(`((${name} 5 1) 2)`)).toEqual([
-      `Runtime error: (${name}) expected a procedure as the first argument, received number`,
+      `Runtime error: (${name}) expected a procedure as the first argument, received 5`,
     ])
   }
 })
@@ -1590,7 +1590,7 @@ test('not-boolean', async () => {
   ).toEqual([
     '#f',
     '#t',
-    'Runtime error: (not) expected a boolean as the first argument, received number',
+    'Runtime error: (not) expected a boolean as the first argument, received 1',
     '#t',
     '#t',
     '#f',
@@ -2266,7 +2266,7 @@ test('string-to-number-radix-errors', async () => {
   ).toEqual([
     'Runtime error: (string->number) string->number: radix 1 is not between 2 and 36',
     'Runtime error: (string->number) string->number: radix 37 is not between 2 and 36',
-    'Runtime error: (string->number) expected an integer as the second argument, received floating point number',
+    'Runtime error: (string->number) expected an integer as the second argument, received 2.5',
     'Runtime error: (string->number) Arity mismatch in function call: expected at most 2 arguments, got 3',
   ])
 })
@@ -2407,7 +2407,7 @@ test('string-titlecase is Unicode-aware', async () => {
 
 test('string-titlecase rejects a non-string', async () => {
   expect(await runProgram('(string-titlecase 5)')).toEqual([
-    'Runtime error: (string-titlecase) expected a string as the first argument, received number',
+    'Runtime error: (string-titlecase) expected a string as the first argument, received 5',
   ])
   expect(await runProgram('(string-titlecase)')).toEqual([
     'Runtime error: (string-titlecase) Arity mismatch in function call: expected 1 argument, got 0',
@@ -2826,7 +2826,7 @@ test('=-eps', async () => {
     '#t',
     '#f',
     '#t',
-    'Runtime error: (=-eps) expected a number as the first argument, received string',
+    'Runtime error: (=-eps) expected a number as the first argument, received "a"',
   ])
 })
 
@@ -2967,8 +2967,8 @@ test('sort-contract', async () => {
 (sort (list 1 2) 5)
 `),
   ).toEqual([
-    'Runtime error: (sort) expected a list as the first argument, received number',
-    'Runtime error: (sort) expected a procedure as the second argument, received number',
+    'Runtime error: (sort) expected a list as the first argument, received 5',
+    'Runtime error: (sort) expected a procedure as the second argument, received 5',
   ])
 })
 
@@ -3062,7 +3062,7 @@ test('non-contract', async () => {
 (non 5)
 `),
   ).toEqual([
-    'Runtime error: (non) expected a procedure as the first argument, received number',
+    'Runtime error: (non) expected a procedure as the first argument, received 5',
   ])
 })
 
@@ -3117,7 +3117,7 @@ test('list-of-contract', async () => {
 (list-of 5)
 `),
   ).toEqual([
-    'Runtime error: (list-of) expected a procedure as the first argument, received number',
+    'Runtime error: (list-of) expected a procedure as the first argument, received 5',
   ])
 })
 
@@ -3163,7 +3163,7 @@ test('vector-of-contract', async () => {
 (vector-of 5)
 `),
   ).toEqual([
-    'Runtime error: (vector-of) expected a procedure as the first argument, received number',
+    'Runtime error: (vector-of) expected a procedure as the first argument, received 5',
   ])
 })
 
@@ -3211,7 +3211,7 @@ test('string-constructor', async () => {
 `),
   ).toEqual([
     '"abc"',
-    'Runtime error: (string) expected every value of c1 to be a char, but at least one was not',
+    'Runtime error: (string) expected a char as the first argument, received "a"',
   ])
 })
 
@@ -3226,8 +3226,8 @@ test('string-vector-conversions', async () => {
   ).toEqual([
     '(vector #\\a #\\b #\\c)',
     '"abc"',
-    'Runtime error: (string->vector) expected a string as the first argument, received number',
-    'Runtime error: (vector->string) expected a vector as the first argument, received string',
+    'Runtime error: (string->vector) expected a string as the first argument, received 5',
+    'Runtime error: (vector->string) expected a vector as the first argument, received "abc"',
   ])
 })
 
@@ -3243,7 +3243,7 @@ test('string-contains', async () => {
     '#t',
     '#f',
     '#t',
-    'Runtime error: (string-contains) expected a string as the first argument, received number',
+    'Runtime error: (string-contains) expected a string as the first argument, received 5',
   ])
 })
 
@@ -3255,7 +3255,7 @@ test('string-split-vector', async () => {
 `),
   ).toEqual([
     '(vector "a" "b" "c")',
-    'Runtime error: (string-split-vector) expected a string as the first argument, received number',
+    'Runtime error: (string-split-vector) expected a string as the first argument, received 5',
   ])
 })
 
@@ -3314,7 +3314,7 @@ test('make-vector', async () => {
     '(vector "a" "a" "a")',
     '(vector)',
     '(vector #t #t #t #t #t)',
-    'Runtime error: (make-vector) expected a nonnegative-integer as the first argument, received string',
+    'Runtime error: (make-vector) expected a nonnegative-integer as the first argument, received "a"',
   ])
 })
 
@@ -3328,7 +3328,7 @@ test('vector-length', async () => {
   ).toEqual([
     '3',
     '0',
-    'Runtime error: (vector-length) expected a vector as the first argument, received number',
+    'Runtime error: (vector-length) expected a vector as the first argument, received 5',
   ])
 })
 
@@ -3345,7 +3345,7 @@ test('vector-ref', async () => {
   ).toEqual([
     '1',
     '3',
-    'Runtime error: (vector-ref) expected a vector as the first argument, received number',
+    'Runtime error: (vector-ref) expected a vector as the first argument, received 5',
     'Runtime error: (vector-ref) vector-ref: index 5 out of bounds of vector',
     'Runtime error: (vector-ref) vector-ref: index -1 out of bounds of vector',
   ])
@@ -3360,7 +3360,7 @@ test('vector-append', async () => {
 `),
   ).toEqual([
     '(vector 1 2 3 4 5)',
-    'Runtime error: (vector-append) expected every value of v1 to be a vector, but at least one was not',
+    'Runtime error: (vector-append) expected a vector as the second argument, received (list 3 4)',
     '(vector)',
   ])
 })
@@ -3375,7 +3375,7 @@ test('vector-to-list', async () => {
   ).toEqual([
     '(list 1 2 3)',
     'null',
-    'Runtime error: (vector->list) expected a vector as the first argument, received list',
+    'Runtime error: (vector->list) expected a vector as the first argument, received (list 1 2 3)',
   ])
 })
 
@@ -3389,7 +3389,7 @@ test('list-to-vector', async () => {
   ).toEqual([
     '(vector 1 2 3)',
     '(vector)',
-    'Runtime error: (list->vector) expected a list as the first argument, received vector',
+    'Runtime error: (list->vector) expected a list as the first argument, received (vector 1 2 3)',
   ])
 })
 
@@ -3469,7 +3469,7 @@ test('set-maximum-recursion-depth', async () => {
     'void',
     'Runtime error: (set-maximum-recursion-depth!) expects a whole number between 1 and 200000, but was given -1',
     'Runtime error: (set-maximum-recursion-depth!) expects a whole number between 1 and 200000, but was given 1000000',
-    'Runtime error: (set-maximum-recursion-depth!) expected an integer as the first argument, received string',
+    'Runtime error: (set-maximum-recursion-depth!) expected an integer as the first argument, received "lots"',
     'Runtime error: (set-maximum-recursion-depth!) Arity mismatch in function call: expected 1 argument, got 0',
   ])
 })
@@ -3486,7 +3486,7 @@ test('string-to-words', async () => {
     '(list "Hello" "world" "How" "are" "you")',
     'null',
     '(list "...")',
-    'Runtime error: (string->words) expected a string as the first argument, received number',
+    'Runtime error: (string->words) expected a string as the first argument, received 5',
   ])
 })
 
@@ -3514,8 +3514,8 @@ r
     '10',
     'Runtime error: (ref) Arity mismatch in function call: expected 1 argument, got 0',
     'Runtime error: (ref?) Arity mismatch in function call: expected 1 argument, got 0',
-    'Runtime error: (deref) expected a ref as the first argument, received number',
-    'Runtime error: (ref-set!) expected a ref as the first argument, received number',
+    'Runtime error: (deref) expected a ref as the first argument, received 5',
+    'Runtime error: (ref-set!) expected a ref as the first argument, received 5',
   ])
 })
 
@@ -3614,7 +3614,7 @@ describe('with-file', () => {
       await runProgram(`
 (with-file 5 (lambda (s) s))
 `),
-    ).toEqual(['Runtime error: (with-file) expected a string as the first argument, received number'])
+    ).toEqual(['Runtime error: (with-file) expected a string as the first argument, received 5'])
   })
 })
 
@@ -3626,7 +3626,7 @@ test('with-file-chooser', async () => {
 `),
   ).toEqual([
     '(reactive-file-chooser [Function: ##anonymous##])',
-    'Runtime error: (with-file-chooser) expected a procedure as the first argument, received number',
+    'Runtime error: (with-file-chooser) expected a procedure as the first argument, received 5',
   ])
 })
 
@@ -3636,7 +3636,7 @@ test('random-wrong-type', async () => {
 (random "a")
 `),
   ).toEqual([
-    'Runtime error: (random) expected a positive-integer as the first argument, received string',
+    'Runtime error: (random) expected a positive-integer as the first argument, received "a"',
   ])
 })
 
@@ -3662,7 +3662,7 @@ test('char-compare-single-arg', async () => {
 
 test('list->string-non-char', async () => {
   expect(await runProgram('(list->string (list 1 2))')).toEqual([
-    'Runtime error: (list->string) list->string: list contains non-character element: number',
+    'Runtime error: (list->string) list->string: list contains non-character element: 1',
   ])
 })
 
@@ -4304,11 +4304,11 @@ test('vector-copy-errors', async () => {
     'Runtime error: (vector-copy) vector-copy: start index -1 out of bounds of vector',
     // and the contract checks the types, a string included -- the one a
     // vector's natives used to accept, since it answers .length too (#553)
-    'Runtime error: (vector-copy) expected a vector as the first argument, received list',
-    'Runtime error: (vector-copy) expected a vector as the first argument, received string',
-    'Runtime error: (vector-copy) expected an integer as the second argument, received string',
-    'Runtime error: (vector-copy) expected an integer as the second argument, received floating point number',
-    'Runtime error: (vector-copy) expected an integer as the third argument, received string',
+    'Runtime error: (vector-copy) expected a vector as the first argument, received (list 1 2 3)',
+    'Runtime error: (vector-copy) expected a vector as the first argument, received "abc"',
+    'Runtime error: (vector-copy) expected an integer as the second argument, received "1"',
+    'Runtime error: (vector-copy) expected an integer as the second argument, received 1.5',
+    'Runtime error: (vector-copy) expected an integer as the third argument, received "2"',
     // the optionals raise the ceiling, they do not remove it
     'Runtime error: (vector-copy) Arity mismatch in function call: expected at most 3 arguments, got 4',
   ])
@@ -4400,7 +4400,7 @@ m
     ).toEqual([
       'void',
       '{"a" 99}',
-      'Runtime error: (hash-set!) expected a string as the second argument, received number',
+      'Runtime error: (hash-set!) expected a string as the second argument, received 5',
     ])
   })
 
@@ -4474,10 +4474,10 @@ m
 (list->hash (list 5))
 `),
     ).toEqual([
-      'Runtime error: (hash-ref) expected a string as the second argument, received number',
-      'Runtime error: (hash-set) expected a string as the second argument, received number',
-      'Runtime error: (hash-ref) expected a hash as the first argument, received list',
-      'Runtime error: (list->hash) list->hash: expected a list of pairs, but the list contains number',
+      'Runtime error: (hash-ref) expected a string as the second argument, received 5',
+      'Runtime error: (hash-set) expected a string as the second argument, received 5',
+      'Runtime error: (hash-ref) expected a hash as the first argument, received (list 1 2)',
+      'Runtime error: (list->hash) list->hash: expected a list of pairs, but the list contains 5',
     ])
   })
 })

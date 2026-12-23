@@ -23,9 +23,9 @@ describe('a non-positive count for random (#679)', () => {
 (random 0)
 `, { stripRanges: true })).toEqual([
       // Previously a negative integer, drawn at random from -5..-1.
-      'Runtime error: (random) expected a positive-integer as the first argument, received number',
+      'Runtime error: (random) expected a positive-integer as the first argument, received -5',
       // Previously 0, a value the empty range does not contain.
-      'Runtime error: (random) expected a positive-integer as the first argument, received number',
+      'Runtime error: (random) expected a positive-integer as the first argument, received 0',
     ])
   })
 
@@ -49,9 +49,9 @@ describe('a non-positive count for random (#679)', () => {
 (random "3")
 (random -0.5)
 `, { stripRanges: true })).toEqual([
-      'Runtime error: (random) expected a positive-integer as the first argument, received floating point number',
-      'Runtime error: (random) expected a positive-integer as the first argument, received string',
-      'Runtime error: (random) expected a positive-integer as the first argument, received floating point number',
+      'Runtime error: (random) expected a positive-integer as the first argument, received 2.5',
+      'Runtime error: (random) expected a positive-integer as the first argument, received "3"',
+      'Runtime error: (random) expected a positive-integer as the first argument, received -0.5',
     ])
   })
 

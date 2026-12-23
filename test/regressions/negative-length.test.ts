@@ -26,10 +26,10 @@ describe('a negative size (#675)', () => {
 (make-vector -3 0)
 (make-string -3 #\\a)
 `, { stripRanges: true })).toEqual([
-      'Runtime error: (make-list) expected a nonnegative-integer as the first argument, received number',
-      'Runtime error: (make-vector) expected a nonnegative-integer as the first argument, received number',
+      'Runtime error: (make-list) expected a nonnegative-integer as the first argument, received -5',
+      'Runtime error: (make-vector) expected a nonnegative-integer as the first argument, received -3',
       // Previously "RangeError: Invalid count value: -3", in the host's words.
-      'Runtime error: (make-string) expected a nonnegative-integer as the first argument, received number',
+      'Runtime error: (make-string) expected a nonnegative-integer as the first argument, received -3',
     ])
   })
 

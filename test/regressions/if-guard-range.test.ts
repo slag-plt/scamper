@@ -23,7 +23,7 @@ import { runProgram } from '../harness.js'
 describe('a non-boolean if guard reports where it is (#753)', () => {
   test('the range covers the if form, not the statement around it', async () => {
     expect(await runProgram('(+ 1 (if 5 1 2))')).toEqual([
-      'Runtime error [1:6-1:15]: if: expected a boolean guard, received number',
+      'Runtime error [1:6-1:15]: if: expected a boolean guard, received 5',
     ])
   })
 
@@ -34,13 +34,13 @@ describe('a non-boolean if guard reports where it is (#753)', () => {
   // underline is the operand that was not a boolean rather than the form.
   test('an and-form expanded to if reports the failing operand', async () => {
     expect(await runProgram('(and #t 2)')).toEqual([
-      'Runtime error [1:9-1:9]: and: expected a boolean guard, received number',
+      'Runtime error [1:9-1:9]: and: expected a boolean guard, received 2',
     ])
   })
 
   test('an or-form expanded to if reports the failing operand', async () => {
     expect(await runProgram('(or #f 5)')).toEqual([
-      'Runtime error [1:8-1:8]: or: expected a boolean guard, received number',
+      'Runtime error [1:8-1:8]: or: expected a boolean guard, received 5',
     ])
   })
 
@@ -63,7 +63,7 @@ describe('a non-boolean if guard reports where it is (#753)', () => {
   [5 3]
   [else 4])`),
     ).toEqual([
-      'Runtime error [4:4-4:6]: cond: expected a boolean guard, received number',
+      'Runtime error [4:4-4:6]: cond: expected a boolean guard, received 5',
     ])
   })
 
@@ -72,7 +72,7 @@ describe('a non-boolean if guard reports where it is (#753)', () => {
   // happens to be on its own line.
   test('a one-line cond narrows to the clause too', async () => {
     expect(await runProgram('(cond [(= 1 2) 1] [5 2])')).toEqual([
-      'Runtime error [1:20-1:22]: cond: expected a boolean guard, received number',
+      'Runtime error [1:20-1:22]: cond: expected a boolean guard, received 5',
     ])
   })
 
@@ -83,13 +83,13 @@ describe('a non-boolean if guard reports where it is (#753)', () => {
   // closing paren.
   test('a clause whose body is a derived form is underlined whole', async () => {
     expect(await runProgram('(cond [9 (and 1 2)] [else 3])')).toEqual([
-      'Runtime error [1:8-1:18]: cond: expected a boolean guard, received number',
+      'Runtime error [1:8-1:18]: cond: expected a boolean guard, received 9',
     ])
   })
 
   test('an and whose operand is a derived form blames the operand', async () => {
     expect(await runProgram('(and (cond [#t 5]) #t)')).toEqual([
-      'Runtime error [1:6-1:18]: and: expected a boolean guard, received number',
+      'Runtime error [1:6-1:18]: and: expected a boolean guard, received 5',
     ])
   })
 
@@ -107,7 +107,7 @@ describe('a non-boolean if guard reports where it is (#753)', () => {
   // arm must blame the student's call rather than the library line.
   test("a library's own if reports the student's call, not prelude.scm", async () => {
     expect(await runProgram('(all-satisfy? (lambda (x) 5) (list 1 2))')).toEqual([
-      'Runtime error [1:1-1:40]: if: expected a boolean guard, received number',
+      'Runtime error [1:1-1:40]: if: expected a boolean guard, received 5',
     ])
   })
 
@@ -119,7 +119,7 @@ describe('a non-boolean if guard reports where it is (#753)', () => {
     expect(
       await runProgram('(map (lambda (x) (if x 1 2)) (list 1))'),
     ).toEqual([
-      'Runtime error [1:18-1:27]: if: expected a boolean guard, received number',
+      'Runtime error [1:18-1:27]: if: expected a boolean guard, received 1',
     ])
   })
 })

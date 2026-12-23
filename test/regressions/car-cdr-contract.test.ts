@@ -40,9 +40,9 @@ describe('car/cdr reject non-pairs cleanly (#256)', () => {
     (cdr "hi")
     (car #t)
     `))).toEqual([
-      'Runtime error [..]: (car) expected pair or nonempty-list as the first argument, received number',
-      'Runtime error [..]: (cdr) expected pair or nonempty-list as the first argument, received string',
-      'Runtime error [..]: (car) expected pair or nonempty-list as the first argument, received boolean',
+      'Runtime error [..]: (car) expected pair or nonempty-list as the first argument, received 5',
+      'Runtime error [..]: (cdr) expected pair or nonempty-list as the first argument, received "hi"',
+      'Runtime error [..]: (car) expected pair or nonempty-list as the first argument, received #t',
     ])
   })
 })
@@ -72,7 +72,7 @@ describe('c[ad]+r family reject bad arguments cleanly (#256)', () => {
 
   test('non-list value', async () => {
     expect(stripRange(await runProgram('(cadr 5)'))).toEqual([
-      'Runtime error [..]: (cadr) expected pair or nonempty-list as the first argument, received number',
+      'Runtime error [..]: (cadr) expected pair or nonempty-list as the first argument, received 5',
     ])
   })
 })
@@ -141,7 +141,7 @@ describe('nonempty-list? and or/p (#256)', () => {
     // nonempty-list?)` contract is what exercises describePred's or/p case:
     // the message reads "pair or nonempty-list", not "a value matching ...".
     expect(stripRange(await runProgram('(car 5)'))).toEqual([
-      'Runtime error [..]: (car) expected pair or nonempty-list as the first argument, received number',
+      'Runtime error [..]: (car) expected pair or nonempty-list as the first argument, received 5',
     ])
   })
 })
