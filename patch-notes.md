@@ -35,6 +35,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - In a Gradescope autograder, (gradescope-test-suite tests 0.99) now scores a submission by the fraction of tests passed, up to the limit given.
 - A program that never finishes no longer freezes the page, so Autorun and example checks can stop it.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
+- rotate no longer adds empty space around a drawing, so rotated shapes sit closer to their neighbors and may move a little in pictures you already have.
 - Error messages now show values as Scamper code, ex. (pair 1 2) when you call a pair as a procedure, and cut long ones short.
 - The notebook view is gone; every file now opens as its source with the output beside it.
 - Preferences has a new Vim keys setting, off to begin with, which gives the editor the modes and commands of the Vim editor.

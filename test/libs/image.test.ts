@@ -1185,7 +1185,7 @@ describe('drawing', () => {
 (rotate 45 (rectangle 10 10 "solid" "red"))
 `),
       ).toEqual([
-        '(rotate 14.142135623730951 14.142135623730951 7.071067811865475 0 45 (rectangle 10 10 "solid" (rgba 255 0 0 255)))',
+        '(rotate 14.142135624 14.142135624 7.071067812 0 45 (rectangle 10 10 "solid" (rgba 255 0 0 255)))',
       ])
     })
 
@@ -1558,7 +1558,7 @@ describe('drawing', () => {
 `),
       ).toEqual([
         '(beside "center" 14 10 (vector (rectangle 10 10 "solid" (rgba 0 128 0 255)) (ellipse 4 6 "solid" (rgba 0 128 0 255))))',
-        '(rotate 14.142135623730951 14.142135623730951 7.071067811865475 0 45 (rectangle 10 10 "solid" (rgba 0 128 0 255)))',
+        '(rotate 14.142135624 14.142135624 7.071067812 0 45 (rectangle 10 10 "solid" (rgba 0 128 0 255)))',
         '(withDash (vector 4 2) (rectangle 10 10 "solid" (rgba 0 128 0 255)) 10 10)',
       ])
     })
@@ -1659,10 +1659,10 @@ describe('image transforms', () => {
   })
 })
 
-// Rotating a drawing turns its declared bounding-box corners into a new
-// axis-aligned box. Asserting the box is a positive size exercises every
-// drawing kind without depending on the exact irrational post-rotation
-// dimensions.
+// Rotating a drawing measures a new axis-aligned box around it. Asserting the
+// box is a positive size exercises every drawing kind without depending on the
+// exact irrational post-rotation dimensions; those are checked in
+// test/regressions/rotate-whitespace.test.ts.
 describe('rotate produces a positive box for every shape', () => {
   async function rotatedIsPositive(shape: string): Promise<string[]> {
     return runProgram(`

@@ -226,6 +226,11 @@ export function drawing_polygon(points: L.List, mode: Mode, color: L.Value, line
     true, mode, color, lineWidth, description)
 }
 
+/** The vertices of a `width` x `height` isosceles triangle. */
+function trianglePoints(width: number, height: number): [number, number][] {
+  return [[0, height], [width / 2, 0], [width, height]]
+}
+
 /** The vertices of a `width` x `height` diamond, per csc151's `diamond-points`. */
 function diamondPoints(width: number, height: number): [number, number][] {
   return [[width / 2, 0], [width, height / 2], [width / 2, height], [0, height / 2]]
@@ -266,32 +271,29 @@ interface Wedge extends L.Struct, Described {
 }
 
 /**
- * The box a pie slice of radius `r` sweeping counterclockwise from 0 to
- * `angle` degrees occupies, and where its centre sits inside that box.
- *
- * The extremes of a slice are its centre, its two straight edges' far ends, and
- * whichever axis the arc crosses on the way round -- so those are the only
- * points that need measuring. Computed with y pointing up, then `cy` is flipped
- * to canvas coordinates on the way out.
+ * How far a pie slice reaches from its centre in the direction (ux, uy), for a
+ * slice of the given radius sweeping counterclockwise from 0 to `angle` degrees.
+ * That is the whole radius if the direction lies within the sweep, and otherwise
+ * as far as its centre or the end of a straight edge.
  */
+function wedgeReach(radius: number, angle: number, ux: number, uy: number): number {
+  const sweep = Math.min(Math.abs(angle), 360) * Math.PI / 180
+  // Negated, since a canvas's y points down and the sweep is measured with it up.
+  const direction = (Math.atan2(-uy, ux) + 2 * Math.PI) % (2 * Math.PI)
+  return direction <= sweep
+    ? radius
+    : radius * Math.max(0, ux, Math.cos(sweep) * ux - Math.sin(sweep) * uy)
+}
+
+/** The box a pie slice occupies, and where its centre sits inside that box. */
 function wedgeBox(radius: number, angle: number): { width: number, height: number, cx: number, cy: number } {
-  const sweep = Math.min(Math.abs(angle), 360)
-  const toRadians = (degrees: number) => degrees * Math.PI / 180
-  const xs = [0, radius, radius * Math.cos(toRadians(sweep))]
-  const ys = [0, 0, radius * Math.sin(toRadians(sweep))]
-  for (const crossing of [90, 180, 270]) {
-    if (sweep >= crossing) {
-      xs.push(radius * Math.cos(toRadians(crossing)))
-      ys.push(radius * Math.sin(toRadians(crossing)))
-    }
-  }
-  const xMin = Math.min(...xs)
-  const yMax = Math.max(...ys)
+  const cx = wedgeReach(radius, angle, -1, 0)
+  const cy = wedgeReach(radius, angle, 0, -1)
   return {
-    width: Math.max(...xs) - xMin,
-    height: yMax - Math.min(...ys),
-    cx: -xMin,
-    cy: yMax
+    width: cx + wedgeReach(radius, angle, 1, 0),
+    height: cy + wedgeReach(radius, angle, 0, 1),
+    cx,
+    cy
   }
 }
 
@@ -461,50 +463,32 @@ interface Rotate extends L.Struct, Described {
   drawing: Drawing
 }
 
-function calculateRotatedBox (points: [number, number][], degrees: number): { width: number, height: number, dx: number, dy: number } {
-  // Calculate the rotated points
-  const angle = degrees * Math.PI / 180
-  const rotatedPoints = points.map(
-    ([x, y]) => [
-      x * Math.cos(angle) - y * Math.sin(angle),
-      x * Math.sin(angle) + y * Math.cos(angle)
-    ]
-  )
+/**
+ * Rounds to a billionth of a pixel. A right angle's cosine is not quite zero in
+ * floating point, and a box a hair over 40 wide is given 41 pixels to draw in.
+ */
+const tidy = (n: number): number => Math.round(n * 1e9) / 1e9
 
-  // Determine the width and height of the bounding
-  // box by taking mins and maxes of the points.
-  const xMin = Math.min(...rotatedPoints.map(([x, _]) => x))
-  const xMax = Math.max(...rotatedPoints.map(([x, _]) => x))
-  const yMin = Math.min(...rotatedPoints.map(([_, y]) => y))
-  const yMax = Math.max(...rotatedPoints.map(([_, y]) => y))
-
-  return {
-    width: xMax - xMin,
-    height: yMax - yMin,
-    dx: -xMin,
-    dy: -yMin
-  }
-}
-
+/**
+ * `drawing` turned by `angle` degrees, in a box that just holds what it draws.
+ * The box is measured from the shapes rather than from the corners of the
+ * drawing's own box, whose empty space would be turned along with it (#786).
+ */
 export function drawing_rotate(angle: number, drawing: Drawing): Rotate {
-  // Rotate the drawing's declared bounding-box corners. At angle 0 this is the
-  // identity for every shape (box = w x h, dx = dy = 0), so `rotate` never
-  // shifts, clips, or resizes a drawing it isn't actually turning.
-  const corners: [number, number][] = [
-    [0, 0],
-    [drawing.width, 0],
-    [drawing.width, drawing.height],
-    [0, drawing.height]
-  ]
-  const dims = calculateRotatedBox(corners, angle)
-  return {
+  const turned: Rotate = {
     [L.scamperTag]: 'struct', [L.structKind]: 'rotate',
-    width: dims.width,
-    height: dims.height,
-    dx: dims.dx,
-    dy: dims.dy,
+    width: 0, height: 0, dx: 0, dy: 0,
     angle,
     drawing
+  }
+  const left = reach(turned, -1, 0)
+  const top = reach(turned, 0, -1)
+  return {
+    ...turned,
+    width: tidy(left + reach(turned, 1, 0)),
+    height: tidy(top + reach(turned, 0, 1)),
+    dx: tidy(left),
+    dy: tidy(top)
   }
 }
 
@@ -939,8 +923,16 @@ function describeDrawing(drawing: Drawing, depth: number): string {
       return `one image (${describeAt(drawing.d1, depth + 1)}) offset by ` +
              `${num(drawing.dx)}, ${num(drawing.dy)} over another image ` +
              `(${describeAt(drawing.d2, depth + 1)})`
-    case 'rotate':
-      return `${describeAt(drawing.drawing, depth + 1)}, rotated by ${num(drawing.angle)} degrees`
+    case 'rotate': {
+      // A turn of a turn reads as the one turn it comes to, unless the inner
+      // one was given a description, which is then said instead.
+      let { angle, drawing: turned } = drawing
+      while (turned[L.structKind] === 'rotate' && turned.description === undefined) {
+        angle = (angle + turned.angle) % 360
+        turned = turned.drawing
+      }
+      return `${describeAt(turned, depth + 1)}, rotated by ${num(angle)} degrees`
+    }
     case 'withDash':
       return `${describeAt(drawing.drawing, depth + 1)}, drawn with dashed lines`
     case 'text':
@@ -953,7 +945,7 @@ function describeDrawing(drawing: Drawing, depth: number): string {
 
 export function drawing_drawingWidth(drawing: Drawing): number {
   if (drawing_drawingQ(drawing)) {
-    return drawing_normalize(drawing).width
+    return drawing.width
   } else {
     return (drawing as unknown as HTMLCanvasElement).width
   }
@@ -961,7 +953,7 @@ export function drawing_drawingWidth(drawing: Drawing): number {
 
 export function drawing_drawingHeight(drawing: Drawing): number {
   if (drawing_drawingQ(drawing)) {
-    return drawing_normalize(drawing).height
+    return drawing.height
   } else {
     return (drawing as unknown as HTMLCanvasElement).height
   }
@@ -1051,96 +1043,6 @@ function recolorPrim(drawing: Drawing, color: L.Value): Drawing {
   }
 }
 
-/**
- * Rewrites `drawing` so that a rotation of a rotation is the single equivalent
- * rotation, and so that every box above one is recomputed from the collapsed
- * subtree (#473).
- *
- * `rotate` boxes a drawing by turning the corners of the box it is handed, so
- * a second turn treats the first turn's padding as ink and the margin
- * compounds; `beside`/`above`/`overlay` snapshot their children's boxes at
- * construction, so the padding propagates upwards too. This is a *late* pass
- * over a finished structure -- construction is untouched, so the tree stays
- * exactly what the student wrote.
- *
- * Two invariants:
- *  - The painted ink is unchanged. Two rotations compose to the same net
- *    rotation under a pure translation, so collapsing moves no pixel.
- *  - A box only ever shrinks, never grows.
- *
- * Pure: nothing is mutated, so a subtree shared between drawings is safe, and
- * the original node is returned whenever nothing below it changed -- a drawing
- * with no nested rotation is handed straight back rather than rebuilt.
- */
-export function drawing_normalize (drawing: Drawing): Drawing {
-  const normalized = normalizePrim(drawing)
-  // Rebuilding a collapsed subtree goes through the …Prim constructors, which
-  // carry no description; the picture is unchanged, so its description is too.
-  return normalized === drawing || drawing.description === undefined
-    ? normalized
-    : { ...normalized, description: drawing.description }
-}
-
-function normalizePrim (drawing: Drawing): Drawing {
-  switch (drawing[L.structKind]) {
-    case 'ellipse':
-    case 'rectangle':
-    case 'triangle':
-    case 'path':
-    case 'wedge':
-    case 'text':
-      return drawing
-    case 'beside': {
-      const drawings = drawing.drawings.map(drawing_normalize)
-      return drawings.every((d, i) => d === drawing.drawings[i])
-        ? drawing
-        : besideAlignPrim(drawing.align, ...drawings)
-    }
-    case 'above': {
-      const drawings = drawing.drawings.map(drawing_normalize)
-      return drawings.every((d, i) => d === drawing.drawings[i])
-        ? drawing
-        : aboveAlignPrim(drawing.align, ...drawings)
-    }
-    case 'overlay': {
-      const drawings = drawing.drawings.map(drawing_normalize)
-      return drawings.every((d, i) => d === drawing.drawings[i])
-        ? drawing
-        : overlayAlignPrim(drawing.xAlign, drawing.yAlign, ...drawings)
-    }
-    case 'overlayOffset': {
-      const d1 = drawing_normalize(drawing.d1)
-      const d2 = drawing_normalize(drawing.d2)
-      // The public constructor, not overlayOffsetPrim: the box must be
-      // recomputed from the collapsed children, not carried over.
-      return d1 === drawing.d1 && d2 === drawing.d2
-        ? drawing
-        : drawing_overlayOffset(drawing.dx, drawing.dy, d1, d2)
-    }
-    case 'rotate': {
-      const child = drawing_normalize(drawing.drawing)
-      // Not when the inner rotation carries a description of its own: collapsing
-      // the two would leave nowhere to say it.
-      if (child[L.structKind] === 'rotate' && child.description === undefined) {
-        // The collapse. Summing modulo 360 is what makes (rotate 180 (rotate
-        // 180 d)) exactly the original size rather than a rounding error away
-        // from it; it only ever touches a sum this pass creates, so a single
-        // rotation is left bit-identical.
-        return drawing_rotate((drawing.angle + child.angle) % 360, child.drawing)
-      }
-      return child === drawing.drawing
-        ? drawing
-        : drawing_rotate(drawing.angle, child)
-    }
-    case 'withDash': {
-      const child = drawing_normalize(drawing.drawing)
-      return child === drawing.drawing
-        ? drawing
-        : withDashPrim(drawing.dashSpec, child)
-    }
-  }
-}
-
 export function drawing_drawingToPixels(drawing: Drawing): Rgb[] {
   requireBrowser()
   const canvas = drawing_renderer(drawing) as HTMLCanvasElement
@@ -1156,6 +1058,130 @@ export function drawing_drawingToPixels(drawing: Drawing): Rgb[] {
 export function drawing_drawingToCanvas(drawing: Drawing): HTMLCanvasElement {
   requireBrowser()
   return drawing_renderer(drawing) as HTMLCanvasElement
+}
+
+/***** Layout *****************************************************************/
+
+type Composition = Beside | Above | Overlay | OverlayOffset
+
+/**
+ * Where a part of the given size goes in `room`: at the start or the end if
+ * `align` is that side's name, and otherwise in the middle.
+ */
+function alignedAt (align: string, start: string, end: string, room: number, size: number): number {
+  return align === start ? 0 : align === end ? room - size : (room - size) / 2
+}
+
+/**
+ * How far inside its box a shape's outline lies: half the line width, since the
+ * stroke is centred on the outline and the box was grown by the whole of it
+ * (#431). Zero for a solid shape.
+ */
+const strokeInset = (drawing: Strokeable): number => (drawing.lineWidth ?? 0) / 2
+
+/** The corners of a triangle or path, relative to its box's top-left corner. */
+function vertices (drawing: Triangle | Path): [number, number][] {
+  const inset = strokeInset(drawing)
+  const points = drawing[L.structKind] === 'path'
+    ? drawing.points
+    : trianglePoints(drawing.width - 2 * inset, drawing.height - 2 * inset)
+  return points.map(([x, y]) => [x + inset, y + inset])
+}
+
+/** Whether `drawing` is a line, as `path` draws, and not a closed shape. */
+const isOpenPath = (drawing: Drawing): boolean =>
+  drawing[L.structKind] === 'path' && !drawing.closed
+
+/**
+ * The parts of a composition in the order they are painted, each with its place
+ * relative to the composition's top-left corner.
+ */
+function placements (drawing: Composition): { x: number, y: number, part: Drawing }[] {
+  switch (drawing[L.structKind]) {
+    case 'beside': {
+      let x = 0
+      return drawing.drawings.map((part) => {
+        const place = { x, y: alignedAt(drawing.align, 'top', 'bottom', drawing.height, part.height), part }
+        x += part.width
+        return place
+      })
+    }
+    case 'above': {
+      let y = 0
+      return drawing.drawings.map((part) => {
+        const place = { x: alignedAt(drawing.align, 'left', 'right', drawing.width, part.width), y, part }
+        y += part.height
+        return place
+      })
+    }
+    case 'overlay':
+      // Back to front, so that the first drawing ends up on top.
+      return [...drawing.drawings].reverse().map((part) => ({
+        x: alignedAt(drawing.xAlign, 'left', 'right', drawing.width, part.width),
+        y: alignedAt(drawing.yAlign, 'top', 'bottom', drawing.height, part.height),
+        part
+      }))
+    case 'overlayOffset': {
+      const { dx, dy, d1, d2 } = drawing
+      return [
+        { x: Math.max(dx, 0), y: Math.max(dy, 0), part: d2 },
+        { x: Math.max(-dx, 0), y: Math.max(-dy, 0), part: d1 }
+      ]
+    }
+  }
+}
+
+/**
+ * How far `drawing` reaches from its top-left corner in the direction of the
+ * unit vector (ux, uy): the most that x * ux + y * uy comes to over the points
+ * it covers. Straight right, it is the drawing's width.
+ *
+ * A path and a text count as covering their whole box, since a path's size is
+ * one the student asked for and a text's letters are not measured one by one.
+ */
+function reach (drawing: Drawing, ux: number, uy: number): number {
+  const along = (x: number, y: number) => x * ux + y * uy
+  const { width, height } = drawing
+  // To the farthest corner of the box, whichever that is.
+  const wholeBox = Math.max(width * ux, 0) + Math.max(height * uy, 0)
+  switch (drawing[L.structKind]) {
+    case 'rectangle':
+    case 'text':
+      return wholeBox
+    case 'ellipse': {
+      const inset = strokeInset(drawing)
+      return along(width / 2, height / 2) + inset +
+        Math.hypot((width / 2 - inset) * ux, (height / 2 - inset) * uy)
+    }
+    case 'triangle':
+    case 'path':
+      // A stroke's round corners reach half its width past each vertex.
+      return isOpenPath(drawing)
+        ? wholeBox
+        : maxDim(vertices(drawing).map(([x, y]) => along(x, y))) + strokeInset(drawing)
+    case 'wedge': {
+      const inset = strokeInset(drawing)
+      const { cx, cy } = wedgeBox(drawing.radius, drawing.angle)
+      return along(inset + cx, inset + cy) + inset +
+        wedgeReach(drawing.radius, drawing.angle, ux, uy)
+    }
+    case 'beside':
+    case 'above':
+    case 'overlay':
+    case 'overlayOffset':
+      // An empty image, as recursion often starts from, covers nothing.
+      return maxDim(placements(drawing)
+        .filter(({ part }) => part.width > 0 || part.height > 0)
+        .map(({ x, y, part }) => along(x, y) + reach(part, ux, uy)))
+    case 'rotate': {
+      const cos = Math.cos(drawing.angle * Math.PI / 180)
+      const sin = Math.sin(drawing.angle * Math.PI / 180)
+      return along(drawing.dx, drawing.dy) +
+        reach(drawing.drawing, cos * ux + sin * uy, cos * uy - sin * ux)
+    }
+    case 'withDash':
+      return reach(drawing.drawing, ux, uy)
+  }
 }
 
 /***** Rendering **************************************************************/
@@ -1174,21 +1200,18 @@ interface Strokeable {
  *        an angle as sharp as a triangle's apex would spike far past the box,
  *        so those round instead. Caps are left square (the default), since a
  *        round one would lengthen every dash `with-dash` draws.
- * @returns how far inside its box the shape's path lies: half the line width,
- *          since the stroke is centred on the path and the box was grown by
- *          the whole of it (#431). Zero for a solid shape.
+ * @returns how far inside its box the shape's outline lies; see `strokeInset`.
  */
 function beginShape (
   ctx: CanvasRenderingContext2D, drawing: Strokeable, join: CanvasLineJoin = 'round'
 ): number {
   ctx.fillStyle = color_rgbToString(drawing.color)
   ctx.strokeStyle = color_rgbToString(drawing.color)
-  const lineWidth = drawing.lineWidth ?? 0
   if (drawing.mode === 'outline') {
-    ctx.lineWidth = lineWidth
+    ctx.lineWidth = drawing.lineWidth ?? 0
     ctx.lineJoin = join
   }
-  return lineWidth / 2
+  return strokeInset(drawing)
 }
 
 /**
@@ -1244,35 +1267,17 @@ function renderShape (
       }
       break
     }
-    case 'triangle': {
-      const inset = beginShape(ctx, drawing)
-      const left = x + inset
-      const right = x + drawing.width - inset
-      const top = y + inset
-      const bottom = y + drawing.height - inset
-      ctx.beginPath()
-      // Start in the bottom-left corner of the triangle...
-      ctx.moveTo(left, bottom)
-      // Then go to the top corner...
-      ctx.lineTo((left + right) / 2, top)
-      // And then the bottom-right corner...
-      ctx.lineTo(right, bottom)
-      // And back!
-      ctx.lineTo(left, bottom)
-      fillOrStroke(ctx, drawing)
-      break
-    }
+    case 'triangle':
     case 'path': {
-      if (drawing.points.length === 0) { break }
-      const inset = beginShape(ctx, drawing)
+      const points = vertices(drawing)
+      if (points.length === 0) { break }
+      beginShape(ctx, drawing)
       ctx.beginPath()
-      ctx.moveTo(x + inset + drawing.points[0][0], y + inset + drawing.points[0][1])
-      drawing.points.slice(1).forEach(p => {
-        ctx.lineTo(x + inset + p[0], y + inset + p[1])
-      })
-      // Without this a stroked polygon loses the edge back to its first vertex
+      ctx.moveTo(x + points[0][0], y + points[0][1])
+      points.slice(1).forEach(([px, py]) => { ctx.lineTo(x + px, y + py) })
+      // Without this a stroked shape loses the edge back to its first vertex
       // -- fill() closes implicitly, but stroke() does not.
-      if (drawing.closed) { ctx.closePath() }
+      if (!isOpenPath(drawing)) { ctx.closePath() }
       fillOrStroke(ctx, drawing)
       break
     }
@@ -1291,69 +1296,14 @@ function renderShape (
       fillOrStroke(ctx, drawing)
       break
     }
-    case 'beside': {
-      drawing.drawings.forEach(d => {
-        drawing_render(
-          x,
-          drawing.align === 'top'
-            ? y
-            : drawing.align === 'bottom'
-              ? y + drawing.height - d.height
-              // N.B., assumed to be 'center'
-              : y + (drawing.height - d.height) / 2,
-          d,
-          canvas)
-        x += d.width
+    case 'beside':
+    case 'above':
+    case 'overlay':
+    case 'overlayOffset':
+      placements(drawing).forEach((p) => {
+        drawing_render(x + p.x, y + p.y, p.part, canvas)
       })
       break
-    }
-    case 'above': {
-      drawing.drawings.forEach(d => {
-        drawing_render(
-          drawing.align === 'left'
-            ? x
-            : drawing.align === 'right'
-              ? x + drawing.width - d.width
-              // N.B., assumed to be 'middle'
-              : x + (drawing.width - d.width) / 2,
-          y,
-          d,
-          canvas)
-        y += d.height
-      })
-      break
-    }
-    case 'overlay': {
-      // N.B., need to draw in reverse order to get the overlay effect to work
-      [...drawing.drawings].reverse().forEach(d => {
-        drawing_render(
-          drawing.xAlign === 'left'
-            ? x
-            : drawing.xAlign === 'right'
-              ? x + drawing.width - d.width
-              // N.B., assumed to be 'middle'
-              : x + (drawing.width - d.width) / 2,
-          drawing.yAlign === 'top'
-            ? y
-            : drawing.yAlign === 'bottom'
-              ? y + drawing.height - d.height
-              // N.B., assumed to be 'center'
-              : y + (drawing.height - d.height) / 2,
-          d,
-          canvas)
-      })
-      break
-    }
-    case 'overlayOffset': {
-      const x1 = drawing.dx > 0 ? x : x + Math.abs(drawing.dx)
-      const y1 = drawing.dy > 0 ? y : y + Math.abs(drawing.dy)
-      const x2 = drawing.dx > 0 ? x + drawing.dx : x
-      const y2 = drawing.dy > 0 ? y + drawing.dy : y
-      // N.B., render d2 first so d1 is on top
-      drawing_render(x2, y2, drawing.d2, canvas)
-      drawing_render(x1, y1, drawing.d1, canvas)
-      break
-    }
     case 'rotate': {
       const offsetX = x + drawing.dx
       const offsetY = y + drawing.dy
@@ -1407,13 +1357,12 @@ export function drawing_clearDrawing (canvas: HTMLCanvasElement, background = 'w
 export const drawing_canvasClass = 'scamper-canvas'
 
 export function drawing_renderer (drawing: Drawing): HTMLElement {
-  const d = drawing_normalize(drawing)
   const canvas = document.createElement('canvas')
   canvas.classList.add(drawing_canvasClass)
-  canvas.setAttribute('aria-label', drawing_drawingDescription(d))
-  canvas.width = Math.ceil(d.width)
-  canvas.height = Math.ceil(d.height)
+  canvas.setAttribute('aria-label', drawing_drawingDescription(drawing))
+  canvas.width = Math.ceil(drawing.width)
+  canvas.height = Math.ceil(drawing.height)
   drawing_clearDrawing(canvas)
-  drawing_render(0, 0, d, canvas)
+  drawing_render(0, 0, drawing, canvas)
   return canvas
 }
