@@ -18,13 +18,15 @@ class Renderer extends Text.Renderer {
   /** Renders `v` for somewhere with a different amount of room. */
   public renderUpTo(maxLength: number, v: Value): string {
     // Every value writes at least one character, so no more than this many can
-    // show. Stopping there keeps a long list cheap, and a value that contains
-    // itself finite.
+    // show. Stopping there keeps a long list cheap.
     let left = maxLength
+    const enclosing = new Set<Value>()
     const write = (x: Value): string => {
       if (left-- <= 0) return ''
       const customRenderer = this.getCustomRendererFor(x)
-      return customRenderer ? customRenderer(x) : this.renderCode(x, write)
+      return customRenderer
+        ? customRenderer(x)
+        : this.renderCode(x, enclosing, write)
     }
     const text = write(v)
     return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text

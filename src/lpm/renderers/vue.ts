@@ -10,6 +10,7 @@ import ObjRenderer from './vue/components/ObjRenderer.vue'
 import DOMElementRenderer from './vue/components/DOMElementRenderer.vue'
 import ErrorRenderer from './vue/components/ErrorRenderer.vue'
 import { Value } from '../lang'
+import TextRenderer, { CIRCULAR } from './text'
 import { isArray, isList, isObj, isPair, isStruct } from '../util'
 
 export interface VueStrategyProps {
@@ -43,6 +44,12 @@ export function createTextRenderer<T>(formatFn: (val: T) => string): Component {
 
 export const FallbackRenderer = createTextRenderer(
   (v) => `[Blob: ${JSON.stringify(v)}]`,
+)
+/** Draws a value that contains itself, where it is found again. */
+export const CircularRenderer = createTextRenderer(() => CIRCULAR)
+/** Draws a value as its text, for one too deep to draw with components. */
+export const PlainTextRenderer = createTextRenderer((v: Value) =>
+  TextRenderer.render(v),
 )
 
 /**

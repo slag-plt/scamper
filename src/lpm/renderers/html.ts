@@ -2,6 +2,7 @@ import { structKind, List, Value } from '../lang.js'
 import { ICE, ScamperError } from '../error.js'
 import * as R from './index.js'
 import * as U from '../util.js'
+import { CIRCULAR } from './text.js'
 
 export function mkCodeElement(text: string): HTMLElement {
   const ret = document.createElement('code')
@@ -23,6 +24,24 @@ export function mkHiddenElement(): HTMLElement {
 
 export class Renderer extends R.Renderer<HTMLElement> {
   render(v: Value): HTMLElement {
+    // The values that the one being drawn is inside: finding one again means
+    // that it contains itself, and drawing it would never end (#812).
+    const enclosing = new Set<Value>()
+    const draw = (x: Value): HTMLElement => {
+      if (enclosing.has(x)) return mkCodeElement(CIRCULAR)
+      enclosing.add(x)
+      const element = this.renderShape(x, draw)
+      enclosing.delete(x)
+      return element
+    }
+    return draw(v)
+  }
+
+  /** @param render how to render a value nested inside `v`. */
+  private renderShape(
+    v: Value,
+    render: (v: Value) => HTMLElement,
+  ): HTMLElement {
     switch (typeof v) {
       case 'boolean':
         return mkCodeElement(v ? '#t' : '#f')
@@ -44,10 +63,10 @@ export class Renderer extends R.Renderer<HTMLElement> {
             return mkCodeElement('(vector)')
           }
           const ret = mkCodeElement('(vector ')
-          ret.appendChild(this.render(v[0]))
+          ret.appendChild(render(v[0]))
           v.slice(1).forEach((e) => {
             ret.appendChild(mkCodeElement(' '))
-            ret.appendChild(this.render(e))
+            ret.appendChild(render(e))
           })
           ret.append(mkCodeElement(')'))
           return ret
@@ -62,11 +81,11 @@ export class Renderer extends R.Renderer<HTMLElement> {
           const ret = mkCodeElement('(list ')
           let cur: List = v
           // N.B., we know the list is non-empty because we cover the null case already
-          ret.appendChild(this.render(cur.head))
+          ret.appendChild(render(cur.head))
           cur = cur.tail
           while (cur !== null) {
             ret.appendChild(mkCodeElement(' '))
-            ret.appendChild(this.render(cur.head))
+            ret.appendChild(render(cur.head))
             cur = cur.tail
           }
           ret.append(mkCodeElement(')'))
@@ -74,9 +93,9 @@ export class Renderer extends R.Renderer<HTMLElement> {
         } else if (U.isPair(v)) {
           // TODO: do we introduce `( . `)` for pairs again?
           const ret = mkCodeElement('(pair ')
-          ret.appendChild(this.render(v.fst))
+          ret.appendChild(render(v.fst))
           ret.appendChild(mkCodeElement(' '))
-          ret.appendChild(this.render(v.snd))
+          ret.appendChild(render(v.snd))
           ret.append(mkCodeElement(')'))
           return ret
         } else if (
@@ -97,10 +116,10 @@ export class Renderer extends R.Renderer<HTMLElement> {
               return mkCodeElement(`(${v[structKind]})`)
             } else {
               const ret = mkCodeElement(`(${v[structKind]} `)
-              ret.appendChild(this.render(v[fields[0]]))
+              ret.appendChild(render(v[fields[0]]))
               for (let i = 1; i < fields.length; i++) {
                 ret.appendChild(mkCodeElement(' '))
-                ret.appendChild(this.render(v[fields[i]]))
+                ret.appendChild(render(v[fields[i]]))
               }
               ret.append(mkCodeElement(')'))
               return ret
@@ -126,7 +145,7 @@ export class Renderer extends R.Renderer<HTMLElement> {
                   `${i > 0 ? ' ' : ''}"${U.escapeStringLiteral(k)}" `,
                 ),
               )
-              ret.appendChild(this.render(v[k]))
+              ret.appendChild(render(v[k]))
             })
             ret.append(mkCodeElement('}'))
             return ret
