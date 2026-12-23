@@ -345,6 +345,11 @@ const presentPanels = computed<PanelId[]>(() => [
 
 const panels = providePanels({ isCompact, present: presentPanels })
 
+/** True when the REPL is on screen, so that its button reloads it (#831). */
+const isReplInView = computed(
+  () => repl.session.value !== null && panels.isVisible('repl'),
+)
+
 /**
  * Float/Dock for each panel, for the View menu.
  *
@@ -493,7 +498,7 @@ function handlePreferences() {
 }
 
 /**
-  * Opens the REPL on the file as it stands (#399).
+  * Opens the REPL on the file as it stands (#399), or reloads the one in view.
   *
   * The file runs first, for what it defines rather than what it prints, and the
   * session carries on from there. It is scratch work from that moment on: the
@@ -502,9 +507,12 @@ function handlePreferences() {
   */
 async function handleOpenRepl() {
   if (!isEditorLoaded()) return
-  // A REPL is already open: bring it forward rather than seeding a new one.
-  // Asking for a REPL when there is one means "show me it", and the transcript
-  // is the person's work -- Restart is how it is deliberately thrown away.
+  if (isReplInView.value) {
+    await handleReplRestart()
+    return
+  }
+  // Open but minimized, or behind another tab: bring it forward rather than
+  // reload it, since that would throw away a transcript nobody can see.
   if (repl.session.value !== null) {
     panels.reveal('repl')
     panels.focusPanel('repl')
@@ -1142,11 +1150,19 @@ function toggleSidebar() {
 
 async function handleCreate() {
   if (!(await requireServer('Creating a file'))) return
-  const filename = await modalPrompt({
+  const typed = await modalPrompt({
     title: 'New file',
-    message: 'Enter a file name for your new program.',
+    message:
+      'Enter a file name for your new program. Without a suffix, it gets .scm.',
+    defaultValue: '.scm',
+    cursorAtStart: true,
   })
-  if (filename === null) return
+  if (typed === null) return
+  if (typed === '' || typed === '.scm') {
+    await modalAlert({ message: 'Your new file needs a name before the .scm.' })
+    return
+  }
+  const filename = typed.includes('.') ? typed : `${typed}.scm`
   if (await fs?.fileExists(filename)) {
     await modalAlert({ message: `File ${filename} already exists!` })
   } else if (isBinaryName(filename)) {
@@ -1979,6 +1995,7 @@ onUnmounted(() => {
         :is-stepping="isCollectingTrace"
         :live-status="liveStatus"
         :can-run="isRunnableFile"
+        :is-repl-in-view="isReplInView"
         @toggle-sidebar="toggleSidebar"
         @step-statement="handleStepStatement"
         @open-repl="handleOpenRepl"

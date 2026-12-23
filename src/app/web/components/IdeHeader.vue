@@ -23,6 +23,8 @@ const props = withDefaults(
      * reaches the editor at all.
      */
     canRun?: boolean
+    /** True when the REPL is on screen, so that its button reloads it. */
+    isReplInView?: boolean
   }>(),
   // `canRun` defaults true rather than being left absent: Vue casts a missing
   // boolean prop to false, which would disable Run for every caller that does
@@ -215,12 +217,13 @@ function searchOpenWindow(searchTerm: string) {
         @click="emit('stepStatement')"
       ></button>
       <!-- Opens a REPL on the file as it stands: the same code, somewhere to
-           try things against it that the file does not have to keep (#399). -->
+           try things against it that the file does not have to keep (#399).
+           Pressed again, it starts over from the file (#831). -->
       <button
         type="button"
         class="icon-button fa-solid fa-terminal"
-        title="Open a REPL on this file"
-        aria-label="Open a REPL"
+        :title="isReplInView ? 'Reload the REPL from this file' : 'Open a REPL on this file'"
+        :aria-label="isReplInView ? 'Reload the REPL' : 'Open a REPL'"
         :disabled="!canRun"
         @click="emit('openRepl')"
       ></button>
