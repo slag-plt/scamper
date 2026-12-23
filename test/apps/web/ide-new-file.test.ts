@@ -72,6 +72,7 @@ describe('the suffix of a new file', () => {
 
   test.each([
     ['typed in front of it', 'homework.scm', 'homework.scm'],
+    ['typed in front of it, suffix and all', 'homework.scm.scm', 'homework.scm'],
     ['typed over it', 'homework', 'homework.scm'],
     ['with another suffix', 'notes.txt', 'notes.txt'],
   ])('a name %s: %s makes %s', async (_, typed, made) => {
@@ -82,8 +83,9 @@ describe('the suffix of a new file', () => {
     })
   })
 
-  test('alone is not a name', async () => {
-    await withPrompt(async (prompt) => {
+  test.each(['.scm', '', ' '])('is not enough for a name: "%s"', async (typed) => {
+    await withPrompt(async (prompt, input) => {
+      fireEvent.input(input, { target: { value: typed } })
       await confirm(prompt)
       const alert = await findByRole(document.body, 'dialog')
       expect(alert.textContent).toContain('needs a name')

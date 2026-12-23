@@ -59,7 +59,7 @@ describe('consecutive runs replace results pane', () => {
       )
       // Fill in the new-file modal that replaced window.prompt (#305).
       const nameInput = await findByRole(document.body, 'textbox', {
-        name: 'Enter a file name for your new program.',
+        name: /^Enter a file name for your new program/,
       })
       fireEvent.input(nameInput, { target: { value: 'regression.scm' } })
       await flushPromises()

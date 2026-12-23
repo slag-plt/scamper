@@ -40,17 +40,7 @@ const isDragging = ref(false)
 const placement = computed(() => panels.effective.value.placement[props.id])
 const isFloating = computed(() => placement.value.kind === 'floating')
 
-/**
- * Whether the panel is drawn at all.
- *
- * Floating, that means it has not been minimized. Docked, it means it is the
- * tab its slot is showing -- the others are still mounted, just not on screen.
- */
-const isShown = computed(() => {
-  const p = placement.value
-  if (p.kind === 'floating') return !p.minimized
-  return panels.active(p.slot) === props.id
-})
+const isShown = computed(() => panels.isShown(props.id))
 
 /** Which slot's grid area to occupy; null while floating. */
 const slot = computed(() =>

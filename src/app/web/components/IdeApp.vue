@@ -347,7 +347,7 @@ const panels = providePanels({ isCompact, present: presentPanels })
 
 /** True when the REPL is on screen, so that its button reloads it (#831). */
 const isReplInView = computed(
-  () => repl.session.value !== null && panels.isVisible('repl'),
+  () => repl.session.value !== null && panels.isShown('repl'),
 )
 
 /**
@@ -507,12 +507,15 @@ function handlePreferences() {
   */
 async function handleOpenRepl() {
   if (!isEditorLoaded()) return
-  if (isReplInView.value) {
+  if (isReplInView.value && isRunnableFile.value) {
+    // Raised too, since another window may be covering it.
+    panels.reveal('repl')
     await handleReplRestart()
     return
   }
-  // Open but minimized, or behind another tab: bring it forward rather than
-  // reload it, since that would throw away a transcript nobody can see.
+  // Minimized, or behind another tab: bring it forward rather than reload it,
+  // since that would throw away a transcript nobody can see. The same goes for
+  // a file that is not a program, which has nothing to reload it from.
   if (repl.session.value !== null) {
     panels.reveal('repl')
     panels.focusPanel('repl')
@@ -1158,11 +1161,13 @@ async function handleCreate() {
     cursorAtStart: true,
   })
   if (typed === null) return
-  if (typed === '' || typed === '.scm') {
+  // Typing the suffix in front of the one filled in leaves two of them.
+  const name = typed.trim().replace(/\.scm\.scm$/, '.scm')
+  if (name === '' || name === '.scm') {
     await modalAlert({ message: 'Your new file needs a name before the .scm.' })
     return
   }
-  const filename = typed.includes('.') ? typed : `${typed}.scm`
+  const filename = name.includes('.') ? name : `${name}.scm`
   if (await fs?.fileExists(filename)) {
     await modalAlert({ message: `File ${filename} already exists!` })
   } else if (isBinaryName(filename)) {

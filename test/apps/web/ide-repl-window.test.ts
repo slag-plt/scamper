@@ -238,6 +238,48 @@ describe('IDE REPL window', () => {
     }
   })
 
+  test('asking for a REPL when one is behind another tab brings it forward', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(500)
+    const wrapper = await mountIde()
+    try {
+      await openRepl()
+      await enter('(sq 7)')
+      getByRole(document.body, 'tab', { name: 'Source' }).click()
+      await flushPromises()
+
+      await openRepl()
+      expect(getByRole(document.body, 'tab', { name: 'REPL' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
+      expect(replWindow()?.textContent).toContain('49')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('the Run menu does not reload a REPL from a file that is not a program', async () => {
+    await fs.saveFile('notes.txt', 'some notes')
+    const wrapper = await mountIde()
+    try {
+      await openRepl()
+      await enter('(sq 7)')
+      getByRole(document.body, 'button', { name: 'Open notes.txt' }).click()
+      await flushPromises()
+
+      getByRole(document.body, 'menuitem', { name: 'Run' }).click()
+      await flushPromises()
+      getByRole(getByRole(document.body, 'menu'), 'menuitem', {
+        name: 'Open REPL…',
+      }).click()
+      await flushPromises()
+      await flushPromises()
+      expect(replWindow()?.textContent).toContain('49')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('asking for a REPL when one is in view reloads it', async () => {
     const wrapper = await mountIde()
     try {
