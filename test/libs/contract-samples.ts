@@ -21,6 +21,12 @@ export const SAMPLE_FILE = 'contract-sample.txt'
 /** What {@link SAMPLE_FILE} holds. */
 export const SAMPLE_FILE_CONTENTS = 'one\ntwo\n'
 
+/** A tree with a node at each place down to `depth`, which `bt/trr` needs at 3. */
+const fullTree = (depth: number): string =>
+  depth === 0
+    ? '(leaf)'
+    : `(node ${fullTree(depth - 1)} ${fullTree(depth - 1)} 0)`
+
 /**
  * A value satisfying each parameter predicate, keyed by the predicate's exact
  * source text -- so `(or/p pair? nonempty-list?)` is one key rather than
@@ -102,6 +108,10 @@ export const SAMPLES: Record<string, string> = {
   // audio
   'sample?': '(sample-node (vector 0 0.5))',
   '(or/p audio-node? sample?)': '(sample-node (vector 0 0.5))',
+
+  // tree
+  'binary-tree?': '(leaf)',
+  'node?': fullTree(3),
 }
 
 /**

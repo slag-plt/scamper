@@ -172,6 +172,39 @@ scratch
 (rex->string digits)
 
 ; ---------------------------------------------------------------------------
+; tree -- binary trees
+; ---------------------------------------------------------------------------
+
+(import tree)
+
+; (leaf) is the empty tree, and (leaf v) is a tree holding only v.
+(define management
+  (binary-tree "CEO"
+    (binary-tree "Head of Engineering"
+      (leaf "Software Developer")
+      (leaf "Tester"))
+    (leaf "Head of Legal")))
+management
+(bt/tl management)
+
+(define tree-size
+  (lambda (t)
+    (match t
+      [(leaf) 0]
+      [(node l r _) (+ 1 (tree-size l) (tree-size r))])))
+(tree-size management)
+
+; ---------------------------------------------------------------------------
+; section -- filling in some of a procedure's arguments
+; ---------------------------------------------------------------------------
+
+(import section)
+
+; One letter per argument: v is given now, and * later.
+(map (Sf*v - 1) (list 1 2 3))
+((Sfv*v substring "abcdef" 4) 1)
+
+; ---------------------------------------------------------------------------
 ; test -- checking that code does what it should
 ; ---------------------------------------------------------------------------
 

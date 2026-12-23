@@ -1320,7 +1320,7 @@
 ;;;  f : procedure?
 ;;;  x : any
 ;;; Returns a procedure that takes one argument `y` and computes `(f x y)`, _i.e._, `f` with its left argument fixed to `x`. `((l-s - 10) 3)` is `7`.
-;;; @category function composition, compose, o, |>, r-s, id
+;;; @category function composition, compose, o, |>, r-s, id, Sfv*
 (define-export l-s
   (lambda (f x)
     (lambda (y) (f x y))))
@@ -1329,7 +1329,7 @@
 ;;;  f : procedure?
 ;;;  x : any
 ;;; Returns a procedure that takes one argument `y` and computes `(f y x)`, _i.e._, `f` with its right argument fixed to `x`. `((r-s - 10) 3)` is `-7`.
-;;; @category function composition, compose, o, |>, l-s, id
+;;; @category function composition, compose, o, |>, l-s, id, Sf*v
 (define-export r-s
   (lambda (f x)
     (lambda (y) (f y x))))

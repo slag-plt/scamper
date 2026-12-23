@@ -177,8 +177,10 @@ beforeAll(async () => {
  * Contracted bindings checked by their Scheme wrapper on every call, each with
  * the reason. Only natives, and or/p and list-of over natives, check natively.
  */
-// Empty: every contract in the library is checked natively today.
-const NOT_NATIVE = new Map<string, string>()
+const NOT_NATIVE = new Map<string, string>([
+  ['tree:node', 'binary-tree? is written in Scheme'],
+  ['tree:binary-tree', 'binary-tree? is written in Scheme'],
+])
 
 test('every contracted binding is checked natively, or is on NOT_NATIVE', () => {
   const notNative = BINDINGS.filter((b) => {
@@ -197,7 +199,7 @@ test('every contracted binding is checked natively, or is on NOT_NATIVE', () => 
 })
 
 describe.each(MODULES)('%s: native checks agree with the wrapper', (module) => {
-  const bindings = BINDINGS.filter((b) => b.module === module)
+  const bindings = BINDINGS.filter((b) => b.module === module && !NOT_NATIVE.has(key(b)))
 
   test.each(bindings.map((b) => [key(b), b] as const))('%s', async (_k, b) => {
     const { args } = argsFor(b)

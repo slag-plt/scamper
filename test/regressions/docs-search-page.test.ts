@@ -243,8 +243,8 @@ describe('#403: the search rules survived the move', () => {
   })
 
   test('the filter vocabularies came across whole', () => {
-    expect(tagList).toHaveLength(46)
-    expect(typeList).toHaveLength(27)
+    expect(tagList).toHaveLength(47)
+    expect(typeList).toHaveLength(29)
     expect(new Set(tagList).size).toBe(tagList.length)
     expect(new Set(typeList).size).toBe(typeList.length)
   })

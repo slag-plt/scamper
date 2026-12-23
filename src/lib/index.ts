@@ -5,7 +5,12 @@ import { builtinLibs } from '../lpm/builtin-registry.js'
 import * as A from '../scheme/ast.js'
 import { tokenizeAndParse } from '../scheme/index.js'
 import { jsVar } from '../js/index.js'
-import { runtime_contracted } from '../js/runtime/index.js'
+import {
+  runtime_contracted,
+  runtime_mkCtorFn,
+  runtime_mkGetFn,
+  runtime_mkPredFn,
+} from '../js/runtime/index.js'
 import {
   FunctionDoc,
   parseFunctionDocFromComments,
@@ -32,12 +37,16 @@ async function loadLibrary(name: string, text: string): Promise<L.Module> {
   // resolves ##error##/##contractError## against the env of whatever fiber later
   // calls it, where runtime.scm is imported). It is exported from runtime.scm
   // too, for the same reason js-var is: so a user program compiled with
-  // contracts on can see it.
+  // contracts on can see it. So do the three that `struct` expands to, for a
+  // library that defines one.
   const fiber = new Fiber(
     prog,
     L.Env.empty.extendWithTopLevel(
       ['js-var', jsVar],
       ['##contracted##', runtime_contracted],
+      ['##mkCtorFn##', runtime_mkCtorFn],
+      ['##mkPredFn##', runtime_mkPredFn],
+      ['##mkGetFn##', runtime_mkGetFn],
     ),
     // Every closure this library defines is builtin code: a reduction trace
     // treats a call to it atomically, and the library functions it names in

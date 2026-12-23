@@ -33,6 +33,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - Colors now appear as small squares, so a list of them fits on one line; rest the pointer on a square to see the color's components.
 - An rgb color now prints as a call to rgb, so you can paste it back into your program, and a struct of your own named hsv is no longer mistaken for a color.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.
+- Two new libraries: tree has binary trees and the procedures from the CSC 151 reading, and section fills in some of a procedure's arguments, so (Sf*v - 1) is a procedure that subtracts 1.
 - Highlight an expression and choose Show Values to see every value it takes, one row for each call, in a tab beside the output.
 - An error now shows the value it was given, which argument was wrong and the call it happened in, and the code it is about is underlined in the editor; click the error to go there.
 - The documentation of circle, rectangle and the other shapes now lists the colors they really accept: a color name, or a color made by rgb or hsv.
