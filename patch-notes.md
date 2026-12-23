@@ -39,6 +39,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - The notebook view is gone; every file now opens as its source with the output beside it.
 - Preferences has a new Vim keys setting, off to begin with, which gives the editor the modes and commands of the Vim editor.
 - Suggestions, warnings, documentation, jumping to a definition, and the syntax tree now keep working while your code has a syntax error, and a missing bracket or quote is marked where it was left open.
+- A sound sample prints as its length instead of its raw data, a value that contains itself or is nested very deeply no longer breaks the output, and with-file says so plainly when it cannot read a file.
 
 # 4.11.0
 
