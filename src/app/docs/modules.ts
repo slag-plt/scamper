@@ -1,4 +1,4 @@
-import { docRegistry } from '../../lib'
+import { docRegistry, libraryIncludes } from '../../lib'
 import type { FunctionDoc } from '../../scheme/docstring/docstring'
 import { functionDocName } from '../../scheme/docstring/render'
 
@@ -8,8 +8,8 @@ import { functionDocName } from '../../scheme/docstring/render'
  * user-facing, so it is deliberately excluded.
  */
 export const moduleOrder = [
-  'prelude', 'image', 'lab', 'music', 'test', 'gradescope',
-  'audio', 'canvas', 'html', 'reactive', 'data', 'rex', 'file',
+  'prelude', 'image', 'color', 'drawing', 'canvas', 'lab', 'music', 'test',
+  'gradescope', 'audio', 'html', 'reactive', 'data', 'rex', 'file',
   'tree', 'section',
 ]
 
@@ -20,7 +20,7 @@ export interface LibEntry {
 }
 
 /**
- * A stable id for an entry. Seven names -- `drawing?`, `html?`, `button?` and
+ * A stable id for an entry. Some names -- `drawing?`, `html?`, `button?` and
  * friends -- are exported by more than one module, so the module has to be
  * part of the id for anchors and list keys to stay unique.
  */
@@ -28,12 +28,22 @@ export function entryId(entry: LibEntry): string {
   return `${entry.module}-${functionDocName(entry.doc)}`
 }
 
+/**
+ * What `module` itself documents. A library that includes others also provides
+ * theirs, but the docs list each of those once, under its own library.
+ */
+export function moduleEntries(module: string): Map<string, FunctionDoc> {
+  const included = (libraryIncludes.get(module) ?? []).map((m) => docRegistry().get(m))
+  return new Map(
+    [...(docRegistry().get(module) ?? [])].filter(
+      ([name, doc]) => !included.some((docs) => docs?.get(name) === doc),
+    ),
+  )
+}
+
 /** Every documented function across every module, in module order. */
 export function allEntries(): LibEntry[] {
   return moduleOrder.flatMap((module) =>
-    [...(docRegistry().get(module)?.values() ?? [])].map((doc) => ({
-      module,
-      doc,
-    })),
+    [...moduleEntries(module).values()].map((doc) => ({ module, doc })),
   )
 }

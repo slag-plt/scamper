@@ -43,11 +43,11 @@ const {
 // single map can't collide. The prefix names the *concept*, which for most
 // modules is the same as the module (`prelude_numberQ`, `canvas_makeCanvas`).
 //
-// N.B., `src/js/image/` is the exception: it backs the `image` Scheme library,
-// which covers four concepts, so it exports `drawing_*`, `color_*`, `font_*`,
-// and `image_*` (the last reserved for image *files*) -- see #103. A Scheme
-// module drawing on several JS prefixes is already normal: image.scm binds
-// `canvas?` to `canvas_canvasQ`.
+// N.B., `src/js/image/` is the exception: it backs the `color`, `drawing` and
+// `image` Scheme libraries, so it exports `color_*`, `drawing_*`, `font_*`, and
+// `image_*` (the last reserved for image *files*) -- see #103. A Scheme module
+// drawing on several JS prefixes is normal: drawing.scm binds `color?` to
+// `color_colorQ`.
 const internals = new Map<string, L.Value>([
   ...Object.entries(Audio),
   ...Object.entries(Canvas),

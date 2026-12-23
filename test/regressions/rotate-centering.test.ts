@@ -82,7 +82,7 @@ describe('rotate is centred, and no longer says otherwise (#454)', () => {
 
   // The documentation a student reads must not still warn about the fixed bug.
   test('the docstring no longer warns that rotate is buggy', () => {
-    const src = readFileSync(resolve(__dirname, '../../src/lib/image.scm'), 'utf-8')
+    const src = readFileSync(resolve(__dirname, '../../src/lib/drawing.scm'), 'utf-8')
     const diagnostics: ScamperDiagnostic[] = []
     const prog = parseProgramFromSource(diagnostics, src)
     const def = prog.find(

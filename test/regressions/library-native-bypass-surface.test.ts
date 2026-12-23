@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import * as A from '../../src/scheme/ast.js'
 import { tokenizeAndParse } from '../../src/scheme/index.js'
+import { libraryIncludes } from '../../src/lib/index.js'
 import { librarySources } from '../../src/lib/generated/sources.js'
 
 // https://github.com/slag-plt/scamper/issues/553
@@ -51,19 +52,22 @@ function jsVarOf(value: A.Exp): string | undefined {
 /**
  * Every native reachable without its contract: for each library, the natives
  * its *Scheme-level* definitions (the ones not bound straight to a `js-var`)
- * apply by their top-level names.
+ * apply by their top-level names, or by those of a library it includes.
  *
  * @returns native name -> the `module:definition` sites that reach it.
  */
 function bypassSurface(): Map<string, string[]> {
   const surface = new Map<string, string[]>()
-  for (const [mod, src] of librarySources) {
+  const definesOf = new Map(librarySources.map(([mod, src]) => {
     const prog = tokenizeAndParse(src, { allowInternalNames: true }).program ?? []
-    const defines = prog.filter(
+    return [mod, prog.filter(
       (s): s is A.Define | A.DefineExport => s.tag === 'define' || s.tag === 'defexport',
-    )
+    )] as const
+  }))
+  for (const [mod, defines] of definesOf) {
+    const inScope = [...(libraryIncludes.get(mod) ?? []), mod].flatMap((m) => definesOf.get(m) ?? [])
     const natives = new Map(
-      defines.flatMap((d) => {
+      inScope.flatMap((d) => {
         const native = jsVarOf(d.value)
         return native === undefined ? [] : [[d.name.name, native] as const]
       }),
@@ -156,5 +160,5 @@ test('#553: the surface is computed, not hand-listed', () => {
   // A sanity check on the walk itself: `pixel-map` is a Scheme-level define
   // whose body applies four natives by their top-level names, which is the
   // shape the whole test depends on recognising.
-  expect(bypassSurface().get('canvas_pixelsToCanvas')).toEqual(['image:pixel-map'])
+  expect(bypassSurface().get('canvas_pixelsToCanvas')).toEqual(['canvas:pixel-map'])
 })

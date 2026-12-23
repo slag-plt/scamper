@@ -4,15 +4,15 @@ import ModuleList from './ModuleList.vue'
 import ApiEntries from './ApiEntries.vue'
 import SearchResults from './SearchResults.vue'
 import ThemeToggle from '../shared/ThemeToggle.vue'
-import { docRegistry, moduleDocRegistry } from '../../lib'
-import { moduleOrder } from './modules'
+import { moduleDocRegistry } from '../../lib'
+import { moduleEntries, moduleOrder } from './modules'
 import type { SearchRequest } from './search'
 import type { FunctionDoc } from '../../scheme/docstring/docstring'
 
 const appVersion = APP_VERSION
 
 const libs: [string, Map<string, FunctionDoc>][] = moduleOrder.map(
-  (name) => [name, docRegistry().get(name) ?? new Map<string, FunctionDoc>()],
+  (name) => [name, moduleEntries(name)],
 )
 
 const selectedModule = ref('prelude')

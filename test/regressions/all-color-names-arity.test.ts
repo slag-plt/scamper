@@ -36,7 +36,7 @@ test('all-color-names takes no arguments (#455)', async () => {
 
 test('all-color-names documents itself as nullary (#455)', () => {
   const src = readFileSync(
-    resolve(__dirname, '../../src/lib/image.scm'),
+    resolve(__dirname, '../../src/lib/color.scm'),
     'utf-8',
   )
   const diagnostics: ScamperDiagnostic[] = []

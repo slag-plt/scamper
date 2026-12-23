@@ -103,10 +103,10 @@ describe('a variable used before it is defined reports where it is (#753)', () =
 // reach it. Two things close it off:
 //
 //   - A library source cannot name anything outside {its own top level} u
-//     prelude u runtime and still load. `scopeCheckProgram`
+//     {those of the libraries it includes} u prelude u runtime and still load. `scopeCheckProgram`
 //     (src/scheme/scope.ts:702-742) seeds globals with the runtime and prelude
 //     symbols only and warns on any undefined variable, and loadLibrary
-//     (src/lib/index.ts:33-39) turns *any* diagnostic into an ICE.
+//     (src/lib/index.ts) turns *any* diagnostic into an ICE.
 //   - A builtin closure's free names cannot be captured by the student either:
 //     `extendWithImport` (src/lpm/lang.ts:255-266) always re-homes, so they
 //     resolve against the module's own bindings over an env holding runtime and

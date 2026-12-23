@@ -20,7 +20,7 @@
 (string-append "scam" "per")
 
 ; ---------------------------------------------------------------------------
-; image -- shapes, combined into pictures
+; image -- shapes, combined into pictures, and the colors they are drawn in
 ; ---------------------------------------------------------------------------
 
 (import image)
@@ -61,7 +61,10 @@
 
 (import canvas)
 
-; Where `image` composes shapes, `canvas` places them. Its functions are
+; `image` already includes this library, as it does `color` and `drawing`, so
+; this import only matters to a program without that one.
+;
+; Where `drawing` composes shapes, `canvas` places them. Its functions are
 ; effectful -- each draws onto the canvas and returns nothing -- so they are
 ; sequenced with `begin` and the canvas itself is what is displayed.
 (define c (make-canvas 200 100))

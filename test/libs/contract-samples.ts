@@ -117,16 +117,16 @@ export const SAMPLES: Record<string, string> = {
 /**
  * Per-module overrides of {@link SAMPLES}: a predicate's *value* has to be
  * built from what the module under test exports, and two modules can spell the
- * same type differently. `canvas?` is the whole of it -- `canvas` makes one
- * directly, `image` only converts a drawing into one.
+ * same type differently. `canvas` makes a canvas directly, and `image` is
+ * sampled with one converted from a drawing.
  */
 export const MODULE_SAMPLES: Record<string, Record<string, string>> = {
   canvas: {
     'canvas?': '(make-canvas 10 10)',
+    'pixels?': '(canvas->pixels (make-canvas 2 2))',
   },
   image: {
     'canvas?': '(drawing->canvas (solid-square 10 "red"))',
-    'pixels?': '(canvas->pixels (drawing->canvas (solid-square 2 "red")))',
   },
 }
 
@@ -135,12 +135,12 @@ export const MODULE_SAMPLES: Record<string, Record<string, string>> = {
  * bindings win the name race on anything both export.
  *
  * `canvas` re-exports `drawing?`/`color?`/`font?` as predicates only; the
- * constructors that build those values live in `image`. `reactive`'s `button?`
- * likewise comes from `html`, and its components draw on a canvas. `gradescope`
- * turns `test`'s results into its cases.
+ * constructors that build those values live in `drawing` and `color`.
+ * `reactive`'s `button?` likewise comes from `html`, and its components draw on
+ * a canvas. `gradescope` turns `test`'s results into its cases.
  */
 export const HELPERS: Record<string, string[]> = {
-  canvas: ['image'],
+  canvas: ['color', 'drawing'],
   gradescope: ['test'],
   reactive: ['html', 'canvas'],
 }
@@ -230,31 +230,34 @@ export const ARGS = new Map<string, string[]>([
   // statement after this one in the generated program.
   ['prelude:set-maximum-recursion-depth!', ['10000']],
 
-  // image: a "list" that has to hold points, an "align" that has to be one of
-  // the three words the function knows, dimensions that have to match a buffer.
-  ['image:path', ['10', '10', '(list (pair 0 0) (pair 10 10))', '"solid"', '"red"', '1']],
-  ['image:with-dash', ['(list 5 5)', '(solid-square 10 "red")']],
-  ['image:beside/align', ['"top"', '(solid-square 10 "red")']],
-  ['image:above/align', ['"left"', '(solid-square 10 "red")']],
-  ['image:overlay/align', ['"left"', '"top"', '(solid-square 10 "red")']],
-  ['image:color-name->rgb', ['"red"']],
-  ['image:find-colors', ['"red"']],
-  ['image:hex->component', ['"0a"']],
-  ['image:hex->rgb', ['"ff8000"']],
-  ['image:pixel-map', ['(lambda (c) c)', '(drawing->canvas (solid-square 4 "red"))']],
+  // drawing: a "list" that has to hold points, and an "align" that has to be one
+  // of the three words the function knows.
+  ['drawing:path', ['10', '10', '(list (pair 0 0) (pair 10 10))', '"solid"', '"red"', '1']],
+  ['drawing:with-dash', ['(list 5 5)', '(solid-square 10 "red")']],
+  ['drawing:beside/align', ['"top"', '(solid-square 10 "red")']],
+  ['drawing:above/align', ['"left"', '(solid-square 10 "red")']],
+  ['drawing:overlay/align', ['"left"', '"top"', '(solid-square 10 "red")']],
+
+  // color: a string that is a color's name, or its hex digits.
+  ['color:color-name->rgb', ['"red"']],
+  ['color:find-colors', ['"red"']],
+  ['color:hex->component', ['"0a"']],
+  ['color:hex->rgb', ['"ff8000"']],
+
+  // canvas: dimensions that have to match a buffer, and a path that is a list of
+  // points, like drawing's.
+  ['canvas:pixel-map', ['(lambda (c) c)', '(drawing->canvas (solid-square 4 "red"))']],
   [
-    'image:pixels->canvas',
+    'canvas:pixels->canvas',
     ['(canvas->pixels (drawing->canvas (solid-square 2 "red")))', '2', '2'],
   ],
   [
-    'image:canvas-set-pixels!',
+    'canvas:canvas-set-pixels!',
     [
       '(drawing->canvas (solid-square 2 "red"))',
       '(canvas->pixels (drawing->canvas (solid-square 2 "red")))',
     ],
   ],
-
-  // canvas: a path is a list of points, like image's.
   [
     'canvas:canvas-path!',
     ['(make-canvas 10 10)', '(list (pair 0 0) (pair 10 10))', '"solid"', '"red"'],

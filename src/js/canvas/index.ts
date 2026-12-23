@@ -172,8 +172,8 @@ export function canvas_canvasOnclick(canvas: HTMLCanvasElement, fn: L.ScamperFn)
 
 /***** Per-pixel manipulation *************************************************/
 
-// N.B., pixel-map is now defined in image.scm (Scheme) on top of image->pixels,
-// vector-map, and pixels->image -- a JS implementation can no longer call the
+// N.B., pixel-map is defined in canvas.scm (Scheme) on top of canvas->pixels,
+// vector-map, and pixels->canvas -- a JS implementation can no longer call the
 // per-pixel Scamper function (callScamperFn is disabled).
 
 export function canvas_canvasGetPixel(canvas: HTMLCanvasElement, x: number, y: number): L.Struct {

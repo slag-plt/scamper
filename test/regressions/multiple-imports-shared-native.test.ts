@@ -11,9 +11,9 @@ import { MockFileSystem } from '../stubs/mock-file-system'
 
 // Regression test for #682.
 //
-// Some names are exported by more than one builtin library: `canvas` and
-// `image` both export `canvas?`, `color?`, `drawing?`, `fill-mode?` and
-// `font?`; `html` and `reactive` both export `button?`; `image`, `lab` and
+// Some names are exported by more than one builtin library: `canvas` exports
+// `color?`, `drawing?`, `fill-mode?` and `font?` beside the libraries they
+// belong to, and `image` exports all that both do (#845); `html` and `reactive` both export `button?`; `image`, `lab` and
 // `reactive` all export `html?`. Each is a deliberate re-export of one and the
 // same native, because a contract predicate has to resolve in the module whose
 // own contracts name it (see the N.B.s in src/lib/canvas.scm).
@@ -81,7 +81,7 @@ describe('#682: libraries re-exporting one native do not collide', () => {
 
   test('no pair of builtin libraries collides at all', async () => {
     // The strengthening of #663's sweep, which had to filter on js-var because
-    // these pairings were still outstanding. Every one of the 91 pairs is now
+    // these pairings were still outstanding. Every pair is now
     // silent -- and this is what would flag a *new* library exporting an
     // existing name with a different meaning.
     const offenders: string[] = []
@@ -189,20 +189,25 @@ describe('#682: exportSameBinding', () => {
     // Each of these is two distinct contract wrappers around one native, so
     // these assertions are exactly what pins the unwrapping: compare the
     // exported values directly and every one of them is false.
-    expect(SymbolDB.exportSameBinding('canvas', 'image', 'canvas?')).toBe(true)
+    expect(SymbolDB.exportSameBinding('canvas', 'drawing', 'drawing?')).toBe(true)
     expect(SymbolDB.exportSameBinding('html', 'reactive', 'button?')).toBe(true)
     expect(SymbolDB.exportSameBinding('lab', 'reactive', 'html?')).toBe(true)
     expect(
-      builtinLibs.get('canvas')?.bindings.get('canvas?') ===
-        builtinLibs.get('image')?.bindings.get('canvas?'),
+      builtinLibs.get('canvas')?.bindings.get('drawing?') ===
+        builtinLibs.get('drawing')?.bindings.get('drawing?'),
     ).toBe(false)
   })
 
+  test('a library and one it includes share every binding, constants too (#845)', () => {
+    expect(SymbolDB.exportSameBinding('canvas', 'image', 'make-canvas')).toBe(true)
+    expect(SymbolDB.exportSameBinding('color', 'image', 'transparent')).toBe(true)
+  })
+
   test('a name only one of them exports does not', () => {
-    expect(SymbolDB.exportSameBinding('canvas', 'image', 'make-canvas')).toBe(
+    expect(SymbolDB.exportSameBinding('canvas', 'drawing', 'make-canvas')).toBe(
       false,
     )
-    expect(SymbolDB.exportSameBinding('canvas', 'image', 'no-such-name')).toBe(
+    expect(SymbolDB.exportSameBinding('canvas', 'drawing', 'no-such-name')).toBe(
       false,
     )
   })
@@ -257,7 +262,7 @@ describe('#682: what makes the suppression safe', () => {
     return [...owners].filter(([, mods]) => mods.length > 1)
   }
 
-  test('every name two libraries share is one procedure in both', () => {
+  test('every name two libraries share is one value in both', () => {
     // The invariant the fix rests on. A library that starts exporting an
     // existing name with a *different* value breaks this -- and should, so that
     // the collision is reported rather than silently merged.
