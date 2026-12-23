@@ -1,3 +1,4 @@
+import type { Call } from './calls.js'
 import * as L from './lang.js'
 import { ICE } from './error.js'
 import { Range, noRange } from './range.js'
@@ -45,6 +46,13 @@ export class Frame {
   // synthetic per-statement frame beginProcessingBlk creates, which has no
   // caller of its own.
   callRange: Range
+  // The call this frame is running, for an error to show with its arguments.
+  // For library code it is the student's call that reached it, the one at
+  // `callRange`, and `caller` is the call of the student's function that one
+  // was written in. Both are carried along since a tail call discards the
+  // frame that had them. Undefined for a statement's own frame.
+  call?: Call
+  caller?: Call
   // Where this frame's code came from (see L.CodeOrigin). Propagated from the
   // applied closure, so the tracer can keep a library/import call atomic and
   // library code can skip the contract checks of the functions it names.

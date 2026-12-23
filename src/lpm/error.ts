@@ -1,4 +1,5 @@
 import { Range, isNoRange, rangeToString } from './range.js'
+import type { Call } from './calls'
 import type { Value } from './lang'
 
 /** Phases of scamper execution, used for the purposes of error reporting. */
@@ -17,6 +18,8 @@ export class ScamperError extends Error {
   modName?: string
   range?: Range
   source?: string
+  /** The calls a runtime error happened in, in words. See noteCalls. */
+  calls?: string
 
   constructor(
     phase: Phase,
@@ -48,7 +51,9 @@ export class ScamperError extends Error {
    * error messages without coupling to (fragile) source line numbers.
    */
   stripRange(): ScamperError {
-    return new ScamperError(this.phase, this.message, this.modName, undefined, this.source)
+    const e = new ScamperError(this.phase, this.message, this.modName, undefined, this.source)
+    e.calls = this.calls
+    return e
   }
 }
 
@@ -129,6 +134,9 @@ export class SuspendSignal extends Error {
 
   /** The file `range` points into, if not the program's own. See Frame.modName. */
   modName?: string
+
+  /** The suspending call itself, for the same reason. See noteCalls. */
+  call?: Call
 
   constructor(public action: () => Promise<Value>) {
     // Extends Error only so that `throw` of it is a throw of an error, which is

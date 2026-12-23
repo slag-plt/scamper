@@ -125,7 +125,7 @@ const ERROR_LINE = /^(?:Parser|Runtime|Docstring) error/
 // function's name. Since #633 a check names the procedure it guards, so both
 // read `(abs) ...` and the prefix no longer discriminates. Hence `\([^)]+\)`:
 // the source is matched but not relied on, and the negative control below still
-// fails all three patterns on its message alone.
+// fails both patterns on its message alone.
 //
 // The "as the Nth argument" clause is matched rather than stepped over: the
 // pattern that stood here ended at `expected .+, received .+`, which admitted
@@ -136,8 +136,6 @@ const ERROR_LINE = /^(?:Parser|Runtime|Docstring) error/
 // change.
 const CONTRACT_VIOLATION =
   /^Runtime error: \([^)]+\) expected .+ as the \w+ argument, received .+/
-const REST_VIOLATION =
-  /^Runtime error: \([^)]+\) expected every value of .+ to be .+, but at least one was not/
 // From runtime_checkArity ("at most N") and the closure arity check in
 // op-handlers.ts, which says "at least N" for a signature with a rest or
 // optional parameter and a bare N for a fixed arity (#670). All three qualifiers
@@ -149,13 +147,12 @@ const ARITY_VIOLATION =
 
 const isContractFailure = (line: string): boolean =>
   CONTRACT_VIOLATION.test(line) ||
-  REST_VIOLATION.test(line) ||
   ARITY_VIOLATION.test(line)
 
 /***** The discriminator's own positive control *******************************/
 
-// Nothing in the sweep below ever trips these three patterns: every error that
-// survives it is a native's own. So a typo in any one of them would make tier 1
+// Nothing in the sweep below ever trips these two patterns: every error that
+// survives it is a native's own. So a typo in either of them would make tier 1
 // pass forever and report nothing -- the failure mode a test of this shape is
 // most exposed to. These are the positive controls, and they produce their
 // violation strings by *running* a program rather than quoting one, so a change
@@ -163,7 +160,7 @@ const isContractFailure = (line: string): boolean =>
 describe('the contract discriminator matches what the machine emits', () => {
   test.each([
     ['a fixed parameter', '(abs "x")', CONTRACT_VIOLATION],
-    ['a rest parameter', '(+ 1 "x")', REST_VIOLATION],
+    ['a rest parameter', '(+ 1 "x")', CONTRACT_VIOLATION],
     ['one argument too many', '(abs 1 2)', ARITY_VIOLATION],
     ['one optional argument too many', '(substring "abc" 1 2 3)', ARITY_VIOLATION],
     ['one argument too few, for a floor', '(< 1)', ARITY_VIOLATION],
@@ -177,7 +174,7 @@ describe('the contract discriminator matches what the machine emits', () => {
   test("a native's own error is not a contract failure", async () => {
     // Chosen because it is the same shape a contract violation takes -- a
     // rejected argument -- but reported by the function itself, in its own
-    // words: "/: division by zero" matches none of the three message formats
+    // words: "/: division by zero" matches neither of the message formats
     // contract.ts generates. Its source is `(/)` either way, which since #633
     // is what a contract failure here would say too, so the message is the
     // whole of the distinction. If the patterns ever widened to catch this,
@@ -191,7 +188,7 @@ describe('the contract discriminator matches what the machine emits', () => {
       ERROR_LINE.test(l),
     )
     expect(errors).toEqual(['Runtime error: (/) /: division by zero'])
-    for (const pattern of [CONTRACT_VIOLATION, REST_VIOLATION, ARITY_VIOLATION]) {
+    for (const pattern of [CONTRACT_VIOLATION, ARITY_VIOLATION]) {
       expect(errors[0]).not.toMatch(pattern)
     }
     expect(isContractFailure(errors[0])).toBe(false)

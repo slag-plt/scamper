@@ -520,7 +520,7 @@ function checkDashSpec(dashSpec: L.List): number[] {
     if (typeof v !== 'number') {
       throw new L.ScamperError(
         'Runtime',
-        `expected a list of numbers, but the list contains ${L.typeOf(v)}`
+        `expected a list of numbers, but the list contains ${MessageRenderer.render(v)}`
       )
     }
     if (!Number.isFinite(v) || v < 0) {

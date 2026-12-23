@@ -105,7 +105,7 @@ function toSourceNode(
   }
   throw new L.ScamperError(
     'Runtime',
-    `expected an audio node or a sample, received ${L.typeOf(v)}`,
+    `expected an audio node or a sample, received ${MessageRenderer.render(v)}`,
   )
 }
 
@@ -128,7 +128,7 @@ function toEffectNode(v: AudioNode | SampleNode): AudioNode {
   }
   throw new L.ScamperError(
     'Runtime',
-    `expected an audio node, received ${L.typeOf(v)}`,
+    `expected an audio node, received ${MessageRenderer.render(v)}`,
   )
 }
 

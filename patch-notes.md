@@ -34,6 +34,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - An rgb color now prints as a call to rgb, so you can paste it back into your program, and a struct of your own named hsv is no longer mistaken for a color.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.
 - Highlight an expression and choose Show Values to see every value it takes, one row for each call, in a tab beside the output.
+- An error now shows the value it was given, which argument was wrong and the call it happened in, and the code it is about is underlined in the editor; click the error to go there.
 - The documentation of circle, rectangle and the other shapes now lists the colors they really accept: a color name, or a color made by rgb or hsv.
 - Plots now draw rgb and hsv colors instead of black, and take a list of colors for their bars or slices; give them the color itself, since rgb->string and hsv->string now write it as Scheme code, such as (rgb 255 0 0 255).
 - hsv->rgb now rounds to the nearest color rather than down, the new procedure value->string gives any value as text, and the image library has new procedures for colors, such as rgb->hex, hex->rgb, color-red and color-equal?.

@@ -489,10 +489,9 @@
     (lambda (v)
       (and (vector? v) (all-satisfy? p (vector->list v))))))
 
-;; N.B., deliberately plain Scamper (not js-var-backed): the contract-check
-;; codegen (contract.ts) needs to call an arbitrary predicate -- possibly a
-;; user-defined closure -- once per element of a variadic argument's
-;; collected rest-list, and JS code can no longer call back into Scamper
+;; N.B., deliberately plain Scamper (not js-var-backed): `list-of` and the rest
+;; need to call an arbitrary predicate -- possibly a user-defined closure --
+;; once per element, and JS code can no longer call back into Scamper
 ;; (Closure.call/callScamperFn are both disabled). Written in Scamper, the
 ;; call to pred? is ordinary application, so it works uniformly whether
 ;; pred? is a closure or a js-var-backed primitive.
@@ -522,11 +521,7 @@
 
 ;; N.B., left undocumented, like all-satisfy?: it's contract-support
 ;; infrastructure (or/p's fold over its predicates), not a user-facing
-;; binding. Documenting it would make contract.ts wrap it in a checking
-;; lambda whose own checks call all-satisfy? -> car/cdr -> back into the
-;; contracted car/cdr, so it MUST stay undocumented to avoid that cycle.
-;; Uses match (not car/cdr) to walk the list for the same reason: match
-;; decomposes via the runtime's pMatch, so it never reaches contracted car/cdr.
+;; binding.
 (define-export some-satisfy?
   (lambda (pred? lst)
     (match lst
@@ -1081,12 +1076,10 @@
 ; decides the answer, so the answer *is* the return value.
 ;
 ; N.B., all-satisfy? and some-satisfy? above are the single-list versions of
-; exactly these walks. Resist folding the two spellings together: those two must
-; stay undocumented, because documenting them makes contract.ts wrap them and
-; the wrapper's own rest-parameter check calls all-satisfy? -> car/cdr -> back
-; into the contracted car/cdr, a cycle. andmap and ormap are documented, so they
-; have to be separate definitions that *call* them -- one contracted wrapper
-; around uncontracted internals, which is fine.
+; exactly these walks. Resist folding the two spellings together: those two are
+; contract-support infrastructure and stay undocumented, while andmap and ormap
+; are documented, so they are separate definitions that *call* them -- one
+; contracted wrapper around uncontracted internals, which is fine.
 (define-export andmap-lists
   (lambda (f lsts)
     (cond

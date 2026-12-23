@@ -1,9 +1,11 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
 import VueRenderer from '../../src/lpm/renderers/vue'
 import ErrorRenderer from '../../src/lpm/renderers/vue/components/ErrorRenderer.vue'
 import { ScamperError } from '../../src/lpm/error'
-import { mkLoc, mkRange } from '../../src/lpm/range'
+import { mkLoc, mkRange, noRange } from '../../src/lpm/range'
+import { ErrorLocatorKey } from '../../src/lpm/renderers/vue/error-locator'
 
 // An error is the one thing in the output someone needs to spot without
 // reading it, so it is set apart from the plain monospace every other value
@@ -90,5 +92,104 @@ describe('error rendering', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+})
+
+// https://github.com/slag-plt/scamper/issues/783
+describe('what an error is about', () => {
+  test('the procedure is named, and the calls have a line of their own', () => {
+    const e = new ScamperError('Runtime', 'expected a pair', undefined, undefined, 'car')
+    e.calls = 'in (car 5), called in (f 5)'
+    const wrapper = mount(ErrorRenderer, { props: { value: e } })
+    expect(wrapper.find('.error-message').text()).toBe('car: expected a pair')
+    expect(wrapper.find('.error-calls').text()).toBe('in (car 5), called in (f 5)')
+    wrapper.unmount()
+  })
+})
+
+describe('leading to the code an error is about', () => {
+  const range = mkRange(mkLoc(2, 1, 12), mkLoc(2, 8, 19))
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  function mountWith(e: Error) {
+    const locator = { isCurrent: ref(true), mark: vi.fn(), goTo: vi.fn() }
+    const wrapper = mount(ErrorRenderer, {
+      props: { value: e },
+      global: { provide: { [ErrorLocatorKey as symbol]: locator } },
+      attachTo: document.body,
+    })
+    return { locator, wrapper, root: wrapper.find('.error') }
+  }
+
+  const located = () => new ScamperError('Runtime', 'boom', undefined, range)
+
+  test('pointing at it marks the code, until the pointer leaves', async () => {
+    const { locator, root } = mountWith(located())
+    await root.trigger('mouseenter')
+    expect(locator.mark).toHaveBeenLastCalledWith(range)
+    await root.trigger('mouseleave')
+    expect(locator.mark).toHaveBeenLastCalledWith(null)
+  })
+
+  test('so does focus, and the mark goes when the error does', async () => {
+    const { locator, wrapper, root } = mountWith(located())
+    await root.trigger('focusin')
+    expect(locator.mark).toHaveBeenLastCalledWith(range)
+    wrapper.unmount()
+    expect(locator.mark).toHaveBeenLastCalledWith(null)
+  })
+
+  test('a click anywhere on it goes there, once', async () => {
+    const { locator, wrapper } = mountWith(located())
+    await wrapper.find('.error-message').trigger('click')
+    expect(locator.goTo).toHaveBeenCalledExactlyOnceWith(range)
+  })
+
+  test('the place is a button, which goes there once', async () => {
+    const { locator, wrapper } = mountWith(located())
+    const button = wrapper.find('button')
+    expect(button.text()).toBe('line 2, column 1')
+    await button.trigger('click')
+    expect(locator.goTo).toHaveBeenCalledExactlyOnceWith(range)
+  })
+
+  test('selecting some of the message to copy it does not', async () => {
+    const { locator, wrapper } = mountWith(located())
+    const message = wrapper.find('.error-message')
+    window.getSelection()?.selectAllChildren(message.element)
+    await message.trigger('click')
+    expect(locator.goTo).not.toHaveBeenCalled()
+    // The button is only ever for going there, and leaves the selection alone.
+    await wrapper.find('button').trigger('click')
+    expect(locator.goTo).toHaveBeenCalledExactlyOnceWith(range)
+  })
+
+  test('an edit since the run ends it', async () => {
+    const { locator, wrapper, root } = mountWith(located())
+    locator.isCurrent.value = false
+    await nextTick()
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.find('.error-origin').text()).toContain('line 2, column 1')
+    await root.trigger('mouseenter')
+    await root.trigger('click')
+    expect(locator.mark).not.toHaveBeenCalled()
+    expect(locator.goTo).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['in another file', new ScamperError('Runtime', 'boom', 'm.scm', range)],
+    ['with no place', new ScamperError('Runtime', 'boom', undefined, noRange)],
+    ['of Javascript', new Error('boom')],
+  ])('an error %s leads nowhere', async (_what, e) => {
+    const { locator, wrapper, root } = mountWith(e)
+    expect(wrapper.find('button').exists()).toBe(false)
+    await root.trigger('mouseenter')
+    await root.trigger('click')
+    expect(locator.mark).not.toHaveBeenCalled()
+    expect(locator.goTo).not.toHaveBeenCalled()
   })
 })

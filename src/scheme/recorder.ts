@@ -9,6 +9,7 @@ import {
   snapshot,
   Value,
 } from '../lpm'
+import { namedMessage } from '../lpm/named-message.js'
 
 /** The most rows one recording keeps before it stops the run. */
 export const MAX_RECORDED_ROWS = 1000
@@ -152,5 +153,5 @@ export function classifyRecordingRun(
   if (errors === 'timeout') return { tag: 'timeout' }
   const first = errors.at(0)
   if (first === undefined) return { tag: 'finished' }
-  return { tag: 'error', message: first.message }
+  return { tag: 'error', message: namedMessage(first) }
 }

@@ -23,7 +23,7 @@ $> npx tsx src/app/cli/index.ts file.scm
 
 A top-level expression prints its value, so a one-line file is a usable experiment.
 Errors print to standard error rather than to standard output, so on a terminal they interleave with the values, which is why "Variable not found: `quote`" below is a result rather than a failure.
-Transcripts are real runs, trimmed to the line that matters: a statement's `void`, and the second error that a malformed form cascades into, are left out.
+Transcripts are real runs, trimmed to the line that matters: a statement's `void`, the line under an error that shows the call it happened in, and the second error that a malformed form cascades into, are left out.
 
 Two conventions:
 
@@ -139,7 +139,7 @@ Parser error [1:1-1:4]: Malformed let expression (a list of bindings and a body)
 > (if #t 1)
 Parser error [1:1-1:9]: Malformed if expression (a guard, an if-branch, and an else-branch).
 > (if 1 2 3)
-Runtime error [1:1-1:10]: if: expected a boolean guard, received number
+Runtime error [1:1-1:10]: if: expected a boolean guard, received 1
 ~~~
 
 There is no truthiness: only `#f` is false, and only `#t` is true.
@@ -150,9 +150,9 @@ Both expand to nested `if` (`src/scheme/expansion.ts:148-197`), so each operand 
 
 ~~~
 > (and 1 2)
-Runtime error [1:6-1:6]: and: expected a boolean guard, received number
+Runtime error [1:6-1:6]: and: expected a boolean guard, received 1
 > (or #f 5)
-Runtime error [1:8-1:8]: or: expected a boolean guard, received number
+Runtime error [1:8-1:8]: or: expected a boolean guard, received 5
 ~~~
 
 The R7RS idiom `(or x default)` therefore does not work.
@@ -327,7 +327,7 @@ So `cons` does not build a pair:
 
 ~~~
 > (cons 1 2)
-Runtime error [1:1-1:10]: (cons) expected a list as the second argument, received number
+Runtime error [1:1-1:10]: (cons) expected a list as the second argument, received 2
 > (cons 1 null)
 (list 1)
 > (pair 1 2)
@@ -661,7 +661,7 @@ The names are crossed relative to both standards at once, and both orders are pi
 > (fold-right cons null (list 1 2 3))
 (list 1 2 3)
 > (fold cons null (list 1 2 3))
-Runtime error [3:1-3:29]: (cons) expected a list as the second argument, received number
+Runtime error [3:1-3:29]: (cons) expected a list as the second argument, received 1
 ~~~
 
 `fold` is the one that fails, because it hands `cons` the accumulator first.

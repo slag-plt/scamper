@@ -30,6 +30,11 @@ class Renderer extends Text.Renderer {
     const text = write(v)
     return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text
   }
+
+  /** Names what the browser calls it, e.g. `[OscillatorNode]`. */
+  protected override renderObject(v: object): string {
+    return `[${Object.prototype.toString.call(v).slice('[object '.length, -1)}]`
+  }
 }
 
 const MessageRenderer = new Renderer()

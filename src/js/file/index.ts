@@ -76,7 +76,7 @@ export function file_linesToFile(lines: L.List, filename: string): L.Value {
       if (typeof v !== 'string') {
         throw new L.ScamperError(
           'Runtime',
-          `lines->file: expected a list of strings, but the list contains ${L.typeOf(v)}`,
+          `lines->file: expected a list of strings, but the list contains ${MessageRenderer.render(v)}`,
         )
       }
       return v

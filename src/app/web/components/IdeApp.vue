@@ -210,8 +210,9 @@ const values = useValues()
 
 const session = provideScamperSession(resultsRef, {
   editor,
-  onRunScheduled: () => {
-    isDirty.value = false
+  onRunScheduled: (src) => {
+    // An edit made while the program was being compiled is not in the output.
+    isDirty.value = editor().getDoc() !== src
   },
   // Examples are checked once the run they are about is over (issue #374), so
   // they inherit live evaluation's "a moment after you stop typing" rather
@@ -219,6 +220,8 @@ const session = provideScamperSession(resultsRef, {
   onRunSettled: (src) => {
     void examples.runChecks(src)
   },
+  onError: (src, e) => { editor().addRuntimeError(src, e) },
+  onReset: () => { editor().clearRuntimeErrors() },
 })
 
 // The marks are drawn from whatever the last sweep found; an empty list is how
@@ -591,6 +594,12 @@ watch([values.snapshot, values.isStale], ([shown, isStale]) => {
   editor().markQueried(shown?.kind === 'values' && !isStale ? shown.range : null)
 })
 
+// ---------- the code an error is about ----------
+
+function handleMarkError(range: Range | null) {
+  if (isEditorLoaded()) editor().markError(range)
+}
+
 // ---------- the syntax tree ----------
 
 /**
@@ -610,10 +619,10 @@ function handleAstRefresh() {
 }
 
 /**
- * Selects the code a node stands for and moves to it, as the original viewer
- * did.
+ * Selects the code that a node of the syntax tree stands for, or that an error
+ * in the output is about, and moves to it.
  */
-function handleAstSelect(range: Range) {
+function handleGoToCode(range: Range) {
   if (!isEditorLoaded()) return
   // A range's end is inclusive; a selection's is not.
   editor().selectRange(range.begin.idx, range.end.idx + 1)
@@ -2027,7 +2036,12 @@ onUnmounted(() => {
             />
           </PanelFrame>
           <PanelFrame id="output" title="Output">
-            <ResultsPane ref="resultsRef" :is-dirty="isDirty" />
+            <ResultsPane
+              ref="resultsRef"
+              :is-dirty="isDirty"
+              @mark-error="handleMarkError"
+              @go-to-error="handleGoToCode"
+            />
           </PanelFrame>
           <PanelFrame
             v-if="values.snapshot.value !== null"
@@ -2087,7 +2101,7 @@ onUnmounted(() => {
             <AstWindow
               :snapshot="syntaxTree.snapshot.value"
               :is-stale="syntaxTree.isStale.value"
-              @select="handleAstSelect"
+              @select="handleGoToCode"
               @refresh="handleAstRefresh"
             />
           </PanelFrame>

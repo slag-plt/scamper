@@ -52,6 +52,7 @@ import { scamperMode, type EditorMode } from './modes'
 import { CommentExtension } from './extensions/comment'
 import { IndentationExtension } from './extensions/indentation'
 import { ReformatExtension } from './extensions/reformat'
+import { ErrorMarkExtension } from './extensions/error-mark'
 import { QueryExtension } from './extensions/query'
 import {
   ExampleExtension,
@@ -299,6 +300,7 @@ function mkExtensions(config: EditorStateConfig): Extension {
           // diagnostics (which feed the lintGutter above). See codemirror/lsp.
           scamperLspExtensions(),
           QueryExtension,
+          ErrorMarkExtension,
           // Checking an @example against the code it documents (#374) is
           // likewise only meaningful in a program.
           ExampleExtension,

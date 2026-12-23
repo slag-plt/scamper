@@ -18,7 +18,7 @@ export const prelude_error: L.JsFunction = L.nameFn('error', (msg: L.Value): L.V
   if (typeof msg !== 'string') {
     throw new L.ScamperError(
       'Runtime',
-      `expected a string, received ${L.typeOf(msg)}`,
+      `expected a string, received ${MessageRenderer.render(msg)}`,
       undefined,
       undefined,
       'error',
@@ -1212,7 +1212,7 @@ export function prelude_listToString(l: L.List): string {
     if (!L.isChar(l.head)) {
       throw new L.ScamperError(
         'Runtime',
-        `list->string: list contains non-character element: ${L.typeOf(l.head)}`,
+        `list->string: list contains non-character element: ${MessageRenderer.render(l.head)}`,
       )
     }
     ret += l.head.value
@@ -1660,7 +1660,7 @@ function checkKey(who: string, k: L.Value): string {
   if (typeof k !== 'string') {
     throw new L.ScamperError(
       'Runtime',
-      `${who}: a map key must be a string, received ${L.typeOf(k)}`,
+      `${who}: a map key must be a string, received ${MessageRenderer.render(k)}`,
     )
   }
   return k
@@ -1753,7 +1753,7 @@ export function prelude_listToHash(l: L.List): Record<string, L.Value> {
     if (!L.isPair(entry)) {
       throw new L.ScamperError(
         'Runtime',
-        `list->hash: expected a list of pairs, but the list contains ${L.typeOf(entry)}`,
+        `list->hash: expected a list of pairs, but the list contains ${MessageRenderer.render(entry)}`,
       )
     }
     // A later pair wins, matching the map literal's duplicate-key behavior.

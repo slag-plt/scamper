@@ -1,3 +1,4 @@
+import type { Call } from './calls'
 import { Blk, CodeOrigin, Env, Module, Prog, Stmt, Value } from './lang'
 import {
   DefineHandler,
@@ -66,8 +67,9 @@ export interface BlockOnStep {
   action: () => Promise<Value>
   range?: Range
   // The file `range` points into, if it is not the program's own (see
-  // Frame.modName); carried alongside it for the same reason.
+  // Frame.modName); carried alongside it for the same reason, as is the call.
   modName?: string
+  call?: Call
 }
 
 export type StepResult =
@@ -100,8 +102,9 @@ export function blockOnStep(
   action: () => Promise<Value>,
   range?: Range,
   modName?: string,
+  call?: Call,
 ): BlockOnStep {
-  return { tag: 'block-on', action, range, modName }
+  return { tag: 'block-on', action, range, modName, call }
 }
 
 // a fiber is a concurrent thread of execution

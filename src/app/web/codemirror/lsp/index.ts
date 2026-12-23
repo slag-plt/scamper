@@ -10,6 +10,7 @@ import {
   serverDiagnostics,
   signatureHelp,
 } from '@codemirror/lsp-client'
+import type { ScamperError } from '../../../../lpm'
 import { ScamperLanguageServer } from './server'
 import { autoSuggest } from '../../editor-prefs'
 import { createInProcessTransport } from './transport'
@@ -84,4 +85,17 @@ export function scamperLspExtensions(uri = SCAMPER_DOC_URI): Extension {
 export function setLspContext(uri: string, context: string): void {
   getClient()
   server?.setContext(uri, context)
+}
+
+/**
+ * Underlines an error that running `src` reported in the file being edited, for
+ * as long as the file reads that way (#43).
+ */
+export function addRuntimeError(src: string, e: ScamperError): void {
+  getClient()
+  server?.addRuntimeError(SCAMPER_DOC_URI, src, e)
+}
+
+export function clearRuntimeErrors(): void {
+  server?.clearRuntimeErrors(SCAMPER_DOC_URI)
 }

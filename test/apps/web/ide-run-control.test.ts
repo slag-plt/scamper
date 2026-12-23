@@ -115,6 +115,35 @@ describe('IDE run control', () => {
     return { id, tracing: false, done: new Promise(() => undefined) }
   }
 
+  test('an edit made while a program compiles leaves the output out of date', async () => {
+    setLiveEvaluation(false)
+    const wrapper = await mountIde()
+    try {
+      let finish!: (run: DisplayRequest | null) => void
+      vi.spyOn(Scamper.getInstance(), 'execute').mockReturnValue(
+        new Promise((resolve) => { finish = resolve }),
+      )
+      // The stub pane shows what it is told as an attribute.
+      const isDirty = () =>
+        getByRole(document.body, 'status', { name: 'Results' }).getAttribute('is-dirty')
+      const run = getByRole(document.body, 'button', { name: 'Run' })
+      run.click()
+      await flushPromises()
+      await type('(+ 1 2)')
+      finish(null)
+      await flushPromises()
+      expect(isDirty()).toBe('true')
+
+      run.click()
+      await flushPromises()
+      finish(null)
+      await flushPromises()
+      expect(isDirty()).toBe('false')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('says "Autorun" while live evaluation is on, and "Run" while it is off', async () => {
     const wrapper = await mountIde()
     try {

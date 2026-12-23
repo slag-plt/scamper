@@ -172,12 +172,12 @@ describe('End-to-end cases', () => {
 
 (+ 1 2 3 "bye")
 `, [
-      'Runtime error: (string-length) expected a string as the first argument, received list',
+      'Runtime error: (string-length) expected a string as the first argument, received (list 1 2 3)',
       // N.B., "+" is documented as a rest param (`. v1`), so its contract
       // check is a single all-satisfy? over the whole argument list rather
       // than a per-argument check -- it can report that *some* argument
       // failed, not *which one*.
-      'Runtime error: (+) expected every value of v1 to be a number, but at least one was not',
+      'Runtime error: (+) expected a number as the fourth argument, received "bye"',
     ], true)
   })
 
@@ -864,7 +864,7 @@ describe('Construct semantics (comprehensiveness audit)', () => {
     // type (#683).
     test('a non-string key is a runtime error', async () => {
       expect(await runProgram('{1 2}')).toEqual([
-        'Runtime error [1:1-1:5]: A map key must be a string, received number',
+        'Runtime error [1:1-1:5]: A map key must be a string, received 1',
       ])
     })
 
@@ -925,7 +925,7 @@ describe('Construct semantics (comprehensiveness audit)', () => {
     test('an accessor applied to the wrong struct is a runtime error', async () => {
       await checkMachineOutput(
         '(struct a (x)) (struct b (y)) (a-x (b 1))',
-        ['Runtime error: (a-x) Accessor function expects a a, received [Struct: b]'], true)
+        ['Runtime error: (a-x) Accessor function expects a a, received (b 1)'], true)
     })
   })
 
@@ -946,7 +946,7 @@ describe('Construct semantics (comprehensiveness audit)', () => {
     // wrapper, so no library call reaches the contract at all.
     test('apply with a non-list argument is a runtime error', async () => {
       await checkMachineOutput('(apply + 5)',
-        ['Runtime error: (apply) expected a list as the second argument, received number'], true)
+        ['Runtime error: (apply) expected a list as the second argument, received 5'], true)
     })
 
     // apply is now an ordinary first-class procedure (not a special form): it

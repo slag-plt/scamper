@@ -174,7 +174,7 @@ describe('a suite given a cap', () => {
       (gradescope-test-suite null "0.99")
       `),
     ).toEqual([
-      'Runtime error: (gradescope-test-suite) expected a number as the second argument, received string',
+      'Runtime error: (gradescope-test-suite) expected a number as the second argument, received "0.99"',
     ])
   })
 
@@ -242,7 +242,7 @@ test('a non-list is caught by the contract', async () => {
     (import gradescope)
     (gradescope-test-suite 5)
     `),
-  ).toEqual(['Runtime error: (gradescope-test-suite) expected a list as the first argument, received number'])
+  ).toEqual(['Runtime error: (gradescope-test-suite) expected a list as the first argument, received 5'])
 })
 
 // The library is written in Scamper and calls its own struct constructors, so

@@ -29,14 +29,14 @@ describe('a message names the value it is about', () => {
   test('a rejected child is described, not its parent', () => {
     const parent = html_tag('div')
     expect(() => { html_tagSetChildren(parent, 'not an element') }).toThrow(
-      'expected an HTML element as the first child, received string',
+      'expected an HTML element as the first child, received "not an element"',
     )
   })
 
   test('the ordinal counts from one, as a contract message does', () => {
     const parent = html_tag('div')
     expect(() => { html_tagSetChildren(parent, html_tag('p'), 42) }).toThrow(
-      'expected an HTML element as the second child, received number',
+      'expected an HTML element as the second child, received 42',
     )
   })
 
@@ -66,9 +66,9 @@ describe('the article follows how a name is said', () => {
   // The article was chosen from the first *letter*, so an initialism got the
   // wrong one: `rgb` is said "ar-gee-bee", hence "an rgb".
   test.each([
-    ['(rgb-red 5)', '(rgb-red) expected an rgb as the first argument, received number'],
-    ['(hsv->rgb 5)', '(hsv->rgb) expected an hsv as the first argument, received number'],
-    ['(rgb 300 0 0)', '(rgb) expected an rgb-component as the first argument, received number'],
+    ['(rgb-red 5)', '(rgb-red) expected an rgb as the first argument, received 5'],
+    ['(hsv->rgb 5)', '(hsv->rgb) expected an hsv as the first argument, received 5'],
+    ['(rgb 300 0 0)', '(rgb) expected an rgb-component as the first argument, received 300'],
   ])('%s', async (call, message) => {
     expect(await run(`(import image)\n${call}`)).toEqual([
       `Runtime error: ${message}`,
@@ -114,7 +114,7 @@ describe('a derived predicate is described, not printed', () => {
   test('a list of the wrong elements is turned away', async () => {
     expect(await run('(import data)\n(dataset-bar "t" (list "a" "b"))')).toEqual([
       'Runtime error: (dataset-bar) expected a list of numbers as the second ' +
-        'argument, received list',
+        'argument, received (list "a" "b")',
     ])
   })
 })

@@ -67,7 +67,7 @@ describe('what the merge must keep', () => {
 
   test('a comparison that fails is blamed on itself, at the call to sort', async () => {
     expect(await runProgram('(sort (list 1 "a") <)')).toEqual([
-      'Runtime error [1:1-1:21]: (<) expected a number as the first argument, received string',
+      'Runtime error [1:1-1:21]: (<) expected a number as the first argument, received "a"',
     ])
   })
 })

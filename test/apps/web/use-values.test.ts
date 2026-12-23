@@ -9,7 +9,7 @@ import {
   tableOf,
 } from '../../../src/app/web/composables/use-values'
 import {
-  markQueried,
+  queriedMark,
   queriedRange,
   QueryExtension,
 } from '../../../src/app/web/codemirror/extensions/query'
@@ -95,13 +95,13 @@ describe('the underline', () => {
     const view = new EditorView({
       state: EditorState.create({ doc: '(f (g x))', extensions: QueryExtension }),
     })
-    markQueried(view, mkRange(mkLoc(1, 3, 3), mkLoc(1, 7, 7)))
+    queriedMark.set(view, mkRange(mkLoc(1, 3, 3), mkLoc(1, 7, 7)))
     expect(underlined(view)).toBe('(g x)')
     view.dispatch({ changes: { from: 0, insert: ' ' } })
     expect(underlined(view)).toBeUndefined()
 
-    markQueried(view, mkRange(mkLoc(1, 4, 4), mkLoc(1, 8, 8)))
-    markQueried(view, null)
+    queriedMark.set(view, mkRange(mkLoc(1, 4, 4), mkLoc(1, 8, 8)))
+    queriedMark.set(view, null)
     expect(underlined(view)).toBeUndefined()
     view.destroy()
   })

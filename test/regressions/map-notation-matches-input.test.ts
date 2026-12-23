@@ -149,7 +149,7 @@ describe('#751: make-hash builds a map without braces', () => {
 
   test('a non-string key is an error', async () => {
     expect(await runProgram('(make-hash 1 2)', { stripRanges: true })).toEqual([
-      'Runtime error: (make-hash) A map key must be a string, received number',
+      'Runtime error: (make-hash) A map key must be a string, received 1',
     ])
   })
 })

@@ -26,20 +26,20 @@ import { runProgram } from '../harness.js'
 // Ranges are stripped -- they point at the student's own call, which says
 // nothing these tests are about.
 
-/** What `typeOf` calls each value the contract should now turn away. */
+/** Values the contract should turn away, and how the message prints each. */
 const REJECTED: [label: string, expr: string, received: string][] = [
   // The issue's own program.
-  ['a list of numbers', '(list 0.1 0.2)', 'list'],
+  ['a list of numbers', '(list 0.1 0.2)', '(list 0.1 0.2)'],
   // The empty list is the same mistake with nothing in it, and `null` rather
   // than `list` is what the student is told it was.
   ['the empty list', '(list)', 'null'],
-  ['a number', '5', 'number'],
-  ['a boolean', '#t', 'boolean'],
+  ['a number', '5', '5'],
+  ['a boolean', '#t', '#t'],
   // A string is the one non-vector Javascript happily iterates, so this one
   // never reached the for-of guard's complaint about `data` -- it reached the
   // *element* check instead, and was told to supply "a list of numbers" by the
   // one function that does not take a list.
-  ['a string', '"abc"', 'string'],
+  ['a string', '"abc"', '"abc"'],
 ]
 
 describe('#531: sample-node turns away a non-vector through its contract', () => {

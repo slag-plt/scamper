@@ -14,13 +14,13 @@ import { runProgram } from '../harness.js'
 describe('a natively checked call behaves as the wrapper did (#734)', () => {
   test('a Scheme target whose body fails blames the call inside it', async () => {
     expect(await runProgram('(map car (list 1))')).toEqual([
-      'Runtime error [1:1-1:18]: (car) expected pair or nonempty-list as the first argument, received number',
+      'Runtime error [1:1-1:18]: (car) expected pair or nonempty-list as the first argument, received 1',
     ])
   })
 
   test('a Scheme target that runs a bad comparator reports the guard', async () => {
     expect(await runProgram('(sort (list 2 1) (lambda (a b) 5))')).toEqual([
-      'Runtime error [1:1-1:34]: if: expected a boolean guard, received number',
+      'Runtime error [1:1-1:34]: if: expected a boolean guard, received 5',
     ])
   })
 
@@ -37,8 +37,8 @@ describe('a natively checked call behaves as the wrapper did (#734)', () => {
 (apply substring (list "hello" 1))
 (apply + (list 1 2 3))`
     expect(await runProgram(src)).toEqual([
-      'Runtime error [1:1-1:20]: (car) expected pair or nonempty-list as the first argument, received number',
-      'Runtime error [2:1-2:22]: (+) expected every value of v1 to be a number, but at least one was not',
+      'Runtime error [1:1-1:20]: (car) expected pair or nonempty-list as the first argument, received 5',
+      'Runtime error [2:1-2:22]: (+) expected a number as the second argument, received "a"',
       '"ello"',
       '6',
     ])
@@ -50,7 +50,7 @@ describe('a natively checked call behaves as the wrapper did (#734)', () => {
 (i.rgb-red 5)
 (i.rgb-red (i.rgb 1 2 3))`
     expect(await runProgram(src)).toEqual([
-      'Runtime error [2:1-2:13]: (rgb-red) expected an rgb as the first argument, received number',
+      'Runtime error [2:1-2:13]: (rgb-red) expected an rgb as the first argument, received 5',
       '1',
     ])
   })
@@ -60,7 +60,7 @@ describe('a natively checked call behaves as the wrapper did (#734)', () => {
 (with-handler (lambda (msg) (string-append "caught: " msg)) (lambda () (car 5)))
 (with-handler (lambda (msg) (string-append "caught: " msg)) (lambda () (substring "abc" 9 10)))`
     expect(await runProgram(src)).toEqual([
-      '"caught: expected pair or nonempty-list as the first argument, received number"',
+      '"caught: expected pair or nonempty-list as the first argument, received 5"',
       '"caught: substring: start index 9 out of bounds of string"',
     ])
   })
@@ -85,9 +85,9 @@ describe('a natively checked call behaves as the wrapper did (#734)', () => {
 (first 5)
 (|> 5 car)`
     expect(await runProgram(src)).toEqual([
-      'Runtime error [1:1-1:30]: (char-upcase) expected a char as the first argument, received number',
-      'Runtime error [3:1-3:9]: (car) expected pair or nonempty-list as the first argument, received number',
-      'Runtime error [4:1-4:10]: (car) expected pair or nonempty-list as the first argument, received number',
+      'Runtime error [1:1-1:30]: (char-upcase) expected a char as the first argument, received 5',
+      'Runtime error [3:1-3:9]: (car) expected pair or nonempty-list as the first argument, received 5',
+      'Runtime error [4:1-4:10]: (car) expected pair or nonempty-list as the first argument, received 5',
     ])
   })
 

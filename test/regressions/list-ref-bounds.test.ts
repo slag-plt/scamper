@@ -60,7 +60,7 @@ describe('list-ref rejects a negative index (#678)', () => {
 
   test('a non-integer index is still the integer? contract', async () => {
     expect(stripRange(await runProgram('(list-ref (list 1 2 3) 1.5)'))).toEqual([
-      'Runtime error [..]: (list-ref) expected an integer as the second argument, received floating point number',
+      'Runtime error [..]: (list-ref) expected an integer as the second argument, received 1.5',
     ])
   })
 

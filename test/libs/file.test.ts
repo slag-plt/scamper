@@ -186,7 +186,7 @@ describe('lines->file', () => {
     expect(
       await runProgram('(import file)\n(lines->file (list "a" 5) "out.txt")'),
     ).toEqual([
-      'Runtime error: lines->file: expected a list of strings, but the list contains number',
+      'Runtime error: lines->file: expected a list of strings, but the list contains 5',
     ])
   })
 })
@@ -205,11 +205,11 @@ describe('argument contracts', () => {
 (lines->file (list "a") 5)
 `),
     ).toEqual([
-      'Runtime error: (file-exists?) expected a string as the first argument, received number',
-      'Runtime error: (file->string) expected a string as the first argument, received number',
-      'Runtime error: (file->lines) expected a string as the first argument, received number',
-      'Runtime error: (string->file) expected a string as the second argument, received number',
-      'Runtime error: (lines->file) expected a string as the second argument, received number',
+      'Runtime error: (file-exists?) expected a string as the first argument, received 5',
+      'Runtime error: (file->string) expected a string as the first argument, received 5',
+      'Runtime error: (file->lines) expected a string as the first argument, received 5',
+      'Runtime error: (string->file) expected a string as the second argument, received 5',
+      'Runtime error: (lines->file) expected a string as the second argument, received 5',
     ])
   })
 
@@ -221,8 +221,8 @@ describe('argument contracts', () => {
 (lines->file "not a list" "out.txt")
 `),
     ).toEqual([
-      'Runtime error: (string->file) expected a string as the first argument, received number',
-      'Runtime error: (lines->file) expected a list as the first argument, received string',
+      'Runtime error: (string->file) expected a string as the first argument, received 5',
+      'Runtime error: (lines->file) expected a list as the first argument, received "not a list"',
     ])
   })
 })

@@ -33,9 +33,9 @@ export interface ScamperDiagnostic {
  * words instead -- underlining another file's coordinates in the open document
  * marks whatever happens to sit there.
  */
-export function isPlaceable(
-  d: ScamperDiagnostic,
-): d is ScamperDiagnostic & { range: Range } {
+export function isPlaceable<T extends Pick<ScamperDiagnostic, 'range' | 'modName'>>(
+  d: T,
+): d is T & { range: Range } {
   return d.modName === undefined && d.range !== undefined && d.range.begin.idx >= 0
 }
 

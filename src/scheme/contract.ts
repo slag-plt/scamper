@@ -113,49 +113,24 @@ function describePred(pred: Pred): string {
 }
 
 /**
- * Builds `(string-append "expected " descPred [" as the Nth argument"],
- * ", received " (##typeOf## argVar))`. Written in terms of ordinary
- * prelude/runtime calls (rather than a host closure) so the result is ordinary
- * Scamper source.
- *
- * @param position the argument's ordinal. mkCheckChain names one on every
- *        fixed and optional parameter (#606), so `undefined` -- which drops
- *        the phrase -- is only what a caller that did not want one would pass.
+ * Builds `(##contractError## v "expected a number as the first argument"
+ * fnName)`, which reports `v` as what was received instead. An internal call
+ * rather than ordinary Scamper, so that a parameter cannot shadow what it uses.
+ * @param index the argument's zero-based position
  */
-function mkErrorMsg(
-  descPred: string,
+function mkContractError(
+  pred: Pred,
   argVar: string,
-  position: string | undefined,
+  index: number,
+  fnName: string,
   range: Range,
 ): A.Exp {
-  const expected =
-    position === undefined
-      ? `expected ${descPred}`
-      : `expected ${descPred} as the ${position} argument`
   return A.mkApp(
-    A.mkId('string-append', range),
+    A.mkId('##contractError##', range),
     [
-      A.mkLit(expected, range),
-      A.mkLit(', received ', range),
-      A.mkApp(A.mkId('##typeOf##', range), [A.mkId(argVar, range)], range),
-    ],
-    range,
-  )
-}
-
-/**
- * Builds `(string-append "expected every value of restVar to be " descPred)`
- * -- the rest-parameter analog of mkErrorMsg. There's no single culprit
- * value to report a "received ..." clause for (all-satisfy? only reports
- * pass/fail, not which element failed), so this is intentionally simpler.
- */
-function mkRestErrorMsg(descPred: string, restVar: string, range: Range): A.Exp {
-  return A.mkApp(
-    A.mkId('string-append', range),
-    [
-      A.mkLit(`expected every value of ${restVar} to be `, range),
-      A.mkLit(descPred, range),
-      A.mkLit(', but at least one was not', range),
+      A.mkId(argVar, range),
+      A.mkLit(`expected ${describePred(pred)} as the ${ordinal(index)} argument`, range),
+      A.mkLit(fnName, range),
     ],
     range,
   )
@@ -205,8 +180,8 @@ function mkTargetCall(
  *   (if (number? x)
  *       (if (string? y)
  *           (##contract-target## x y)
- *           (error "expected a string, received ..."))
- *       (error "expected a number, received ..."))
+ *           (##contractError## y "expected a string as the second argument" fnName))
+ *       (##contractError## x "expected a number as the first argument" fnName))
  *
  * A predicate is applied as `(predicate argVar)` regardless of whether it's
  * a simple identifier (`number?`) or a derived predicate application
@@ -215,14 +190,14 @@ function mkTargetCall(
  *
  * The optional params' checks follow the fixed params', each skipped when its
  * argument is void -- the caller left it out. If a rest parameter is present,
- * one more check is appended after those: `(all-satisfy? restPred restVar)`.
+ * `##checkRest##` checks its arguments after those, and reports the first bad one.
  *
  * Each message names the offending argument's position (#606), uniformly --
  * including on a one-parameter function, where there is nothing to
  * disambiguate. One rule with no exception to explain was judged worth the
  * four extra words on `(car 5)`.
  *
- * `fnName` is the documented definition's own name, passed to `##error##` as
+ * `fnName` is the documented definition's own name, passed along as
  * the party to blame so the failure reads `(car) expected ...` rather than
  * `(error) expected ...` (#633). It is the procedure whose promise was broken,
  * and the one name in the message a student can go and look up.
@@ -237,21 +212,22 @@ function mkCheckChain(
   const targetCall = mkTargetCall([...params, ...optParams], restParam, range)
 
   const restCheck: A.Exp = restParam
-    ? A.mkIf(
-        A.mkApp(
-          A.mkId('all-satisfy?', range),
-          [restParam.predicate, A.mkId(restParam.name, range)],
-          range,
-        ),
-        targetCall,
-        A.mkApp(
-          A.mkId('##error##', range),
-          [
-            mkRestErrorMsg(describePred(restParam.predicate), restParam.name, range),
-            A.mkLit(fnName, range),
-          ],
-          range,
-        ),
+    ? A.mkBegin(
+        [
+          A.mkApp(
+            A.mkId('##checkRest##', range),
+            [
+              restParam.predicate,
+              A.mkId(restParam.name, range),
+              A.mkId(restParam.name, range),
+              A.mkLit(params.length + optParams.length, range),
+              A.mkLit(`expected ${describePred(restParam.predicate)}`, range),
+              A.mkLit(fnName, range),
+            ],
+            range,
+          ),
+          targetCall,
+        ],
         range,
       )
     : targetCall
@@ -271,14 +247,7 @@ function mkCheckChain(
             range,
           ),
           rest(next),
-          A.mkApp(
-            A.mkId('##error##', range),
-            [
-              mkErrorMsg(describePred(predicate), name, ordinal(params.length + i), range),
-              A.mkLit(fnName, range),
-            ],
-            range,
-          ),
+          mkContractError(predicate, name, params.length + i, fnName, range),
           range,
         ),
     (next) => next,
@@ -292,14 +261,7 @@ function mkCheckChain(
     return A.mkIf(
       A.mkApp(predicate, [A.mkId(name, range)], range),
       checkAt(i + 1),
-      A.mkApp(
-        A.mkId('##error##', range),
-        [
-          mkErrorMsg(describePred(predicate), name, ordinal(i), range),
-          A.mkLit(fnName, range),
-        ],
-        range,
-      ),
+      mkContractError(predicate, name, i, fnName, range),
       range,
     )
   }

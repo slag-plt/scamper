@@ -66,9 +66,14 @@ export class Renderer extends R.Renderer<string> {
           )
           return `{${entries.join(' ')}}`
         } else {
-          return `[Blob: ${JSON.stringify(v)}]`
+          return this.renderObject(v)
         }
     }
+  }
+
+  /** Renders a Javascript object that no Scamper code writes. */
+  protected renderObject(v: object): string {
+    return `[Blob: ${JSON.stringify(v)}]`
   }
 }
 

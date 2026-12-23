@@ -51,7 +51,7 @@ describe('title', () => {
     (import lab)
     (title 5)
     `)).toEqual([
-      'Runtime error: (title) expected a string as the first argument, received number',
+      'Runtime error: (title) expected a string as the first argument, received 5',
     ])
   })
 })
@@ -68,7 +68,7 @@ describe('part', () => {
     (import lab)
     (part 5)
     `)).toEqual([
-      'Runtime error: (part) expected a string as the first argument, received number',
+      'Runtime error: (part) expected a string as the first argument, received 5',
     ])
   })
 })
@@ -85,7 +85,7 @@ describe('problem', () => {
     (import lab)
     (problem 5)
     `)).toEqual([
-      'Runtime error: (problem) expected a string as the first argument, received number',
+      'Runtime error: (problem) expected a string as the first argument, received 5',
     ])
   })
 })
@@ -104,7 +104,7 @@ describe('description', () => {
     (import lab)
     (description 5)
     `)).toEqual([
-      'Runtime error: (description) expected a string as the first argument, received number',
+      'Runtime error: (description) expected a string as the first argument, received 5',
     ])
   })
 })

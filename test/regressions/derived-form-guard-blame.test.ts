@@ -19,7 +19,7 @@ import { runProgram } from '../harness.js'
 // both here would make a range fix look like a blame regression.
 
 /**
- * The expected error for a non-boolean guard, blamed on `form`.
+ * The expected error for the non-boolean guard `value`, blamed on `form`.
  *
  * The message's own head names the form the student wrote, replacing `if:`.
  * The alternative considered on the issue -- leaving the message alone and
@@ -28,25 +28,25 @@ import { runProgram } from '../harness.js'
  * prefix is set from a procedure name elsewhere, so it would read as a
  * procedure called `and`, and it still leaves the wrong form in the head.
  */
-const guardError = (form: string) =>
-  `Runtime error: ${form}: expected a boolean guard, received number`
+const guardError = (form: string, value: string) =>
+  `Runtime error: ${form}: expected a boolean guard, received ${value}`
 
 describe('a non-boolean guard blames the form it was written in (#756)', () => {
   test('an and-form is blamed on and', async () => {
     expect(await runProgram('(and 1 2)', { stripRanges: true })).toEqual([
-      guardError('and'),
+      guardError('and', '1'),
     ])
   })
 
   test('an or-form is blamed on or', async () => {
     expect(await runProgram('(or #f 5)', { stripRanges: true })).toEqual([
-      guardError('or'),
+      guardError('or', '5'),
     ])
   })
 
   test('a cond clause is blamed on cond', async () => {
     expect(await runProgram('(cond [5 1])', { stripRanges: true })).toEqual([
-      guardError('cond'),
+      guardError('cond', '5'),
     ])
   })
 
@@ -57,13 +57,13 @@ describe('a non-boolean guard blames the form it was written in (#756)', () => {
   test('the clause before an else clause is blamed on cond, not cond-else', async () => {
     expect(
       await runProgram('(cond [5 1] [else 2])', { stripRanges: true }),
-    ).toEqual([guardError('cond')])
+    ).toEqual([guardError('cond', '5')])
   })
 
   // The innermost form wins: `or`'s own `if` raises before `and`'s is reached.
   test('a nested derived form is blamed on the inner form', async () => {
     expect(await runProgram('(and (or 1 2) 3)', { stripRanges: true })).toEqual([
-      guardError('or'),
+      guardError('or', '1'),
     ])
   })
 
@@ -73,7 +73,7 @@ describe('a non-boolean guard blames the form it was written in (#756)', () => {
   // for every `if` would break this one.
   test('a plain if is still blamed on if', async () => {
     expect(await runProgram('(if 1 2 3)', { stripRanges: true })).toEqual([
-      guardError('if'),
+      guardError('if', '1'),
     ])
   })
 
@@ -88,6 +88,6 @@ describe('a non-boolean guard blames the form it was written in (#756)', () => {
       await runProgram('(filter (lambda (x) (modulo x 2)) (list 1 2 3))', {
         stripRanges: true,
       }),
-    ).toEqual([guardError('if')])
+    ).toEqual([guardError('if', '1')])
   })
 })

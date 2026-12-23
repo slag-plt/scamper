@@ -26,13 +26,13 @@ import { runProgram } from '../harness.js'
 describe('#633: a contract failure names the procedure it belongs to', () => {
   test('a required parameter names its own procedure', async () => {
     expect(await runProgram('(not 1)', { stripRanges: true })).toEqual([
-      'Runtime error: (not) expected a boolean as the first argument, received number',
+      'Runtime error: (not) expected a boolean as the first argument, received 1',
     ])
   })
 
   test('so does a deeper one, called through another library function', async () => {
     expect(await runProgram('(map car (list 1 2))', { stripRanges: true })).toEqual([
-      'Runtime error: (car) expected pair or nonempty-list as the first argument, received number',
+      'Runtime error: (car) expected pair or nonempty-list as the first argument, received 1',
     ])
   })
 
@@ -40,13 +40,13 @@ describe('#633: a contract failure names the procedure it belongs to', () => {
     expect(
       await runProgram('(substring "alphabetical" 5 "x")', { stripRanges: true }),
     ).toEqual([
-      'Runtime error: (substring) expected an integer as the third argument, received string',
+      'Runtime error: (substring) expected an integer as the third argument, received "x"',
     ])
   })
 
   test('and so does a rest parameter', async () => {
     expect(await runProgram('(+ 1 "a")', { stripRanges: true })).toEqual([
-      'Runtime error: (+) expected every value of v1 to be a number, but at least one was not',
+      'Runtime error: (+) expected a number as the second argument, received "a"',
     ])
   })
 
@@ -63,7 +63,7 @@ describe('#633: a contract failure names the procedure it belongs to', () => {
         { insertContracts: true, stripRanges: true },
       ),
     ).toEqual([
-      'Runtime error: (double) expected a number as the first argument, received string',
+      'Runtime error: (double) expected a number as the first argument, received "a"',
     ])
   })
 

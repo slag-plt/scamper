@@ -29,7 +29,7 @@ async function loadLibrary(name: string, text: string): Promise<L.Module> {
   // ##contracted## joins it because contract insertion calls it in a define's
   // *value* position, which runs while this library loads -- and a library
   // loads with only what is injected here (a wrapper's *body*, by contrast,
-  // resolves ##error##/##typeOf## against the env of whatever fiber later
+  // resolves ##error##/##contractError## against the env of whatever fiber later
   // calls it, where runtime.scm is imported). It is exported from runtime.scm
   // too, for the same reason js-var is: so a user program compiled with
   // contracts on can see it.

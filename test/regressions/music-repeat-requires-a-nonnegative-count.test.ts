@@ -28,7 +28,7 @@ describe('a negative count for music\'s repeat (#680)', () => {
 `, { stripRanges: true })).toEqual([
       // Previously "Unexpected error in Javascript function call: RangeError:
       // Maximum call stack size exceeded", in the host's own words.
-      'Runtime error: (repeat) expected a nonnegative-integer as the first argument, received number',
+      'Runtime error: (repeat) expected a nonnegative-integer as the first argument, received -3',
     ])
   })
 
@@ -57,8 +57,8 @@ describe('a negative count for music\'s repeat (#680)', () => {
 (repeat 2.5 (note 60 qn))
 (repeat "2" (note 60 qn))
 `, { stripRanges: true })).toEqual([
-      'Runtime error: (repeat) expected a nonnegative-integer as the first argument, received floating point number',
-      'Runtime error: (repeat) expected a nonnegative-integer as the first argument, received string',
+      'Runtime error: (repeat) expected a nonnegative-integer as the first argument, received 2.5',
+      'Runtime error: (repeat) expected a nonnegative-integer as the first argument, received "2"',
     ])
   })
 

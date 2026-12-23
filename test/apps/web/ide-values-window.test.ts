@@ -198,7 +198,7 @@ describe('IDE Values panel', () => {
     await mountIde(src)
     await showValues('(car null)', src)
     expect(table()).toEqual(['n | value', '1 | never finished'])
-    expect(said().join()).toContain('The run stopped with an error:')
+    expect(said().join()).toContain('The run stopped with an error: car: expected pair')
   })
 
   test('says so when there were too many values', async () => {

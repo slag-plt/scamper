@@ -356,10 +356,10 @@ test('bad combinator arguments', async () => {
     (rex-optional 5)
     (rex-any-of (rex-string "a") "b")
   `)).toEqual([
-    'Runtime error: (rex-repeat) expected a rex as the first argument, received string',
-    'Runtime error: (rex-concat) expected every value of xs to be a rex, but at least one was not',
-    'Runtime error: (rex-optional) expected a rex as the first argument, received number',
-    'Runtime error: (rex-any-of) expected every value of xs to be a rex, but at least one was not'
+    'Runtime error: (rex-repeat) expected a rex as the first argument, received "hello"',
+    'Runtime error: (rex-concat) expected a rex as the second argument, received "b"',
+    'Runtime error: (rex-optional) expected a rex as the first argument, received 5',
+    'Runtime error: (rex-any-of) expected a rex as the second argument, received "b"'
   ])
 })
 

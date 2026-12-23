@@ -83,8 +83,8 @@ describe('color', () => {
 `),
     ).toEqual([
       'Runtime error: (rgb) Arity mismatch in function call: expected at least 3 arguments, got 2',
-      'Runtime error: (rgb) expected an rgb-component as the first argument, received string',
-      'Runtime error: (rgb) expected every value of a to be an rgb-component, but at least one was not',
+      'Runtime error: (rgb) expected an rgb-component as the first argument, received "x"',
+      'Runtime error: (rgb) expected an rgb-component as the fourth argument, received 300',
     ])
   })
 
@@ -99,7 +99,7 @@ describe('color', () => {
 `),
     ).toEqual([
       '10',
-      'Runtime error: (rgb-red) expected an rgb as the first argument, received number',
+      'Runtime error: (rgb-red) expected an rgb as the first argument, received 5',
       'Runtime error: (rgb-red) Arity mismatch in function call: expected 1 argument, got 0',
       'Runtime error: (rgb-red) Arity mismatch in function call: expected 1 argument, got 2',
     ])
@@ -114,7 +114,7 @@ describe('color', () => {
 `),
     ).toEqual([
       '20',
-      'Runtime error: (rgb-green) expected an rgb as the first argument, received string',
+      'Runtime error: (rgb-green) expected an rgb as the first argument, received "x"',
     ])
   })
 
@@ -127,7 +127,7 @@ describe('color', () => {
 `),
     ).toEqual([
       '30',
-      'Runtime error: (rgb-blue) expected an rgb as the first argument, received string',
+      'Runtime error: (rgb-blue) expected an rgb as the first argument, received "x"',
     ])
   })
 
@@ -178,7 +178,7 @@ describe('color', () => {
       '#t',
       '#t',
       '#f',
-      'Runtime error: (color-name?) expected a string as the first argument, received number',
+      'Runtime error: (color-name?) expected a string as the first argument, received 5',
     ])
   })
 
@@ -193,7 +193,7 @@ describe('color', () => {
     ).toEqual([
       '(list "darkred" "indianred" "mediumvioletred" "orangered" "palevioletred" "red")',
       'null',
-      'Runtime error: (find-colors) expected a string as the first argument, received number',
+      'Runtime error: (find-colors) expected a string as the first argument, received 5',
     ])
   })
 
@@ -208,7 +208,7 @@ describe('color', () => {
     ).toEqual([
       '(rgb 255 0 0 255)',
       'Runtime error: (color-name->rgb) unknown color name "not-a-color"',
-      'Runtime error: (color-name->rgb) expected a string as the first argument, received number',
+      'Runtime error: (color-name->rgb) expected a string as the first argument, received 5',
     ])
   })
 
@@ -266,7 +266,7 @@ describe('color', () => {
       '(list 255 0 0 7)',
       '(list 1 2 3 4)',
       '(list 255 165 0 255)',
-      'Runtime error: (color-red) expected a color as the first argument, received string',
+      'Runtime error: (color-red) expected a color as the first argument, received "no such color"',
     ])
   })
 
@@ -308,10 +308,10 @@ transparent
     ).toEqual([
       '"(rgb 255 0 0 255)"',
       '"(rgb 255 0 0 128)"',
-      'Runtime error: (rgb->string) expected an rgb as the first argument, received number',
+      'Runtime error: (rgb->string) expected an rgb as the first argument, received 5',
       '"(hsv 200 50 60 255)"',
       '"(hsv 200 50 60 128)"',
-      'Runtime error: (hsv->string) expected an hsv as the first argument, received [Struct: rgb]',
+      'Runtime error: (hsv->string) expected an hsv as the first argument, received (rgb 255 0 0 255)',
     ])
   })
 
@@ -351,7 +351,7 @@ transparent
 `),
     ).toEqual([
       'Runtime error: (hsv) Arity mismatch in function call: expected at least 3 arguments, got 2',
-      'Runtime error: (hsv) expected a number as the first argument, received string',
+      'Runtime error: (hsv) expected a number as the first argument, received "a"',
       'Runtime error: (hsv) expected hue to be an angle between 0 and 360, received -1',
       'Runtime error: (hsv) expected hue to be an angle between 0 and 360, received 361',
       'Runtime error: (hsv) expected saturation to be a percentage between 0 and 100, received 101',
@@ -378,7 +378,7 @@ transparent
       '120',
       '240',
       '60',
-      'Runtime error: (rgb-hue) expected an rgb as the first argument, received string',
+      'Runtime error: (rgb-hue) expected an rgb as the first argument, received "x"',
     ])
   })
 
@@ -420,7 +420,7 @@ transparent
       '(hsv 0 100 100 255)',
       '(hsv 120 100 100 255)',
       '(hsv 0 0 50 255)',
-      'Runtime error: (rgb->hsv) expected an rgb as the first argument, received number',
+      'Runtime error: (rgb->hsv) expected an rgb as the first argument, received 5',
     ])
   })
 
@@ -448,7 +448,7 @@ transparent
     ).toEqual([
       '(rgb 255 0 0 255)',
       '(rgb 255 0 0 128)',
-      'Runtime error: (hsv->rgb) expected an hsv as the first argument, received number',
+      'Runtime error: (hsv->rgb) expected an hsv as the first argument, received 5',
     ])
   })
 
@@ -463,7 +463,7 @@ transparent
     ).toEqual([
       '(rgb 84 84 84 255)',
       '(rgb 0 0 0 255)',
-      'Runtime error: (rgb-darker) expected an rgb as the first argument, received string',
+      'Runtime error: (rgb-darker) expected an rgb as the first argument, received "x"',
     ])
   })
 
@@ -518,7 +518,7 @@ transparent
     ).toEqual([
       '(rgb 255 255 255 255)',
       '(rgb 0 0 0 255)',
-      'Runtime error: (rgb-pseudo-complement) expected an rgb as the first argument, received string',
+      'Runtime error: (rgb-pseudo-complement) expected an rgb as the first argument, received "x"',
     ])
   })
 
@@ -713,9 +713,9 @@ describe('color parameters accept every color representation', () => {
 (solid-square 10 (list 255 0 0))
 `),
     ).toEqual([
-      'Runtime error: (solid-square) expected a color as the second argument, received number',
-      'Runtime error: (solid-square) expected a color as the second argument, received string',
-      'Runtime error: (solid-square) expected a color as the second argument, received list',
+      'Runtime error: (solid-square) expected a color as the second argument, received 5',
+      'Runtime error: (solid-square) expected a color as the second argument, received "not-a-color"',
+      'Runtime error: (solid-square) expected a color as the second argument, received (list 255 0 0)',
     ])
   })
 })
@@ -821,9 +821,9 @@ describe('drawing', () => {
 (ellipse 10 20 "solid" 5)
 `),
       ).toEqual([
-        'Runtime error: (ellipse) expected a fill-mode as the third argument, received boolean',
-        'Runtime error: (ellipse) expected a fill-mode as the third argument, received string',
-        'Runtime error: (ellipse) expected a color as the fourth argument, received number',
+        'Runtime error: (ellipse) expected a fill-mode as the third argument, received #t',
+        'Runtime error: (ellipse) expected a fill-mode as the third argument, received "diagonal"',
+        'Runtime error: (ellipse) expected a color as the fourth argument, received 5',
       ])
     })
 
@@ -873,7 +873,7 @@ describe('drawing', () => {
 (circle 10 #t "red")
 `),
       ).toEqual([
-        'Runtime error: (circle) expected a fill-mode as the second argument, received boolean',
+        'Runtime error: (circle) expected a fill-mode as the second argument, received #t',
       ])
     })
   })
@@ -903,8 +903,8 @@ describe('drawing', () => {
 (rectangle 10 20 "Solid" "red")
 `),
       ).toEqual([
-        'Runtime error: (rectangle) expected a fill-mode as the third argument, received string',
-        'Runtime error: (rectangle) expected a fill-mode as the third argument, received string',
+        'Runtime error: (rectangle) expected a fill-mode as the third argument, received "diagonal"',
+        'Runtime error: (rectangle) expected a fill-mode as the third argument, received "Solid"',
       ])
     })
 
@@ -917,11 +917,11 @@ describe('drawing', () => {
 (rectangle 10 20 "solid" 5)
 `),
       ).toEqual([
-        'Runtime error: (rectangle) expected a number as the first argument, received string',
+        'Runtime error: (rectangle) expected a number as the first argument, received "a"',
         // An unknown name is now caught by the color? contract up front, rather
       // than deep inside color-name->rgb.
-      'Runtime error: (rectangle) expected a color as the fourth argument, received string',
-        'Runtime error: (rectangle) expected a color as the fourth argument, received number',
+      'Runtime error: (rectangle) expected a color as the fourth argument, received "not-a-color"',
+        'Runtime error: (rectangle) expected a color as the fourth argument, received 5',
       ])
     })
   })
@@ -974,7 +974,7 @@ describe('drawing', () => {
 (triangle "a" "solid" "red")
 `),
       ).toEqual([
-        'Runtime error: (triangle) expected a number as the first argument, received string',
+        'Runtime error: (triangle) expected a number as the first argument, received "a"',
       ])
     })
   })
@@ -996,7 +996,7 @@ describe('drawing', () => {
 (isosceles-triangle 10 "a" "solid" "red")
 `),
       ).toEqual([
-        'Runtime error: (isosceles-triangle) expected a number as the second argument, received string',
+        'Runtime error: (isosceles-triangle) expected a number as the second argument, received "a"',
       ])
     })
   })
@@ -1040,8 +1040,8 @@ describe('drawing', () => {
 (path "a" 10 (list) "solid" "red")
 `),
       ).toEqual([
-        'Runtime error: (path) expected a list as the third argument, received number',
-        'Runtime error: (path) expected a number as the first argument, received string',
+        'Runtime error: (path) expected a list as the third argument, received 5',
+        'Runtime error: (path) expected a number as the first argument, received "a"',
       ])
     })
   })
@@ -1087,7 +1087,7 @@ describe('drawing', () => {
 (beside (rectangle 10 10 "solid" "red") "not-a-drawing")
 `),
       ).toEqual([
-        'Runtime error: (beside) expected every value of d1 to be a drawing, but at least one was not',
+        'Runtime error: (beside) expected a drawing as the second argument, received "not-a-drawing"',
       ])
     })
   })
@@ -1111,7 +1111,7 @@ describe('drawing', () => {
 (beside/align 5 (rectangle 10 10 "solid" "red"))
 `),
       ).toEqual([
-        'Runtime error: (beside/align) expected a string as the first argument, received number',
+        'Runtime error: (beside/align) expected a string as the first argument, received 5',
       ])
     })
   })
@@ -1157,7 +1157,7 @@ describe('drawing', () => {
 (above/align 5 (rectangle 10 10 "solid" "red"))
 `),
       ).toEqual([
-        'Runtime error: (above/align) expected a string as the first argument, received number',
+        'Runtime error: (above/align) expected a string as the first argument, received 5',
       ])
     })
   })
@@ -1203,7 +1203,7 @@ describe('drawing', () => {
 (overlay/align "left" 5 (rectangle 10 10 "solid" "red"))
 `),
       ).toEqual([
-        'Runtime error: (overlay/align) expected a string as the second argument, received number',
+        'Runtime error: (overlay/align) expected a string as the second argument, received 5',
       ])
     })
   })
@@ -1240,7 +1240,7 @@ describe('drawing', () => {
 (overlay/offset 0 0 "not-a-drawing" (rectangle 10 10 "solid" "red"))
 `),
       ).toEqual([
-        'Runtime error: (overlay/offset) expected a drawing as the third argument, received string',
+        'Runtime error: (overlay/offset) expected a drawing as the third argument, received "not-a-drawing"',
       ])
     })
   })
@@ -1274,8 +1274,8 @@ describe('drawing', () => {
 (rotate 45 5)
 `),
       ).toEqual([
-        'Runtime error: (rotate) expected a number as the first argument, received string',
-        'Runtime error: (rotate) expected a drawing as the second argument, received number',
+        'Runtime error: (rotate) expected a number as the first argument, received "a"',
+        'Runtime error: (rotate) expected a drawing as the second argument, received 5',
       ])
     })
   })
@@ -1311,8 +1311,8 @@ describe('drawing', () => {
 (with-dash (list 4 2) 5)
 `),
       ).toEqual([
-        'Runtime error: (with-dash) expected a list as the first argument, received number',
-        'Runtime error: (with-dash) expected a drawing as the second argument, received number',
+        'Runtime error: (with-dash) expected a list as the first argument, received 5',
+        'Runtime error: (with-dash) expected a drawing as the second argument, received 5',
       ])
     })
   })
@@ -1361,8 +1361,8 @@ describe('drawing', () => {
 (outlined-square 10 5)
 `),
       ).toEqual([
-        'Runtime error: (solid-square) expected a color as the second argument, received number',
-        'Runtime error: (outlined-square) expected a color as the second argument, received number',
+        'Runtime error: (solid-square) expected a color as the second argument, received 5',
+        'Runtime error: (outlined-square) expected a color as the second argument, received 5',
       ])
     })
   })
@@ -1389,8 +1389,8 @@ describe('drawing', () => {
 (outlined-rectangle 10 "a" "red")
 `),
       ).toEqual([
-        'Runtime error: (solid-rectangle) expected a number as the first argument, received string',
-        'Runtime error: (outlined-rectangle) expected a number as the second argument, received string',
+        'Runtime error: (solid-rectangle) expected a number as the first argument, received "a"',
+        'Runtime error: (outlined-rectangle) expected a number as the second argument, received "a"',
       ])
     })
   })
@@ -1416,7 +1416,7 @@ describe('drawing', () => {
 (solid-circle 10 5)
 `),
       ).toEqual([
-        'Runtime error: (solid-circle) expected a color as the second argument, received number',
+        'Runtime error: (solid-circle) expected a color as the second argument, received 5',
       ])
     })
   })
@@ -1442,7 +1442,7 @@ describe('drawing', () => {
 (solid-ellipse "a" 20 "red")
 `),
       ).toEqual([
-        'Runtime error: (solid-ellipse) expected an integer as the first argument, received string',
+        'Runtime error: (solid-ellipse) expected an integer as the first argument, received "a"',
       ])
     })
   })
@@ -1468,7 +1468,7 @@ describe('drawing', () => {
 (solid-triangle "a" "red")
 `),
       ).toEqual([
-        'Runtime error: (solid-triangle) expected a number as the first argument, received string',
+        'Runtime error: (solid-triangle) expected a number as the first argument, received "a"',
       ])
     })
   })
@@ -1494,7 +1494,7 @@ describe('drawing', () => {
 (solid-isosceles-triangle 10 "a" "red")
 `),
       ).toEqual([
-        'Runtime error: (solid-isosceles-triangle) expected a number as the second argument, received string',
+        'Runtime error: (solid-isosceles-triangle) expected a number as the second argument, received "a"',
       ])
     })
   })
@@ -1519,8 +1519,8 @@ describe('drawing', () => {
 (drawing-width (make-canvas 20 15))
 `),
       ).toEqual([
-        'Runtime error: (drawing-width) expected a drawing as the first argument, received number',
-        'Runtime error: (drawing-width) expected a drawing as the first argument, received object',
+        'Runtime error: (drawing-width) expected a drawing as the first argument, received 5',
+        'Runtime error: (drawing-width) expected a drawing as the first argument, received [HTMLElement]',
       ])
     })
   })
@@ -1545,8 +1545,8 @@ describe('drawing', () => {
 (drawing-height (make-canvas 20 15))
 `),
       ).toEqual([
-        'Runtime error: (drawing-height) expected a drawing as the first argument, received number',
-        'Runtime error: (drawing-height) expected a drawing as the first argument, received object',
+        'Runtime error: (drawing-height) expected a drawing as the first argument, received 5',
+        'Runtime error: (drawing-height) expected a drawing as the first argument, received [HTMLElement]',
       ])
     })
   })
@@ -1597,7 +1597,7 @@ describe('drawing', () => {
 (drawing-color 5)
 `),
       ).toEqual([
-        'Runtime error: (drawing-color) expected a drawing as the first argument, received number',
+        'Runtime error: (drawing-color) expected a drawing as the first argument, received 5',
       ])
     })
   })
@@ -1650,8 +1650,8 @@ describe('drawing', () => {
 (drawing-recolor (rectangle 10 10 "solid" "red") 5)
 `),
       ).toEqual([
-        'Runtime error: (drawing-recolor) expected a drawing as the first argument, received number',
-        'Runtime error: (drawing-recolor) expected a color as the second argument, received number',
+        'Runtime error: (drawing-recolor) expected a drawing as the first argument, received 5',
+        'Runtime error: (drawing-recolor) expected a color as the second argument, received 5',
       ])
     })
   })
@@ -1692,7 +1692,7 @@ describe('image transforms', () => {
 (with-image-file 5)
 `),
       ).toEqual([
-        'Runtime error: (with-image-file) expected a procedure as the first argument, received number',
+        'Runtime error: (with-image-file) expected a procedure as the first argument, received 5',
       ])
     })
 
@@ -1981,7 +1981,7 @@ describe('image-load, image-save!', () => {
     expect(await runProgram(`
 (import image)
 (image-save! "not-a-canvas" "out.png")
-`)).toEqual(['Runtime error: (image-save!) expected a canvas as the first argument, received string'])
+`)).toEqual(['Runtime error: (image-save!) expected a canvas as the first argument, received "not-a-canvas"'])
   })
 })
 
@@ -2190,8 +2190,8 @@ describe('csc151 shapes', () => {
 (wedge-radius (solid-circle 20 "red"))
 (circle-diameter 5)
 `)).toEqual([
-        'Runtime error: (wedge-radius) expected a wedge as the first argument, received [Struct: ellipse]',
-        'Runtime error: (circle-diameter) expected a circle as the first argument, received number',
+        'Runtime error: (wedge-radius) expected a wedge as the first argument, received (ellipse 20 20 "solid" (rgb 255 0 0 255))',
+        'Runtime error: (circle-diameter) expected a circle as the first argument, received 5',
       ])
     })
   })

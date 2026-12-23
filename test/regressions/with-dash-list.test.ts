@@ -35,7 +35,7 @@ test('a dash spec setLineDash would silently ignore is an error, not a solid lin
 (with-dash (list 4 (sqrt -1)) (outlined-square 20 "red"))
 `, { stripRanges: true }),
   ).toEqual([
-    'Runtime error: (with-dash) expected a list of numbers, but the list contains string',
+    'Runtime error: (with-dash) expected a list of numbers, but the list contains "two"',
     'Runtime error: (with-dash) expected a finite, non-negative dash length, received -2',
     'Runtime error: (with-dash) expected a finite, non-negative dash length, received NaN',
   ])

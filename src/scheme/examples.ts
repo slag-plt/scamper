@@ -1,4 +1,5 @@
 import { equals, isArray, Range, ReportError, ScamperError, Value } from '../lpm'
+import { namedMessage } from '../lpm/named-message.js'
 import * as A from './ast.js'
 import { parseFunctionDocFromComments } from './docstring/docstring.js'
 import { isExampleTag } from './docstring/tags/example-tag.js'
@@ -93,7 +94,10 @@ export function classifyExampleRun(
   if (first === undefined || !(first instanceof ReportError)) {
     return {
       status: 'error',
-      message: first?.message ?? 'The example never produced a value.',
+      message:
+        first === undefined
+          ? 'The example never produced a value.'
+          : namedMessage(first),
     }
   }
   const reported = first.value

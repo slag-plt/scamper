@@ -317,7 +317,7 @@ describe('define statement', () => {
     ])
     stepFiberToOutput(fiber, out)
     // g is the same closure object as f; it keeps the name it first received.
-    expect(U.typeOf(out.log.at(0))).toBe('[Function: f]')
+    expect(out.log.at(0)).toMatchObject({ name: 'f' })
   })
 })
 
