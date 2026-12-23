@@ -1,7 +1,8 @@
 import * as L from '../../../lpm'
 import HtmlRenderer from '../../../lpm/renderers/html.js'
+import TextRenderer from '../../../lpm/renderers/text.js'
 import { Rgb, Hsv, color_isRgb, color_isHsv } from '../color.js'
-import { swatchLabel, swatchStyle } from './swatch.js'
+import { swatchStyle } from './swatch.js'
 import { Drawing, drawing_drawingQ, drawing_renderer } from '../drawing.js'
 import { ReactiveImageFile, image_isReactiveImageFile } from '../image.js'
 import { imageToCanvas, loadImage } from '../decode.js'
@@ -11,7 +12,7 @@ import { imageToCanvas, loadImage } from '../decode.js'
 /** A color as a small square of it; see `ColorSwatch.vue`, its Vue twin. */
 function renderSwatch (v: L.Value): HTMLElement {
   const color = v as Rgb | Hsv
-  const label = swatchLabel(color)
+  const label = TextRenderer.render(color)
   const ret = document.createElement('span')
   ret.className = 'color'
   ret.setAttribute('role', 'img')

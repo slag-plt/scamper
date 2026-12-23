@@ -38,11 +38,11 @@ describe('the CSS gray names keep their CSS values (#738)', () => {
 (color->rgb "darkgray")
 (color->rgb "dimgray")
 `)).toEqual([
-      // Printed as `rgba` -- the stored struct carries its alpha, and the
-      // issue's transcript abbreviated it. 128/169/105 are the point here.
-      '(rgba 128 128 128 255)',
-      '(rgba 169 169 169 255)',
-      '(rgba 105 105 105 255)',
+      // Printed with its alpha, which the issue's transcript left out.
+      // 128/169/105 are the point here.
+      '(rgb 128 128 128 255)',
+      '(rgb 169 169 169 255)',
+      '(rgb 105 105 105 255)',
     ])
   })
 

@@ -19,7 +19,7 @@ test('outlined-circle takes a line width, and its box holds the whole stroke (#4
   (drawing-width (outlined-circle 30 "red" 1))
   `),
   ).toEqual([
-    '(ellipse 40 40 "outline" (rgba 255 0 0 255) 10)',
+    '(ellipse 40 40 "outline" (rgb 255 0 0 255) 10)',
     '40',
     '40',
     '31',
@@ -35,7 +35,7 @@ test('a solid shape is unchanged and carries no line width (#431)', async () => 
   (drawing-width (solid-square 100 "blue"))
   `),
   ).toEqual([
-    '(ellipse 30 30 "solid" (rgba 255 0 0 255))',
+    '(ellipse 30 30 "solid" (rgb 255 0 0 255))',
     '30',
     '100',
   ])
@@ -50,9 +50,9 @@ test('circle takes an optional line width, ignored when solid (#431)', async () 
   (circle 30 "solid" "red")
   `),
   ).toEqual([
-    '(ellipse 36 36 "outline" (rgba 255 0 0 255) 6)',
-    '(ellipse 31 31 "outline" (rgba 255 0 0 255) 1)',
-    '(ellipse 30 30 "solid" (rgba 255 0 0 255))',
+    '(ellipse 36 36 "outline" (rgb 255 0 0 255) 6)',
+    '(ellipse 31 31 "outline" (rgb 255 0 0 255) 1)',
+    '(ellipse 30 30 "solid" (rgb 255 0 0 255))',
   ])
 })
 
@@ -92,8 +92,8 @@ test('recoloring an outlined shape keeps its line width and its box (#431)', asy
   (drawing-recolor (solid-circle 30 "red") "blue")
   `),
   ).toEqual([
-    '(ellipse 40 40 "outline" (rgba 0 0 255 255) 10)',
-    '(ellipse 40 40 "outline" (rgba 0 128 0 255) 10)',
-    '(ellipse 30 30 "solid" (rgba 0 0 255 255))',
+    '(ellipse 40 40 "outline" (rgb 0 0 255 255) 10)',
+    '(ellipse 40 40 "outline" (rgb 0 128 0 255) 10)',
+    '(ellipse 30 30 "solid" (rgb 0 0 255 255))',
   ])
 })

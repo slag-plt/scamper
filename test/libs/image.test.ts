@@ -67,8 +67,8 @@ describe('color', () => {
 (rgb 1 2 3 4 5)
 `),
     ).toEqual([
-      '(rgba 255 0 0 255)',
-      '(rgba 0 0 0 0)',
+      '(rgb 255 0 0 255)',
+      '(rgb 0 0 0 0)',
       'Runtime error: (rgb) expected 3 or 4 arguments, received 5',
     ])
   })
@@ -206,7 +206,7 @@ describe('color', () => {
 (color-name->rgb 5)
 `),
     ).toEqual([
-      '(rgba 255 0 0 255)',
+      '(rgb 255 0 0 255)',
       'Runtime error: (color-name->rgb) unknown color name "not-a-color"',
       'Runtime error: (color-name->rgb) expected a string as the first argument, received number',
     ])
@@ -378,8 +378,8 @@ describe('color', () => {
 (hsv->rgb 5)
 `),
     ).toEqual([
-      '(rgba 255 0 0 255)',
-      '(rgba 255 0 0 128)',
+      '(rgb 255 0 0 255)',
+      '(rgb 255 0 0 128)',
       'Runtime error: (hsv->rgb) expected an hsv as the first argument, received number',
     ])
   })
@@ -393,8 +393,8 @@ describe('color', () => {
 (rgb-darker "x")
 `),
     ).toEqual([
-      '(rgba 84 84 84 255)',
-      '(rgba 0 0 0 255)',
+      '(rgb 84 84 84 255)',
+      '(rgb 0 0 0 255)',
       'Runtime error: (rgb-darker) expected an rgb as the first argument, received string',
     ])
   })
@@ -406,7 +406,7 @@ describe('color', () => {
 (rgb-lighter (rgb 100 100 100))
 (rgb-lighter (rgb 255 255 255))
 `),
-    ).toEqual(['(rgba 116 116 116 255)', '(rgba 255 255 255 255)'])
+    ).toEqual(['(rgb 116 116 116 255)', '(rgb 255 255 255 255)'])
   })
 
   test('rgb-redder', async () => {
@@ -416,7 +416,7 @@ describe('color', () => {
 (rgb-redder (rgb 100 100 100))
 (rgb-redder (rgb 0 0 0))
 `),
-    ).toEqual(['(rgba 132 84 84 255)', '(rgba 32 0 0 255)'])
+    ).toEqual(['(rgb 132 84 84 255)', '(rgb 32 0 0 255)'])
   })
 
   test('rgb-bluer', async () => {
@@ -426,7 +426,7 @@ describe('color', () => {
 (rgb-bluer (rgb 100 100 100))
 (rgb-bluer (rgb 0 0 0))
 `),
-    ).toEqual(['(rgba 84 84 132 255)', '(rgba 0 0 32 255)'])
+    ).toEqual(['(rgb 84 84 132 255)', '(rgb 0 0 32 255)'])
   })
 
   test('rgb-greener', async () => {
@@ -436,7 +436,7 @@ describe('color', () => {
 (rgb-greener (rgb 100 100 100))
 (rgb-greener (rgb 0 0 0))
 `),
-    ).toEqual(['(rgba 84 132 84 255)', '(rgba 0 32 0 255)'])
+    ).toEqual(['(rgb 84 132 84 255)', '(rgb 0 32 0 255)'])
   })
 
   test('rgb-pseudo-complement', async () => {
@@ -448,8 +448,8 @@ describe('color', () => {
 (rgb-pseudo-complement "x")
 `),
     ).toEqual([
-      '(rgba 255 255 255 255)',
-      '(rgba 0 0 0 255)',
+      '(rgb 255 255 255 255)',
+      '(rgb 0 0 0 255)',
       'Runtime error: (rgb-pseudo-complement) expected an rgb as the first argument, received string',
     ])
   })
@@ -465,7 +465,7 @@ describe('color', () => {
 (rgb-greyscale (rgb 0 0 0))
 (rgb-greyscale (rgb 255 0 0))
 `),
-    ).toEqual(['(rgba 255 255 255 255)', '(rgba 0 0 0 255)', '(rgba 77 77 77 255)'])
+    ).toEqual(['(rgb 255 255 255 255)', '(rgb 0 0 0 255)', '(rgb 77 77 77 255)'])
   })
 
   test('rgb-phaseshift', async () => {
@@ -475,7 +475,7 @@ describe('color', () => {
 (rgb-phaseshift (rgb 0 0 0))
 (rgb-phaseshift (rgb 200 200 200))
 `),
-    ).toEqual(['(rgba 128 128 128 255)', '(rgba 72 72 72 255)'])
+    ).toEqual(['(rgb 128 128 128 255)', '(rgb 72 72 72 255)'])
   })
 
   test('rgb-rotate-components', async () => {
@@ -484,7 +484,7 @@ describe('color', () => {
 (import image)
 (rgb-rotate-components (rgb 1 2 3))
 `),
-    ).toEqual(['(rgba 2 3 1 255)'])
+    ).toEqual(['(rgb 2 3 1 255)'])
   })
 
   test('rgb-thin', async () => {
@@ -496,7 +496,7 @@ describe('color', () => {
 (rgb-thin (rgb 1 2 3 200))
 (rgb-thin (rgb 1 2 3 0))
 `),
-    ).toEqual(['(rgba 1 2 3 168)', '(rgba 1 2 3 0)'])
+    ).toEqual(['(rgb 1 2 3 168)', '(rgb 1 2 3 0)'])
   })
 
   test('rgb-thicken', async () => {
@@ -506,7 +506,7 @@ describe('color', () => {
 (rgb-thicken (rgb 1 2 3 200))
 (rgb-thicken (rgb 1 2 3 255))
 `),
-    ).toEqual(['(rgba 1 2 3 232)', '(rgba 1 2 3 255)'])
+    ).toEqual(['(rgb 1 2 3 232)', '(rgb 1 2 3 255)'])
   })
 
   test('rgb-add', async () => {
@@ -518,8 +518,8 @@ describe('color', () => {
 (rgb-add (rgb 1 2 3))
 `),
     ).toEqual([
-      '(rgba 5 7 9 255)',
-      '(rgba 255 255 255 255)',
+      '(rgb 5 7 9 255)',
+      '(rgb 255 255 255 255)',
       'Runtime error: (rgb-add) Arity mismatch in function call: expected 2 arguments, got 1',
     ])
   })
@@ -531,7 +531,7 @@ describe('color', () => {
 (rgb-subtract (rgb 4 5 6) (rgb 1 2 3))
 (rgb-subtract (rgb 5 5 5) (rgb 10 10 10))
 `),
-    ).toEqual(['(rgba 3 3 3 255)', '(rgba 0 0 0 255)'])
+    ).toEqual(['(rgb 3 3 3 255)', '(rgb 0 0 0 255)'])
   })
 
   test('rgb-average', async () => {
@@ -541,7 +541,7 @@ describe('color', () => {
 (rgb-average (rgb 1 2 3) (rgb 4 5 6))
 (rgb-average (rgb 0 0 0) (rgb 0 0 0))
 `),
-    ).toEqual(['(rgba 3 4 5 255)', '(rgba 0 0 0 255)'])
+    ).toEqual(['(rgb 3 4 5 255)', '(rgb 0 0 0 255)'])
   })
 })
 
@@ -605,7 +605,7 @@ describe('font', () => {
 // converted it fine via color_colorToRgb.
 describe('color parameters accept every color representation', () => {
   test('a name, an rgb, and an hsv all produce the same shape', async () => {
-    const red = '(rectangle 10 10 "solid" (rgba 255 0 0 255))'
+    const red = '(rectangle 10 10 "solid" (rgb 255 0 0 255))'
     expect(
       await runProgram(`
 (import image)
@@ -629,10 +629,10 @@ describe('color parameters accept every color representation', () => {
 (drawing-color (path 10 10 (list (pair 0 0) (pair 5 5)) "solid" (rgb 4 5 6)))
 `),
     ).toEqual([
-      '(rgba 1 2 3 255)',
-      '(rgba 0 0 0 255)',
-      '(rgba 255 0 0 255)',
-      '(rgba 4 5 6 255)',
+      '(rgb 1 2 3 255)',
+      '(rgb 0 0 0 255)',
+      '(rgb 255 0 0 255)',
+      '(rgb 4 5 6 255)',
     ])
   })
 
@@ -736,8 +736,8 @@ describe('drawing', () => {
 (ellipse 10 20 "outline" "blue")
 `),
       ).toEqual([
-        '(ellipse 10 20 "solid" (rgba 255 0 0 255))',
-        '(ellipse 11 21 "outline" (rgba 0 0 255 255) 1)',
+        '(ellipse 10 20 "solid" (rgb 255 0 0 255))',
+        '(ellipse 11 21 "outline" (rgb 0 0 255 255) 1)',
       ])
     })
 
@@ -780,8 +780,8 @@ describe('drawing', () => {
 (circle 10 "outline" "blue")
 `),
       ).toEqual([
-        '(ellipse 10 10 "solid" (rgba 255 0 0 255))',
-        '(ellipse 11 11 "outline" (rgba 0 0 255 255) 1)',
+        '(ellipse 10 10 "solid" (rgb 255 0 0 255))',
+        '(ellipse 11 11 "outline" (rgb 0 0 255 255) 1)',
       ])
     })
 
@@ -793,8 +793,8 @@ describe('drawing', () => {
 (circle 0 "solid" "red")
 `),
       ).toEqual([
-        '(ellipse -10 -10 "solid" (rgba 255 0 0 255))',
-        '(ellipse 0 0 "solid" (rgba 255 0 0 255))',
+        '(ellipse -10 -10 "solid" (rgb 255 0 0 255))',
+        '(ellipse 0 0 "solid" (rgb 255 0 0 255))',
       ])
     })
 
@@ -819,8 +819,8 @@ describe('drawing', () => {
 (rectangle 10 20 "outline" "blue")
 `),
       ).toEqual([
-        '(rectangle 10 20 "solid" (rgba 255 0 0 255))',
-        '(rectangle 11 21 "outline" (rgba 0 0 255 255) 1)',
+        '(rectangle 10 20 "solid" (rgb 255 0 0 255))',
+        '(rectangle 11 21 "outline" (rgb 0 0 255 255) 1)',
       ])
     })
 
@@ -865,7 +865,7 @@ describe('drawing', () => {
 (import image)
 (square 10 "solid" "red")
 `),
-      ).toEqual(['(rectangle 10 10 "solid" (rgba 255 0 0 255))'])
+      ).toEqual(['(rectangle 10 10 "solid" (rgb 255 0 0 255))'])
     })
 
     test('requires three arguments', async () => {
@@ -887,7 +887,7 @@ describe('drawing', () => {
 (import image)
 (triangle 10 "solid" "red")
 `),
-      ).toEqual(['(triangle 10 8.660254037844386 "solid" (rgba 255 0 0 255))'])
+      ).toEqual(['(triangle 10 8.660254037844386 "solid" (rgb 255 0 0 255))'])
     })
 
     test('a zero length is a degenerate, zero-size triangle', async () => {
@@ -896,7 +896,7 @@ describe('drawing', () => {
 (import image)
 (triangle 0 "solid" "red")
 `),
-      ).toEqual(['(triangle 0 0 "solid" (rgba 255 0 0 255))'])
+      ).toEqual(['(triangle 0 0 "solid" (rgb 255 0 0 255))'])
     })
 
     test('rejects a non-numeric length', async () => {
@@ -918,7 +918,7 @@ describe('drawing', () => {
 (import image)
 (isosceles-triangle 10 20 "solid" "red")
 `),
-      ).toEqual(['(triangle 10 20 "solid" (rgba 255 0 0 255))'])
+      ).toEqual(['(triangle 10 20 "solid" (rgb 255 0 0 255))'])
     })
 
     test('rejects a non-numeric height', async () => {
@@ -941,7 +941,7 @@ describe('drawing', () => {
 (path 10 10 (list (pair 0 0) (pair 5 5) (pair 10 0)) "solid" "red")
 `),
       ).toEqual([
-        '(path 10 10 (vector (vector 0 0) (vector 5 5) (vector 10 0)) "solid" (rgba 255 0 0 255))',
+        '(path 10 10 (vector (vector 0 0) (vector 5 5) (vector 10 0)) "solid" (rgb 255 0 0 255))',
       ])
     })
 
@@ -951,7 +951,7 @@ describe('drawing', () => {
 (import image)
 (path 0 0 (list) "solid" "red")
 `),
-      ).toEqual(['(path 0 0 (vector) "solid" (rgba 255 0 0 255))'])
+      ).toEqual(['(path 0 0 (vector) "solid" (rgb 255 0 0 255))'])
     })
 
     test('width and height are recorded as given, independent of the points', async () => {
@@ -986,7 +986,7 @@ describe('drawing', () => {
 (beside (rectangle 10 10 "solid" "red") (ellipse 4 6 "solid" "blue"))
 `),
       ).toEqual([
-        '(beside "center" 14 10 (vector (rectangle 10 10 "solid" (rgba 255 0 0 255)) (ellipse 4 6 "solid" (rgba 0 0 255 255))))',
+        '(beside "center" 14 10 (vector (rectangle 10 10 "solid" (rgb 255 0 0 255)) (ellipse 4 6 "solid" (rgb 0 0 255 255))))',
       ])
     })
 
@@ -1032,7 +1032,7 @@ describe('drawing', () => {
 (beside/align "top" (rectangle 10 10 "solid" "red") (ellipse 4 6 "solid" "blue"))
 `),
       ).toEqual([
-        '(beside "top" 14 10 (vector (rectangle 10 10 "solid" (rgba 255 0 0 255)) (ellipse 4 6 "solid" (rgba 0 0 255 255))))',
+        '(beside "top" 14 10 (vector (rectangle 10 10 "solid" (rgb 255 0 0 255)) (ellipse 4 6 "solid" (rgb 0 0 255 255))))',
       ])
     })
 
@@ -1056,7 +1056,7 @@ describe('drawing', () => {
 (above (rectangle 10 10 "solid" "red") (ellipse 4 6 "solid" "blue"))
 `),
       ).toEqual([
-        '(above "middle" 10 16 (vector (rectangle 10 10 "solid" (rgba 255 0 0 255)) (ellipse 4 6 "solid" (rgba 0 0 255 255))))',
+        '(above "middle" 10 16 (vector (rectangle 10 10 "solid" (rgb 255 0 0 255)) (ellipse 4 6 "solid" (rgb 0 0 255 255))))',
       ])
     })
 
@@ -1078,7 +1078,7 @@ describe('drawing', () => {
 (above/align "left" (rectangle 10 10 "solid" "red") (ellipse 4 6 "solid" "blue"))
 `),
       ).toEqual([
-        '(above "left" 10 16 (vector (rectangle 10 10 "solid" (rgba 255 0 0 255)) (ellipse 4 6 "solid" (rgba 0 0 255 255))))',
+        '(above "left" 10 16 (vector (rectangle 10 10 "solid" (rgb 255 0 0 255)) (ellipse 4 6 "solid" (rgb 0 0 255 255))))',
       ])
     })
 
@@ -1102,7 +1102,7 @@ describe('drawing', () => {
 (overlay (rectangle 10 10 "solid" "red") (ellipse 4 6 "solid" "blue"))
 `),
       ).toEqual([
-        '(overlay "middle" "center" 10 10 (vector (rectangle 10 10 "solid" (rgba 255 0 0 255)) (ellipse 4 6 "solid" (rgba 0 0 255 255))))',
+        '(overlay "middle" "center" 10 10 (vector (rectangle 10 10 "solid" (rgb 255 0 0 255)) (ellipse 4 6 "solid" (rgb 0 0 255 255))))',
       ])
     })
 
@@ -1124,7 +1124,7 @@ describe('drawing', () => {
 (overlay/align "left" "top" (rectangle 10 10 "solid" "red") (ellipse 4 6 "solid" "blue"))
 `),
       ).toEqual([
-        '(overlay "left" "top" 10 10 (vector (rectangle 10 10 "solid" (rgba 255 0 0 255)) (ellipse 4 6 "solid" (rgba 0 0 255 255))))',
+        '(overlay "left" "top" 10 10 (vector (rectangle 10 10 "solid" (rgb 255 0 0 255)) (ellipse 4 6 "solid" (rgb 0 0 255 255))))',
       ])
     })
 
@@ -1149,8 +1149,8 @@ describe('drawing', () => {
 (overlay/offset -3 -4 (rectangle 10 10 "solid" "red") (ellipse 4 6 "solid" "blue"))
 `),
       ).toEqual([
-        '(overlayOffset 3 4 10 10 (rectangle 10 10 "solid" (rgba 255 0 0 255)) (ellipse 4 6 "solid" (rgba 0 0 255 255)))',
-        '(overlayOffset -3 -4 13 14 (rectangle 10 10 "solid" (rgba 255 0 0 255)) (ellipse 4 6 "solid" (rgba 0 0 255 255)))',
+        '(overlayOffset 3 4 10 10 (rectangle 10 10 "solid" (rgb 255 0 0 255)) (ellipse 4 6 "solid" (rgb 0 0 255 255)))',
+        '(overlayOffset -3 -4 13 14 (rectangle 10 10 "solid" (rgb 255 0 0 255)) (ellipse 4 6 "solid" (rgb 0 0 255 255)))',
       ])
     })
 
@@ -1161,7 +1161,7 @@ describe('drawing', () => {
 (overlay/offset 0 0 (rectangle 10 10 "solid" "red") (rectangle 10 10 "solid" "blue"))
 `),
       ).toEqual([
-        '(overlayOffset 0 0 10 10 (rectangle 10 10 "solid" (rgba 255 0 0 255)) (rectangle 10 10 "solid" (rgba 0 0 255 255)))',
+        '(overlayOffset 0 0 10 10 (rectangle 10 10 "solid" (rgb 255 0 0 255)) (rectangle 10 10 "solid" (rgb 0 0 255 255)))',
       ])
     })
 
@@ -1185,7 +1185,7 @@ describe('drawing', () => {
 (rotate 45 (rectangle 10 10 "solid" "red"))
 `),
       ).toEqual([
-        '(rotate 14.142135624 14.142135624 7.071067812 0 45 (rectangle 10 10 "solid" (rgba 255 0 0 255)))',
+        '(rotate 14.142135624 14.142135624 7.071067812 0 45 (rectangle 10 10 "solid" (rgb 255 0 0 255)))',
       ])
     })
 
@@ -1195,7 +1195,7 @@ describe('drawing', () => {
 (import image)
 (rotate 0 (rectangle 10 10 "solid" "red"))
 `),
-      ).toEqual(['(rotate 10 10 0 0 0 (rectangle 10 10 "solid" (rgba 255 0 0 255)))'])
+      ).toEqual(['(rotate 10 10 0 0 0 (rectangle 10 10 "solid" (rgb 255 0 0 255)))'])
     })
 
     test('rejects a non-numeric angle or a non-image drawing', async () => {
@@ -1220,7 +1220,7 @@ describe('drawing', () => {
 (with-dash (list 4 2) (rectangle 10 10 "solid" "red"))
 `),
       ).toEqual([
-        '(withDash (vector 4 2) (rectangle 10 10 "solid" (rgba 255 0 0 255)) 10 10)',
+        '(withDash (vector 4 2) (rectangle 10 10 "solid" (rgb 255 0 0 255)) 10 10)',
       ])
     })
 
@@ -1231,7 +1231,7 @@ describe('drawing', () => {
 (with-dash (list) (rectangle 10 10 "solid" "red"))
 `),
       ).toEqual([
-        '(withDash (vector) (rectangle 10 10 "solid" (rgba 255 0 0 255)) 10 10)',
+        '(withDash (vector) (rectangle 10 10 "solid" (rgb 255 0 0 255)) 10 10)',
       ])
     })
 
@@ -1258,7 +1258,7 @@ describe('drawing', () => {
 (import image)
 (text "hi" 12 "black")
 `),
-      ).toEqual(['(text 2 1 "hi" 12 (rgba 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
+      ).toEqual(['(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
     })
 
     test('accepts a font as an optional fourth argument', async () => {
@@ -1267,7 +1267,7 @@ describe('drawing', () => {
 (import image)
 (text "hi" 12 "black" (font "Georgia" "serif" #t #f))
 `),
-      ).toEqual(['(text 2 1 "hi" 12 (rgba 0 0 0 255) (font "Georgia" "serif" #t #f))'])
+      ).toEqual(['(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Georgia" "serif" #t #f))'])
     })
   })
 
@@ -1280,8 +1280,8 @@ describe('drawing', () => {
 (outlined-square 10 "red")
 `),
       ).toEqual([
-        '(rectangle 10 10 "solid" (rgba 255 0 0 255))',
-        '(rectangle 11 11 "outline" (rgba 255 0 0 255) 1)',
+        '(rectangle 10 10 "solid" (rgb 255 0 0 255))',
+        '(rectangle 11 11 "outline" (rgb 255 0 0 255) 1)',
       ])
     })
 
@@ -1308,8 +1308,8 @@ describe('drawing', () => {
 (outlined-rectangle 10 20 "red")
 `),
       ).toEqual([
-        '(rectangle 10 20 "solid" (rgba 255 0 0 255))',
-        '(rectangle 11 21 "outline" (rgba 255 0 0 255) 1)',
+        '(rectangle 10 20 "solid" (rgb 255 0 0 255))',
+        '(rectangle 11 21 "outline" (rgb 255 0 0 255) 1)',
       ])
     })
 
@@ -1336,8 +1336,8 @@ describe('drawing', () => {
 (outlined-circle 10 "red" 1)
 `),
       ).toEqual([
-        '(ellipse 10 10 "solid" (rgba 255 0 0 255))',
-        '(ellipse 11 11 "outline" (rgba 255 0 0 255) 1)',
+        '(ellipse 10 10 "solid" (rgb 255 0 0 255))',
+        '(ellipse 11 11 "outline" (rgb 255 0 0 255) 1)',
       ])
     })
 
@@ -1362,8 +1362,8 @@ describe('drawing', () => {
 (outlined-ellipse 10 20 "red")
 `),
       ).toEqual([
-        '(ellipse 10 20 "solid" (rgba 255 0 0 255))',
-        '(ellipse 11 21 "outline" (rgba 255 0 0 255) 1)',
+        '(ellipse 10 20 "solid" (rgb 255 0 0 255))',
+        '(ellipse 11 21 "outline" (rgb 255 0 0 255) 1)',
       ])
     })
 
@@ -1388,8 +1388,8 @@ describe('drawing', () => {
 (outlined-triangle 10 "red")
 `),
       ).toEqual([
-        '(triangle 10 8.660254037844386 "solid" (rgba 255 0 0 255))',
-        '(triangle 11 9.660254037844386 "outline" (rgba 255 0 0 255) 1)',
+        '(triangle 10 8.660254037844386 "solid" (rgb 255 0 0 255))',
+        '(triangle 11 9.660254037844386 "outline" (rgb 255 0 0 255) 1)',
       ])
     })
 
@@ -1414,8 +1414,8 @@ describe('drawing', () => {
 (outlined-isosceles-triangle 10 20 "red")
 `),
       ).toEqual([
-        '(triangle 10 20 "solid" (rgba 255 0 0 255))',
-        '(triangle 11 21 "outline" (rgba 255 0 0 255) 1)',
+        '(triangle 10 20 "solid" (rgb 255 0 0 255))',
+        '(triangle 11 21 "outline" (rgb 255 0 0 255) 1)',
       ])
     })
 
@@ -1490,7 +1490,7 @@ describe('drawing', () => {
 (import image)
 (drawing-color (rectangle 10 20 "solid" "red"))
 `),
-      ).toEqual(['(rgba 255 0 0 255)'])
+      ).toEqual(['(rgb 255 0 0 255)'])
     })
 
     test('averages the colors of the children of a composite drawing', async () => {
@@ -1500,7 +1500,7 @@ describe('drawing', () => {
 (drawing-color (beside (rectangle 10 10 "solid" "red") (rectangle 5 5 "solid" "blue")))
 (drawing-color (overlay/offset 3 4 (rectangle 10 10 "solid" "red") (rectangle 5 5 "solid" "blue")))
 `),
-      ).toEqual(['(rgba 128 0 128 255)', '(rgba 128 0 128 255)'])
+      ).toEqual(['(rgb 128 0 128 255)', '(rgb 128 0 128 255)'])
     })
 
     test('passes through the wrapped color for rotate and with-dash', async () => {
@@ -1510,7 +1510,7 @@ describe('drawing', () => {
 (drawing-color (rotate 45 (rectangle 10 10 "solid" "red")))
 (drawing-color (with-dash (list 4 2) (rectangle 10 10 "solid" "red")))
 `),
-      ).toEqual(['(rgba 255 0 0 255)', '(rgba 255 0 0 255)'])
+      ).toEqual(['(rgb 255 0 0 255)', '(rgb 255 0 0 255)'])
     })
 
     test('reads the color of a text leaf', async () => {
@@ -1519,7 +1519,7 @@ describe('drawing', () => {
 (import image)
 (drawing-color (text "hi" 12 "black"))
 `),
-      ).toEqual(['(rgba 0 0 0 255)'])
+      ).toEqual(['(rgb 0 0 0 255)'])
     })
 
     test('rejects a non-image value', async () => {
@@ -1543,8 +1543,8 @@ describe('drawing', () => {
 (drawing-recolor (rectangle 10 10 "solid" "red") (rgb 1 2 3))
 `),
       ).toEqual([
-        '(rectangle 10 10 "solid" (rgba 0 0 255 255))',
-        '(rectangle 10 10 "solid" (rgba 1 2 3 255))',
+        '(rectangle 10 10 "solid" (rgb 0 0 255 255))',
+        '(rectangle 10 10 "solid" (rgb 1 2 3 255))',
       ])
     })
 
@@ -1557,9 +1557,9 @@ describe('drawing', () => {
 (drawing-recolor (with-dash (list 4 2) (rectangle 10 10 "solid" "red")) "green")
 `),
       ).toEqual([
-        '(beside "center" 14 10 (vector (rectangle 10 10 "solid" (rgba 0 128 0 255)) (ellipse 4 6 "solid" (rgba 0 128 0 255))))',
-        '(rotate 14.142135624 14.142135624 7.071067812 0 45 (rectangle 10 10 "solid" (rgba 0 128 0 255)))',
-        '(withDash (vector 4 2) (rectangle 10 10 "solid" (rgba 0 128 0 255)) 10 10)',
+        '(beside "center" 14 10 (vector (rectangle 10 10 "solid" (rgb 0 128 0 255)) (ellipse 4 6 "solid" (rgb 0 128 0 255))))',
+        '(rotate 14.142135624 14.142135624 7.071067812 0 45 (rectangle 10 10 "solid" (rgb 0 128 0 255)))',
+        '(withDash (vector 4 2) (rectangle 10 10 "solid" (rgb 0 128 0 255)) 10 10)',
       ])
     })
 
@@ -1571,7 +1571,7 @@ describe('drawing', () => {
 (import image)
 (drawing-recolor (text "hi" 12 "black") "green")
 `),
-      ).toEqual(['(text 2 1 "hi" 12 (rgba 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
+      ).toEqual(['(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
     })
 
     test('rejects a non-image value or a non-color', async () => {
@@ -1752,29 +1752,29 @@ describe('image-color of composite drawings', () => {
 (drawing-color (above (square 10 "solid" "red") (square 10 "solid" "red")))
 (drawing-color (overlay (square 10 "solid" "red") (square 10 "solid" "red")))
 `)).toEqual([
-      '(rgba 255 0 0 255)',
-      '(rgba 255 0 0 255)',
-      '(rgba 255 0 0 255)',
+      '(rgb 255 0 0 255)',
+      '(rgb 255 0 0 255)',
+      '(rgb 255 0 0 255)',
     ])
   })
   test('overlay/offset averages its two drawings', async () => {
     expect(await runProgram(`
 (import image)
 (drawing-color (overlay/offset 2 2 (square 10 "solid" "red") (square 10 "solid" "red")))
-`)).toEqual(['(rgba 255 0 0 255)'])
+`)).toEqual(['(rgb 255 0 0 255)'])
   })
   test('rotate and with-dash delegate to the wrapped drawing', async () => {
     expect(await runProgram(`
 (import image)
 (drawing-color (rotate 45 (square 10 "solid" "red")))
 (drawing-color (with-dash (list 5 5) (square 10 "solid" "red")))
-`)).toEqual(['(rgba 255 0 0 255)', '(rgba 255 0 0 255)'])
+`)).toEqual(['(rgb 255 0 0 255)', '(rgb 255 0 0 255)'])
   })
   test('text returns its own colour', async () => {
     expect(await runProgram(`
 (import image)
 (drawing-color (text "hi" 20 "red"))
-`)).toEqual(['(rgba 255 0 0 255)'])
+`)).toEqual(['(rgb 255 0 0 255)'])
   })
 })
 
@@ -1786,7 +1786,7 @@ describe('image-recolor of composite drawings', () => {
 (import image)
 (drawing-color (drawing-recolor (triangle 10 "solid" "red") "green"))
 (drawing-color (drawing-recolor (path 10 10 (list (pair 0 0) (pair 5 5)) "solid" "red") "green"))
-`)).toEqual(['(rgba 0 128 0 255)', '(rgba 0 128 0 255)'])
+`)).toEqual(['(rgb 0 128 0 255)', '(rgb 0 128 0 255)'])
   })
   test('aggregate kinds (above, overlay, overlay/offset)', async () => {
     expect(await runProgram(`
@@ -1794,14 +1794,14 @@ describe('image-recolor of composite drawings', () => {
 (drawing-color (drawing-recolor (above (square 5 "solid" "red") (square 8 "solid" "red")) "green"))
 (drawing-color (drawing-recolor (overlay (square 5 "solid" "red") (square 8 "solid" "red")) "green"))
 (drawing-color (drawing-recolor (overlay/offset 2 2 (square 5 "solid" "red") (square 8 "solid" "red")) "green"))
-`)).toEqual(['(rgba 0 128 0 255)', '(rgba 0 128 0 255)', '(rgba 0 128 0 255)'])
+`)).toEqual(['(rgb 0 128 0 255)', '(rgb 0 128 0 255)', '(rgb 0 128 0 255)'])
   })
   test('wrapper kinds (rotate, with-dash)', async () => {
     expect(await runProgram(`
 (import image)
 (drawing-color (drawing-recolor (rotate 45 (square 5 "solid" "red")) "green"))
 (drawing-color (drawing-recolor (with-dash (list 5 5) (square 5 "solid" "red")) "green"))
-`)).toEqual(['(rgba 0 128 0 255)', '(rgba 0 128 0 255)'])
+`)).toEqual(['(rgb 0 128 0 255)', '(rgb 0 128 0 255)'])
   })
 })
 
@@ -2136,7 +2136,7 @@ describe('csc151 shapes', () => {
 (equal? (image-height (solid-square 20 "red")) (drawing-height (solid-square 20 "red")))
 (equal? (image-color (solid-square 20 "red")) (drawing-color (solid-square 20 "red")))
 (image-color (image-recolor (solid-square 20 "red") "blue"))
-`)).toEqual(['#t', '#t', '#t', '(rgba 0 0 255 255)'])
+`)).toEqual(['#t', '#t', '#t', '(rgb 0 0 255 255)'])
     })
   })
 })

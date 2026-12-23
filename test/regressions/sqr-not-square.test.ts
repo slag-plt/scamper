@@ -17,7 +17,7 @@ test('sqr squares a number even with image imported', async () => {
 (sqr 5)
 (square 5 "solid" "red")
 `),
-  ).toEqual(['25', '(rectangle 5 5 "solid" (rgba 255 0 0 255))'])
+  ).toEqual(['25', '(rectangle 5 5 "solid" (rgb 255 0 0 255))'])
 })
 
 test('square is the image shape alone', async () => {

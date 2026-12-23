@@ -101,7 +101,7 @@ describe('a call with optional parameters takes a trace step (#737)', () => {
       ),
     ).toEqual([
       '(image-width (square 10 "solid" "red"))',
-      '(image-width (rectangle 10 10 "solid" (rgba 255 0 0 255)))',
+      '(image-width (rectangle 10 10 "solid" (rgb 255 0 0 255)))',
       '10',
     ])
   })

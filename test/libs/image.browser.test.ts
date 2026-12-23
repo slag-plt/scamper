@@ -417,10 +417,10 @@ describe('hsv colors (called directly to bypass #250)', () => {
 })
 
 describe('color_colorToRgb (colour normalization)', () => {
-  // colorToRgb accepts an rgba struct, a colour-name string, or an hsv struct.
+  // colorToRgb accepts an rgb struct, a colour-name string, or an hsv struct.
   // The hsv branch routes through colorsys (which resolves under Vite here but
   // not in the jsdom suite), and the fall-through rejects anything else.
-  test('passes an rgba struct through unchanged', () => {
+  test('passes an rgb struct through unchanged', () => {
     expect(color_colorToRgb(color_rgb(10, 20, 30))).toMatchObject({
       red: 10, green: 20, blue: 30,
     })

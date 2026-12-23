@@ -30,8 +30,8 @@ test('every circle constructor takes a diameter (#433)', async () => {
   (outlined-circle 10 "red" 1)
   `),
   ).toEqual([
-    '(ellipse 10 10 "solid" (rgba 255 0 0 255))',
-    '(ellipse 10 10 "solid" (rgba 255 0 0 255))',
-    '(ellipse 11 11 "outline" (rgba 255 0 0 255) 1)', // plus the line width (#431)
+    '(ellipse 10 10 "solid" (rgb 255 0 0 255))',
+    '(ellipse 10 10 "solid" (rgb 255 0 0 255))',
+    '(ellipse 11 11 "outline" (rgb 255 0 0 255) 1)', // plus the line width (#431)
   ])
 })

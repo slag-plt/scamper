@@ -171,7 +171,7 @@ describe('scamper CLI', { timeout: 30_000 }, () => {
   test('rgb->hsv and hsv->rgb resolve colorsys under Node/tsx (#265)', () => {
     const result = runCli([fixture('colorsys.scm')])
 
-    expect(result.stdout).toBe('(hsv 0 100 100 255)\n(rgba 255 0 0 255)\n')
+    expect(result.stdout).toBe('(hsv 0 100 100 255)\n(rgb 255 0 0 255)\n')
     expect(result.stderr).toBe('')
     expect(result.status).toBe(0)
   })

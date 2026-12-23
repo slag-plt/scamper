@@ -64,8 +64,8 @@ describe('text', () => {
 (text "hi" 12 "black" (font "Georgia" "serif" #t #f))
 `),
     ).toEqual([
-      '(text 2 1 "hi" 12 (rgba 0 0 0 255) (font "Arial" "sans-serif" #f #f))',
-      '(text 2 1 "hi" 12 (rgba 0 0 0 255) (font "Georgia" "serif" #t #f))',
+      '(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))',
+      '(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Georgia" "serif" #t #f))',
     ])
   })
 

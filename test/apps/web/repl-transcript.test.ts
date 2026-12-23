@@ -49,7 +49,7 @@ describe('the REPL transcript as text', () => {
         values: [drawing_rectangle(20, 10, 'solid', 'red')],
       },
     ])
-    expect(text.split('\n')[1]).toBe('(rectangle 20 10 "solid" (rgba 255 0 0 255))')
+    expect(text.split('\n')[1]).toBe('(rectangle 20 10 "solid" (rgb 255 0 0 255))')
   })
 
   test('a value far too large to copy is cut short', () => {

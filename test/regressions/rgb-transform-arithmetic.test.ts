@@ -14,7 +14,7 @@ describe('rgb-greyscale uses Rec.601 luma without a spurious /3 (#259)', () => {
     expect(await runProgram(`
 (import image)
 (rgb-greyscale (rgb 255 255 255))
-`)).toEqual(['(rgba 255 255 255 255)'])
+`)).toEqual(['(rgb 255 255 255 255)'])
   })
 
   // N.B., 0.30*255 = 76.5 is now reported as 77: #609 made the components
@@ -24,7 +24,7 @@ describe('rgb-greyscale uses Rec.601 luma without a spurious /3 (#259)', () => {
     expect(await runProgram(`
 (import image)
 (rgb-greyscale (rgb 255 0 0))
-`)).toEqual(['(rgba 77 77 77 255)'])
+`)).toEqual(['(rgb 77 77 77 255)'])
   })
 })
 
@@ -60,14 +60,14 @@ describe('rgb-thin lowers alpha by 32 clamped at 0 (#259)', () => {
     expect(await runProgram(`
 (import image)
 (rgb-thin (rgb 1 2 3 200))
-`)).toEqual(['(rgba 1 2 3 168)'])
+`)).toEqual(['(rgb 1 2 3 168)'])
   })
 
   test('alpha 0 stays clamped at 0 (boundary)', async () => {
     expect(await runProgram(`
 (import image)
 (rgb-thin (rgb 1 2 3 0))
-`)).toEqual(['(rgba 1 2 3 0)'])
+`)).toEqual(['(rgb 1 2 3 0)'])
   })
 })
 
@@ -86,14 +86,14 @@ describe('rgb clamps components on both ends of [0, 255] (#259)', () => {
     expect(await runProgram(`
 (import image)
 (rgb-subtract (rgb 10 0 0) (rgb 50 0 0))
-`)).toEqual(['(rgba 0 0 0 255)'])
+`)).toEqual(['(rgb 0 0 0 255)'])
   })
 
   test('a channel driven above 255 still clamps to 255 (upper boundary)', async () => {
     expect(await runProgram(`
 (import image)
 (rgb-add (rgb 200 0 0) (rgb 100 0 0))
-`)).toEqual(['(rgba 255 0 0 255)'])
+`)).toEqual(['(rgb 255 0 0 255)'])
   })
 
   test('the constructor itself rejects an out-of-range component', async () => {
