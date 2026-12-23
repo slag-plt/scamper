@@ -60,7 +60,7 @@ describe('IDE does not overwrite open file after editor reset (HMR split-brain)'
       )
       // Fill in the new-file modal that replaced window.prompt (#305).
       const nameInput = await findByRole(document.body, 'textbox', {
-        name: 'Enter a file name for your new program.',
+        name: /^Enter a file name for your new program/,
       })
       fireEvent.input(nameInput, { target: { value: FILENAME } })
       await flushPromises()

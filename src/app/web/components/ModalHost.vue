@@ -20,7 +20,11 @@ watch(activeModal, async (modal) => {
   inputValue.value = modal.defaultValue ?? ''
   await nextTick()
   inputRef.value?.focus()
-  inputRef.value?.select()
+  if (modal.cursorAtStart) {
+    inputRef.value?.setSelectionRange(0, 0)
+  } else {
+    inputRef.value?.select()
+  }
 })
 
 function onConfirm() {

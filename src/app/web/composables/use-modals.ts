@@ -28,6 +28,8 @@ export interface ModalRequest {
   /** prompt only: initial input value and placeholder. */
   defaultValue?: string
   placeholder?: string
+  /** prompt only: see PromptOptions. */
+  cursorAtStart?: boolean
   resolve: (value: boolean | string | null | undefined) => void
 }
 
@@ -117,6 +119,8 @@ export interface PromptOptions {
   title?: string
   defaultValue?: string
   placeholder?: string
+  /** Puts the cursor before `defaultValue`, which is otherwise selected. */
+  cursorAtStart?: boolean
   confirmLabel?: string
   cancelLabel?: string
 }
@@ -133,6 +137,7 @@ export function modalPrompt(opts: PromptOptions): Promise<string | null> {
       danger: false,
       defaultValue: opts.defaultValue,
       placeholder: opts.placeholder,
+      cursorAtStart: opts.cursorAtStart,
       resolve: (value) => {
         resolve(typeof value === 'string' ? value : null)
       },

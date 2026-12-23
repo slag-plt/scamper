@@ -58,6 +58,26 @@ describe('IDE REPL window', () => {
     return document.querySelector<HTMLElement>('[data-panel="repl"]')
   }
 
+  /** Runs `text` at the prompt. */
+  async function enter(text: string) {
+    const prompt = required(
+      EditorView.findFromDOM(
+        query(
+          required(replWindow(), 'the REPL window'),
+          '.repl-prompt .cm-editor',
+        ),
+      ),
+      'the prompt',
+    )
+    prompt.dispatch({ changes: { from: 0, insert: text } })
+    await flushPromises()
+    prompt.contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    )
+    await flushPromises()
+    await flushPromises()
+  }
+
   function taskbar(): string[] {
     return [...document.querySelectorAll('.taskbar-button')].map((b) =>
       b.textContent.trim(),
@@ -200,18 +220,89 @@ describe('IDE REPL window', () => {
     }
   })
 
-  test('asking for a REPL when one is open brings it forward', async () => {
+  test('asking for a REPL when one is minimized brings it forward', async () => {
     // Regression: it used to seed a fresh session, throwing away a transcript
-    // nobody asked to lose. Restart is how that is done deliberately.
+    // nobody asked to lose.
     const wrapper = await mountIde()
     try {
       await openRepl()
+      await enter('(sq 7)')
       getByRole(document.body, 'button', { name: 'Minimize REPL' }).click()
       await flushPromises()
 
       await openRepl()
       expect(replWindow()?.style.display).not.toBe('none')
-      expect(replWindow()?.textContent).toContain('a.scm')
+      expect(replWindow()?.textContent).toContain('49')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('asking for a REPL when one is behind another tab brings it forward', async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(500)
+    const wrapper = await mountIde()
+    try {
+      await openRepl()
+      await enter('(sq 7)')
+      getByRole(document.body, 'tab', { name: 'Source' }).click()
+      await flushPromises()
+
+      await openRepl()
+      expect(getByRole(document.body, 'tab', { name: 'REPL' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
+      expect(replWindow()?.textContent).toContain('49')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('the Run menu does not reload a REPL from a file that is not a program', async () => {
+    await fs.saveFile('notes.txt', 'some notes')
+    const wrapper = await mountIde()
+    try {
+      await openRepl()
+      await enter('(sq 7)')
+      getByRole(document.body, 'button', { name: 'Open notes.txt' }).click()
+      await flushPromises()
+
+      getByRole(document.body, 'menuitem', { name: 'Run' }).click()
+      await flushPromises()
+      getByRole(getByRole(document.body, 'menu'), 'menuitem', {
+        name: 'Open REPL…',
+      }).click()
+      await flushPromises()
+      await flushPromises()
+      expect(replWindow()?.textContent).toContain('49')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('asking for a REPL when one is in view reloads it', async () => {
+    const wrapper = await mountIde()
+    try {
+      await openRepl()
+      await enter('(sq 7)')
+      expect(replWindow()?.textContent).toContain('49')
+
+      const editor = getByRole<HTMLTextAreaElement>(document.body, 'textbox', {
+        name: 'Source code',
+      })
+      editor.value = '(define cube (lambda (n) (* n n n)))'
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+
+      getByRole(document.body, 'button', { name: 'Reload the REPL' }).click()
+      await flushPromises()
+      await flushPromises()
+      expect(replWindow()?.textContent).not.toContain('49')
+      expect(replWindow()?.textContent).not.toContain('has changed')
+
+      // It has what the file defines now.
+      await enter('(cube 3)')
+      expect(replWindow()?.textContent).toContain('27')
     } finally {
       wrapper.unmount()
     }
