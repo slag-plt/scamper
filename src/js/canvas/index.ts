@@ -1,7 +1,7 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
 import { Drawing, drawing_render } from '../image/drawing.js'
-import { Rgb, color_colorToRgb, color_isRgb, color_rgb, color_rgbToString } from '../image/color.js'
+import { Rgb, color_colorToRgb, color_isRgb, color_rgb, color_rgbToCss } from '../image/color.js'
 import { Font, font_font, font_fontToFontString } from '../image/font.js'
 import { context2d } from '../image/context.js'
 import { requireBrowser } from '../browser.js'
@@ -42,8 +42,8 @@ export function canvas_makeCanvas(width: number, height: number): HTMLCanvasElem
 
 export function canvas_canvasRectangle(canvas: HTMLCanvasElement, x: number, y: number, width: number, height: number, mode: string, color: L.Value): void {
   const ctx = context2d(canvas)
-  ctx.fillStyle = color_rgbToString(color_colorToRgb(color))
-  ctx.strokeStyle = color_rgbToString(color_colorToRgb(color))
+  ctx.fillStyle = color_rgbToCss(color_colorToRgb(color))
+  ctx.strokeStyle = color_rgbToCss(color_colorToRgb(color))
   if (mode === 'solid') {
     ctx.fillRect(x, y, width, height)
   } else if (mode === 'outline') {
@@ -55,8 +55,8 @@ export function canvas_canvasRectangle(canvas: HTMLCanvasElement, x: number, y: 
 
 export function canvas_canvasEllipse(canvas: HTMLCanvasElement, x: number, y: number, radiusX: number, radiusY: number, rotation: number, startAngle: number, endAngle: number, mode: string, color: L.Value): void {
   const ctx = context2d(canvas)
-  ctx.fillStyle = color_rgbToString(color_colorToRgb(color))
-  ctx.strokeStyle = color_rgbToString(color_colorToRgb(color))
+  ctx.fillStyle = color_rgbToCss(color_colorToRgb(color))
+  ctx.strokeStyle = color_rgbToCss(color_colorToRgb(color))
   ctx.beginPath()
   ctx.ellipse(x, y, radiusX, radiusY, rotation, startAngle, endAngle)
   if (mode === 'solid') {
@@ -70,8 +70,8 @@ export function canvas_canvasEllipse(canvas: HTMLCanvasElement, x: number, y: nu
 
 export function canvas_canvasCircle(canvas: HTMLCanvasElement, x: number, y: number, radius: number, mode: string, color: string): void {
   const ctx = context2d(canvas)
-  ctx.fillStyle = color_rgbToString(color_colorToRgb(color))
-  ctx.strokeStyle = color_rgbToString(color_colorToRgb(color))
+  ctx.fillStyle = color_rgbToCss(color_colorToRgb(color))
+  ctx.strokeStyle = color_rgbToCss(color_colorToRgb(color))
   ctx.beginPath()
   ctx.arc(x, y, radius, 0, 2 * Math.PI)
   if (mode === 'solid') {
@@ -87,8 +87,8 @@ export function canvas_canvasText(canvas: HTMLCanvasElement, x: number, y: numbe
   const f: Font = font ?? font_font('Arial')
 
   const ctx = context2d(canvas)
-  ctx.fillStyle = color_rgbToString(color_colorToRgb(color))
-  ctx.strokeStyle = color_rgbToString(color_colorToRgb(color))
+  ctx.fillStyle = color_rgbToCss(color_colorToRgb(color))
+  ctx.strokeStyle = color_rgbToCss(color_colorToRgb(color))
   ctx.font = font_fontToFontString(f, size)
   if (mode === 'solid') {
     ctx.fillText(text, x, y)
@@ -113,8 +113,8 @@ export function canvas_canvasPath(canvas: HTMLCanvasElement, lst: L.List, mode: 
     return
   }
 
-  ctx.fillStyle = color_rgbToString(color_colorToRgb(color))
-  ctx.strokeStyle = color_rgbToString(color_colorToRgb(color))
+  ctx.fillStyle = color_rgbToCss(color_colorToRgb(color))
+  ctx.strokeStyle = color_rgbToCss(color_colorToRgb(color))
   ctx.beginPath()
   let p: L.Pair = pairs[0] as L.Pair
   ctx.moveTo(p.fst as number, p.snd as number)

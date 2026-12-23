@@ -96,7 +96,7 @@
 
 ;;; (rgb->string rgb) -> string?
 ;;;  rgb : rgb?
-;;; Returns the rgb value written as a CSS color. A shape takes the rgb value itself as its color, not this string.
+;;; Returns the rgb value written as Scheme code, e.g., "(rgb 255 128 0 255)". A shape takes the rgb value itself as its color, not this string.
 ;;; @category color, image, rgb, color-name->rgb, hsv->rgb, rgb->hsv, hsv->string
 (define-export rgb->string (js-var "color_rgbToString"))
 
@@ -175,7 +175,7 @@
 
 ;;; (hsv->string hsv) -> string?
 ;;;  hsv : hsv?
-;;; Returns a string representation of the hsv value.
+;;; Returns the hsv value written as Scheme code, e.g., "(hsv 30 100 100 255)".
 ;;; @category color, hsv, image, rgb->hsv, hcv->rgb
 (define-export hsv->string (js-var "color_hsvToString"))
 

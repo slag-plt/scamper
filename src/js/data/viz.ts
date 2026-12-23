@@ -1,5 +1,6 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
+import { color_colorToRgb, color_isHsv, color_isRgb, color_rgbToCss } from '../image/color.js'
 
 ///// Basic Types //////////////////////////////////////////////////////////////
 
@@ -86,13 +87,27 @@ export function data_withPlotOptions (options: L.List, plot: Plot): Plot {
   }
 }
 
+/** An `rgb` or `hsv` as CSS, the only colors Chart.js reads; others unchanged. */
+function toCss (v: L.Value): L.Value {
+  return color_isRgb(v) || color_isHsv(v) ? color_rgbToCss(color_colorToRgb(v)) : v
+}
+
+/**
+ * A color, or a list or vector with one for each bar or slice, for Chart.js. An
+ * empty list has no color to convert, and is left as it is.
+ */
+function toChartColor (v: L.Value): L.Value {
+  if (v !== null && L.isList(v)) return L.listToVector(v).map(toCss)
+  return Array.isArray(v) ? v.map(toCss) : toCss(v)
+}
+
 function updateDatasetOption (key: string, value: L.Value, opts: ChartConfig): void {
   switch (key) {
     case 'background-color':
-      updateObject(['backgroundColor'], value, opts)
+      updateObject(['backgroundColor'], toChartColor(value), opts)
       return
     case 'border-color':
-      updateObject(['borderColor'], value, opts)
+      updateObject(['borderColor'], toChartColor(value), opts)
       return
     default:
       throw new L.ScamperError('Runtime', `Unknown dataset option provided: ${MessageRenderer.render(key)}`)
