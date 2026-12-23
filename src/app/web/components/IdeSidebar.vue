@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import type { FileEntry } from '../../../fs/fs'
 import PopupMenu from './PopupMenu.vue'
 import type { MenuItem } from '../menu'
+import { useFileSearch } from '../composables/use-file-search'
+import type { FileMatch } from '../file-search'
 
 const props = defineProps<{
   files?: FileEntry[]
@@ -28,9 +30,51 @@ const props = defineProps<{
   download?: (filename: string) => void
   /** Opens the history browser, on `filename` if one is named. */
   history?: (filename?: string) => void
-  selectFile?: (filename: string) => void
+  /** Opens a file, at the first place it has the text `find` if one is given. */
+  selectFile?: (filename: string, find?: string) => void
+  /** Reads a file for the search, as it is in the editor if it is open. */
+  readFile?: (filename: string) => Promise<string>
   fileDrop?: (files: FileList) => Promise<void>
 }>()
+
+const {
+  text: searchText,
+  active: isSearching,
+  matches,
+  reading,
+  unread,
+  refresh: refreshSearch,
+  clear: clearSearch,
+} = useFileSearch({
+  files: () => props.files ?? [],
+  openFile: () => props.currentFile,
+  readFile: (filename) =>
+    props.readFile?.(filename) ?? Promise.reject(new Error('Cannot read files')),
+})
+const searchField = ref<HTMLInputElement | null>(null)
+
+/** What a search has found, for the line under the field. */
+const searchStatus = computed(() => {
+  if (!isSearching.value) return ''
+  // Not a count that grows as files arrive, each of which would be read out.
+  if (reading.value) return 'Searching…'
+  const found = matches.value.length
+  if (found === 0) return 'No files match.'
+  const total = props.files?.length ?? 0
+  return `${found.toString()} of ${total.toString()} ${total === 1 ? 'file' : 'files'}`
+})
+
+function handleClearSearch() {
+  clearSearch()
+  searchField.value?.focus()
+}
+
+/** Opens a file, at the line the search found in it if there is one. */
+function openFile({ file, line }: FileMatch) {
+  props.selectFile?.(file.name, line && searchText.value)
+  // The open file is not loaded again, so its line may have been edited away.
+  if (file.name === props.currentFile) refreshSearch(file.name)
+}
 
 const isDragOver = ref(false)
 
@@ -173,9 +217,46 @@ async function handleDrop(event: DragEvent) {
         @click="history?.()"
       ></button>
     </div>
+    <div class="sidebar-search" role="search">
+      <div class="search-box">
+        <input
+          ref="searchField"
+          v-model="searchText"
+          type="search"
+          class="text-input search-field"
+          aria-label="Search files"
+          @focus="refreshSearch()"
+          @keydown.esc="clearSearch"
+        />
+        <span
+          v-if="searchText === ''"
+          class="search-icon fa-solid fa-magnifying-glass"
+          aria-hidden="true"
+        ></span>
+        <button
+          v-else
+          type="button"
+          class="search-clear fa-solid fa-xmark"
+          title="Clear search"
+          aria-label="Clear search"
+          @click="handleClearSearch"
+        ></button>
+      </div>
+      <!-- Always here, so that a screen reader reads out what appears in it. -->
+      <div class="search-status" role="status">
+        <div v-if="searchStatus !== ''">{{ searchStatus }}</div>
+        <div v-if="unread > 0">
+          {{
+            unread === 1
+              ? '1 file could not be read, so only its name was searched.'
+              : `${unread} files could not be read, so only their names were searched.`
+          }}
+        </div>
+      </div>
+    </div>
     <div class="file-drawer">
       <div
-        v-for="file in props.files"
+        v-for="{ file, line } in matches"
         :key="file.name"
         class="file"
         :class="{ selected: file.name === props.currentFile }"
@@ -187,10 +268,21 @@ async function handleDrop(event: DragEvent) {
           type="button"
           class="file-name"
           :title="file.name"
-          :aria-label="`Open ${file.name}`"
-          @click="selectFile?.(file.name)"
+          :aria-label="
+            line === undefined
+              ? `Open ${file.name}`
+              : `Open ${file.name} at line ${line.number}: ${line.before}${line.found}${line.after}`
+          "
+          @click="openFile({ file, line })"
         >
           {{ file.name }}
+          <span v-if="line !== undefined" class="file-line">
+            <span class="file-line-number">{{ line.number }}</span>
+            <code
+              >{{ line.before }}<mark>{{ line.found }}</mark
+              >{{ line.after }}</code
+            >
+          </span>
         </button>
         <button
           class="file-menu-button fa-solid fa-ellipsis-vertical"
@@ -293,6 +385,65 @@ async function handleDrop(event: DragEvent) {
   border-bottom: 1px solid var(--border);
 }
 
+.sidebar-search {
+  padding: var(--space-xs) var(--space-md);
+  border-bottom: 1px solid var(--border);
+}
+
+.search-box {
+  position: relative;
+}
+
+/* The space on the right is for the icon, or the button that replaces it. */
+.search-field {
+  box-sizing: border-box;
+  width: 100%;
+  padding-right: 2em;
+}
+
+/* Some browsers draw a clear button of their own; ours is in all of them. */
+.search-field::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-icon,
+.search-clear {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2em;
+  font-size: var(--text-md);
+  color: inherit;
+  opacity: 0.7;
+}
+
+.search-icon {
+  pointer-events: none;
+}
+
+.search-clear {
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.search-clear:hover {
+  opacity: 1;
+}
+
+.search-status {
+  font-size: var(--text-sm);
+  opacity: 0.85;
+}
+
+.search-status > :first-child {
+  margin-top: var(--space-2xs);
+}
+
 .file-drawer {
   display: flex;
   flex-direction: column;
@@ -346,6 +497,27 @@ async function handleDrop(event: DragEvent) {
 
 .file.selected .file-name {
   font-weight: 600;
+}
+
+/* The line a search found, under the name of the file it is in. */
+.file-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+  font-weight: normal;
+  opacity: 0.85;
+}
+
+.file-line-number {
+  margin-right: var(--space-sm);
+  opacity: 0.8;
+}
+
+.file-line mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--brand) 30%, transparent);
+  border-radius: 2px;
 }
 
 /* Only the open file carries one, the way Overleaf does it: a column of ⋯ down

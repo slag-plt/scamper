@@ -59,6 +59,7 @@ import {
   isImageName,
   isUserFile,
 } from '../../../fs/fs'
+import { findText } from '../file-search'
 import { FileSession } from '../file-session'
 import { appShortcut } from '../edit-commands'
 import { archiveFilename, buildArchive } from '../archive'
@@ -626,6 +627,16 @@ function handleGoToCode(range: Range) {
   if (!isEditorLoaded()) return
   // A range's end is inclusive; a selection's is not.
   editor().selectRange(range.begin.idx, range.end.idx + 1)
+  moveToEditor()
+}
+
+/** Selects the first place the open file has `text`, if it still has it. */
+function selectText(text: string) {
+  const at = findText(editor().getDoc(), text)
+  if (at !== undefined) editor().selectRange(at.from, at.to)
+}
+
+function moveToEditor() {
   panels.reveal('editor')
   void nextTick(() => { editor().focus() })
 }
@@ -1017,8 +1028,10 @@ async function openBinaryFile(filename: string) {
   binaryFile.value = { name: filename, url }
 }
 
-async function switchToFile(filename: string): Promise<void> {
+/** @param find text to go to in the file, once it is open */
+async function switchToFile(filename: string, find?: string): Promise<void> {
   if (!fs || !fileSession) return
+  const focused = document.activeElement
   isLoadingFile = true
   stopAutosaving()
   session.stopRun()
@@ -1041,6 +1054,12 @@ async function switchToFile(filename: string): Promise<void> {
         readOnly: isHiddenName(filename),
         filename,
       })
+      if (find !== undefined) {
+        selectText(find)
+        // Loading takes a while on a slow connection. Someone who has moved on
+        // by then, say to the search field, would type over the selection.
+        if (document.activeElement === focused) moveToEditor()
+      }
     }
   } catch (e) {
     reportError(e, (message) => `${message}\n\n${e instanceof Error ? (e.stack ?? '') : ''}`)
@@ -1735,13 +1754,27 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
   }
 }
 
-async function handleSelectFile(filename: string) {
+/** @param find text to go to in the file, for one the drawer's search found */
+async function handleSelectFile(filename: string, find?: string) {
   if (isLoadingFile) return
+  // In the open file, that is a place to go to rather than a file to load.
+  if (find !== undefined && filename === currentFile.value) {
+    selectText(find)
+    moveToEditor()
+    return
+  }
   // Switching forces a save of the outgoing file first (#238), which offline
   // cannot happen -- so the edit sitting in the editor would be dropped on the
   // way to a file that then fails to load. Refuse both halves at once.
   if (!(await requireServer('Opening another file'))) return
-  await switchToFile(filename)
+  await switchToFile(filename, find)
+}
+
+/** Reads a file for the drawer's search, with any edits not saved yet. */
+async function handleReadFile(filename: string): Promise<string> {
+  if (filename === currentFile.value && isEditorLoaded()) return editor().getDoc()
+  if (!fs) throw new Error('FileSystem not initialized')
+  return fs.loadFile(filename)
 }
 
 // ---------- page lifecycle handlers ----------
@@ -1966,6 +1999,7 @@ onUnmounted(() => {
         :archive="handleArchive"
         :history="handleHistory"
         :select-file="handleSelectFile"
+        :read-file="handleReadFile"
         :upload="handlePickUpload"
         :file-drop="handleFileDrop"
       />

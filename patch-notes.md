@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- The file drawer has a search field that lists the files with your text in their name or contents, and clicking a file found by its contents opens it at the first match.
 - Preferences, What's New and the sign-in window now open every time, even after you close them with Esc or by clicking outside them.
 - Greatly sped up function contract-checking.
 - The new procedure (dark-mode?) returns #t when Scamper is in dark mode, so your program can choose colors that suit it.
