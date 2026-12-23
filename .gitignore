@@ -156,5 +156,6 @@ dumps/
 # the project. Copy docker-compose.override.yml.example to create it.
 docker-compose.override.yml
 
-# Working notes for the bug sweep, not part of the repo.
-.claude/sweep-plan.md
+# Plans and their reviews from the issue skills, not part of the repo.
+.claude/feature-plan*
+.claude/sweep-plan*
