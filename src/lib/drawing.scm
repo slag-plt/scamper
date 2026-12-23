@@ -720,49 +720,18 @@
 ;;; @category image, shapes, wedge?, wedge-radius
 (define-export wedge-angle (js-var "drawing_wedgeAngle"))
 
-;;; (image-description img) -> string?
-;;;  img : drawing?
-;;; Returns the description of `img`: the one it was given, or one built from what it is made of. This is what a screen reader reads out when the image is displayed.
-;;; @category image, describe-image, redescribe, describe-color
-(define-export image-description (js-var "drawing_drawingDescription"))
-
-;;; (describe-image img) -> string?
-;;;  img : drawing?
-;;; Returns the description of `img`. The same as `image-description`.
-;;; @category image, image-description, redescribe
-(define-export describe-image (js-var "drawing_drawingDescription"))
+;;; (drawing-description drawing) -> string?
+;;;  drawing : drawing?
+;;; Returns the description of `drawing`: the one it was given, or one built from what it is made of. This is what a screen reader reads out when the drawing is displayed.
+;;; @category image, redescribe, describe-color
+(define-export drawing-description (js-var "drawing_drawingDescription"))
 
 ;;; (redescribe img description) -> drawing?
 ;;;  img : drawing?
 ;;;  description : string?
 ;;; Returns `img` with `description` as its description. Use this to describe a drawing built with `beside`, `above`, or `overlay`, which take no description of their own.
-;;; @category image, image-description, describe-image
+;;; @category image, drawing-description
 (define-export redescribe (js-var "drawing_redescribe"))
-
-;;; (image-width img) -> number?
-;;;  img : drawing?
-;;; Returns the width of `img`. The same as `drawing-width`. Note that a shape and an image loaded by `image-load` are still separate kinds of value in Scamper, so this takes the former only.
-;;; @category image, image-height, drawing-width
-(define-export image-width (js-var "drawing_drawingWidth"))
-
-;;; (image-height img) -> number?
-;;;  img : drawing?
-;;; Returns the height of `img`. The same as `drawing-height`. Note that a shape and an image loaded by `image-load` are still separate kinds of value in Scamper, so this takes the former only.
-;;; @category image, image-width, drawing-height
-(define-export image-height (js-var "drawing_drawingHeight"))
-
-;;; (image-color img) -> rgb?
-;;;  img : drawing?
-;;; Returns the color of `img`. The same as `drawing-color`.
-;;; @category image, image-recolor, drawing-color
-(define-export image-color (js-var "drawing_drawingColor"))
-
-;;; (image-recolor img color) -> drawing?
-;;;  img : drawing?
-;;;  color : color?
-;;; Returns `img` drawn in `color`. The same as `drawing-recolor`.
-;;; @category image, image-color, drawing-recolor
-(define-export image-recolor (js-var "drawing_drawingRecolor"))
 
 ;;; (drawing-width drawing) -> number?
 ;;;  drawing : drawing?

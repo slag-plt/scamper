@@ -46,6 +46,18 @@ const BEFORE = `
   canvas-width canvas-height
 `.trim().split(/\s+/)
 
+/** Six names that sounded general but took only a drawing. */
+const RETIRED = [
+  'image-width', 'image-height', 'image-color', 'image-recolor',
+  'image-description', 'describe-image',
+]
+
+/** What the split added, beside what `canvas` already had. */
+const ADDED = [
+  'image?', 'image->pixels', 'drawing-description', 'color->hsv', 'color-hue',
+  'color-saturation', 'color-value', 'color-complement',
+]
+
 const CANVAS_BEFORE = [
   'canvas?', 'color?', 'drawing?', 'fill-mode?', 'font?', 'make-canvas',
   'canvas-rectangle!', 'canvas-ellipse!', 'canvas-circle!', 'canvas-text!',
@@ -55,10 +67,11 @@ const CANVAS_BEFORE = [
 const exportsOf = (lib: string): string[] => [...(builtinLibs.get(lib)?.bindings.keys() ?? [])]
 
 describe('what each library provides', () => {
-  test('image provides what it did, and what canvas does', () => {
+  test('image provides what it did, less the retired names and plus the new ones', () => {
     expect(BEFORE).toHaveLength(163)
+    const kept = BEFORE.filter((name) => !RETIRED.includes(name))
     expect(exportsOf('image').sort()).toEqual(
-      [...new Set([...BEFORE, ...CANVAS_BEFORE])].sort(),
+      [...new Set([...kept, ...ADDED, ...CANVAS_BEFORE])].sort(),
     )
   })
 
@@ -67,7 +80,7 @@ describe('what each library provides', () => {
   })
 
   test('color and drawing each stand alone', async () => {
-    expect(await runProgram('(import color)\n(color-red "teal")')).toEqual(['0'])
+    expect(await runProgram('(import color)\n(color-hue "teal")')).toEqual(['180'])
     expect(await runProgram(`
 (import drawing)
 (drawing-width (square 10 "solid" "red"))
@@ -76,6 +89,14 @@ describe('what each library provides', () => {
       '10',
       'Runtime error: (square) expected a color as the third argument, received "no such color"',
     ])
+  })
+
+  test('a retired name is not found', async () => {
+    for (const name of RETIRED) {
+      expect(await runProgram(`(import image)\n${name}`)).toEqual([
+        `Runtime error: Variable not found: ${name}`,
+      ])
+    }
   })
 
   // The merged library resolves its names in one place, so a private helper of
@@ -99,8 +120,8 @@ describe('what each library provides', () => {
 describe('the documentation', () => {
   test('image lists only what it defines itself', () => {
     expect([...moduleEntries('image').keys()].sort()).toEqual([
-      'html?', 'image-load', 'image-save!', 'with-image-file',
-      'with-image-from-url',
+      'html?', 'image->pixels', 'image-load', 'image-save!', 'image?',
+      'with-image-file', 'with-image-from-url',
     ])
   })
 
@@ -111,7 +132,7 @@ describe('the documentation', () => {
     expect(modulesOf('rgb')).toEqual(['color'])
     expect(modulesOf('pixel-map')).toEqual(['canvas'])
     expect(modulesOf('drawing->canvas')).toEqual(['canvas'])
-    expect(modulesOf('image-load')).toEqual(['image'])
+    expect(modulesOf('image?')).toEqual(['image'])
     expect(searchByName('solid-square').matches.map((e) => e.module)).toEqual(['drawing'])
   })
 
@@ -125,9 +146,69 @@ describe('the documentation', () => {
   test('a qualified import finds and completes included names', async () => {
     const src = '(import image img)\n(img.circ'
     const labels = (await completionsFor(src, src.length)).map((i) => i.label)
-    expect(labels).toEqual(expect.arrayContaining(['img.circle', 'img.rgb', 'img.make-canvas', 'img.image-load']))
+    expect(labels).toEqual(expect.arrayContaining(['img.circle', 'img.rgb', 'img.make-canvas', 'img.image?']))
     expect(lookupFunctionDoc('(import image img)\nimg.circle', 'img.circle')?.doc).toBe(
       docRegistry().get('drawing')?.get('circle'),
     )
+  })
+})
+
+describe('image procedures take every kind of image', () => {
+  test('image? is a drawing, a canvas or a vector of pixels', async () => {
+    expect(await runProgram(`
+(import image)
+(image? (circle 10 "solid" "red"))
+(image? (beside (circle 10 "solid" "red") (circle 10 "solid" "red")))
+(image? (make-canvas 2 2))
+(image? (vector (rgb 1 2 3)))
+(map image? (list 5 "red" #t null void (rgb 1 2 3) (list (rgb 1 2 3)) (vector 1 2)))
+`)).toEqual(['#t', '#t', '#t', '#t', '(list #f #f #f #f #f #f #f #f)'])
+  })
+
+  // The colors themselves are checked against a real canvas, in
+  // image.browser.test.ts.
+  test('image->pixels accepts each of them', async () => {
+    expect(await runProgram(`
+(import image)
+(vector-length (image->pixels (solid-square 3 "red")))
+(vector-length (image->pixels (make-canvas 2 5)))
+(image->pixels (vector (rgb 1 2 3)))
+(image->pixels "red")
+`)).toEqual([
+      '9', '10', '(vector (rgb 1 2 3 255))',
+      'Runtime error: (image->pixels) expected an image as the first argument, received "red"',
+    ])
+  })
+})
+
+describe('color procedures take every kind of color', () => {
+  test('hue, saturation, value and color->hsv', async () => {
+    expect(await runProgram(`
+(import color)
+(define colors (list "teal" (rgb 0 128 128) (hsv 180 100 50)))
+(map color-hue colors)
+(map color-saturation colors)
+(map color-value colors)
+(map color->hsv colors)
+`)).toEqual([
+      '(list 180 180 180)',
+      '(list 100 100 100)',
+      '(list 50 50 50)',
+      '(list (hsv 180 100 50 255) (hsv 180 100 50 255) (hsv 180 100 50 255))',
+    ])
+  })
+
+  test('color-complement keeps an hsv an hsv, and the alpha component', async () => {
+    expect(await runProgram(`
+(import color)
+(map color-complement (list "teal" (rgb 0 128 128 40) (hsv 180 100 50 40)))
+`)).toEqual(['(list (rgb 128 0 0 255) (rgb 128 0 0 40) (hsv 0 100 50 40))'])
+  })
+
+  test('they reject anything else', async () => {
+    expect(await runProgram('(import color)\n(color-hue 5)\n(color-complement "no such color")')).toEqual([
+      'Runtime error: (color-hue) expected a color as the first argument, received 5',
+      'Runtime error: (color-complement) expected a color as the first argument, received "no such color"',
+    ])
   })
 })

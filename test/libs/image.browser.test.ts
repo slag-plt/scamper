@@ -314,7 +314,7 @@ describe('drawing->pixels', () => {
 // runs only under the async scheduler with a real browser image loader -- not by
 // a direct JS call here.
 
-// N.B., pixel-map is now defined in Scheme (image.scm) on top of image->pixels,
+// N.B., pixel-map is now defined in Scheme (canvas.scm) on top of canvas->pixels,
 // vector-map, and pixels->image, so it is exercised end-to-end via runProgram in
 // image.test.ts rather than by a direct JS call here. The underlying pixel
 // round-trip (canvas->pixels / pixels->image / image-get-pixel) is covered below.
@@ -660,5 +660,20 @@ describe('wedge rendering', () => {
     expect(pixel(canvas, 10, 9)).toEqual(RED)
     expect(pixel(canvas, 10, 1)).toEqual(RED)
     expect(pixel(canvas, 0, 0)).toEqual(WHITE)
+  })
+})
+
+describe('image->pixels from Scheme', () => {
+  beforeAll(async () => {
+    await initializeLibs()
+  })
+
+  test('image->pixels reads a drawing and a canvas alike (#845)', async () => {
+    expect(await runProgram(`
+(import image)
+(define red-square (solid-square 2 "red"))
+(image->pixels red-square)
+(image->pixels (drawing->canvas red-square))
+`)).toEqual(Array(2).fill(`(vector ${Array(4).fill('(rgb 255 0 0 255)').join(' ')})`))
   })
 })

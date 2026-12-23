@@ -52,6 +52,10 @@
 (rgb-lighter (rgb 100 100 100))
 (rgb->hsv (rgb 255 0 0))
 
+; The `color-` procedures take a color in any form: a name, an rgb or an hsv.
+(color-hue "teal")
+(color-complement (hsv 180 100 50))
+
 ; A drawing knows its own dimensions.
 (drawing-width (circle 50 "solid" "red"))
 

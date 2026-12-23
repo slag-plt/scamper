@@ -124,8 +124,8 @@ test.each([
 test('a turn of a turn is described as one turn', async () => {
   expect(await runProgram(`
 (import image)
-(describe-image (rotate 30 (rotate 30 (solid-square 20 "red"))))
-(describe-image (rotate 30 (redescribe (rotate 30 (solid-square 20 "red")) "a kite")))
+(drawing-description (rotate 30 (rotate 30 (solid-square 20 "red"))))
+(drawing-description (rotate 30 (redescribe (rotate 30 (solid-square 20 "red")) "a kite")))
 `)).toEqual([
     '"a solid red square with side 20, rotated by 60 degrees"',
     '"a kite, rotated by 30 degrees"',

@@ -39,7 +39,7 @@ export function color_colorToRgb (v: L.Value): Rgb {
 }
 
 export function color_colorQ (v: L.Value): boolean {
-  return (typeof v === 'string' && color_isColorName(v)) ||
+  return color_isColorName(v) ||
     color_isRgb(v) ||
     color_isHsv(v)
 }
@@ -283,8 +283,8 @@ function canonicalColorName(name: string): string | undefined {
   return namedCssColors.has(lowered) ? lowered : greySpellings.get(lowered)
 }
 
-export function color_isColorName(name: string): boolean {
-  return canonicalColorName(name) !== undefined
+export function color_isColorName(v: L.Value): boolean {
+  return typeof v === 'string' && canonicalColorName(v) !== undefined
 }
 
 export function color_allColorNames(): L.List {

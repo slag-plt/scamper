@@ -32,13 +32,23 @@ test('color-name?/find-colors/color-name->rgb accept string arguments', async ()
 })
 
 // With the contract now correctly `string?`, passing a non-string is a
-// contract violation (an error), not a `#f` result -- confirming the
-// annotation is enforced as a predicate rather than ignored.
-test('color-name? rejects a non-string argument via its contract', async () => {
+// contract violation, confirming the annotation is enforced as a predicate
+// rather than ignored.
+test('find-colors rejects a non-string argument via its contract', async () => {
   const out = await runProgram(`
   (import image)
-  (color-name? 5)
+  (find-colors 5)
   `)
   expect(out).toHaveLength(1)
   expect(out[0]).toContain('expected a string as the first argument, received 5')
+})
+
+// Since #845 `color-name?` is a predicate like any other, answering for every
+// kind of value.
+test('color-name? answers #f for a non-string', async () => {
+  expect(await runProgram(`
+  (import image)
+  (color-name? 5)
+  (color-name? (rgb 255 0 0))
+  `)).toEqual(['#f', '#f'])
 })

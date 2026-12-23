@@ -127,6 +127,7 @@ export const MODULE_SAMPLES: Record<string, Record<string, string>> = {
   },
   image: {
     'canvas?': '(drawing->canvas (solid-square 10 "red"))',
+    'image?': '(solid-square 10 "red")',
   },
 }
 

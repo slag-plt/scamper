@@ -4,6 +4,24 @@
 ;; N.B., the loader is what includes those three (see `libraryIncludes` in
 ;; src/lib/index.ts), so their names are in scope here.
 
+;;; (image? v) -> boolean?
+;;;  v : any
+;;; Returns `#t` if and only if `v` is an image: a drawing, a canvas, or a vector of pixels.
+;;; @category image, predicates, typecheck, drawing?, canvas?, pixels?
+(define-export image?
+  (lambda (v) (or (drawing? v) (canvas? v) (pixels? v))))
+
+;;; (image->pixels img) -> pixels?
+;;;  img : image?
+;;; Returns the pixels of `img` as a vector of rgb values, read left-to-right and top-to-bottom. A vector of pixels is returned as it is.
+;;; @category image, pixel, image?, drawing->pixels, canvas->pixels
+(define-export image->pixels
+  (lambda (img)
+    (cond
+      [(drawing? img) (drawing->pixels img)]
+      [(canvas? img) (canvas->pixels img)]
+      [else img])))
+
 ;;; (html? v) -> boolean?
 ;;;  v : any
 ;;; Returns `#t` if and only if `v` is an HTML element.

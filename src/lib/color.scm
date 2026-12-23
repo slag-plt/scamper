@@ -66,8 +66,8 @@
 (define-export rgb-distance (js-var "color_rgbDistance"))
 
 ;;; (color-name? v) -> boolean?
-;;;  v : string?
-;;; Returns `#t` if and only if `v` is a valid color name.
+;;;  v : any
+;;; Returns `#t` if and only if `v` is a string naming a color.
 ;;; @category color, image, predicates, typecheck, color-func, all-color-names, find-colors
 (define-export color-name? (js-var "color_isColorName"))
 
@@ -225,6 +225,13 @@
 ;;; @category color, image, rgb, color-func, rgb->color-name, describe-color, all-color-names
 (define-export color->rgb (js-var "color_colorToRgb"))
 
+;;; (color->hsv v) -> hsv?
+;;;  v : color?
+;;; Returns `v` as an hsv value, whatever form it was given in.
+;;; @category color, hsv, image, color-func, color->rgb, rgb->hsv, color-hue, color-saturation, color-value
+(define-export color->hsv
+  (lambda (v) (if (hsv? v) v (rgb->hsv (color->rgb v)))))
+
 ;;; (color->list v) -> list?
 ;;;  v : color?
 ;;; Returns a list of the red, green, blue, and alpha components of `v`.
@@ -255,6 +262,34 @@
 ;;; @category color, image, color-func, color->rgb, color-red, color-green, color-blue
 (define-export color-alpha (js-var "color_colorAlpha"))
 
+;;; (color-hue v) -> number?
+;;;  v : color?
+;;; Returns the hue component of `v`.
+;;; @category color, hsv, image, color-func, color->hsv, color-saturation, color-value
+(define-export color-hue
+  (lambda (v) (if (hsv? v) (hsv-hue v) (rgb-hue (color->rgb v)))))
+
+;;; (color-saturation v) -> number?
+;;;  v : color?
+;;; Returns the saturation component of `v`.
+;;; @category color, hsv, image, color-func, color->hsv, color-hue, color-value
+(define-export color-saturation
+  (lambda (v) (if (hsv? v) (hsv-saturation v) (rgb-saturation (color->rgb v)))))
+
+;;; (color-value v) -> number?
+;;;  v : color?
+;;; Returns the value component of `v`.
+;;; @category color, hsv, image, color-func, color->hsv, color-hue, color-saturation
+(define-export color-value
+  (lambda (v) (if (hsv? v) (hsv-value v) (rgb-value (color->rgb v)))))
+
+;;; (color-complement v) -> color?
+;;;  v : color?
+;;; Returns the complement of `v`: the color with the opposite hue. The complement of an hsv value is an hsv value, and that of any other color is an rgb value.
+;;; @category color, hsv, image, color-func, hsv-complement, rgb-complement
+(define-export color-complement
+  (lambda (v) (if (hsv? v) (hsv-complement v) (rgb-complement (color->rgb v)))))
+
 ;;; (color-equal? v1 v2) -> boolean?
 ;;;  v1 : color?
 ;;;  v2 : color?
@@ -282,7 +317,7 @@
 ;;; (describe-color v) -> string?
 ;;;  v : color?
 ;;; Returns `v` in words, e.g. "red", "semi-transparent blue", or "approximately red" when no name matches exactly. This is how a color reads in the description an image generates for itself.
-;;; @category color, image, color-func, color->color-name, describe-image
+;;; @category color, image, color-func, color->color-name, drawing-description
 (define-export describe-color (js-var "color_describeColor"))
 
 ;;; (hsv->rgb hsv) -> rgb?
