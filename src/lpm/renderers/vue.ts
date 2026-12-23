@@ -10,7 +10,7 @@ import ObjRenderer from './vue/components/ObjRenderer.vue'
 import DOMElementRenderer from './vue/components/DOMElementRenderer.vue'
 import ErrorRenderer from './vue/components/ErrorRenderer.vue'
 import { Value } from '../lang'
-import TextRenderer, { CIRCULAR } from './text'
+import TextRenderer from './text'
 import { isArray, isList, isObj, isPair, isStruct } from '../util'
 
 export interface VueStrategyProps {
@@ -45,9 +45,7 @@ export function createTextRenderer<T>(formatFn: (val: T) => string): Component {
 export const FallbackRenderer = createTextRenderer(
   (v) => `[Blob: ${JSON.stringify(v)}]`,
 )
-/** Draws a value that contains itself, where it is found again. */
-export const CircularRenderer = createTextRenderer(() => CIRCULAR)
-/** Draws a value as its text, for one too deep to draw with components. */
+/** Draws a value as its text, for one that components cannot draw. */
 export const PlainTextRenderer = createTextRenderer((v: Value) =>
   TextRenderer.render(v),
 )
@@ -118,7 +116,7 @@ class _VueRenderer extends Renderer<Component> {
     // there may be a custom renderer for this value
     const customRenderer = this.getCustomRendererFor(value)
     if (customRenderer) {
-      return customRenderer(value)
+      return customRenderer(value, (v) => this.render(v))
     }
 
     // otherwise, it can either be a struct, error, or we don't have a renderer for it

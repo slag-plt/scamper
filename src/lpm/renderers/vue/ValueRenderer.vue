@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Value } from '../../index'
 import { computed, inject, PropType, provide } from 'vue'
-import VueRenderer, { CircularRenderer, PlainTextRenderer } from '../vue'
-import { EnclosingKey } from './enclosing'
+import { hasLoop } from '../loops'
+import VueRenderer, { PlainTextRenderer } from '../vue'
+import { NestingKey } from './nesting'
 
 // Declared at runtime, not as `defineProps<{ value: Value }>()`: `Value` is a
 // union including `boolean`, so the compiler would put `Boolean` in the prop's
@@ -18,15 +19,25 @@ const props = defineProps({
 // and running out of it breaks the whole output pane (#812).
 const MAX_DEPTH = 100
 
-const enclosing = inject(EnclosingKey, () => [])
-provide(EnclosingKey, () => [...enclosing(), props.value])
+const parent = inject(NestingKey, null)
+const depth = parent === null ? 0 : parent.depth + 1
+const isCustom = computed(
+  () => VueRenderer.getCustomRendererFor(props.value) !== null,
+)
+const looped = computed(
+  () => !isCustom.value && !parent?.loopFree.value && hasLoop(props.value),
+)
+// A library's own component can draw a value that is not a part of the one it
+// was given -- what a file chooser's callback returns -- so nothing is known
+// about the values inside it, and each is searched for loops itself.
+const loopFree = computed(() => !isCustom.value && !looped.value)
+provide(NestingKey, { depth, loopFree })
 
-const resolvedComponent = computed(() => {
-  const values = enclosing()
-  if (values.includes(props.value)) return CircularRenderer
-  if (values.length >= MAX_DEPTH) return PlainTextRenderer
-  return VueRenderer.render(props.value)
-})
+const resolvedComponent = computed(() =>
+  depth >= MAX_DEPTH || looped.value
+    ? PlainTextRenderer
+    : VueRenderer.render(props.value),
+)
 </script>
 
 <template>

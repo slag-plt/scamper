@@ -2,7 +2,7 @@ import { structKind, List, Value } from '../lang.js'
 import { ICE, ScamperError } from '../error.js'
 import * as R from './index.js'
 import * as U from '../util.js'
-import { CIRCULAR } from './text.js'
+import { breakLoops, CIRCULAR } from './loops.js'
 
 export function mkCodeElement(text: string): HTMLElement {
   const ret = document.createElement('code')
@@ -24,16 +24,10 @@ export function mkHiddenElement(): HTMLElement {
 
 export class Renderer extends R.Renderer<HTMLElement> {
   render(v: Value): HTMLElement {
-    // The values that the one being drawn is inside: finding one again means
-    // that it contains itself, and drawing it would never end (#812).
-    const enclosing = new Set<Value>()
-    const draw = (x: Value): HTMLElement => {
-      if (enclosing.has(x)) return mkCodeElement(CIRCULAR)
-      enclosing.add(x)
-      const element = this.renderShape(x, draw)
-      enclosing.delete(x)
-      return element
-    }
+    const draw: (x: Value) => HTMLElement = breakLoops(
+      (x) => this.renderShape(x, draw),
+      () => mkCodeElement(CIRCULAR),
+    )
     return draw(v)
   }
 
@@ -109,7 +103,7 @@ export class Renderer extends R.Renderer<HTMLElement> {
           // defer fixing this bug until we refactor our AST to be more concise.
           const customRenderer = this.getCustomRendererFor(v)
           if (customRenderer !== null) {
-            return customRenderer(v)
+            return customRenderer(v, render)
           } else if (U.isStruct(v)) {
             const fields = U.getFieldsOfStruct(v)
             if (fields.length === 0) {

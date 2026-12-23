@@ -1,4 +1,5 @@
 import { Value } from '../lang.js'
+import { breakLoops, CIRCULAR } from './loops.js'
 import * as Text from './text.js'
 
 /** The most characters of a value that a message shows. */
@@ -20,14 +21,12 @@ class Renderer extends Text.Renderer {
     // Every value writes at least one character, so no more than this many can
     // show. Stopping there keeps a long list cheap.
     let left = maxLength
-    const enclosing = new Set<Value>()
-    const write = (x: Value): string => {
-      if (left-- <= 0) return ''
-      const customRenderer = this.getCustomRendererFor(x)
-      return customRenderer
-        ? customRenderer(x)
-        : this.renderCode(x, enclosing, write)
-    }
+    const write = (x: Value): string => (left-- <= 0 ? '' : draw(x))
+    const draw = breakLoops(
+      (x) =>
+        this.getCustomRendererFor(x)?.(x, write) ?? this.renderCode(x, write),
+      () => CIRCULAR,
+    )
     const text = write(v)
     return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text
   }

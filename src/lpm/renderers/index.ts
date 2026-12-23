@@ -15,7 +15,11 @@ export function drawsNothing (v: LPM.Value): boolean {
   return isVoid(v)
 }
 
-export type RenderFn<T> = (v: LPM.Value) => T
+/**
+ * Renders a value. `render` renders one nested inside it; unlike a renderer's
+ * own `render`, it knows which values it is already inside (see loops.ts).
+ */
+export type RenderFn<T> = (v: LPM.Value, render: (v: LPM.Value) => T) => T
 
 /**
  * A `Renderer<T>` pretty-prints values to type `T`. It also supports custom

@@ -4,6 +4,7 @@ import { nextTick } from 'vue'
 import OutputPane from '../../src/app/web/components/OutputPane.vue'
 import type { ErrorChannel, OutputChannel } from '../../src/lpm/output'
 import Scamper, { initialize } from '../../src/scamper'
+import { required } from '../dom'
 
 await initialize()
 
@@ -26,8 +27,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** @returns what the output pane shows for each value that `src` displays. */
-async function shownInPane(src: string): Promise<(string | null)[]> {
+/**
+ * @param act something to do to the pane once the program has run.
+ * @returns what the output pane shows for each value that `src` displays.
+ */
+async function shownInPane(
+  src: string,
+  act: (pane: HTMLElement) => Promise<void> = () => Promise.resolve(),
+): Promise<(string | null)[]> {
   const pane = mount(OutputPane, { attachTo: document.body })
   try {
     const { display } = pane.vm as unknown as {
@@ -42,6 +49,7 @@ async function shownInPane(src: string): Promise<(string | null)[]> {
     // The pane adds its rows in the next animation frame.
     await new Promise(requestAnimationFrame)
     await nextTick()
+    await act(pane.element as HTMLElement)
     return pane.findAll('.base-item').map((row) => row.element.textContent)
   } finally {
     pane.unmount()
@@ -74,4 +82,25 @@ v
 "after"`),
     ).toEqual(['', '(vector 1 [circular] 3)', '"after"'])
   })
+})
+
+// What the callback returns is drawn inside the chooser but is not a part of it,
+// so to look for a loop in the chooser is not enough.
+test('#812: a file chooser shows a value that contains itself', async () => {
+  const chooseFile = async (pane: HTMLElement) => {
+    const input = required(pane.querySelector('input'), 'a file input')
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'x.txt')] })
+    input.dispatchEvent(new Event('change'))
+    await vi.waitFor(() => {
+      expect(pane.textContent).toContain('[circular]')
+    })
+  }
+  const shown = await shownInPane(
+    `
+(define r (ref 0))
+(ignore (ref-set! r r))
+(with-file-chooser (lambda (text) r))`,
+    chooseFile,
+  )
+  expect(shown.at(-1)).toBe('(ref [circular])')
 })
