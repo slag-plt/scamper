@@ -23,9 +23,9 @@ description: Go through and fix current issues on Github.
     + Spawn a sub-agent to perform an independent code review of your fix, make relevant changes, and validate your build (`npm run validate`) once you are done. Prompt the user if any fixes as a result of the code review result in significant changes to code that you did not implement.
     + Once completed and verified, ask the user to review the change, with the `agent-code-review` skill if it is available. Approval of one issue's change does not carry over to another's.
     + Once the user approves the change, file a pull request for it on Github.
-8. The user's approval of a change also approves merging its pull request. Once every CI check has passed, merge it without asking again. If a job hangs or fails while setting up, rerun it. Stop and ask the user instead if:
-    + CI finds a real failure.
-    + The code has changed since the user approved it, even to fix CI or a merge conflict.
-    + Someone has asked for changes, or left a question unanswered, on the pull request.
+8. The user's approval of a change also approves merging its pull request. Once every CI check has passed, merge it without asking again. If a job hangs or fails while setting up, rerun it. Otherwise:
+    + If CI finds a real failure, fix it.
+    + If the code has changed since the user approved it, even to fix CI or a merge conflict, do not merge it on the old approval. Ask the user for a follow-up review, with the `agent-code-review` skill if it is available rather than in chat. Show what changed since they approved it, and say why. Approval of that review covers the merge in the same way.
+    + If someone has asked for changes, or left a question unanswered, on the pull request, stop and ask the user.
 9. After all fixes have been completed, present the user with a final report summarizing the changes made as a result of fixing each issue, and the pull request for each issue and whether it was merged.
 10. Finally, once the user says that you are done, please clean up all auxiliary data from this work including worktrees, local branches, and the `.claude/sweep-plan.md` file.

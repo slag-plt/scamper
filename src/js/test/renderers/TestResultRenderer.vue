@@ -53,4 +53,9 @@ defineProps<{ value: Result }>()
 .test-result.error {
   background-color: var(--test-error-bg);
 }
+
+/* Two colors can fail to match and still look the same, so say what they are. */
+.test-result.error :deep(.color)::after {
+  content: " " attr(title);
+}
 </style>

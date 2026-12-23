@@ -1,37 +1,30 @@
 import * as L from '../../../lpm'
 import HtmlRenderer from '../../../lpm/renderers/html.js'
-import { Rgb, Hsv, color_isRgb, color_isHsv, color_rgbToString, color_hsvToRgb, color_hsvToString } from '../color.js'
-import { swatchFill, swatchInk } from './swatch.js'
+import { Rgb, Hsv, color_isRgb, color_isHsv } from '../color.js'
+import { swatchLabel, swatchStyle } from './swatch.js'
 import { Drawing, drawing_drawingQ, drawing_renderer } from '../drawing.js'
 import { ReactiveImageFile, image_isReactiveImageFile } from '../image.js'
 import { imageToCanvas, loadImage } from '../decode.js'
 
 /***** Colors ******************************************************************/
 
-/**
- * A swatch of `color` with `label` written across it, in whichever of black
- * or white reads better over the swatch (see `swatch.ts`).
- */
-function renderSwatch (color: Rgb, label: string): HTMLElement {
-  const div = document.createElement('div')
-  div.style.color = swatchInk(color)
-  div.style.backgroundColor = color_rgbToString(swatchFill(color))
-  div.style.width = 'fit-content'
-  div.style.border = '1px solid var(--border)'
-  div.style.padding = '0.25em'
-  div.textContent = label
-  return div
+/** A color as a small square of it; see `ColorSwatch.vue`, its Vue twin. */
+function renderSwatch (v: L.Value): HTMLElement {
+  const color = v as Rgb | Hsv
+  const label = swatchLabel(color)
+  const ret = document.createElement('span')
+  ret.className = 'color'
+  ret.setAttribute('role', 'img')
+  ret.setAttribute('aria-label', label)
+  ret.title = label
+  const square = document.createElement('span')
+  Object.assign(square.style, swatchStyle(color))
+  ret.appendChild(square)
+  return ret
 }
 
-HtmlRenderer.registerCustomRenderer(color_isRgb, (v: L.Value) => {
-  const rgb = v as Rgb
-  return renderSwatch(rgb, color_rgbToString(rgb))
-})
-
-HtmlRenderer.registerCustomRenderer(color_isHsv, (v: L.Value) => {
-  const hsv = v as Hsv
-  return renderSwatch(color_hsvToRgb(hsv), color_hsvToString(hsv))
-})
+HtmlRenderer.registerCustomRenderer(color_isRgb, renderSwatch)
+HtmlRenderer.registerCustomRenderer(color_isHsv, renderSwatch)
 
 /***** Drawings ****************************************************************/
 
