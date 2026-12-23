@@ -2890,7 +2890,7 @@ test('list-tail-out-of-range', async () => {
     await runProgram(`
 (list-tail (list 1 2 3) 4)
 `),
-  ).toEqual(['null'])
+  ).toEqual(['Runtime error: (list-tail) index 4 out of bounds of list'])
 })
 
 test('list-take-out-of-range', async () => {
@@ -2898,7 +2898,7 @@ test('list-take-out-of-range', async () => {
     await runProgram(`
 (list-take (list 1 2 3) 4)
 `),
-  ).toEqual(['(list 1 2 3)'])
+  ).toEqual(['Runtime error: (list-take) index 4 out of bounds of list'])
 })
 
 test('list-drop-out-of-range', async () => {
@@ -2906,7 +2906,7 @@ test('list-drop-out-of-range', async () => {
     await runProgram(`
 (list-drop (list 1 2 3) 4)
 `),
-  ).toEqual(['null'])
+  ).toEqual(['Runtime error: (list-drop) index 4 out of bounds of list'])
 })
 
 test('assoc-ref-missing-key', async () => {
