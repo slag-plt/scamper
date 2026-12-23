@@ -155,8 +155,10 @@ describe('ModalHost + AppModal integration', () => {
 describe('AppModal dismissal semantics', () => {
   test('a native close (Esc) emits dismiss and update:open', async () => {
     const wrapper = mount(AppModal, { props: { open: true } })
-    // jsdom has no showModal, so simulate the native close event Esc fires.
-    wrapper.find('dialog').element.dispatchEvent(new Event('close'))
+    // jsdom has no showModal, so simulate what Esc does: shut, then `close`.
+    const dialog = wrapper.find('dialog').element
+    dialog.removeAttribute('open')
+    dialog.dispatchEvent(new Event('close'))
     await flushPromises()
     expect(wrapper.emitted('dismiss')).toHaveLength(1)
     expect(wrapper.emitted('update:open')?.[0]).toEqual([false])

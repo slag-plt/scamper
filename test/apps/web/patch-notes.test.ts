@@ -203,7 +203,9 @@ describe('PatchNotesModal', () => {
 
   test('emits close when the dialog is dismissed (Esc/backdrop)', async () => {
     const wrapper = mount(PatchNotesModal, { props: { open: true, notes } })
-    wrapper.find('dialog').element.dispatchEvent(new Event('close'))
+    const dialog = wrapper.find('dialog').element
+    dialog.removeAttribute('open')
+    dialog.dispatchEvent(new Event('close'))
     await flushPromises()
     expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()
