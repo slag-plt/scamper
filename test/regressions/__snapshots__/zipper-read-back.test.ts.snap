@@ -286,7 +286,7 @@ exports[`errors > its output and errors 1`] = `
   "Runtime error [6:6-6:6]: and: expected a boolean guard, received 1",
   "Runtime error [7:1-7:20]: Arity mismatch in function call: expected 2 arguments, got 1",
   "Runtime error [8:39-8:48]: (car) expected pair or nonempty-list as the first argument, received null",
-  "Runtime error [10:1-10:27]: (vector-ref) vector-ref: index 5 out of bounds of vector",
+  "Runtime error [10:1-10:27]: (vector-ref) index 5 out of bounds of vector",
   "Runtime error [11:18-11:26]: (+) expected a number as the second argument, received "a"",
   "Runtime error [12:2-12:3]: Hole encountered in program!",
 ]
@@ -361,7 +361,7 @@ exports[`errors > its reduction trace 1`] = `
   "--> (car null)",
   "Runtime error [8:39-8:48]: (car) expected pair or nonempty-list as the first argument, received null",
   "--> (vector-ref (vector 1 2) 5)",
-  "Runtime error [10:1-10:27]: (vector-ref) vector-ref: index 5 out of bounds of vector",
+  "Runtime error [10:1-10:27]: (vector-ref) index 5 out of bounds of vector",
   "--> (map (lambda (x)
            (+ x "a"))
          (list 1))",

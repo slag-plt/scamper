@@ -23,25 +23,25 @@ const stripRange = (msgs: string[]): string[] =>
 describe('string-ref rejects out-of-bounds indices cleanly (#613)', () => {
   test('index == length', async () => {
     expect(stripRange(await runProgram('(string-ref "hello" 5)'))).toEqual([
-      'Runtime error [..]: (string-ref) string-ref: index 5 out of bounds of string',
+      'Runtime error [..]: (string-ref) index 5 out of bounds of string',
     ])
   })
 
   test('index > length', async () => {
     expect(stripRange(await runProgram('(string-ref "hello" 6)'))).toEqual([
-      'Runtime error [..]: (string-ref) string-ref: index 6 out of bounds of string',
+      'Runtime error [..]: (string-ref) index 6 out of bounds of string',
     ])
   })
 
   test('negative index', async () => {
     expect(stripRange(await runProgram('(string-ref "hello" -1)'))).toEqual([
-      'Runtime error [..]: (string-ref) string-ref: index -1 out of bounds of string',
+      'Runtime error [..]: (string-ref) index -1 out of bounds of string',
     ])
   })
 
   test('empty string', async () => {
     expect(stripRange(await runProgram('(string-ref "" 0)'))).toEqual([
-      'Runtime error [..]: (string-ref) string-ref: index 0 out of bounds of string',
+      'Runtime error [..]: (string-ref) index 0 out of bounds of string',
     ])
   })
 

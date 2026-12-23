@@ -80,7 +80,7 @@ describe('errors raised from a library body keep reporting the call site', () =>
     // native can ever raise this. The `(/)` source, rather than `(error)`, is
     // what says the contract was not involved.
     expect(await runProgram('(/ 1 0)')).toEqual([
-      'Runtime error [1:1-1:7]: (/) /: division by zero',
+      'Runtime error [1:1-1:7]: (/) division by zero',
     ])
   })
 
@@ -88,19 +88,19 @@ describe('errors raised from a library body keep reporting the call site', () =>
     // The inner call is the one reported, as in the first describe: the
     // coarse-vs-fine distinction #239 turned on, now covered on this branch too.
     expect(await runProgram('(define f (lambda (x) (/ 1 x)))\n(f 0)')).toEqual([
-      'Runtime error [1:23-1:29]: (/) /: division by zero',
+      'Runtime error [1:23-1:29]: (/) division by zero',
     ])
     expect(await runProgram('(map (lambda (x) (/ 1 x)) (list 0))')).toEqual([
-      'Runtime error [1:18-1:24]: (/) /: division by zero',
+      'Runtime error [1:18-1:24]: (/) division by zero',
     ])
     expect(await runProgram('(+ 1\n   (/ 1 0))')).toEqual([
-      'Runtime error [2:4-2:10]: (/) /: division by zero',
+      'Runtime error [2:4-2:10]: (/) division by zero',
     ])
   })
 
   test('a bounds error thrown from the function body', async () => {
     expect(await runProgram('(vector-ref (vector 1 2 3) 5)')).toEqual([
-      'Runtime error [1:1-1:29]: (vector-ref) vector-ref: index 5 out of bounds of vector',
+      'Runtime error [1:1-1:29]: (vector-ref) index 5 out of bounds of vector',
     ])
   })
 })

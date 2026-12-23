@@ -63,7 +63,7 @@ describe('the value shows what was wrong with it (#606)', () => {
       'Runtime error [1:1-1:12]: if: expected a boolean guard, received 5.5',
     ])
     expect(await runProgram('(list->string (list 1.5))')).toEqual([
-      'Runtime error [1:1-1:25]: (list->string) list->string: list contains non-character element: 1.5',
+      'Runtime error [1:1-1:25]: (list->string) list contains non-character element: 1.5',
     ])
   })
 })

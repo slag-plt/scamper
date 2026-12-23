@@ -1648,8 +1648,7 @@ export function prelude_refSet(r: Ref, v: L.Value): void {
  * does; `(make-hash)` is the empty map.
  *
  * N.B., the errors come from the shared builder and do not name `make-hash`,
- * unlike `checkKey` below: the call site already prefixes `(make-hash) `, so
- * naming it here would say it twice (#685).
+ * unlike `checkKey` below, since a map literal raises them too.
  */
 export function prelude_makeHash(...args: L.Value[]): Record<string, L.Value> {
   return L.objFromArgs(args)

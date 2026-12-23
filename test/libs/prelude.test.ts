@@ -2264,8 +2264,8 @@ test('string-to-number-radix-errors', async () => {
 (string->number "10" 2 3)
 `),
   ).toEqual([
-    'Runtime error: (string->number) string->number: radix 1 is not between 2 and 36',
-    'Runtime error: (string->number) string->number: radix 37 is not between 2 and 36',
+    'Runtime error: (string->number) radix 1 is not between 2 and 36',
+    'Runtime error: (string->number) radix 37 is not between 2 and 36',
     'Runtime error: (string->number) expected an integer as the second argument, received 2.5',
     'Runtime error: (string->number) Arity mismatch in function call: expected at most 2 arguments, got 3',
   ])
@@ -2694,7 +2694,7 @@ test('div-zero', async () => {
 (/ 5 0)
 `),
   ).toEqual([
-    expect.stringContaining('/: division by zero'),
+    expect.stringContaining('(/) division by zero'),
   ])
 })
 
@@ -2709,7 +2709,7 @@ test('quotient-negative-zero', async () => {
 `),
   ).toEqual(['-3', '-3', '3'])
   expect(await runProgram('(quotient 5 0)')).toEqual([
-    expect.stringContaining('quotient: division by zero'),
+    expect.stringContaining('(quotient) division by zero'),
   ])
 })
 
@@ -2881,7 +2881,7 @@ test('list-ref-out-of-range', async () => {
 (list-ref (list 1 2 3) 3)
 `),
   ).toEqual([
-    'Runtime error: (list-ref) list-ref: index 3 out of bounds of list',
+    'Runtime error: (list-ref) index 3 out of bounds of list',
   ])
 })
 
@@ -2918,7 +2918,7 @@ test('assoc-ref-missing-key', async () => {
 (assoc-ref "z" (list (pair "a" 1) (pair "b" 2)))
 `),
   ).toEqual([
-    'Runtime error: (assoc-ref) assoc-ref: key "z" not found in association list',
+    'Runtime error: (assoc-ref) key "z" not found in association list',
   ])
 })
 
@@ -3079,9 +3079,9 @@ test('non reports a predicate that does not answer a boolean', async () => {
 ((non (lambda (v) null)) 1)
 `),
   ).toEqual([
-    'Runtime error: (not) not: expected a boolean',
-    'Runtime error: (not) not: expected a boolean',
-    'Runtime error: (not) not: expected a boolean',
+    'Runtime error: (not) expected a boolean',
+    'Runtime error: (not) expected a boolean',
+    'Runtime error: (not) expected a boolean',
   ])
 })
 
@@ -3173,7 +3173,7 @@ test('digit-value-not-digit', async () => {
 (digit-value #\\a)
 `),
   ).toEqual([
-    'Runtime error: (digit-value) digit-value: #\\a is not a decimal digit',
+    'Runtime error: (digit-value) #\\a is not a decimal digit',
   ])
 })
 
@@ -3346,8 +3346,8 @@ test('vector-ref', async () => {
     '1',
     '3',
     'Runtime error: (vector-ref) expected a vector as the first argument, received 5',
-    'Runtime error: (vector-ref) vector-ref: index 5 out of bounds of vector',
-    'Runtime error: (vector-ref) vector-ref: index -1 out of bounds of vector',
+    'Runtime error: (vector-ref) index 5 out of bounds of vector',
+    'Runtime error: (vector-ref) index -1 out of bounds of vector',
   ])
 })
 
@@ -3408,10 +3408,10 @@ v
 v2
 `),
   ).toEqual([
-    'Runtime error: (vector-set!) vector-set!: index 5 out of bounds of vector',
+    'Runtime error: (vector-set!) index 5 out of bounds of vector',
     '(vector 1 2 3)',
     '3',
-    'Runtime error: (vector-set!) vector-set!: index -1 out of bounds of vector',
+    'Runtime error: (vector-set!) index -1 out of bounds of vector',
     '(vector 1 2 3)',
   ])
 })
@@ -3662,7 +3662,7 @@ test('char-compare-single-arg', async () => {
 
 test('list->string-non-char', async () => {
   expect(await runProgram('(list->string (list 1 2))')).toEqual([
-    'Runtime error: (list->string) list->string: list contains non-character element: 1',
+    'Runtime error: (list->string) list contains non-character element: 1',
   ])
 })
 
@@ -4298,10 +4298,10 @@ test('vector-copy-errors', async () => {
 `),
   ).toEqual([
     // the range is checked against the vector, in substring's words
-    'Runtime error: (vector-copy) vector-copy: start index 4 out of bounds of vector',
-    'Runtime error: (vector-copy) vector-copy: end index 4 out of bounds of vector',
-    'Runtime error: (vector-copy) vector-copy: start index 2 is greater than end index 1',
-    'Runtime error: (vector-copy) vector-copy: start index -1 out of bounds of vector',
+    'Runtime error: (vector-copy) start index 4 out of bounds of vector',
+    'Runtime error: (vector-copy) end index 4 out of bounds of vector',
+    'Runtime error: (vector-copy) start index 2 is greater than end index 1',
+    'Runtime error: (vector-copy) start index -1 out of bounds of vector',
     // and the contract checks the types, a string included -- the one a
     // vector's natives used to accept, since it answers .length too (#553)
     'Runtime error: (vector-copy) expected a vector as the first argument, received (list 1 2 3)',
@@ -4337,7 +4337,7 @@ describe('maps', () => {
 (hash-ref {"a" 1 "b" 2} "b")
 (hash-ref {"a" 1} "z")
 `),
-    ).toEqual(['2', 'Runtime error: (hash-ref) hash-ref: no value for key "z"'])
+    ).toEqual(['2', 'Runtime error: (hash-ref) no value for key "z"'])
   })
 
   test('hash-ref-or supplies a default instead of erroring', async () => {
@@ -4477,7 +4477,7 @@ m
       'Runtime error: (hash-ref) expected a string as the second argument, received 5',
       'Runtime error: (hash-set) expected a string as the second argument, received 5',
       'Runtime error: (hash-ref) expected a hash as the first argument, received (list 1 2)',
-      'Runtime error: (list->hash) list->hash: expected a list of pairs, but the list contains 5',
+      'Runtime error: (list->hash) expected a list of pairs, but the list contains 5',
     ])
   })
 })
