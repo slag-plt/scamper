@@ -27,19 +27,19 @@ const renderers: { name: string, render: (v: Value) => HTMLElement }[] = [
 ]
 
 describe.each(renderers)('the $name renderer', ({ render }) => {
-  /** Every color drawn for `v`. */
+  /** The squares drawn for `v`, one for each color in it. */
   const squares = (v: Value): HTMLElement[] =>
-    [...render(v).querySelectorAll<HTMLElement>('[role=img]')]
+    [...render(v).querySelectorAll<HTMLElement>('[role=img] > span')]
 
   test.each([
     { what: 'an rgb', color: color_rgb(255, 128, 0), label: '(rgb 255 128 0 255)' },
     { what: 'a translucent rgb', color: color_rgb(255, 128, 0, 64), label: '(rgb 255 128 0 64)' },
     { what: 'an hsv', color: color_hsv(300, 100, 50, 128), label: '(hsv 300 100 50 128)' },
   ])('names $what by the call that makes it, without showing it', ({ color, label }) => {
-    const [square] = squares(color)
-    expect(square.getAttribute('aria-label')).toBe(label)
-    expect(square.title).toBe(label)
-    expect(square.textContent).toBe('')
+    const drawn = render(color).querySelector<HTMLElement>('[role=img]')
+    expect(drawn?.getAttribute('aria-label')).toBe(label)
+    expect(drawn?.title).toBe(label)
+    expect(drawn?.textContent).toBe('')
   })
 
   test('fills the square with the color', () => {
@@ -64,7 +64,7 @@ describe.each(renderers)('the $name renderer', ({ render }) => {
     const drawn = squares(colors)
     expect(drawn).toHaveLength(2)
     for (const square of drawn) {
-      expect(square.tagName).toBe('SPAN')
+      expect(square.parentElement?.tagName).toBe('SPAN')
       expect(square.style.display).toBe('inline-block')
     }
     expect(render(colors).textContent).toBe('(list  )')

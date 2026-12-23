@@ -12,12 +12,15 @@ import { imageToCanvas, loadImage } from '../decode.js'
 function renderSwatch (v: L.Value): HTMLElement {
   const color = v as Rgb | Hsv
   const label = swatchLabel(color)
+  const ret = document.createElement('span')
+  ret.className = 'color'
+  ret.setAttribute('role', 'img')
+  ret.setAttribute('aria-label', label)
+  ret.title = label
   const square = document.createElement('span')
-  square.setAttribute('role', 'img')
-  square.setAttribute('aria-label', label)
-  square.title = label
   Object.assign(square.style, swatchStyle(color))
-  return square
+  ret.appendChild(square)
+  return ret
 }
 
 HtmlRenderer.registerCustomRenderer(color_isRgb, renderSwatch)

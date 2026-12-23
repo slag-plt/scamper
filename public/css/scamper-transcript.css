@@ -95,6 +95,10 @@
   background-color: var(--test-error-bg);
 }
 
+.scamper-transcript .test-result.error .color::after {
+  content: " " attr(title);
+}
+
 /* An autograder's results, which are one very long line without this. */
 .scamper-transcript .gradescope-results {
   white-space: pre-wrap;
