@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject, onUnmounted, ref } from 'vue'
+import { namedMessage } from '../../../named-message'
+import type { Range } from '../../../range'
+import { ErrorLocatorKey } from '../error-locator'
 
 /**
  * An error, laid out rather than flattened.
@@ -7,19 +10,23 @@ import { computed } from 'vue'
  * `ScamperError.toString()` produces one line that opens with machinery --
  * `Runtime error [7:1-7:12]: (error) ...` -- so the first thing a student reads
  * is a phase name and a coordinate range, and the sentence telling them what is
- * actually wrong comes last. Here the message leads and the rest becomes a
- * muted second line.
+ * actually wrong comes last. Here the message leads, and the call it happened
+ * in and the rest follow on muted lines of their own.
+ *
+ * Where there is an ErrorLocator, pointing at an error marks the code it is
+ * about, and a click goes there. The place is a button too, for the keyboard.
  *
  * The parts are read structurally rather than by importing ScamperError: this
  * is a presentational component, and pulling the LPM's error module into the
  * renderer graph gave the module loader a cycle to trip over. Anything without
  * those fields -- a plain Error escaping the runtime -- still renders, just
- * without the second line.
+ * without the muted lines.
  */
 interface ErrorParts {
   phase?: unknown
   modName?: unknown
   source?: unknown
+  calls?: unknown
   range?: { begin?: { line?: unknown; col?: unknown } }
 }
 
@@ -31,7 +38,12 @@ const str = (v: unknown): string | null =>
   typeof v === 'string' && v.length > 0 ? v : null
 
 /** The problem itself, which is what the reader needs first. */
-const message = computed(() => props.value.message)
+const message = computed(() =>
+  namedMessage({ message: props.value.message, source: parts.value.source }),
+)
+
+/** The call the error happened in, and the one that led to it. */
+const calls = computed(() => str(parts.value.calls))
 
 /**
  * Where it happened, in words rather than in `[line:col-line:col]`.
@@ -58,32 +70,82 @@ const where = computed(() => {
   return file === null ? at : `in ${file}, ${at}`
 })
 
-/**
- * The phase and the location: what kind of error, and where.
- *
- * Deliberately not `source`, the built-in that raised it. toString() puts it in
- * front of the message as `(error) ...`, and on a line of its own it reads as a
- * second, contentless word -- "Runtime error · error" for anything raised
- * through `error`. The message already says what went wrong.
- */
-const origin = computed(() => {
+/** What kind of error it is. */
+const kind = computed(() => {
   const phase = str(parts.value.phase)
-  const bits = [
-    phase === null ? null : `${phase} error`,
-    // `where` carries the file, so that a file and a location read as one
-    // place ("in m.scm, line 4, column 3") rather than as two facts.
-    where.value,
-  ].filter((b): b is string => b !== null)
-  return bits.length > 0 ? bits.join(' · ') : null
+  return phase === null ? null : `${phase} error`
 })
+
+const locator = inject(ErrorLocatorKey, null)
+
+/** The code the error is about, where a locator can still show it. */
+const code = computed<Range | null>(() => {
+  const { range, modName } = parts.value
+  const line = range?.begin?.line
+  const isInProgram =
+    typeof line === 'number' && line >= 0 && str(modName) === null
+  return isInProgram && locator?.isCurrent.value === true
+    ? (range as Range)
+    : null
+})
+
+const isMarked = ref(false)
+
+function mark() {
+  if (code.value === null) return
+  isMarked.value = true
+  locator?.mark(code.value)
+}
+
+function unmark() {
+  if (!isMarked.value) return
+  isMarked.value = false
+  locator?.mark(null)
+}
+
+// The output can go away under the pointer, when the program runs again.
+onUnmounted(unmark)
+
+const rootEl = ref<HTMLElement | null>(null)
+
+function goToCode(e: MouseEvent) {
+  // A drag that selected some of the message, to copy it, ends in a click too.
+  // The button leaves a selection as it is, so there it says nothing.
+  const isOnButton = (e.target as Element).closest('button') !== null
+  const selection = window.getSelection()
+  const isSelecting =
+    !isOnButton &&
+    selection?.isCollapsed === false &&
+    rootEl.value?.contains(selection.anchorNode) === true
+  if (code.value !== null && !isSelecting) locator?.goTo(code.value)
+}
 </script>
 
 <template>
-  <div class="error" tabindex="0">
+  <!-- The button is the keyboard's way to do what a click anywhere does. -->
+  <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
+  <div
+    ref="rootEl"
+    class="error"
+    :class="{ 'has-code': code !== null }"
+    tabindex="0"
+    @mouseenter="mark"
+    @mouseleave="unmark"
+    @focusin="mark"
+    @focusout="unmark"
+    @click="goToCode"
+  >
     <span class="error-mark" aria-hidden="true">&#9888;</span>
     <div class="error-body">
       <strong class="error-message">{{ message }}</strong>
-      <span v-if="origin !== null" class="error-origin">{{ origin }}</span>
+      <span v-if="calls !== null" class="error-calls">{{ calls }}</span>
+      <!-- The place carries the file, so that the two read as one place ("in
+           m.scm, line 4, column 3") rather than as two facts. -->
+      <span v-if="kind !== null || where !== null" class="error-origin">
+        {{ kind }}<template v-if="kind !== null && where !== null"> · </template>
+        <button v-if="code !== null" type="button" class="error-place" title="Go to this code">{{ where }}</button>
+        <template v-else>{{ where }}</template>
+      </span>
     </div>
   </div>
 </template>
@@ -127,6 +189,21 @@ const origin = computed(() => {
   white-space: normal;
 }
 
+.error.has-code {
+  cursor: pointer;
+}
+
+.error-place {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.error-calls,
 .error-origin {
   font-family: var(--font-mono);
   font-size: var(--text-xs);

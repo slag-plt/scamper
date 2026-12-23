@@ -4,6 +4,7 @@ import { ScamperDiagnostic, isPlaceable, mkDiagnostic } from '../../../../scheme
 import { expandProgram } from '../../../../scheme/expansion'
 import { scopeCheckProgram } from '../../../../scheme/scope'
 import { parseProgramFromSource } from '../../../../scheme/lezer-bridge'
+import { namedMessage } from '../../../../lpm/named-message'
 import { rangeFromOffsets } from './positions'
 
 // DiagnosticSeverity values (vscode-languageserver-protocol).
@@ -39,6 +40,27 @@ export async function computeDiagnostics(
   return diagnostics.map((d) => toLspDiagnostic(d, src, lineStarts))
 }
 
+/** An error from running `src`, at a place in it, as an LSP diagnostic. */
+export function runtimeDiagnostic(
+  e: LPM.ScamperError & { range: LPM.Range },
+  src: string,
+  lineStarts: number[],
+): Diagnostic {
+  return {
+    range: toLspRange(e.range, src, lineStarts),
+    severity: SEVERITY_ERROR,
+    source: 'scamper',
+    message: [namedMessage(e), e.calls].filter((s) => s !== undefined).join('\n'),
+  }
+}
+
+function toLspRange(range: LPM.Range, src: string, lineStarts: number[]) {
+  // +1 to cover the token's right edge (Scamper ranges are end-inclusive), but
+  // an unfinished form's range already runs to the end of the document.
+  const to = Math.min(range.end.idx + 1, src.length)
+  return rangeFromOffsets(range.begin.idx, to, lineStarts)
+}
+
 function toLspDiagnostic(
   d: ScamperDiagnostic,
   src: string,
@@ -48,13 +70,10 @@ function toLspDiagnostic(
   // into that file -- so it is reported at the top of the document with the
   // file named in words, rather than underlining whatever sits at those
   // coordinates here (#557). That is also what an unlocated diagnostic does.
-  const placed = isPlaceable(d)
-  const from = placed ? d.range.begin.idx : 0
-  // +1 to cover the token's right edge (Scamper ranges are end-inclusive), but
-  // an unfinished form's range already runs to the end of the document.
-  const to = placed ? Math.min(d.range.end.idx + 1, src.length) : 0
   return {
-    range: rangeFromOffsets(from, to, lineStarts),
+    range: isPlaceable(d)
+      ? toLspRange(d.range, src, lineStarts)
+      : rangeFromOffsets(0, 0, lineStarts),
     severity: d.severity === 'error' ? SEVERITY_ERROR : SEVERITY_WARNING,
     source: 'scamper',
     message:

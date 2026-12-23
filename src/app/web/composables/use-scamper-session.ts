@@ -7,26 +7,30 @@ import {
   type ShallowRef,
 } from 'vue'
 import Scamper, { type DisplayRequest } from '../../../scamper'
+import type { ScamperError } from '../../../lpm'
 import type { ResultsPaneType } from './use-results-pane'
 import type { EditorAccessor } from './editor-context'
 
 export interface ScamperSessionOptions {
   editor: EditorAccessor
-  onRunScheduled?: () => void
+  /** Called with the source that is being run. */
+  onRunScheduled?: (src: string) => void
   /**
    * Called with the source that was run, once a run has finished on its own.
    * A run that was superseded or stopped never reaches this. What checks the
    * file's `@example` lines hangs off it (issue #374).
    */
   onRunSettled?: (src: string) => void
+  /** Called with each error that running `src` puts in the output. */
+  onError?: (src: string, e: ScamperError) => void
+  /** Called when the output, errors included, is taken away. */
+  onReset?: () => void
 }
 
 /** @param pane where a run's output goes; null until the pane has mounted. */
 function createScamperSession(
   pane: ShallowRef<ResultsPaneType | null>,
-  editor: EditorAccessor,
-  onRunScheduled?: () => void,
-  onRunSettled?: (src: string) => void,
+  { editor, onRunScheduled, onRunSettled, onError, onReset }: ScamperSessionOptions,
 ) {
   const activeRun = ref<DisplayRequest | null>(null)
   const scamper = Scamper.getInstance()
@@ -38,8 +42,15 @@ function createScamperSession(
     return pane.value?.display
   }
 
+  // How many times the output has been taken away. A callback that was in the
+  // middle of running can still fail after that, and its error is not about
+  // what the output shows now.
+  let resets = 0
+
   function resetOutput() {
+    resets++
     pane.value?.reset()
+    onReset?.()
   }
 
   const stopRun = () => {
@@ -60,16 +71,23 @@ function createScamperSession(
     resetOutput()
 
     const src = editor().getDoc()
+    const startedAt = resets
     const run = await scamper.execute({
       src,
       out: ch,
-      err: ch,
+      err: {
+        report: (e) => {
+          if (resets !== startedAt) return
+          ch.report(e)
+          onError?.(src, e)
+        },
+      },
       isTracing: tracing,
       stepping,
     })
     if (!run) {
       activeRun.value = null
-      onRunScheduled?.()
+      onRunScheduled?.(src)
       // The program did not compile, so there is nothing left of the last run
       // to keep on screen.
       onRunSettled?.(src)
@@ -85,7 +103,7 @@ function createScamperSession(
       activeRun.value = null
       onRunSettled?.(src)
     })
-    onRunScheduled?.()
+    onRunScheduled?.(src)
   }
 
   // Step controls for a stepping run (see execute({ stepping: true })). They
@@ -130,12 +148,7 @@ export function provideScamperSession(
   pane: ShallowRef<ResultsPaneType | null>,
   options: ScamperSessionOptions,
 ): ScamperSession {
-  const session = createScamperSession(
-    pane,
-    options.editor,
-    options.onRunScheduled,
-    options.onRunSettled,
-  )
+  const session = createScamperSession(pane, options)
   provide(ScamperSessionKey, session)
   return session
 }

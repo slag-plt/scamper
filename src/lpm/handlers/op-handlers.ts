@@ -1,3 +1,4 @@
+import { noteCalls, type Call } from '../calls'
 import { arityMismatchMsg, ICE, ScamperError, SetRecursionDepthSignal, SuspendSignal } from '../error'
 import { Fiber, minorStep, StepResult, traceStep } from '../fiber'
 import { Closure, HOLE, JsFunction, Let, Ops, Provenance, Scope, UNBOUND, Value } from '../lang'
@@ -5,7 +6,7 @@ import { Frame } from '../frame'
 import { Range } from '../range'
 import { compileContract, resolveNative } from '../native-contract'
 import MessageRenderer from '../renderers/message'
-import { isClosure, isJsFunction, isList, letScopeNames, listToVector, mkClosure, pMatch, popRequired, typeOf, vectorToList } from '../util'
+import { isClosure, isJsFunction, isList, letScopeNames, listToVector, mkClosure, pMatch, popRequired, vectorToList } from '../util'
 
 /* Definition */
 type OpHandler<T extends Ops['tag']> = (
@@ -162,7 +163,7 @@ function nativelyChecked(fn: Closure, args: Value[]): Value[] | undefined {
 
 /**
  * Calls a native from `currFrame`, giving any error it throws the call site.
- * The JS arm of applyFn, shared with its natively checked contract path.
+ * The JS arm of applyCall, shared with its natively checked contract path.
  * @param wrapperName the name of the library function speaking for `fn`,
  *        usually its contract wrapper, which a thrown error reports in place
  *        of the native's own
@@ -192,7 +193,7 @@ function callNative(
     // Where to point and what to name are two different questions, and the
     // single name test this replaces answered both badly (#591, #592).
     //
-    // WHERE is settled by applyFn's `siteRange`: only *library* code lacks a
+    // WHERE is settled by applyCall's `siteRange`: only *library* code lacks a
     // site of its own, so origin decides. An anonymous lambda in prelude.scm
     // is library code just as much as a named one, and a lambda the student
     // named is not library code at all -- the old test read those two alike,
@@ -249,6 +250,23 @@ function callNative(
   }
 }
 
+/** Applies `fn`, giving any error it raises the calls it happened in. */
+export function applyFn(
+  fn: Value,
+  args: Value[],
+  currFrame: Frame,
+  fiber: Fiber,
+  range: Range,
+): StepResult {
+  const call = { fn, args }
+  try {
+    return applyCall(fn, args, currFrame, fiber, range, call)
+  } catch (e) {
+    noteCalls(e, currFrame, call)
+    throw e
+  }
+}
+
 /**
  * Shared by ApHandler (a statically-known arg count baked into the "ap" op
  * at compile time) and ApSpreadHandler (ap-spread's arg count is only known at
@@ -258,13 +276,17 @@ function callNative(
  * Closure (mirroring what a "cls" body does on every other call), since
  * Closure.call/callScamperFn are permanently disabled for JS code calling
  * back into Scamper.
+ *
+ * @param call the call as it was made, which is not `fn` and `args` once a
+ *        contract wrapper has been skipped.
  */
-export function applyFn(
+function applyCall(
   fn: Value,
   args: Value[],
   currFrame: Frame,
   fiber: Fiber,
   range: Range,
+  call: Call,
 ): StepResult {
   // Where, in the student's program, this call really is -- for both arms
   // below, and for the Frame a closure call builds. A call written in library
@@ -299,7 +321,7 @@ export function applyFn(
       const target = fn.contractTarget
       return isJsFunction(target)
         ? callNative(target, checked, currFrame, fiber, siteRange, siteModName, reportable(fn.name))
-        : applyFn(target, checked, currFrame, fiber, range)
+        : applyCall(target, checked, currFrame, fiber, range, call)
     }
     // With rest parameters, we have an arity mismatch if we have fewer arguments than the
     // required number or not the exact number if there is no rest parameter.
@@ -354,6 +376,16 @@ export function applyFn(
       // file; any other closure runs its own file's code (see Frame.modName).
       fn.origin === 'builtin' ? siteModName : fn.modName,
     )
+    // The calls follow the call site: library code keeps its caller's.
+    if (fn.origin !== 'builtin') {
+      newFrame.call = call
+    } else if (currFrame.origin === 'builtin') {
+      newFrame.call = currFrame.call
+      newFrame.caller = currFrame.caller
+    } else {
+      newFrame.call = call
+      newFrame.caller = currFrame.call
+    }
     if (currFrame.canTailCall()) {
       // tail-call optimize by replacing the current frame (any leftover
       // pop-scope ops would only discard scopes we're dropping with the frame)
@@ -401,7 +433,7 @@ export const ApSpreadHandler: OpHandler<'ap-spread'> = (op, currFrame, fiber) =>
   if (!isList(argList)) {
     throw new ScamperError(
       'Runtime',
-      `expected a list, received ${typeOf(argList)}`,
+      `expected a list, received ${MessageRenderer.render(argList)}`,
       currFrame.modName,
       op.range,
       'apply',
@@ -426,7 +458,7 @@ export const MatchHandler: OpHandler<'match'> = (op, currFrame) => {
   if (!currBranch) {
     // A `match` in library source has no site in the student's program, so a
     // builtin frame blames the call the student wrote instead of prelude.scm,
-    // exactly as `applyFn`'s `siteRange` does.
+    // exactly as `applyCall`'s `siteRange` does.
     throw new ScamperError(
       'Runtime',
       'Inexhaustive pattern match failure',
@@ -476,8 +508,8 @@ export const LetHandler: OpHandler<'let'> = (op, currFrame) => {
       // binding this is, so the underline can land on the very pattern the
       // message names instead of a form that may span many bindings. A `let`
       // in library source has no site in the student's program, so a builtin
-      // frame blames the call they wrote, exactly as `applyFn`'s `siteRange`
-      // does.
+      // frame blames the call they wrote, exactly as `applyCall`'s
+      // `siteRange` does.
       throw new ScamperError(
         'Runtime',
         binding.failMsg ?? 'let: value did not match its pattern',
@@ -543,7 +575,7 @@ export const IfHandler: OpHandler<'if'> = (op, currFrame) => {
     const fromLibrary = currFrame.origin === 'builtin'
     throw new ScamperError(
       'Runtime',
-      `${guardBlame(op.provenance, fromLibrary)}: expected a boolean guard, received ${typeOf(guard)}`,
+      `${guardBlame(op.provenance, fromLibrary)}: expected a boolean guard, received ${MessageRenderer.render(guard)}`,
       currFrame.modName,
       fromLibrary ? currFrame.callRange : op.range,
     )

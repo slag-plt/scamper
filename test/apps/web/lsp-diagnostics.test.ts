@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { computeDiagnostics } from '../../../src/app/web/codemirror/lsp/diagnostics'
 import { ScamperLanguageServer } from '../../../src/app/web/codemirror/lsp/server'
 import { computeLineStarts } from '../../../src/app/web/codemirror/lsp/positions'
+import { mkLoc, mkRange, noRange, ScamperError } from '../../../src/lpm'
 
 // docRegistry + symbol DB are populated by the global test setup.
 
@@ -81,5 +82,113 @@ describe('ScamperLanguageServer diagnostics push', () => {
     const notes = open('(+ 1 2)')
     await flush()
     expect(publishOf(notes)?.params?.diagnostics).toEqual([])
+  })
+})
+
+// https://github.com/slag-plt/scamper/issues/43
+describe('runtime errors as diagnostics', () => {
+  const uri = 'inmemory://main.scm'
+  const SRC = '(define f 5)\n(car f)\n(car zzz)'
+
+  /** A document open in the server, and the last diagnostics it published. */
+  function open(text = SRC) {
+    const server = new ScamperLanguageServer()
+    let last: Diagnostic[] = []
+    let published = 0
+    server.setSend((m) => {
+      last = (JSON.parse(m) as { params: { diagnostics: Diagnostic[] } }).params.diagnostics
+      published++
+    })
+    const tell = (method: string, params: unknown) => {
+      server.handle(JSON.stringify({ jsonrpc: '2.0', method, params }))
+    }
+    tell('textDocument/didOpen', {
+      textDocument: { uri, languageId: 'scheme', version: 1, text },
+    })
+    let version = 1
+    return {
+      server,
+      edit: (changed: string) => {
+        tell('textDocument/didChange', {
+          textDocument: { uri, version: ++version },
+          contentChanges: [{ text: changed }],
+        })
+      },
+      messages: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        return last.map((d) => d.message)
+      },
+      last: () => last,
+      published: () => published,
+    }
+  }
+
+  const carF = mkRange(mkLoc(2, 1, 13), mkLoc(2, 7, 19))
+  const mkError = (range = carF, modName?: string, phase: 'Runtime' | 'Parser' = 'Runtime') =>
+    new ScamperError(phase, 'expected a pair', modName, range, 'car')
+  const UNDEFINED = "Undefined variable 'zzz'"
+
+  test('underlines the code, and says what the output says', async () => {
+    const doc = open()
+    const e = mkError()
+    e.calls = 'in (car 5)'
+    doc.server.addRuntimeError(uri, SRC, e)
+    expect(await doc.messages()).toEqual([UNDEFINED, 'car: expected a pair\nin (car 5)'])
+    expect(doc.last()[1]).toMatchObject({
+      severity: 1,
+      range: { start: { line: 1, character: 0 }, end: { line: 1, character: 7 } },
+    })
+  })
+
+  test('only while the program reads as it did when it ran', async () => {
+    const doc = open()
+    doc.server.addRuntimeError(uri, SRC, mkError())
+    doc.edit(`${SRC} `)
+    expect(await doc.messages()).toEqual([UNDEFINED])
+    // Reported by a run of the code as it was, after the edit.
+    doc.server.addRuntimeError(uri, SRC, mkError(mkRange(mkLoc(1, 1, 0), mkLoc(1, 2, 1))))
+    expect(await doc.messages()).toEqual([UNDEFINED])
+  })
+
+  test('even when the edit that was run has yet to reach the server', async () => {
+    const doc = open('(car 1)')
+    doc.server.addRuntimeError(uri, SRC, mkError())
+    expect(await doc.messages()).toEqual([])
+    doc.edit(SRC)
+    expect(await doc.messages()).toEqual([UNDEFINED, 'car: expected a pair'])
+  })
+
+  test('until they are cleared', async () => {
+    const doc = open()
+    doc.server.addRuntimeError(uri, SRC, mkError())
+    doc.server.clearRuntimeErrors(uri)
+    expect(await doc.messages()).toEqual([UNDEFINED])
+  })
+
+  test('once for an error that keeps happening', async () => {
+    const doc = open()
+    doc.server.addRuntimeError(uri, SRC, mkError())
+    await doc.messages()
+    const before = doc.published()
+    for (let i = 0; i < 100; i++) doc.server.addRuntimeError(uri, SRC, mkError())
+    expect(await doc.messages()).toEqual([UNDEFINED, 'car: expected a pair'])
+    expect(doc.published()).toBe(before)
+  })
+
+  test('not where the analysis has already found something', async () => {
+    const doc = open()
+    const zzz = mkRange(mkLoc(3, 6, 26), mkLoc(3, 8, 28))
+    doc.server.addRuntimeError(uri, SRC, mkError(zzz))
+    expect(await doc.messages()).toEqual([UNDEFINED])
+  })
+
+  test.each([
+    ['in another file', mkError(carF, 'm.scm')],
+    ['with no place', mkError(noRange)],
+    ['of the parser, which the analysis reports', mkError(carF, undefined, 'Parser')],
+  ])('not one %s', async (_what, e) => {
+    const doc = open()
+    doc.server.addRuntimeError(uri, SRC, e)
+    expect(await doc.messages()).toEqual([UNDEFINED])
   })
 })

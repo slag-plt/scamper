@@ -1,8 +1,8 @@
-import { StateEffect, StateField, Transaction } from '@codemirror/state'
 import type { EditorState } from '@codemirror/state'
-import { Decoration, DecorationSet, EditorView } from '@codemirror/view'
+import { EditorView } from '@codemirror/view'
 import { mkLoc, mkRange, type Range } from '../../../../lpm'
 import { lineColumnAt } from '../enclosing-form'
+import { mkRangeMark } from './range-mark'
 
 /**
  * What the Values panel is asked about: the highlighted code, less any space
@@ -29,37 +29,11 @@ export function queriedRange(state: EditorState): Range {
   return mkRange(locAt(first), locAt(last))
 }
 
-const setMark = StateEffect.define<Range | null>()
-
-/** Underlines the expression the Values panel is about, or nothing. */
-export function markQueried(view: EditorView, range: Range | null): void {
-  view.dispatch({
-    effects: setMark.of(range),
-    annotations: Transaction.addToHistory.of(false),
-  })
-}
-
-/** An edit drops the underline, since the values are then old. */
-const queriedMark = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(marks, tr) {
-    if (tr.docChanged) return Decoration.none
-    for (const e of tr.effects) {
-      if (!e.is(setMark)) continue
-      // A range's end is inclusive; a decoration's is not.
-      const to = e.value === null ? 0 : e.value.end.idx + 1
-      if (e.value === null || to > tr.state.doc.length) return Decoration.none
-      return Decoration.set([
-        Decoration.mark({ class: 'cm-queried' }).range(e.value.begin.idx, to),
-      ])
-    }
-    return marks
-  },
-  provide: (f) => EditorView.decorations.from(f),
-})
+/** Underlines the expression the Values panel is about. */
+export const queriedMark = mkRangeMark('cm-queried')
 
 export const QueryExtension = [
-  queriedMark,
+  queriedMark.extension,
   EditorView.baseTheme({
     '.cm-queried': {
       textDecoration: 'underline 2px var(--brand)',

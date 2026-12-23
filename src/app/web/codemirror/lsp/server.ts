@@ -2,6 +2,7 @@ import type {
   CompletionItem,
   CompletionParams,
   DefinitionParams,
+  Diagnostic,
   DidChangeTextDocumentParams,
   DidCloseTextDocumentParams,
   DidOpenTextDocumentParams,
@@ -17,13 +18,15 @@ import type {
   SignatureHelpParams,
   TextDocumentContentChangeEvent,
 } from 'vscode-languageserver-protocol'
+import { rangeToString, type Range, type ScamperError } from '../../../../lpm'
+import { isPlaceable } from '../../../../scheme/diagnostic'
 import { hoverAt } from './hover'
 import { completionsFor } from './completion'
 import { signatureHelpAt } from './signature'
 import { definitionAt } from './definition'
 import { referencesAt } from './references'
 import { documentHighlightsAt } from './highlight'
-import { computeDiagnostics } from './diagnostics'
+import { computeDiagnostics, runtimeDiagnostic } from './diagnostics'
 import {
   computeLineStarts,
   positionToOffset,
@@ -44,6 +47,8 @@ interface TrackedDoc {
    * it, `(sq 5)` is an unbound name rather than a call.
    */
   context: string
+  /** What analysing the text found, once it has been asked for. */
+  found?: Promise<Diagnostic[]>
 }
 
 /**
@@ -88,6 +93,15 @@ export class ScamperLanguageServer {
    */
   private readonly contexts = new Map<string, string>()
 
+  /**
+   * What running each document last reported, by URI: the source that ran, and
+   * its errors by place, so that a repeating error is kept once.
+   */
+  private readonly runs = new Map<
+    string,
+    { src: string; errors: Map<string, ScamperError & { range: Range }> }
+  >()
+
   /** Whether an unprompted signature-help request is answered -- see the config. */
   private readonly automaticSignatureHelp: () => boolean
 
@@ -122,6 +136,29 @@ export class ScamperLanguageServer {
         })
       }
     }
+  }
+
+  /**
+   * Adds an error that running `src` reported to the diagnostics of `uri`, for
+   * as long as the document reads that way (#43). Called in process, as
+   * setContext is. An error that is not at a place in the document is left out.
+   */
+  addRuntimeError(uri: string, src: string, e: ScamperError): void {
+    if (e.phase !== 'Runtime' || !isPlaceable(e)) return
+    let run = this.runs.get(uri)
+    if (run?.src !== src) {
+      run = { src, errors: new Map() }
+      this.runs.set(uri, run)
+    }
+    const place = rangeToString(e.range)
+    if (run.errors.has(place)) return
+    run.errors.set(place, e)
+    this.publishDiagnostics(uri)
+  }
+
+  /** Takes away what addRuntimeError has added to `uri`. */
+  clearRuntimeErrors(uri: string): void {
+    if (this.runs.delete(uri)) this.publishDiagnostics(uri)
   }
 
   /** Registers the callback used to deliver responses/notifications to the client. */
@@ -365,7 +402,19 @@ export class ScamperLanguageServer {
       return
     }
     const { text, lineStarts, version } = doc
-    void computeDiagnostics(text, lineStarts).then((diagnostics) => {
+    doc.found ??= computeDiagnostics(text, lineStarts)
+    void doc.found.then((found) => {
+      // Read here rather than above, so that the last to be sent is up to date.
+      const run = this.runs.get(uri)
+      const errors = run?.src === text ? [...run.errors.values()] : []
+      const diagnostics = [
+        ...found,
+        // What the analysis had already found there, such as an undefined
+        // variable, is not said twice.
+        ...errors
+          .map((e) => runtimeDiagnostic(e, text, lineStarts))
+          .filter((r) => !found.some((d) => isSameRange(d.range, r.range))),
+      ]
       this.notify('textDocument/publishDiagnostics', { uri, version, diagnostics })
     })
   }
@@ -401,6 +450,12 @@ export class ScamperLanguageServer {
   ): void {
     this.send(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }))
   }
+}
+
+function isSameRange(a: Diagnostic['range'], b: Diagnostic['range']): boolean {
+  return (['start', 'end'] as const).every(
+    (k) => a[k].line === b[k].line && a[k].character === b[k].character,
+  )
 }
 
 function track(text: string, version: number, context: string): TrackedDoc {

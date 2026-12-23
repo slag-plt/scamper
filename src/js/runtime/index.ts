@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import MessageRenderer from '../../lpm/renderers/message.js'
 
 /**
  * Aborts the running fiber, reporting `value` as the answer to a
@@ -37,7 +38,7 @@ export const runtime_error: L.JsFunction = L.nameFn('error', (msg: L.Value, blam
   if (typeof msg !== 'string') {
     throw new L.ScamperError(
       'Runtime',
-      `expected a string, received ${L.typeOf(msg)}`,
+      `expected a string, received ${MessageRenderer.render(msg)}`,
       undefined,
       undefined,
       source,
@@ -161,16 +162,43 @@ export function runtime_mkGetFn (t: string, f: string): (v: L.Value) => L.Value 
       }
       return v[f]
     } else {
-      throw new L.ScamperError('Runtime', `Accessor function expects a ${t}, received ${L.typeOf(v)}`, undefined, undefined, name)
+      throw new L.ScamperError('Runtime', `Accessor function expects a ${t}, received ${MessageRenderer.render(v)}`, undefined, undefined, name)
     }
   })
 }
 
 /**
- * @return the type of the given value as a string
+ * Reports an argument that broke a contract, naming `source`, the procedure the
+ * contract is for. Bound to the internal `##contractError##`.
+ * @param expected e.g. "expected a number as the first argument"
  */
-export function runtime_typeOf (v: L.Value): string {
-  return L.typeOf(v)
+export function runtime_contractError (v: L.Value, expected: string, source: string): never {
+  throw new L.ScamperError(
+    'Runtime',
+    `${expected}, received ${MessageRenderer.render(v)}`,
+    undefined,
+    undefined,
+    source,
+  )
+}
+
+/**
+ * The same for the first of `left`, what remains to be checked of the arguments
+ * `all` that a rest parameter collected. Bound to the internal `##restError##`.
+ * @param numBefore how many arguments the call has before those in `all`
+ * @param expected e.g. "expected a number"
+ */
+export function runtime_restError (
+  all: L.List, left: L.Cons, numBefore: number, expected: string, source: string
+): never {
+  const index = numBefore + L.listToVector(all).length - L.listToVector(left).length
+  return runtime_contractError(
+    left.head, `${expected} as the ${L.ordinal(index)} argument`, source)
+}
+
+/** Whether `v` is the empty list. Bound to the internal `##nullQ##`. */
+export function runtime_nullQ (v: L.Value): boolean {
+  return v === null
 }
 
 /**

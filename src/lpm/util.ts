@@ -788,39 +788,6 @@ export function setKey(m: Record<string, L.Value>, k: string, v: L.Value): void 
 }
 
 /**
- * Builds a map from alternating keys and values -- what a `{k1 v1 ...}`
- * literal and `make-hash` both do, defined once here so the literal and the
- * procedure cannot drift (#751), as the text renderer is for the printed
- * form.
- *
- * Raises rather than reporting a blame name: a caller reached through an
- * application already gets `(make-hash) ` from the call site, and naming
- * itself here would say it twice (#685).
- *
- * @param args alternating keys and values; each key must be a string
- */
-export function objFromArgs(args: L.Value[]): Record<string, L.Value> {
-  if (args.length % 2 !== 0) {
-    throw new ScamperError(
-      'Runtime',
-      `A map requires an even number of arguments (alternating keys and values), received ${args.length.toString()}`,
-    )
-  }
-  const ret: Record<string, L.Value> = {}
-  for (let i = 0; i < args.length; i += 2) {
-    const key = args[i]
-    if (typeof key !== 'string') {
-      throw new ScamperError(
-        'Runtime',
-        `A map key must be a string, received ${typeOf(key)}`,
-      )
-    }
-    setKey(ret, key, args[i + 1])
-  }
-  return ret
-}
-
-/**
  * The ordinals an error message names an argument's position with. Ten covers
  * every signature the standard library declares today -- canvas-ellipse! is the
  * widest, at ten parameters.
@@ -841,44 +808,4 @@ const ordinalWords = [
  */
 export function ordinal(index: number): string {
   return ordinalWords[index] ?? `${(index + 1).toString()}th`
-}
-
-/**
- * @returns the type of the given value as a string. This names the value in
- * every "..., received ..." error a student sees, so a number that is not a
- * whole one is called a "floating point number" (#606): `(quotient 5.5 2)`
- * reporting "received number" left the reason it was rejected invisible, since
- * an integer is a number too. A whole number stays plain "number" -- naming it
- * would draw a distinction where the value is already what was asked for.
- */
-export function typeOf(v: L.Value): string {
-  if (isNumber(v)) {
-    return Number.isInteger(v) ? 'number' : 'floating point number'
-  } else if (isBoolean(v)) {
-    return 'boolean'
-  } else if (isString(v)) {
-    return 'string'
-  } else if (isNull(v)) {
-    return 'null'
-  } else if (isVoid(v)) {
-    return 'void'
-  } else if (isArray(v)) {
-    return 'vector'
-  } else if (isJsFunction(v)) {
-    return `[Function: ${v.name}]`
-  } else if (isClosure(v)) {
-    return `[Function: ${v.name ?? '##anonymous##'}]`
-  } else if (isChar(v)) {
-    return 'char'
-  } else if (isPair(v)) {
-    return 'pair'
-  } else if (isList(v)) {
-    return 'list'
-  } else if (isStruct(v)) {
-    return `[Struct: ${v[L.structKind]}]`
-  } else if (isObj(v)) {
-    return 'object'
-  } else {
-    return typeof v
-  }
 }

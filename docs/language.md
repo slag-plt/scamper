@@ -240,6 +240,7 @@ Every op, statement and pattern carries a `range`, its span in the source, for e
 
 A closure records its `origin`: `user` for the program itself, `import` for a file it imported, `builtin` for the standard library.
 Origin decides which frames a trace hides and which calls skip a contract check; see `CodeOrigin` in `src/lpm/lang.ts`.
+A frame also keeps the call it is running and the one that led to it, with their arguments, for an error to show (`src/lpm/calls.ts`).
 
 `HOLE` in `src/lpm/lang.ts` is the value of a `let` binder not yet assigned.
 It lives only in a running scope, never in a program, and is unrelated to the `hole` op that `??` lowers to.

@@ -38,6 +38,15 @@ export function makeMockCodeMirrorEditorAdapter(
     markQueried: () => {
       /* noop; a test that cares overrides this */
     },
+    markError: () => {
+      /* noop; a test that cares overrides this */
+    },
+    addRuntimeError: () => {
+      /* noop; a test that cares overrides this */
+    },
+    clearRuntimeErrors: () => {
+      /* noop; a test that cares overrides this */
+    },
     coordsAtIdx: () => null,
     focus: record('focus'),
     status: () => ({

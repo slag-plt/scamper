@@ -1,4 +1,5 @@
 import { ErrorChannel, ICE, OutputChannel, rangesEqual, ReportError, ScamperError, SetRecursionDepthSignal, SuspendSignal, Value } from '.'
+import { noteCalls } from './calls'
 import {
   blockOnStep,
   Fiber,
@@ -308,7 +309,7 @@ export class Scheduler {
         // processStepResult, which runs it and resumes the fiber with the
         // result. The signal's range is the call that suspended (see applyFn),
         // carried along so a rejection can be reported there.
-        return blockOnStep(e.action, e.range, e.modName)
+        return blockOnStep(e.action, e.range, e.modName, e.call)
       }
       if (!(e instanceof ScamperError)) {
         // either the runtime broke and threw an ICE (which is bad)
@@ -322,6 +323,7 @@ export class Scheduler {
       if (!(e instanceof ReportError) && fiber.handleError(e)) {
         return undefined
       }
+      if (fiber.currentFrame) noteCalls(e, fiber.currentFrame)
       if (isReportTask(task)) {
         console.debug(e)
         task.err.report(e)
@@ -593,6 +595,9 @@ export class Scheduler {
           scamperErr.range ??= stepResult.range
           scamperErr.modName ??= stepResult.modName
           if (!fiber.handleError(scamperErr)) {
+            if (fiber.currentFrame) {
+              noteCalls(scamperErr, fiber.currentFrame, stepResult.call)
+            }
             task.err.report(scamperErr)
             fiber.advanceStmt()
           }

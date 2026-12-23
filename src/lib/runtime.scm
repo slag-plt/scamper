@@ -17,8 +17,6 @@
 
 (define-export ##mkGetFn## (js-var "runtime_mkGetFn"))
 
-(define-export ##typeOf## (js-var "runtime_typeOf"))
-
 ; Internal: builds the vector a vector literal [e1 ... ek] denotes, and the
 ; Javascript object a map literal {k1 v1 ... kn vn} denotes. Expansion rewrites
 ; every [...] / {...} into a call to these. They are internal (rather than the
@@ -28,9 +26,8 @@
 (define-export ##mkObj## (js-var "runtime_mkObj"))
 
 ; Internal: raises a runtime error carrying its argument. Expansion injects it
-; for a `cond` fall-through, and contract insertion for a failed check. It is
-; internal (rather than the prelude's `error`) so that a user binding named
-; `error` cannot change what those forms do.
+; for a `cond` fall-through. It is internal (rather than the prelude's `error`)
+; so that a user binding named `error` cannot change what those forms do.
 (define-export ##error## (js-var "runtime_error"))
 
 ; Internal: aborts the running fiber and reports its argument as the answer to a
@@ -51,6 +48,24 @@
 (define-export ##checkArity## (js-var "runtime_checkArity"))
 
 (define-export ##voidQ## (js-var "runtime_voidQ"))
+
+; Internal: how a contract wrapper reports an argument that fails its predicate,
+; and how it checks the arguments a rest parameter collected, reporting the first
+; that fails. The check is written here since only Scamper code can apply a
+; predicate that is a closure.
+(define-export ##contractError## (js-var "runtime_contractError"))
+
+(define-export ##restError## (js-var "runtime_restError"))
+
+(define-export ##nullQ## (js-var "runtime_nullQ"))
+
+(define-export ##checkRest##
+  (lambda (pred? all left numBefore expected name)
+    (if (##nullQ## left)
+        #t
+        (if (pred? (##optArg## left 0))
+            (##checkRest## pred? all (##optRest## left 1) numBefore expected name)
+            (##restError## all left numBefore expected name)))))
 
 ; Internal: tags a contract wrapper with the value it wraps, so that library
 ; code naming this function reaches that value and skips the checks (see

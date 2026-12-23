@@ -10,7 +10,7 @@ import {
 import { foldAll, unfoldAll } from '@codemirror/language'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { findReferences, jumpToDefinition } from '@codemirror/lsp-client'
-import { mkLoc, type Range } from '../../../lpm'
+import { mkLoc, type Range, type ScamperError } from '../../../lpm'
 import {
   mkFreshEditorState,
   mkNoFileEditorState,
@@ -22,7 +22,9 @@ import {
 } from '../codemirror/extensions/comment'
 import { formatScamperDocument } from '../codemirror/extensions/reformat'
 import { lineColumnAt, type CursorStatus } from '../codemirror/enclosing-form'
-import { markQueried, queriedRange } from '../codemirror/extensions/query'
+import { errorMark } from '../codemirror/extensions/error-mark'
+import { queriedMark, queriedRange } from '../codemirror/extensions/query'
+import { addRuntimeError, clearRuntimeErrors } from '../codemirror/lsp'
 import { setExampleDecorations } from '../codemirror/extensions/examples'
 import type { ExampleOutcome } from '../../../scheme/examples'
 import { identifierAt } from '../../../scheme/token'
@@ -116,7 +118,8 @@ export function createCodeMirrorEditorAdapter(
 
     /**
      * Selects `[from, to)` and scrolls it into view: how the syntax tree panel
-     * shows the code a node stands for.
+     * shows the code a node stands for, and the output the code an error is
+     * about.
      */
     selectRange(from: number, to: number) {
       const clamp = (i: number) => Math.max(0, Math.min(i, view.state.doc.length))
@@ -139,7 +142,24 @@ export function createCodeMirrorEditorAdapter(
 
     /** Underlines the expression the Values panel is showing, or nothing. */
     markQueried(range: Range | null) {
-      markQueried(view, range)
+      queriedMark.set(view, range)
+    },
+
+    /** Marks the code that an error pointed at in the output is about. */
+    markError(range: Range | null) {
+      errorMark.set(view, range)
+    },
+
+    /**
+     * Underlines an error that running `src` reported (#43), as long as the
+     * document still reads that way.
+     */
+    addRuntimeError(src: string, e: ScamperError) {
+      addRuntimeError(src, e)
+    },
+
+    clearRuntimeErrors() {
+      clearRuntimeErrors()
     },
 
     coordsAtIdx(idx: number) {

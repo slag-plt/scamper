@@ -2,7 +2,7 @@
 import { defineComponent, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { LoggingChannel } from '../../../src/lpm'
+import { type ErrorChannel, LoggingChannel, ScamperError } from '../../../src/lpm'
 import Scamper, { initialize, type DisplayRequest } from '../../../src/scamper'
 import type { EditorAccessor } from '../../../src/app/web/composables/editor-context'
 import IdeHeader from '../../../src/app/web/components/IdeHeader.vue'
@@ -13,6 +13,7 @@ import {
 } from '../../../src/app/web/composables/use-scamper-session'
 import type { ResultsPaneType } from '../../../src/app/web/composables/use-results-pane'
 import { makeMockCodeMirrorEditorAdapter } from '../../stubs/mock-code-mirror-editor-adapter'
+import { required } from '../../dom'
 
 await initialize()
 
@@ -198,7 +199,51 @@ describe('useScamperSession', () => {
     const session = mountSession({ onRunScheduled })
     await session.execute()
 
-    expect(onRunScheduled).toHaveBeenCalledOnce()
+    expect(onRunScheduled).toHaveBeenCalledExactlyOnceWith('1')
+  })
+
+  test('each error reaches the output, and is passed on with what was run', async () => {
+    const pane = makePane()
+    const report = vi.spyOn(required(pane.display, 'a display'), 'report')
+    const calls: string[] = []
+    const session = mountSession(
+      {
+        onReset: () => calls.push('reset'),
+        onError: (src, e) => calls.push(`${src}: ${e.message}`),
+      },
+      pane,
+    )
+    const error = new ScamperError('Runtime', 'boom')
+    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err }) => {
+      err.report(error)
+      return Promise.resolve(makeMockRun('task-1'))
+    })
+    await session.execute()
+    expect(report).toHaveBeenCalledExactlyOnceWith(error)
+    expect(calls).toEqual(['reset', '1: boom'])
+  })
+
+  test('a callback that fails after the output is taken away is not reported', async () => {
+    const onError = vi.fn()
+    const pane = makePane()
+    const report = vi.spyOn(required(pane.display, 'a display'), 'report')
+    const session = mountSession({ onError }, pane)
+    const channels: ErrorChannel[] = []
+    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err }) => {
+      channels.push(err)
+      return Promise.resolve(makeMockRun(crypto.randomUUID()))
+    })
+    await session.execute()
+    await session.execute()
+    channels[0].report(new ScamperError('Runtime', 'late'))
+    expect(onError).not.toHaveBeenCalled()
+    expect(report).not.toHaveBeenCalled()
+    // Its own callbacks may still fail once a run is over.
+    channels[1].report(new ScamperError('Runtime', 'own'))
+    expect(onError).toHaveBeenCalledOnce()
+    session.resetOutput()
+    channels[1].report(new ScamperError('Runtime', 'after another file was opened'))
+    expect(report).toHaveBeenCalledOnce()
   })
 
   test('execute sets currentRun from returned handle', async () => {

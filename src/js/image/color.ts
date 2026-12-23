@@ -34,7 +34,7 @@ export function color_colorToRgb (v: L.Value): Rgb {
   } else if (color_isHsv(v)) {
     return color_hsvToRgb(v)
   } else {
-    throw new L.ScamperError('Runtime', `Shapes expect a valid color, received ${L.typeOf(v)}`)
+    throw new L.ScamperError('Runtime', `Shapes expect a valid color, received ${MessageRenderer.render(v)}`)
   }
 }
 

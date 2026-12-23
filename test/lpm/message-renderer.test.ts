@@ -17,6 +17,12 @@ describe('MessageRenderer', () => {
     expect(MessageRenderer.render(v)).toBe(TextRenderer.render(v))
   })
 
+  test('names an object that no code writes, rather than print its insides', () => {
+    class Own { x = 1 }
+    expect(MessageRenderer.render(U.mkList(new Event('click'), new Float32Array(2), new Own())))
+      .toBe('(list [Event] [Float32Array] [Object])')
+  })
+
   test("does not take the text renderer's custom renderers", () => {
     expect(MessageRenderer.render(U.mkList(test_testResultOk('adds'))))
       .toBe('(list (test-result-ok "adds"))')

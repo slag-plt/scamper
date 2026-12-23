@@ -107,10 +107,10 @@ describe('classifyExampleRun', () => {
 
   test('errors with the message when the program failed instead', () => {
     const outcome = classifyExampleRun([
-      new ScamperError('Runtime', 'boom'),
+      new ScamperError('Runtime', 'boom', undefined, undefined, 'car'),
     ])
     expect(outcome.status).toBe('error')
-    expect(outcome.message).toMatch(/boom/)
+    expect(outcome.message).toBe('car: boom')
   })
 
   test('errors when nothing was reported at all', () => {

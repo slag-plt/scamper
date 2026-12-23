@@ -15,6 +15,7 @@ export class ConsoleOutput implements OutputChannel, ErrorChannel {
   report(e: ScamperError): void {
     this.seenError = true
     console.error(TextRenderer.render(e))
+    if (e.calls !== undefined) console.error(`  ${e.calls}`)
   }
 
   pushLevel(..._attrs: string[]) {
