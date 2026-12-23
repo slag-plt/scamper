@@ -195,8 +195,15 @@ export interface Panels {
   moveToOtherSlot: (id: PanelId) => void
   setGeometry: (id: PanelId, geometry: Geometry) => void
   setSplitPercent: (percent: number) => void
-  /** Whether `id` is on screen rather than in the taskbar. */
+  /** Whether `id` is out of the taskbar, though it may be behind another tab. */
   isVisible: (id: PanelId) => boolean
+  /**
+   * Whether `id` is drawn at all.
+   *
+   * Floating, that means it has not been minimized. Docked, it means it is the
+   * tab its slot is showing -- the others are still mounted, just not on screen.
+   */
+  isShown: (id: PanelId) => boolean
   tabs: (slot: SlotId) => PanelId[]
   active: (slot: SlotId) => PanelId | null
   slots: ComputedRef<SlotId[]>
@@ -294,6 +301,11 @@ function createPanels(input: PanelsInput): Panels {
     setGeometry: (id, geometry) => { edit((l) => setGeometryIn(l, id, geometry)) },
     setSplitPercent: (percent) => { edit((l) => setSplitPercentIn(l, percent)) },
     isVisible: (id) => isVisible(effective.value, id),
+    isShown: (id) => {
+      const p = effective.value.placement[id]
+      if (p.kind === 'floating') return !p.minimized
+      return activeIn(effective.value, p.slot, input.present.value) === id
+    },
     tabs: (slot) => tabsIn(effective.value, slot, input.present.value),
     active: (slot) => activeIn(effective.value, slot, input.present.value),
     slots: computed(() => occupiedSlots(effective.value, input.present.value)),

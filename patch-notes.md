@@ -37,6 +37,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - The documentation of circle, rectangle and the other shapes now lists the colors they really accept: a color name, or a color made by rgb or hsv.
 - Plots now draw rgb and hsv colors instead of black, and take a list of colors for their bars or slices; give them the color itself, since rgb->string and hsv->string now write it as Scheme code, such as (rgb 255 0 0 255).
 - hsv->rgb now rounds to the nearest color rather than down, the new procedure value->string gives any value as text, and the image library has new procedures for colors, such as rgb->hex, hex->rgb, color-red and color-equal?.
+- The REPL button now reloads a REPL that is already in view, and a new file starts out with the .scm suffix.
 - In a Gradescope autograder, (gradescope-test-suite tests 0.99) now scores a submission by the fraction of tests passed, up to the limit given.
 - A program that never finishes no longer freezes the page, so Autorun and example checks can stop it.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
