@@ -2,7 +2,7 @@ import * as L from '../../../lpm'
 import HtmlRenderer from '../../../lpm/renderers/html.js'
 import { Result, test_isResult } from '../index.js'
 
-HtmlRenderer.registerCustomRenderer(test_isResult, (v: L.Value) => {
+HtmlRenderer.registerCustomRenderer(test_isResult, (v, render) => {
   const result = v as Result
   const ret = document.createElement('div')
   ret.classList.add('test-result')
@@ -18,9 +18,9 @@ HtmlRenderer.registerCustomRenderer(test_isResult, (v: L.Value) => {
       ret.appendChild(document.createElement('hr'))
       const reason = document.createElement('span')
       reason.appendChild(document.createTextNode('Expected '))
-      reason.appendChild(HtmlRenderer.render(result.expected))
+      reason.appendChild(render(result.expected))
       reason.appendChild(document.createTextNode(', received '))
-      reason.appendChild(HtmlRenderer.render(result.actual))
+      reason.appendChild(render(result.actual))
       ret.appendChild(reason)
       break
     }
@@ -30,7 +30,7 @@ HtmlRenderer.registerCustomRenderer(test_isResult, (v: L.Value) => {
       ret.appendChild(document.createElement('hr'))
       const reason = document.createElement('span')
       reason.appendChild(document.createTextNode('Test case threw an exception: '))
-      reason.appendChild(HtmlRenderer.render(result.exn))
+      reason.appendChild(render(result.exn))
       ret.appendChild(reason)
       break
     }

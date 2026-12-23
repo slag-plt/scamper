@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest'
 import { runProgram } from '../harness.js'
-import * as A from '../../src/scheme/ast.js'
 
 // Vector and map literals are *literal syntax*: what `[...]` and `{...}` mean
 // must not depend on the surrounding program. Both hazards below were found
@@ -37,10 +36,10 @@ describe('a literal\'s meaning does not depend on user bindings', () => {
 })
 
 describe('a map value is never mistaken for an AST node', () => {
-  // Regression: the renderers dispatch AST nodes through isExp/isPat/isStmt,
-  // which matched any object carrying a known `tag` string. Map literals made
-  // such an object constructible from source, so {"tag" "lit"} printed as
-  // `void` (an empty Lit node) instead of as itself.
+  // Regression: the renderers took any object carrying a known `tag` string for
+  // an AST node. Map literals made such an object constructible from source, so
+  // {"tag" "lit"} printed as `void` (an empty Lit node) instead of as itself.
+  // More of the same is in value-that-looks-like-syntax.test.ts (#812).
   test('a map with a "tag" key prints as a map', async () => {
     expect(await runProgram('{"tag" "lit"}')).toEqual(['{"tag" "lit"}'])
     expect(await runProgram('{"tag" "lit" "value" 1}')).toEqual([
@@ -48,16 +47,5 @@ describe('a map value is never mistaken for an AST node', () => {
     ])
     expect(await runProgram('{"tag" "define"}')).toEqual(['{"tag" "define"}'])
     expect(await runProgram('{"tag" "plit"}')).toEqual(['{"tag" "plit"}'])
-  })
-
-  test('genuine AST nodes are still recognized', () => {
-    // The predicates keep working for real nodes, which always carry a range.
-    expect(A.isExp(A.mkLit(1))).toBe(true)
-    expect(A.isPat(A.mkPWild())).toBe(true)
-    expect(A.isStmt(A.mkStmtExp(A.mkLit(1)))).toBe(true)
-    // ...and reject a look-alike that carries no range.
-    expect(A.isExp({ tag: 'lit' })).toBe(false)
-    expect(A.isPat({ tag: 'plit' })).toBe(false)
-    expect(A.isStmt({ tag: 'define' })).toBe(false)
   })
 })

@@ -53,7 +53,7 @@ describe('MessageRenderer', () => {
   test('copes with a value that contains itself, even twice', () => {
     const v: Value[] = []
     v.push(v, v)
-    expect(MessageRenderer.render(v)).toBe(`${'(vector '.repeat(25)}…`)
+    expect(MessageRenderer.render(v)).toBe('(vector [circular] [circular])')
   })
 })
 
@@ -104,6 +104,6 @@ test('calling a value that contains itself reports it, and where', async () => {
   const out = await runProgram('(define r (ref 0))\n(ignore (ref-set! r r))\n(r 1)')
   expect(out).toEqual([
     'void',
-    `Runtime error [3:1-3:5]: Not a function or closure: ${'(ref '.repeat(40)}…`,
+    'Runtime error [3:1-3:5]: Not a function or closure: (ref [circular])',
   ])
 })

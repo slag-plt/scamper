@@ -31,10 +31,10 @@ export interface TranscriptEntry {
 
 /**
  * The most of one value that is copied. A value can be arbitrarily large -- a
- * sound holds every one of its samples, and TextRenderer spells an unknown
- * object out as JSON -- and handing tens of megabytes to the clipboard helps
- * nobody. This bounds what is written, not what is built: TextRenderer has no
- * limit to pass, so the whole string is rendered and then cut.
+ * list of every pixel in an image, say -- and handing tens of megabytes to the
+ * clipboard helps nobody. This bounds what is written, not what is built:
+ * TextRenderer has no limit to pass, so the whole string is rendered and then
+ * cut.
  */
 const MAX_VALUE_CHARS = 4000
 

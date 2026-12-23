@@ -32,8 +32,9 @@ export function audio_sampleNode(data: number[]): SampleNode {
   }
 }
 
+// N.B., the name is not enough: a student may call a struct `sample` as well.
 export function audio_sampleQ(v: L.Value): boolean {
-  return L.isStructKind(v, 'sample')
+  return L.isStructKind<SampleNode>(v, 'sample') && v.data instanceof Float32Array
 }
 
 /**

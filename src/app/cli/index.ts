@@ -80,7 +80,7 @@ if (values.check) {
 // as a sugared expression -- instead of running it normally. This is an
 // ordinary scheduled run with tracing on, so it handles everything a normal run
 // does, blocking primitives and file imports included. The `--> ` marker on
-// each reduction comes from the trace renderers (src/lpm/trace/index.ts).
+// each reduction comes from the trace renderers (src/scheme/trace.ts).
 if (values.trace) {
   const traceOut = new ConsoleOutput()
   const traceReq = await Scamper.getInstance().execute({

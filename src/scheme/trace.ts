@@ -1,6 +1,15 @@
 import { Fiber } from '../lpm/fiber.js'
 import { Env, Value } from '../lpm/lang.js'
-import { Exp, expToString, mkLit } from './ast.js'
+import TextRenderer from '../lpm/renderers/text.js'
+import {
+  isTraceOutput,
+  isTraceStart,
+  TRACE_MARKER,
+  type TraceOutput,
+  type TraceStart,
+} from '../lpm/trace/index.js'
+import { DEFAULT_FORMAT_MODE, PRINT_WIDTH } from './style.js'
+import { Exp, expToLayout, expToString, layoutToString, mkLit } from './ast.js'
 import { sugarExpr } from './sugar.js'
 import { closureToLam, isAnonymousClosure, raiseFiber } from './raise.js'
 
@@ -57,4 +66,24 @@ export function makeTraceStepper(): {
       return exp
     },
   }
+}
+
+/** @returns the expression that a step of a trace shows, if `v` is a step. */
+export const traceStepExp = (v: Value | undefined): Exp | undefined =>
+  isTraceStart(v) || isTraceOutput(v) ? (v.output as Exp) : undefined
+
+// The console breaks a step's lines by the same rules as the panes. The marker
+// counts toward the line, so lines after the first sit under the form.
+TextRenderer.registerCustomRenderer(isTraceStart, (v) =>
+  stepToString(v as TraceStart, 0),
+)
+TextRenderer.registerCustomRenderer(
+  isTraceOutput,
+  (v) => TRACE_MARKER + stepToString(v as TraceOutput, TRACE_MARKER.length),
+)
+
+/** Lays out a step that starts at column `col`. */
+function stepToString(step: TraceStart | TraceOutput, col: number): string {
+  const layout = expToLayout(step.output as Exp)
+  return layoutToString(layout, PRINT_WIDTH, DEFAULT_FORMAT_MODE, col)
 }

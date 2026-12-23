@@ -17,6 +17,8 @@ import * as Test from './test/index.js'
 // no JS values, so it has no entry in `internals` below -- only a renderer,
 // which registers itself when this module is imported.
 import './gradescope/renderers/text.js'
+// How a sample is written as text, registered in the same way.
+import './audio/renderers/text.js'
 
 // N.B., prelude/index.ts groups a handful of dynamically-named functions
 // (char/string comparators) into plain records -- keyed by their

@@ -16,13 +16,10 @@ export function drawsNothing (v: LPM.Value): boolean {
 }
 
 /**
- * Renders a value. `col` is the column the rendering begins at, for the
- * renderers that lay their output out over several lines and must indent the
- * continuation ones to match. Only the text renderer supplies it -- the DOM
- * backends position their output themselves -- so it is optional, and a
- * renderer with no use for it simply takes one argument.
+ * Renders a value. `render` renders one nested inside it; unlike a renderer's
+ * own `render`, it knows which values it is already inside (see loops.ts).
  */
-export type RenderFn<T> = (v: LPM.Value, col?: number) => T
+export type RenderFn<T> = (v: LPM.Value, render: (v: LPM.Value) => T) => T
 
 /**
  * A `Renderer<T>` pretty-prints values to type `T`. It also supports custom

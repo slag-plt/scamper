@@ -99,7 +99,7 @@ What gets displayed is `layoutToString` over the same layout.
 
 `scamper --trace` breaks a step by the same rules, with one addition.
 The console writes each step behind a `--> ` marker, so the step is laid out as beginning after it.
-`renderToString` takes the starting column, every planned column is absolute, and the marker's width reaches the printer through an optional `col` on `TextRenderer.render`.
+`renderToString` takes the starting column, every planned column is absolute, and the trace's own renderer (`src/scheme/trace.ts`) passes it the marker's width.
 An `if`'s branches therefore sit under its test rather than under the marker, and eighty columns still means the finished line.
 
 ```

@@ -4,6 +4,7 @@ import {
   SampleNode,
   AudioPipeline,
   audio_getCtx,
+  audio_sampleQ,
   audio_sampleSourceNode,
 } from '../index.js'
 import { onThemeChange, readColorToken } from '../../../theme'
@@ -160,9 +161,8 @@ export function audioPipelineRenderer(blob: AudioPipeline): HTMLElement {
   return ret
 }
 
-HtmlRenderer.registerCustomRenderer(
-  (v) => L.isStructKind(v, 'sample'),
-  (v) => sampleRenderer(v as SampleNode),
+HtmlRenderer.registerCustomRenderer(audio_sampleQ, (v) =>
+  sampleRenderer(v as SampleNode),
 )
 HtmlRenderer.registerCustomRenderer(
   (v) => L.isStructKind(v, 'audio-pipeline'),

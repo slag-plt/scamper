@@ -12,8 +12,8 @@ import * as Scheme from '../../../src/scheme'
 import '../../../src/app/web/renderers'
 import { mkTraceOutput } from '../../../src/lpm/trace'
 import TextRenderer from '../../../src/lpm/renderers/text'
-import TraceOutputRenderer from '../../../src/lpm/trace/renderers/TraceOutputRenderer.vue'
-import type { Exp } from '../../../src/scheme/ast'
+import TraceStepRenderer from '../../../src/scheme/ast-components/TraceStepRenderer.vue'
+import { mkLit, type Exp } from '../../../src/scheme/ast'
 import type { Value } from '../../../src/lpm'
 
 await initializeLibs()
@@ -36,10 +36,10 @@ describe('the reduction marker', () => {
   // The web trace is paginated, so a step is already presented on its own and
   // the "-->" says nothing the view does not. The console trace has only
   // consecutive lines, so it keeps the marker. Two renderers, one value.
-  const step = mkTraceOutput(42)
+  const step = mkTraceOutput(mkLit(42))
 
   test('the web renderer draws no arrow', () => {
-    const wrapper = mount(TraceOutputRenderer, { props: { value: step } })
+    const wrapper = mount(TraceStepRenderer, { props: { value: step } })
     try {
       expect(wrapper.text()).not.toContain('-->')
       expect(wrapper.text()).toContain('42')

@@ -2,9 +2,7 @@ import { beforeAll, describe, expect, test } from 'vitest'
 import Scamper, { initialize } from '../../src/scamper'
 import { mkLoc } from '../../src/lpm/range'
 import { SimpleErrorChannel } from '../../src/lpm/output/simple-error'
-import { isStructKind } from '../../src/lpm/util'
 import type { Value } from '../../src/lpm/lang'
-import type { TraceOutput, TraceStart } from '../../src/lpm/trace'
 import {
   type Exp,
   type Layout,
@@ -17,6 +15,7 @@ import {
 import { attachComments, collectComments } from '../../src/scheme/comments'
 import { tokenizeAndParse } from '../../src/scheme'
 import { renderToString } from '../../src/scheme/pretty'
+import { traceStepExp } from '../../src/scheme/trace'
 
 beforeAll(async () => {
   await initialize()
@@ -39,15 +38,9 @@ beforeAll(async () => {
 
 /** The reduction a collected step carries, whichever kind of step it is. */
 function stepExp(v: Value): Exp {
-  if (
-    isStructKind<TraceStart>(v, 'trace-start') ||
-    isStructKind<TraceOutput>(v, 'trace-output')
-  ) {
-    const output = v.output
-    if (output === undefined) throw new Error('a trace step with no reduction')
-    return output as Exp
-  }
-  throw new Error('a collected step that is not a reduction')
+  const exp = traceStepExp(v)
+  if (exp === undefined) throw new Error('a collected step that is not a reduction')
+  return exp
 }
 
 /**

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, provide, watch } from 'vue'
 import type { Value } from '../../../lpm'
-import * as U from '../../../lpm/util'
-import { expToLayout, isExp, type Layout } from '../../../scheme/ast'
+import { expToLayout, type Layout } from '../../../scheme/ast'
+import { traceStepExp } from '../../../scheme/trace'
 import { changedLayoutPath } from '../../../scheme/layout-diff'
 import { ChangedPathKey } from '../../../scheme/ast-components/changed-path'
 import ValueRenderer from '../../../lpm/renderers/vue/ValueRenderer.vue'
@@ -47,12 +47,8 @@ function go(to: number) {
  *          nothing can meaningfully be diffed against.
  */
 function stepLayout(step: Value | undefined): Layout | null {
-  if (step === undefined) return null
-  const inner =
-    U.isStructKind(step, 'trace-output') || U.isStructKind(step, 'trace-start')
-      ? (step as { output?: Value }).output
-      : step
-  return isExp(inner) ? expToLayout(inner) : null
+  const exp = traceStepExp(step)
+  return exp === undefined ? null : expToLayout(exp)
 }
 
 /**

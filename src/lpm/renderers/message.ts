@@ -1,4 +1,5 @@
 import { Value } from '../lang.js'
+import { breakLoops, CIRCULAR } from './loops.js'
 import * as Text from './text.js'
 
 /** The most characters of a value that a message shows. */
@@ -18,14 +19,14 @@ class Renderer extends Text.Renderer {
   /** Renders `v` for somewhere with a different amount of room. */
   public renderUpTo(maxLength: number, v: Value): string {
     // Every value writes at least one character, so no more than this many can
-    // show. Stopping there keeps a long list cheap, and a value that contains
-    // itself finite.
+    // show. Stopping there keeps a long list cheap.
     let left = maxLength
-    const write = (x: Value): string => {
-      if (left-- <= 0) return ''
-      const customRenderer = this.getCustomRendererFor(x)
-      return customRenderer ? customRenderer(x) : this.renderCode(x, write)
-    }
+    const write = (x: Value): string => (left-- <= 0 ? '' : draw(x))
+    const draw = breakLoops(
+      (x) =>
+        this.getCustomRendererFor(x)?.(x, write) ?? this.renderCode(x, write),
+      () => CIRCULAR,
+    )
     const text = write(v)
     return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text
   }
