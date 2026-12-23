@@ -106,3 +106,4 @@ The `.scm` file needs no registration.
 In development, tests and the CLI it compiles each library first; a production build loads them precompiled, from `src/lib/generated/programs.ts`, which `npm run generate` writes (see `docs/lpm-format.md`).
 
 A library needs no Javascript at all if it does not want any: `src/lib/gradescope.scm` is plain Scamper and has no `src/js/gradescope/index.ts` entry in `internals`.
+So is `src/lib/tree.scm`, which shows how to use `struct` in a library: its procedures get their docstrings, and so their contracts, by being defined again.

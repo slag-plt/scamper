@@ -607,6 +607,8 @@ What is Clojure, each attributed in the source:
   The spelling is F#'s, OCaml's, and Elm's; the source names none of them.
 + **`l-s` and `r-s`**, left and right sections (`src/lib/prelude.scm`).
   "Section" is Haskell's term for a partially applied operator, but the commit that added them (#605, issue #571) settles the argument order from the issue thread and names no language.
++ **The `section` library** (`src/lib/section.scm`, #836), the same idea for two and three arguments.
+  Its names are Scamper's own: `Sfv*v` has a `v` for each argument given now and a `*` for each one given later.
 + **`id`**, the identity function and the unit of `compose` (`src/lib/prelude.scm`).
   The spelling is Haskell's and F#'s; Racket's identity function is `identity`, in `racket/function`, R7RS has none, and the source names no language.
 
@@ -621,11 +623,13 @@ Neither R7RS nor, as far as the source records, anyone else's:
 + **`ignore`** (`src/lib/prelude.scm`), which suppresses a value's appearance in the output pane -- a notion with no analogue in a language whose output goes to a port.
 + **`=-eps`** (`src/lib/prelude.scm`), approximate numeric equality, which earns its place given that every number is a double.
 + **`pair`** as a constructor separate from `cons`, forced by the pair/cons split.
++ **The `tree` library** (`src/lib/tree.scm`, #836), binary trees for Grinnell's CSC 151, whose reading on trees supplies the `binary-tree-` and `bt/` names.
+  `leaf` serves two purposes: `(leaf)` is the empty tree, and `(leaf v)` is a node with no children.
 + **`member?`, `index-of`, `assoc-key?`, `assoc-ref`, `assoc-set`**, the replacement for the `member`/`assoc` family.
   `member?` (#771) is the name HtDP's teaching languages use, though the source names no parent.
 + **`tally` and `tally-value`** (`src/lib/prelude.scm`) -- the names are Scamper's, though the function is not: counting the elements that satisfy a predicate is `count` in both SRFI-1 and Racket. Their argument order is discussed below.
 + **`list-take`, `list-drop`, `nonempty-list?`, `for-range`, `string->words`, `string-split-vector`, `vector-range`, `function?`** (a second name for `procedure?`, added in #608 because the readings say "function").
-+ **`js-var`**, the FFI root, which is exported to user programs (`src/lib/index.ts:25-35`, `:75`), so the whole native surface is reachable from student code -- `(js-var "prelude_car")` evaluates to `car`'s implementation, and `js-var` itself can be shadowed like any other binding.
++ **`js-var`**, the FFI root, which is exported to user programs (`src/lib/index.ts:30-40`, `:84`), so the whole native surface is reachable from student code -- `(js-var "prelude_car")` evaluates to `car`'s implementation, and `js-var` itself can be shadowed like any other binding.
 + **The reserved `##...##` names** that derived forms expand into, which are the one thing a program may *not* bind: `(define ##error## 1)` is a parse error.
 + **`import` of a *file*** (`(import "helpers.scm")`), which has no R7RS counterpart because R7RS libraries are named, not located.
 
