@@ -48,7 +48,7 @@
 ;;;  options : list?
 ;;;   of key-value pairs
 ;;;  dataset : dataset?
-;;; Takes an association list of options and a dataset, and returns a new dataset with the specified options applied. Valid options include: - 'background-color': sets the background color of the dataset - 'border-color': sets the border color of the dataset
+;;; Takes an association list of options and a dataset, and returns a new dataset with the specified options applied. Valid options include: - 'background-color': sets the background color of the dataset - 'border-color': sets the border color of the dataset. A color is a color name, a color made by `rgb` or `hsv`, or a CSS color. A list of colors gives one to each bar or slice.
 ;;; @category data, create, with-plot-options
 (define-export with-dataset-options (js-var "data_withDatasetOptions"))
 
