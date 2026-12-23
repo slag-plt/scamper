@@ -96,7 +96,7 @@
 
 ;;; (rgb->string rgb) -> string?
 ;;;  rgb : rgb?
-;;; Returns a string representation of the rgb value, e.g., approrpiate for use as a shape color.
+;;; Returns the rgb value written as a CSS color. A shape takes the rgb value itself as its color, not this string.
 ;;; @category color, image, rgb, color-name->rgb, hsv->rgb, rgb->hsv, hsv->string
 (define-export rgb->string (js-var "color_rgbToString"))
 
@@ -340,6 +340,7 @@
 ;;;  height : integer?
 ;;;  fill : fill-mode?
 ;;;  color : color?
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -353,7 +354,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -368,7 +369,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -382,7 +383,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -396,7 +397,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -411,7 +412,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -428,7 +429,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -520,7 +521,7 @@
 ;;; (solid-square width color [description]) -> drawing?
 ;;;  width : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing consisting of a solid square with length `width`.
@@ -530,7 +531,7 @@
 ;;; (outlined-square width color [line-width] [description]) -> drawing?
 ;;;  width : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -543,7 +544,7 @@
 ;;;  width : number?
 ;;;  height : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing consisting of a solid rectangle with dimensions `width × height`.
@@ -554,7 +555,7 @@
 ;;;  width : number?
 ;;;  height : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -566,7 +567,7 @@
 ;;; (solid-circle diameter color [description]) -> drawing?
 ;;;  diameter : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing consisting of a solid circle `diameter` wide and `diameter` tall, the same size as `(solid-square diameter color)`.
@@ -576,7 +577,7 @@
 ;;; (outlined-circle diameter color [line-width] [description]) -> drawing?
 ;;;  diameter : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -589,6 +590,7 @@
 ;;;  width : integer?
 ;;;  height : integer?
 ;;;  color : color?
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a new drawing containing a solid ellipse with dimensions `width × height`.
@@ -599,6 +601,7 @@
 ;;;  width : integer?
 ;;;  height : integer?
 ;;;  color : color?
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -610,7 +613,7 @@
 ;;; (solid-triangle length color [description]) -> drawing?
 ;;;  length : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing consisting of a solid equilateral triangle with length `length`.
@@ -620,7 +623,7 @@
 ;;; (outlined-triangle length color [line-width] [description]) -> drawing?
 ;;;  length : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -633,7 +636,7 @@
 ;;;  width : number?
 ;;;  height : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing consisting of a solid isosceles triangle with base `width` and height `height`.
@@ -644,7 +647,7 @@
 ;;;  width : number?
 ;;;  height : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -659,7 +662,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -672,7 +675,7 @@
 ;;;  points : (list-of pair?)
 ;;;   a list of points, pairs of numbers
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing of the solid polygon whose vertices are `points`.
@@ -683,7 +686,7 @@
 ;;;  points : (list-of pair?)
 ;;;   a list of points, pairs of numbers
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -698,7 +701,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -711,7 +714,7 @@
 ;;;  width : number?
 ;;;  height : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing consisting of a solid diamond with dimensions `width × height`.
@@ -722,7 +725,7 @@
 ;;;  width : number?
 ;;;  height : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -738,7 +741,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -752,7 +755,7 @@
 ;;;  angle : number?
 ;;;   how far the wedge sweeps, in degrees
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing consisting of a solid wedge of radius `radius` sweeping `angle` degrees.
@@ -764,7 +767,7 @@
 ;;;  angle : number?
 ;;;   how far the wedge sweeps, in degrees
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -779,7 +782,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -792,7 +795,7 @@
 ;;;  width : number?
 ;;;  height : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing consisting of a solid right triangle with dimensions `width × height`.
@@ -803,7 +806,7 @@
 ;;;  width : number?
 ;;;  height : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -817,7 +820,7 @@
 ;;;  fill : fill-mode?
 ;;;   either "solid" or "outline"
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
@@ -829,7 +832,7 @@
 ;;; (solid-equilateral-triangle edge color [description]) -> drawing?
 ;;;  edge : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  description : string?
 ;;;   what the image shows, for a screen reader; generated if omitted
 ;;; Returns a drawing consisting of a solid equilateral triangle whose sides are `edge` long. The same as `(solid-triangle edge color)`.
@@ -839,7 +842,7 @@
 ;;; (outlined-equilateral-triangle edge color [line-width] [description]) -> drawing?
 ;;;  edge : number?
 ;;;  color : color?
-;;;   either a color name or the form "rgba(r, g, b, a)"
+;;;   either a color name, or a color made by rgb or hsv
 ;;;  line-width : number?
 ;;;   how wide the outline is drawn; defaults to 1
 ;;;  description : string?
