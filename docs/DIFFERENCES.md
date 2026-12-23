@@ -573,7 +573,7 @@ Unattributed in the source but unmistakably Racket's:
   Nothing in the file says so.
 
   **It deviates in one important place.**
-  Scamper's `circle` takes a **diameter** where `2htdp`'s takes a radius (`src/lib/image.scm:343-355`, pinned by `test/regressions/circle-diameter.test.ts`).
+  Scamper's `circle` takes a **diameter** where `2htdp`'s takes a radius (`src/lib/image.scm:444-456`, pinned by `test/regressions/circle-diameter.test.ts`).
   A `2htdp` exercise ported unchanged draws every circle at half size.
 
 ### From Clojure

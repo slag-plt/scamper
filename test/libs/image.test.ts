@@ -255,7 +255,8 @@ describe('color', () => {
 (color->string (hsv 0 100 100 7))
 (color->list (rgb 1 2 3 4))
 (color->list (hsv 0 100 100 7))
-(list (color-red "orange") (color-green "orange") (color-blue "orange") (color-alpha "orange"))
+(map (lambda (f) (f (rgb 1 2 3 4))) (list color-red color-green color-blue color-alpha))
+(map (lambda (f) (f "orange")) (list color-red color-green color-blue color-alpha))
 (color-red "no such color")
 `),
     ).toEqual([
@@ -263,6 +264,7 @@ describe('color', () => {
       '"(rgb 255 0 0 7)"',
       '(list 1 2 3 4)',
       '(list 255 0 0 7)',
+      '(list 1 2 3 4)',
       '(list 255 165 0 255)',
       'Runtime error: (color-red) expected a color as the first argument, received string',
     ])

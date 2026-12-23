@@ -316,7 +316,7 @@
 
 ;;; (value->string v) -> string?
 ;;;  v : any
-;;; Returns `v` written as Scheme code, the way it prints. So a string comes back in quotes: `(value->string "a")` is `"\"a\""`.
+;;; Returns `v` as text, written as Scheme code where it can be. So a string comes back in quotes: `(value->string "a")` is `"\"a\""`.
 ;;; @category string, number->string, list->string, vector->string, string-append
 (define-export value->string (js-var "prelude_valueToString"))
 

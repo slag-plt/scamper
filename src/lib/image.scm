@@ -139,7 +139,7 @@
 
 ;;; (hex->rgb hex) -> rgb?
 ;;;  hex : string?
-;;;   six hex digits, without a `#`
+;;;   six hex digits, without a # in front
 ;;; Returns the rgb value that `hex` stands for, e.g., `(rgb 255 128 0)` for "ff8000".
 ;;; @category color, image, rgb, rgb->hex, color->hex, hex->component
 (define-export hex->rgb (js-var "color_hexToRgb"))
@@ -270,7 +270,7 @@
 ;;; (color-equal? v1 v2) -> boolean?
 ;;;  v1 : color?
 ;;;  v2 : color?
-;;; Returns `#t` if and only if `v1` and `v2` are the same rgb value, whatever form each was given in. So "red" equals `(rgb 255 0 0)`.
+;;; Returns `#t` if and only if `v1` and `v2` are the same color, alpha component included, whatever form each was given in. So "red" equals `(rgb 255 0 0)`.
 ;;; @category color, image, predicates, color-func, color->rgb, equal?
 (define-export color-equal? (js-var "color_colorEqualQ"))
 

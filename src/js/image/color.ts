@@ -675,8 +675,6 @@ export function color_rgbPseudoComplement(rgba: Rgb): Rgb {
   )
 }
 
-// rgb-complement
-
 export function color_rgbComplement(rgba: Rgb): Rgb {
   return color_hsvToRgb(color_hsvComplement(color_rgbToHsv(rgba)))
 }

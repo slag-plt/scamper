@@ -150,7 +150,7 @@ const ANCHORS: Record<string, string | undefined> = {
   // From Racket
   '`docs/formatting.md:3`': "DrRacket's rules",
   '`src/scheme/style.ts:2`': 'following DrRacket',
-  '`src/lib/image.scm:343-355`': '(circle diameter fill color',
+  '`src/lib/image.scm:444-456`': '(circle diameter fill color',
   // From Clojure
   '`src/scheme/syntax.grammar:5-9`': 'is a map literal',
   '`:67`': 'Clojure-style map literal',
