@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest'
 import { transcriptText } from '../../../src/app/web/repl-transcript'
-import { audio_sampleNode } from '../../../src/js/audio'
 import { drawing_rectangle } from '../../../src/js/image/drawing'
 import { ScamperError } from '../../../src/lpm/error'
 
@@ -54,11 +53,10 @@ describe('the REPL transcript as text', () => {
   })
 
   test('a value far too large to copy is cut short', () => {
-    // A sound holds every one of its samples and renders as all of them, so a
-    // real clip is tens of megabytes of string built on a button click.
-    const sound = audio_sampleNode(new Array<number>(2000).fill(0.5))
+    // Every pixel of a photo, say, is tens of megabytes of string.
+    const pixels = new Array<number>(2000).fill(0.5)
     const printed = transcriptText([
-      { source: '(tone 440)', values: [sound] },
+      { source: '(pixels photo)', values: [pixels] },
     ]).split('\n')[1]
     expect(printed.length).toBeLessThan(5000)
     expect(printed.endsWith('...')).toBe(true)
