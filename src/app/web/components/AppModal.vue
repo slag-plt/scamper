@@ -37,10 +37,6 @@ const titleId = useId()
 const bodyId = useId()
 const labelledBy = computed(() => (props.title ? titleId : undefined))
 
-// Guards the native `close` event so a programmatic close (open -> false) is not
-// mistaken for a user dismissal.
-let closingFromProp = false
-
 function sync(open: boolean) {
   const el = dialogRef.value
   if (!el) return
@@ -52,12 +48,8 @@ function sync(open: boolean) {
       el.setAttribute('open', '')
     }
   } else if (typeof el.close === 'function') {
-    // close() fires its `close` event asynchronously (a queued task), so the
-    // guard must stay set until onClose runs -- it resets it there.
-    closingFromProp = true
     el.close()
   } else {
-    // The fallback path fires no event, so there is nothing to guard against.
     el.removeAttribute('open')
   }
 }
@@ -74,10 +66,10 @@ function onCancel(e: Event) {
 }
 
 function onClose() {
-  if (closingFromProp) {
-    closingFromProp = false
-    return
-  }
+  // The user dismissed the dialog only if it is shut while the caller still has
+  // it open. `close` arrives as a later task, so by now the caller may have
+  // closed the dialog itself, or closed and reopened it.
+  if (!props.open || dialogRef.value?.open) return
   emit('update:open', false)
   emit('dismiss')
 }
@@ -90,6 +82,7 @@ function onBackdropClick(e: MouseEvent) {
   if (el && typeof el.close === 'function') {
     el.close()
   } else {
+    el?.removeAttribute('open')
     onClose()
   }
 }
