@@ -1,5 +1,6 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
+import TextRenderer from '../../lpm/renderers/text.js'
 
 import colorsys from 'colorsys'
 
@@ -379,8 +380,13 @@ function fracToPercentString(n: number, m: number): string {
   return `${Math.trunc(n/m * 100)}%`
 }
 
-export function color_rgbToString (rgba: Rgb): string {
+/** `rgba` as CSS writes it, for a canvas, a stylesheet or a chart. */
+export function color_rgbToCss (rgba: Rgb): string {
   return `rgb(${rgba.red}  ${rgba.green}  ${rgba.blue} / ${fracToPercentString(rgba.alpha, 255)})`
+}
+
+export function color_rgbToString (rgba: Rgb): string {
+  return TextRenderer.render(rgba)
 }
 
 // color->string (variable type "color" argument to rgb string)
@@ -524,7 +530,7 @@ export function color_rgbToHsv(r: Rgb) {
 }
 
 export function color_hsvToString(hsv: Hsv): string {
-  return `hsv(${hsv.hue} ${fracToPercentString(hsv.saturation, 100)}  ${fracToPercentString(hsv.value, 100)} / ${fracToPercentString(hsv.alpha, 255)})`
+  return TextRenderer.render(hsv)
 }
 
 /***** Other predicates *******************************************************/

@@ -1,6 +1,6 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
-import { color_colorToRgb, color_isHsv, color_isRgb, color_rgbToString } from '../image/color.js'
+import { color_colorToRgb, color_isHsv, color_isRgb, color_rgbToCss } from '../image/color.js'
 
 ///// Basic Types //////////////////////////////////////////////////////////////
 
@@ -94,7 +94,7 @@ export function data_withPlotOptions (options: L.List, plot: Plot): Plot {
 function toChartColor (v: L.Value): L.Value {
   if (L.isList(v)) return L.listToVector(v).map(toChartColor)
   if (Array.isArray(v)) return v.map(toChartColor)
-  return color_isRgb(v) || color_isHsv(v) ? color_rgbToString(color_colorToRgb(v)) : v
+  return color_isRgb(v) || color_isHsv(v) ? color_rgbToCss(color_colorToRgb(v)) : v
 }
 
 function updateDatasetOption (key: string, value: L.Value, opts: ChartConfig): void {

@@ -222,20 +222,24 @@ describe('color', () => {
     ).toEqual(['141', '"aliceblue"'])
   })
 
-  test('rgb->string', async () => {
+  test('rgb->string and hsv->string write the color as code', async () => {
     expect(
       await runProgram(`
 (import image)
 (rgb->string (rgb 255 0 0))
 (rgb->string (rgb 255 0 0 128))
-(rgb->string (rgb 0 0 0 0))
 (rgb->string 5)
+(hsv->string (hsv 200 50 60))
+(hsv->string (hsv 200 50 60 128))
+(hsv->string (rgb 255 0 0))
 `),
     ).toEqual([
-      '"rgb(255  0  0 / 100%)"',
-      '"rgb(255  0  0 / 50%)"',
-      '"rgb(0  0  0 / 0%)"',
+      '"(rgb 255 0 0 255)"',
+      '"(rgb 255 0 0 128)"',
       'Runtime error: (rgb->string) expected an rgb as the first argument, received number',
+      '"(hsv 200 50 60 255)"',
+      '"(hsv 200 50 60 128)"',
+      'Runtime error: (hsv->string) expected an hsv as the first argument, received [Struct: rgb]',
     ])
   })
 
@@ -359,7 +363,6 @@ describe('color', () => {
     test.skip('hsv-value')
     test.skip('hsv-alpha')
     test.skip('hsv-complement')
-    test.skip('hsv->string')
   })
 
   // Regression for #265: hsv->rgb routes through the CommonJS colorsys module.

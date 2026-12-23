@@ -398,8 +398,8 @@ describe('hsv colors (called directly to bypass #250)', () => {
     expect(color_hsvAlpha(comp)).toBe(128)
   })
 
-  test('hsv->string formats the components as percentages', () => {
-    expect(color_hsvToString(c)).toBe('hsv(200 50%  60% / 50%)')
+  test('hsv->string writes the color as code', () => {
+    expect(color_hsvToString(c)).toBe('(hsv 200 50 60 128)')
   })
 
   test('rgb->hsv converts red to hue 0, full saturation and value', () => {

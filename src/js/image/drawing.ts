@@ -1,6 +1,6 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
-import { Rgb, color_rgb, color_colorToRgb, color_rgbAverage, color_rgbToString, color_describeColor } from './color.js'
+import { Rgb, color_rgb, color_colorToRgb, color_rgbAverage, color_rgbToCss, color_describeColor } from './color.js'
 import { Font, font_font, font_fontToFontString } from './font.js'
 import { context2d } from './context.js'
 import { requireBrowser } from '../browser.js'
@@ -1205,8 +1205,8 @@ interface Strokeable {
 function beginShape (
   ctx: CanvasRenderingContext2D, drawing: Strokeable, join: CanvasLineJoin = 'round'
 ): number {
-  ctx.fillStyle = color_rgbToString(drawing.color)
-  ctx.strokeStyle = color_rgbToString(drawing.color)
+  ctx.fillStyle = color_rgbToCss(drawing.color)
+  ctx.strokeStyle = color_rgbToCss(drawing.color)
   if (drawing.mode === 'outline') {
     ctx.lineWidth = drawing.lineWidth ?? 0
     ctx.lineJoin = join
@@ -1327,7 +1327,7 @@ function renderShape (
       break
     }
     case 'text': {
-      ctx.fillStyle = color_rgbToString(drawing.color)
+      ctx.fillStyle = color_rgbToCss(drawing.color)
       ctx.font = font_fontToFontString(drawing.font, drawing.size) 
       const metrics = ctx.measureText(drawing.text)
       ctx.fillText(drawing.text, x, y + metrics.actualBoundingBoxAscent + 1)

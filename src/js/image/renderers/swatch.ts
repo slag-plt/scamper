@@ -1,4 +1,4 @@
-import { Hsv, Rgb, color_colorToRgb, color_rgb, color_rgbToString } from '../color.js'
+import { Hsv, Rgb, color_colorToRgb, color_rgb, color_rgbToCss } from '../color.js'
 
 // How a color swatch is painted (issue #456). This is presentation, so it
 // lives with the renderers rather than in `color.ts`, which mirrors the
@@ -38,7 +38,7 @@ export function swatchStyle (color: Rgb | Hsv) {
     verticalAlign: 'middle',
     // A page that embeds the widget has no `--border`, and white needs an edge.
     border: '1px solid var(--border, #888)',
-    backgroundColor: color_rgbToString(swatchFill(color_colorToRgb(color))),
+    backgroundColor: color_rgbToCss(swatchFill(color_colorToRgb(color))),
     // High-contrast modes and printing would otherwise drop the color.
     forcedColorAdjust: 'none',
     printColorAdjust: 'exact'
