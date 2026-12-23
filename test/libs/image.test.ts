@@ -437,13 +437,6 @@ transparent
     test.skip('hsv-complement')
   })
 
-  // Regression for #265: hsv->rgb routes through the CommonJS colorsys module.
-  // With #250's hsv? binding fixed the contract layer is reachable, and with
-  // color.ts's default import colorsys resolves -- so the full Scamper-level
-  // path converts a fully-saturated red hue back to rgb red. (This runs in the
-  // Vite/jsdom tier, which resolves colorsys regardless; the CLI tier in
-  // test/apps/cli exercises the Node/tsx path that the import fix actually
-  // repaired.)
   test('hsv->rgb', async () => {
     expect(
       await runProgram(`

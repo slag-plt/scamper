@@ -584,8 +584,16 @@ export function color_colorNameToRgb(name: string): Rgb {
 }
 
 export function color_hsvToRgb(hsv: Hsv): Rgb {
-  const ret = colorsys.hsvToRgb(hsv.hue, hsv.saturation, hsv.value)
-  return color_rgb(ret.r, ret.g, ret.b, hsv.alpha)
+  // Not colorsys's hsvToRgb, which rounds down (#843). A component is brightest
+  // within 60 degrees of its own hue and darkest 120 or more away, and changes
+  // evenly in between. The division comes last, so that whole numbers stay exact.
+  const component = (ownHue: number): number => {
+    const turn = Math.abs(hsv.hue - ownHue)
+    const distance = Math.min(turn, 360 - turn)
+    const darkness = Math.min(Math.max(distance - 60, 0), 60)
+    return Math.round((255 * hsv.value * (6000 - hsv.saturation * darkness)) / 600000)
+  }
+  return color_rgb(component(0), component(120), component(240), hsv.alpha)
 }
 
 /***** Color components *******************************************************/
