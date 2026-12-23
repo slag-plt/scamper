@@ -1,6 +1,7 @@
 import { ICE, ScamperError } from './error.js'
 import { Range, noRange } from './range.js'
 import * as L from './lang.js'
+import { UnionFind } from './union-find.js'
 
 ///// Predicates /////////////////////////////////////////////////////////////////
 
@@ -635,7 +636,7 @@ export function snapshot(
     const copy: Record<string, L.Value> = {}
     seen.set(v, copy)
     for (const k of Object.keys(v)) {
-      copy[k] = snapshot(v[k], seen)
+      setKey(copy, k, snapshot(v[k], seen))
     }
     return copy
   } else {
@@ -643,65 +644,107 @@ export function snapshot(
   }
 }
 
-/** @return true if the two L.Values are structurally equal to each other. */
+/**
+ * Compares `v` and `u` without looking inside them, leaving that for later by
+ * adding them to `todo`.
+ * @returns false if they are certainly not equal.
+ */
+function mayEqual(v: L.Value, u: L.Value, todo: L.Value[]): boolean {
+  // N.B., performing a strict equality check covers atomic L.Values and pointer
+  // equality without the need for excessive identity checks. We reserve the
+  // identity checks for our aggregate L.Values.
+  if (v === u) {
+    return true
+  }
+  if (typeof v !== 'object' || typeof u !== 'object' || v === null || u === null) {
+    return false
+  }
+  todo.push(v, u)
+  return true
+}
+
+/**
+ * @return true if the two L.Values are structurally equal to each other.
+ *
+ * Values that contain themselves are equal if no path through them, however
+ * long, finds a difference (R7RS 6.1). So two values met again while they are
+ * being compared are taken as equal: a difference would be found the first time.
+ */
 export function equals(v: L.Value, u: L.Value): boolean {
-  // Goes round again only to step from two structs to their `tail`s.
-  for (;;) {
-    // N.B., performing a strict equality check covers atomic L.Values and pointer
-    // equality without the need for excessive identity checks. We reserve the
-    // identity checks for our aggregate L.Values.
-    if (v === u) {
-      return true
-    } else if (isArray(v) && isArray(u)) {
+  // What is left to compare, two entries at a time. Not recursion, which runs
+  // out of stack on a deep value. Parts are added last to first, so that they
+  // are compared first to last.
+  const todo: L.Value[] = []
+  if (!mayEqual(v, u, todo)) {
+    return false
+  }
+  // Values assumed equal. Remembering every pair instead would be simpler, but
+  // two loops of different lengths have as many pairs as the product of the
+  // lengths.
+  const assumed = new UnionFind<L.Value>()
+  while (todo.length > 0) {
+    u = todo.pop()
+    v = todo.pop()
+    if (isArray(v) && isArray(u)) {
       if (v.length !== u.length) {
         return false
       }
-      for (let i = 0; i < v.length; i++) {
-        if (!equals(v[i], u[i])) {
+      if (!assumed.union(v, u)) {
+        continue
+      }
+      for (let i = v.length - 1; i >= 0; i--) {
+        if (!mayEqual(v[i], u[i], todo)) {
           return false
         }
       }
-      return true
     } else if (isChar(v) && isChar(u)) {
-      return v.value === u.value
-    } else if (isStruct(v) && isStruct(u)) {
-      if (v[L.structKind] !== u[L.structKind]) {
+      if (v.value !== u.value) {
         return false
+      }
+    } else if (isStruct(v) && isStruct(u)) {
+      const kind = v[L.structKind]
+      if (kind !== u[L.structKind]) {
+        return false
+      }
+      // A list cell cannot be changed, so a loop always passes through some
+      // other value too. Leaving cells out keeps long lists cheap, though a
+      // list that many values share is compared again for each of them.
+      if (kind !== 'cons' && !assumed.union(v, u)) {
+        continue
       }
       const fields = getFieldsOfStruct(v)
       if (fields.length !== getFieldsOfStruct(u).length) {
         return false
       }
-      // A `tail` is walked to rather than recurred into, as in `snapshot`:
-      // recurring costs a frame per element of a list. Going round cannot last
-      // forever: a cycle takes a ref, vector or map to make, and those recur.
-      for (const f of fields) {
-        if (f !== 'tail' && !equals(v[f], u[f])) {
+      for (let i = fields.length - 1; i >= 0; i--) {
+        const f = fields[i]
+        // Two structs may share a name and not their fields: a student's own
+        // `pair` and the library's.
+        if (!(f in u) || !mayEqual(v[f], u[f], todo)) {
           return false
         }
       }
-      if (!('tail' in v)) {
-        return true
-      }
-      v = v.tail
-      u = u.tail
     } else if (isObj(v) && isObj(u)) {
       // Two maps are equal when they have the same keys bound to equal values.
       // Key *order* is not part of a map's identity, so it is not compared.
-      // N.B., named again because a closure loses the narrowing of `v` and `u`.
-      const vMap = v
-      const uMap = u
-      const vKeys = Object.keys(vMap)
-      if (vKeys.length !== Object.keys(uMap).length) {
+      const keys = Object.keys(v)
+      if (keys.length !== Object.keys(u).length) {
         return false
       }
-      return vKeys.every(
-        (k) => Object.prototype.hasOwnProperty.call(uMap, k) && equals(vMap[k], uMap[k]),
-      )
+      if (!assumed.union(v, u)) {
+        continue
+      }
+      for (let i = keys.length - 1; i >= 0; i--) {
+        const k = keys[i]
+        if (!Object.prototype.hasOwnProperty.call(u, k) || !mayEqual(v[k], u[k], todo)) {
+          return false
+        }
+      }
     } else {
       return false
     }
   }
+  return true
 }
 
 /**
@@ -723,6 +766,25 @@ export function equals(v: L.Value, u: L.Value): boolean {
  */
 export function eqv(v: L.Value, u: L.Value): boolean {
   return v === u || (isChar(v) && isChar(u) && v.value === u.value)
+}
+
+/**
+ * Sets key `k` of map `m` to `v`, in place. Use this rather than `m[k] = v`
+ * wherever a program chooses the key: assigning to `__proto__` runs
+ * Object.prototype's setter instead of adding a key, which loses the key or,
+ * given an object, leaves something that `hash?` says no to (#823).
+ */
+export function setKey(m: Record<string, L.Value>, k: string, v: L.Value): void {
+  if (k === '__proto__') {
+    Object.defineProperty(m, k, {
+      value: v,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+  } else {
+    m[k] = v
+  }
 }
 
 /**
@@ -753,20 +815,7 @@ export function objFromArgs(args: L.Value[]): Record<string, L.Value> {
         `A map key must be a string, received ${typeOf(key)}`,
       )
     }
-    if (key === '__proto__') {
-      // A plain assignment of `__proto__` runs Object.prototype's setter
-      // instead of adding a key, so `{"__proto__" 1}` silently came out as
-      // `{}` -- and, given an object value, as something `hash?` said no to.
-      // Defined as a data property it is an ordinary key like any other.
-      Object.defineProperty(ret, key, {
-        value: args[i + 1],
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      })
-    } else {
-      ret[key] = args[i + 1]
-    }
+    setKey(ret, key, args[i + 1])
   }
   return ret
 }
