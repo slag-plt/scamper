@@ -1,4 +1,6 @@
-import { Rgb, color_rgb } from '../color.js'
+import * as L from '../../../lpm'
+import TextRenderer from '../../../lpm/renderers/text.js'
+import { Hsv, Rgb, color_colorToRgb, color_isRgb, color_rgb, color_rgbToString } from '../color.js'
 
 // How a color swatch is painted (issue #456). This is presentation, so it
 // lives with the renderers rather than in `color.ts`, which mirrors the
@@ -6,9 +8,9 @@ import { Rgb, color_rgb } from '../color.js'
 
 /**
  * The opaque ground a swatch is painted over. It is fixed white rather than
- * the page's own background so that a swatch carries its own ground: the
- * swatch, and the label chosen for it, look the same in both themes and
- * nothing has to be re-rendered when the theme is toggled.
+ * the page's own background so that a swatch carries its own ground: it looks
+ * the same in both themes, and nothing has to be re-rendered when the theme is
+ * toggled.
  */
 const swatchBacking: Rgb = color_rgb(255, 255, 255, 255)
 
@@ -16,7 +18,7 @@ const swatchBacking: Rgb = color_rgb(255, 255, 255, 255)
  * Composites `color` over `swatchBacking` by its alpha, giving the opaque
  * color the swatch is actually painted in.
  */
-export function swatchFill (color: Rgb): Rgb {
+function swatchFill (color: Rgb): Rgb {
   const alpha = color.alpha / 255
   const over = (c: number, backing: number) =>
     Math.round(alpha * c + (1 - alpha) * backing)
@@ -28,28 +30,30 @@ export function swatchFill (color: Rgb): Rgb {
   )
 }
 
-/** The WCAG relative luminance of an opaque color, in [0, 1]. */
-function relativeLuminance (color: Rgb): number {
-  const linear = (component: number) => {
-    const c = component / 255
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
-  }
-  return 0.2126 * linear(color.red) +
-    0.7152 * linear(color.green) +
-    0.0722 * linear(color.blue)
+/**
+ * `color` as the call that makes it, alpha included, e.g. `(rgb 255 128 0 255)`.
+ * Not `TextRenderer` on the whole value: an rgb's struct is named `rgba`, which
+ * is not a procedure.
+ */
+export function swatchLabel (color: Rgb | Hsv): string {
+  const constructor = color_isRgb(color) ? 'rgb' : 'hsv'
+  const components = L.getFieldsOfStruct(color).map((f) => TextRenderer.render(color[f]))
+  return `(${[constructor, ...components].join(' ')})`
 }
 
-/**
- * The luminance at which black and white label a swatch equally well. WCAG
- * contrast is `(L₁ + 0.05) / (L₂ + 0.05)`, so black and white tie when
- * `(L + 0.05) / 0.05 = 1.05 / (L + 0.05)`, i.e. `L = sqrt(1.05 * 0.05) - 0.05`.
- */
-const inkThreshold = Math.sqrt(1.05 * 0.05) - 0.05
-
-/**
- * The label color for a swatch of `color`: plain black or plain white,
- * whichever contrasts more with the swatch as it is actually painted.
- */
-export function swatchInk (color: Rgb): '#000000' | '#ffffff' {
-  return relativeLuminance(swatchFill(color)) > inkThreshold ? '#000000' : '#ffffff'
+/** A square the size of a letter, so that a color sits in a line of code. */
+export function swatchStyle (color: Rgb | Hsv) {
+  return {
+    display: 'inline-block',
+    boxSizing: 'border-box',
+    width: '1em',
+    height: '1em',
+    verticalAlign: 'middle',
+    // A page that embeds the widget has no `--border`, and white needs an edge.
+    border: '1px solid var(--border, #888)',
+    backgroundColor: color_rgbToString(swatchFill(color_colorToRgb(color))),
+    // High-contrast modes and printing would otherwise drop the color.
+    forcedColorAdjust: 'none',
+    printColorAdjust: 'exact'
+  } as const
 }

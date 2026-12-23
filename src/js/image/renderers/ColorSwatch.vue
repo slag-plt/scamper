@@ -1,26 +1,15 @@
-<!-- A swatch of `color` with `label` written across it, in whichever of black
-     or white reads better over the swatch (see `swatch.ts`). -->
+<!-- A color as a small square of it. The components are its tooltip and its
+     accessible name, so a list of colors stays readable (#785). -->
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Rgb, color_rgbToString } from '../color'
-import { swatchFill, swatchInk } from './swatch'
+import { Hsv, Rgb } from '../color'
+import { swatchLabel, swatchStyle } from './swatch'
 
-const props = defineProps<{ color: Rgb, label: string }>()
+const props = defineProps<{ value: Rgb | Hsv }>()
 
-const backgroundColor = computed(() => color_rgbToString(swatchFill(props.color)))
-const textColor = computed(() => swatchInk(props.color))
+const label = computed(() => swatchLabel(props.value))
 </script>
 
 <template>
-  <div
-    :style="{
-      color: textColor,
-      backgroundColor: backgroundColor,
-      width: 'fit-content',
-      border: '1px solid var(--border)',
-      padding: '0.25em',
-    }"
-  >
-    {{ label }}
-  </div>
+  <span role="img" :aria-label="label" :title="label" :style="swatchStyle(value)"></span>
 </template>
