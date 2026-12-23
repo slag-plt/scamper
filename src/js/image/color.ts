@@ -58,6 +58,10 @@ export function color_isRgbComponent(v: L.Value): boolean {
   return L.isNumber(v) && v >= 0 && v <= 255
 }
 
+export function color_isRgbaComponent(v: L.Value): boolean {
+  return Number.isInteger(v) && color_isRgbComponent(v)
+}
+
 // N.B., the name is not enough: a student may call a struct `rgb` as well.
 export function color_isRgb (v: L.Value): v is Rgb {
   return L.isStructKind<Rgb>(v, 'rgb') &&
@@ -389,15 +393,41 @@ export function color_rgbToString (rgba: Rgb): string {
   return TextRenderer.render(rgba)
 }
 
-// color->string (variable type "color" argument to rgb string)
+export function color_colorToString (v: L.Value): string {
+  return color_rgbToString(color_colorToRgb(v))
+}
 
 /***** RGB hex strings ********************************************************/
 
-// component->hext
-// rgb->hex
-// color->hex
-// hex->component
-// hex->rgb
+export function color_componentToHex (c: number): string {
+  return Math.round(c).toString(16).padStart(2, '0')
+}
+
+export function color_rgbToHex (rgba: Rgb): string {
+  return [rgba.red, rgba.green, rgba.blue].map(color_componentToHex).join('')
+}
+
+export function color_colorToHex (v: L.Value): string {
+  return color_rgbToHex(color_colorToRgb(v))
+}
+
+export function color_hexToComponent (hex: string): number {
+  if (!/^[0-9a-f]{2}$/i.test(hex)) {
+    throw new L.ScamperError('Runtime', `expected two hex digits, received ${MessageRenderer.render(hex)}`)
+  }
+  return parseInt(hex, 16)
+}
+
+export function color_hexToRgb (hex: string): Rgb {
+  if (!/^[0-9a-f]{6}$/i.test(hex)) {
+    throw new L.ScamperError('Runtime', `expected six hex digits, received ${MessageRenderer.render(hex)}`)
+  }
+  return color_rgb(
+    color_hexToComponent(hex.slice(0, 2)),
+    color_hexToComponent(hex.slice(2, 4)),
+    color_hexToComponent(hex.slice(4, 6)),
+  )
+}
 
 /***** HSV colors *************************************************************/
 
@@ -560,16 +590,34 @@ export function color_hsvToRgb(hsv: Hsv): Rgb {
 
 /***** Color components *******************************************************/
 
-// color-red
-// color-green
-// color-blue
-// color-alpha
+export function color_colorRed (v: L.Value): number {
+  return color_colorToRgb(v).red
+}
+
+export function color_colorGreen (v: L.Value): number {
+  return color_colorToRgb(v).green
+}
+
+export function color_colorBlue (v: L.Value): number {
+  return color_colorToRgb(v).blue
+}
+
+export function color_colorAlpha (v: L.Value): number {
+  return color_colorToRgb(v).alpha
+}
 
 /***** Miscellaneous procedures ***********************************************/
 
-// mod2
-// color-equal?
-// color->list
+export const color_transparentConst = color_rgb(0, 0, 0, 0)
+
+export function color_colorEqualQ (v1: L.Value, v2: L.Value): boolean {
+  return L.equals(color_colorToRgb(v1), color_colorToRgb(v2))
+}
+
+export function color_colorToList (v: L.Value): L.List {
+  const { red, green, blue, alpha } = color_colorToRgb(v)
+  return L.vectorToList([red, green, blue, alpha])
+}
 
 /***** Color transformations **************************************************/
 
@@ -628,6 +676,10 @@ export function color_rgbPseudoComplement(rgba: Rgb): Rgb {
 }
 
 // rgb-complement
+
+export function color_rgbComplement(rgba: Rgb): Rgb {
+  return color_hsvToRgb(color_hsvComplement(color_rgbToHsv(rgba)))
+}
 
 export function color_rgbGreyscale(rgba: Rgb): Rgb {
   // Rounded, since the Rec.601 weights are floating point: an already-grey

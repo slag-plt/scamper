@@ -222,6 +222,76 @@ describe('color', () => {
     ).toEqual(['141', '"aliceblue"'])
   })
 
+  test('hex digits stand for a color, and back', async () => {
+    expect(
+      await runProgram(`
+(import image)
+(component->hex 10)
+(component->hex 127.6)
+(hex->component "0A")
+(rgb->hex (rgb 255 128 0 3))
+(color->hex "red")
+(color->hex (hsv 240 100 100))
+(hex->rgb "FF8000")
+`),
+    ).toEqual(['"0a"', '"80"', '10', '"ff8000"', '"ff0000"', '"0000ff"', '(rgb 255 128 0 255)'])
+  })
+
+  test.each([
+    ['(hex->component "a")', '(hex->component) expected two hex digits, received "a"'],
+    ['(hex->component "zz")', '(hex->component) expected two hex digits, received "zz"'],
+    ['(hex->rgb "ff80")', '(hex->rgb) expected six hex digits, received "ff80"'],
+    ['(hex->rgb "#ff8000")', '(hex->rgb) expected six hex digits, received "#ff8000"'],
+    ['(hex->rgb "ff 000")', '(hex->rgb) expected six hex digits, received "ff 000"'],
+  ])('%s is an error', async (call, message) => {
+    expect(await runProgram(`(import image)\n${call}`)).toEqual([`Runtime error: ${message}`])
+  })
+
+  test('the color- procedures take any kind of color', async () => {
+    expect(
+      await runProgram(`
+(import image)
+(color->string "red")
+(color->string (hsv 0 100 100 7))
+(color->list (rgb 1 2 3 4))
+(color->list (hsv 0 100 100 7))
+(list (color-red "orange") (color-green "orange") (color-blue "orange") (color-alpha "orange"))
+(color-red "no such color")
+`),
+    ).toEqual([
+      '"(rgb 255 0 0 255)"',
+      '"(rgb 255 0 0 7)"',
+      '(list 1 2 3 4)',
+      '(list 255 0 0 7)',
+      '(list 255 165 0 255)',
+      'Runtime error: (color-red) expected a color as the first argument, received string',
+    ])
+  })
+
+  test('color-equal? compares colors in any form, alpha included', async () => {
+    expect(
+      await runProgram(`
+(import image)
+(color-equal? "red" (rgb 255 0 0))
+(color-equal? (hsv 0 100 100) "RED")
+(color-equal? "red" "blue")
+(color-equal? "red" (rgb 255 0 0 128))
+`),
+    ).toEqual(['#t', '#t', '#f', '#f'])
+  })
+
+  test('rgb-complement, rgba-component? and transparent', async () => {
+    expect(
+      await runProgram(`
+(import image)
+(rgb-complement (rgb 255 0 0 9))
+(map rgba-component? (list 0 255 256 -1 1.5 "5"))
+transparent
+(color-alpha transparent)
+`),
+    ).toEqual(['(rgb 0 255 255 9)', '(list #t #t #f #f #f #f)', '(rgb 0 0 0 0)', '0'])
+  })
+
   test('rgb->string and hsv->string write the color as code', async () => {
     expect(
       await runProgram(`

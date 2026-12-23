@@ -24,6 +24,12 @@
 ;;; @category color, image, predicates, rgb, typecheck, rgb-func, color-func, rgb?, rgb-distance
 (define-export rgb-component? (js-var "color_isRgbComponent"))
 
+;;; (rgba-component? v) -> boolean?
+;;;  v : any
+;;; Returns `#t` if and only if `v` is an integer between 0 and 255.
+;;; @category color, image, predicates, rgb, typecheck, rgb-func, color-func, rgb-component?
+(define-export rgba-component? (js-var "color_isRgbaComponent"))
+
 ;;; (rgb? v) -> boolean?
 ;;;  v : any
 ;;; Returns `#t` if and only if `v` is a rgb value.
@@ -99,6 +105,44 @@
 ;;; Returns the rgb value written as Scheme code, e.g., "(rgb 255 128 0 255)". A shape takes the rgb value itself as its color, not this string.
 ;;; @category color, image, rgb, color-name->rgb, hsv->rgb, rgb->hsv, hsv->string
 (define-export rgb->string (js-var "color_rgbToString"))
+
+;;; (color->string v) -> string?
+;;;  v : color?
+;;; Returns `v` as an rgb value written as Scheme code, e.g., "(rgb 255 0 0 255)" for "red".
+;;; @category color, image, color-func, rgb->string, color->rgb, color->hex
+(define-export color->string (js-var "color_colorToString"))
+
+;;; (component->hex c) -> string?
+;;;  c : rgb-component?
+;;; Returns `c` as two hex digits, e.g., "0a" for 10. A fraction is rounded first.
+;;; @category color, image, rgb, hex->component, rgb->hex
+(define-export component->hex (js-var "color_componentToHex"))
+
+;;; (hex->component hex) -> rgb-component?
+;;;  hex : string?
+;;;   two hex digits
+;;; Returns the component that `hex` stands for, e.g., 10 for "0a".
+;;; @category color, image, rgb, component->hex, hex->rgb
+(define-export hex->component (js-var "color_hexToComponent"))
+
+;;; (rgb->hex rgb) -> string?
+;;;  rgb : rgb?
+;;; Returns the red, green and blue components of the rgb value as six hex digits, e.g., "ff8000". The alpha component is ignored.
+;;; @category color, image, rgb, hex->rgb, color->hex, component->hex
+(define-export rgb->hex (js-var "color_rgbToHex"))
+
+;;; (color->hex v) -> string?
+;;;  v : color?
+;;; Returns the red, green and blue components of `v` as six hex digits, e.g., "ff0000" for "red". The alpha component is ignored.
+;;; @category color, image, color-func, rgb->hex, hex->rgb, color->string
+(define-export color->hex (js-var "color_colorToHex"))
+
+;;; (hex->rgb hex) -> rgb?
+;;;  hex : string?
+;;;   six hex digits, without a `#`
+;;; Returns the rgb value that `hex` stands for, e.g., `(rgb 255 128 0)` for "ff8000".
+;;; @category color, image, rgb, rgb->hex, color->hex, hex->component
+(define-export hex->rgb (js-var "color_hexToRgb"))
 
 ;;; (hsv? v) -> boolean?
 ;;;  v : any
@@ -193,6 +237,48 @@
 ;;; @category color, image, rgb, color-func, rgb->color-name, describe-color, all-color-names
 (define-export color->rgb (js-var "color_colorToRgb"))
 
+;;; (color->list v) -> list?
+;;;  v : color?
+;;; Returns a list of the red, green, blue, and alpha components of `v`.
+;;; @category color, image, color-func, color->rgb, color-red, color-green, color-blue, color-alpha
+(define-export color->list (js-var "color_colorToList"))
+
+;;; (color-red v) -> rgb-component?
+;;;  v : color?
+;;; Returns the red component of `v`.
+;;; @category color, image, color-func, color->rgb, color-green, color-blue, color-alpha
+(define-export color-red (js-var "color_colorRed"))
+
+;;; (color-green v) -> rgb-component?
+;;;  v : color?
+;;; Returns the green component of `v`.
+;;; @category color, image, color-func, color->rgb, color-red, color-blue, color-alpha
+(define-export color-green (js-var "color_colorGreen"))
+
+;;; (color-blue v) -> rgb-component?
+;;;  v : color?
+;;; Returns the blue component of `v`.
+;;; @category color, image, color-func, color->rgb, color-red, color-green, color-alpha
+(define-export color-blue (js-var "color_colorBlue"))
+
+;;; (color-alpha v) -> rgb-component?
+;;;  v : color?
+;;; Returns the alpha component of `v`.
+;;; @category color, image, color-func, color->rgb, color-red, color-green, color-blue
+(define-export color-alpha (js-var "color_colorAlpha"))
+
+;;; (color-equal? v1 v2) -> boolean?
+;;;  v1 : color?
+;;;  v2 : color?
+;;; Returns `#t` if and only if `v1` and `v2` are the same rgb value, whatever form each was given in. So "red" equals `(rgb 255 0 0)`.
+;;; @category color, image, predicates, color-func, color->rgb, equal?
+(define-export color-equal? (js-var "color_colorEqualQ"))
+
+;;; transparent: rgb?
+;;; The color that shows nothing: black with an alpha component of 0.
+;;; @category color, image, constants, rgb, rgb-alpha
+(define-export transparent (js-var "color_transparentConst"))
+
 ;;; (rgb->color-name rgb) -> string?
 ;;;  rgb : rgb?
 ;;; Returns the name of the color closest to `rgb`. The alpha component is ignored, so only the hue is matched.
@@ -246,6 +332,12 @@
 ;;; Returns a greener version of the rgb value.
 ;;; @category color, image, rgb, rgb-bluer, rgb-redder
 (define-export rgb-greener (js-var "color_rgbGreener"))
+
+;;; (rgb-complement rgb) -> rgb?
+;;;  rgb : rgb?
+;;; Returns the complement of the rgb value: the color with the opposite hue.
+;;; @category color, image, rgb, hsv-complement, rgb-pseudo-complement
+(define-export rgb-complement (js-var "color_rgbComplement"))
 
 ;;; (rgb-pseudo-complement rgb) -> rgb?
 ;;;  rgb : rgb?

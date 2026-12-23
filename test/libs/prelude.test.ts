@@ -4481,3 +4481,15 @@ m
     ])
   })
 })
+
+// #837
+test('value->string gives a value the way it prints', async () => {
+  expect(
+    await runProgram(`
+(value->string 5)
+(value->string "a")
+(value->string (list 1 "a" #t))
+(string-append "The list is " (value->string (list 1 2)) ".")
+`),
+  ).toEqual(['"5"', '"\\"a\\""', '"(list 1 \\"a\\" #t)"', '"The list is (list 1 2)."'])
+})

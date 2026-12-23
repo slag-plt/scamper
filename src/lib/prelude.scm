@@ -314,6 +314,12 @@
 ;;; @category string, char->integer, digit-value, integer->char, string->number
 (define-export number->string (js-var "prelude_numberToString"))
 
+;;; (value->string v) -> string?
+;;;  v : any
+;;; Returns `v` written as Scheme code, the way it prints. So a string comes back in quotes: `(value->string "a")` is `"\"a\""`.
+;;; @category string, number->string, list->string, vector->string, string-append
+(define-export value->string (js-var "prelude_valueToString"))
+
 ;;; (string->number s [radix]) -> number?
 ;;;  s : string?
 ;;;  radix : integer?
