@@ -4481,3 +4481,28 @@ m
     ])
   })
 })
+
+// #837
+test('value->string writes all of a long value, and one with no code of its own', async () => {
+  const long = `(list ${'12345 '.repeat(100).trim()})`
+  expect(
+    await runProgram(`
+(value->string ${long})
+(value->string car)
+(define v (vector 1 2))
+(vector-set! v 0 v)
+(value->string v)
+`),
+  ).toEqual([`"${long}"`, '"[Function: car]"', 'void', '"(vector [circular] 2)"'])
+})
+
+test('value->string writes a value as code', async () => {
+  expect(
+    await runProgram(`
+(value->string 5)
+(value->string "a")
+(value->string (list 1 "a" #t))
+(string-append "The list is " (value->string (list 1 2)) ".")
+`),
+  ).toEqual(['"5"', '"\\"a\\""', '"(list 1 \\"a\\" #t)"', '"The list is (list 1 2)."'])
+})

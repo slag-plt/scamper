@@ -1,9 +1,9 @@
 // A hand-written description of the `colorsys` package, which ships no types.
 // Where upstream genuinely takes or returns anything, that is written
 // `unknown` rather than `any`: it says the same thing and keeps the file from
-// leaking an implicit `any` into anything that calls it. Only `rgbToHsv` and
-// `hsvToRgb` are used today (src/js/image/color.ts); the rest is here so the
-// package is described rather than half-described.
+// leaking an implicit `any` into anything that calls it. Only `rgbToHsv` is
+// used today (src/js/image/color.ts); the rest is here so the package is
+// described rather than half-described.
 declare module 'colorsys' {
   export interface RGB {
       r: number;

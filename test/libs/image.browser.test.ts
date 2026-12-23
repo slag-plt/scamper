@@ -376,11 +376,7 @@ describe('pixels->image, image-get-pixel, image->pixels, canvas-set-pixels!', ()
   })
 })
 
-// These JS functions are correct, but their Scamper bindings can't be reached:
-// hsv? is bound to the constructor (#250), breaking every contract that guards
-// on it. Calling the functions directly here bypasses that layer and also lets
-// colorsys resolve correctly under Vite (see image.test.ts's rgb->hsv skip).
-describe('hsv colors (called directly to bypass #250)', () => {
+describe('hsv colors (called directly)', () => {
   const c = color_hsv(200, 50, 60, 128)
 
   test('hsv-hue, hsv-saturation, hsv-value, hsv-alpha read each field', () => {
@@ -418,8 +414,7 @@ describe('hsv colors (called directly to bypass #250)', () => {
 
 describe('color_colorToRgb (colour normalization)', () => {
   // colorToRgb accepts an rgb struct, a colour-name string, or an hsv struct.
-  // The hsv branch routes through colorsys (which resolves under Vite here but
-  // not in the jsdom suite), and the fall-through rejects anything else.
+  // The fall-through rejects anything else.
   test('passes an rgb struct through unchanged', () => {
     expect(color_colorToRgb(color_rgb(10, 20, 30))).toMatchObject({
       red: 10, green: 20, blue: 30,
@@ -428,7 +423,7 @@ describe('color_colorToRgb (colour normalization)', () => {
   test('converts a colour-name string', () => {
     expect(color_colorToRgb('red')).toMatchObject({ red: 255, green: 0, blue: 0 })
   })
-  test('converts an hsv struct via colorsys', () => {
+  test('converts an hsv struct', () => {
     expect(color_colorToRgb(color_hsv(0, 100, 100))).toMatchObject({
       red: 255, green: 0, blue: 0,
     })

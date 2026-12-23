@@ -1,5 +1,6 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
+import TextRenderer from '../../lpm/renderers/text.js'
 import { isDarkMode } from '../../theme/dark-mode.js'
 
 export * from './files.js'
@@ -415,6 +416,10 @@ export function prelude_expt(x: L.Value, y: L.Value): number {
 
 export function prelude_numberToString(x: number): string {
   return x.toString()
+}
+
+export function prelude_valueToString(v: L.Value): string {
+  return TextRenderer.render(v)
 }
 
 /** The digits of base 36, in order; a prefix of them spells any smaller base. */

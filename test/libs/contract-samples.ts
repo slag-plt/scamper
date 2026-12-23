@@ -229,6 +229,8 @@ export const ARGS = new Map<string, string[]>([
   ['image:overlay/align', ['"left"', '"top"', '(solid-square 10 "red")']],
   ['image:color-name->rgb', ['"red"']],
   ['image:find-colors', ['"red"']],
+  ['image:hex->component', ['"0a"']],
+  ['image:hex->rgb', ['"ff8000"']],
   ['image:pixel-map', ['(lambda (c) c)', '(drawing->canvas (solid-square 4 "red"))']],
   [
     'image:pixels->canvas',
