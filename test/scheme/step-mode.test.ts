@@ -3,12 +3,10 @@ import * as Scheme from '../../src/scheme/index.js'
 import { Fiber } from '../../src/lpm/fiber.js'
 import { Scheduler } from '../../src/lpm/scheduler.js'
 import type { StepMode } from '../../src/lpm/scheduler.js'
-import { makeTraceStepper } from '../../src/scheme/trace.js'
+import { makeTraceStepper, traceStepExp } from '../../src/scheme/trace.js'
 import { expToString, mkLit } from '../../src/scheme/ast.js'
 import * as U from '../../src/lpm/util.js'
-import { isStructKind } from '../../src/lpm/util.js'
 import { SuspendSignal } from '../../src/lpm/index.js'
-import type { TraceOutput, TraceStart } from '../../src/lpm/trace/index.js'
 import type { Value } from '../../src/lpm/lang.js'
 import { makeTestFiber } from '../util.js'
 import { required } from '../dom'
@@ -25,13 +23,8 @@ import { required } from '../dom'
  * trace-output; both carry the same expression.
  */
 function render(v: Value): string {
-  if (
-    isStructKind<TraceOutput>(v, 'trace-output') ||
-    isStructKind<TraceStart>(v, 'trace-start')
-  ) {
-    return expToString(v.output as never)
-  }
-  return 'RAW:' + expToString(mkLit(v))
+  const exp = traceStepExp(v)
+  return exp === undefined ? 'RAW:' + expToString(mkLit(v)) : expToString(exp)
 }
 
 async function startStepping(src: string) {

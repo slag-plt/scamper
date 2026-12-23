@@ -7,22 +7,17 @@ export const CIRCULAR = '[circular]'
 
 /** Renders a value as the Scamper code that writes it. */
 export class Renderer extends R.Renderer<string> {
-  /**
-   * @param col the column this rendering starts at, so a custom renderer that
-   *   breaks lines can indent the continuation ones to sit under it. Callers
-   *   writing a prefix first -- the trace's "--> ", say -- pass its width.
-   */
-  public render(v: Value, col = 0): string {
+  public render(v: Value): string {
     const enclosing = new Set<Value>()
     // N.B., a nested value comes back through `write`, so that a custom
     // renderer also claims one inside an aggregate.
-    const write = (x: Value, col = 0): string => {
+    const write = (x: Value): string => {
       const customRenderer = this.getCustomRendererFor(x)
       return customRenderer
-        ? customRenderer(x, col)
+        ? customRenderer(x)
         : this.renderCode(x, enclosing, write)
     }
-    return write(v, col)
+    return write(v)
   }
 
   /**

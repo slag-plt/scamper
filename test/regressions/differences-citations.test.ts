@@ -155,7 +155,7 @@ const ANCHORS: Record<string, string | undefined> = {
   '`src/scheme/syntax.grammar:5-9`': 'is a map literal',
   '`:67`': 'Clojure-style map literal',
   '`:78`': 'Clojure-style anonymous function',
-  '`src/scheme/ast.ts:262`': 'Clojure-style anonymous function',
+  '`src/scheme/ast.ts:261`': 'Clojure-style anonymous function',
   '`src/scheme/anon-tokens.ts:4`': 'Clojure-style anonymous function',
   // Scamper's own
   '`src/lib/index.ts:25-35`': 'js-var is the FFI root primitive',

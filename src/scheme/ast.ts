@@ -1,5 +1,4 @@
 import * as L from '../lpm'
-import TextRenderer from '../lpm/renderers/text.js'
 import { renderFlat, renderToString } from './pretty.js'
 import { DEFAULT_FORMAT_MODE, PRINT_WIDTH, type FormatMode } from './style.js'
 
@@ -601,56 +600,6 @@ function isTagged(v: unknown): v is Tagged {
   return typeof v === 'object' && v !== null && 'tag' in v
 }
 
-// An AST node is a tagged object that also carries a source `range` (every node
-// has one -- see Node). The `range` check is what keeps these predicates from
-// claiming a *runtime map value*, which since map literals landed (#334) is
-// also a plain object a user can give a "tag" key: without it,
-// `{"tag" "lit"}` would be mistaken for a Lit node by the renderer dispatch at
-// the bottom of this file and print as `void` rather than as itself.
-function isNode(v: unknown): v is Tagged & Node {
-  return isTagged(v) && 'range' in v
-}
-
-export function isPat(v: unknown): v is Pat {
-  return (
-    isNode(v) &&
-    ['pwild', 'id', 'plit', 'pctor', 'pvec', 'unknown'].includes(v.tag)
-  )
-}
-
-export function isExp(v: unknown): v is Exp {
-  return (
-    isNode(v) &&
-    [
-      'lit',
-      'id',
-      'app',
-      'lam',
-      'let',
-      'begin',
-      'if',
-      'match',
-      'hole',
-      'and',
-      'or',
-      'cond',
-      'anonfn',
-      'vec',
-      'obj',
-      'unknown',
-    ].includes(v.tag)
-  )
-}
-
-export function isStmt(v: unknown): v is Stmt {
-  return (
-    isNode(v) &&
-    ['import', 'define', 'display', 'stmtexp', 'export', 'struct', 'defexport'].includes(
-      v.tag,
-    )
-  )
-}
-
 export const isStmtExp = (s: Stmt): s is StmtExp =>
   isTagged(s) && s.tag === 'stmtexp'
 
@@ -671,8 +620,7 @@ export function qualifiedImportMap(prog: Prog): Map<string, Import> {
 
 export const isVar = (e: Exp): e is Identifier => isTagged(e) && e.tag === 'id'
 
-export const isApp = (e: Exp): e is App =>
-  isTagged(e) && e.tag === 'app' && isExp(e.head)
+export const isApp = (e: Exp): e is App => isTagged(e) && e.tag === 'app'
 
 export const isLam = (e: Exp): e is Lam => isTagged(e) && e.tag === 'lam'
 
@@ -1039,24 +987,6 @@ export const stmtToString = (s: Stmt): string =>
 export function progToString(p: Prog): string {
   return p.map(stmtToString).join('\n')
 }
-
-// Displaying a form -- a trace step on the console, say -- lays it out by the
-// same rules as the panes, so the console and the IDE break a form alike.
-//
-// `col` is what makes that work where something has already been written on the
-// line: the trace writes each step behind a "--> " marker and passes its width,
-// so continuation lines sit under the form rather than under the margin, and
-// eighty columns still means the finished line. Deliberately not the *ToString
-// helpers above -- those answer a different question and never break.
-TextRenderer.registerCustomRenderer(isPat, (v, col) =>
-  layoutToString(patToLayout(v as Pat), PRINT_WIDTH, DEFAULT_FORMAT_MODE, col),
-)
-TextRenderer.registerCustomRenderer(isExp, (v, col) =>
-  layoutToString(expToLayout(v as Exp), PRINT_WIDTH, DEFAULT_FORMAT_MODE, col),
-)
-TextRenderer.registerCustomRenderer(isStmt, (v, col) =>
-  layoutToString(stmtToLayout(v as Stmt), PRINT_WIDTH, DEFAULT_FORMAT_MODE, col),
-)
 
 ///// Equality /////////////////////////////////////////////////////////////////
 

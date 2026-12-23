@@ -715,7 +715,7 @@ export class Scheduler {
       return mkTraceOutput(v)
     }
     this.tracesStarted.add(task.id)
-    return mkTraceStart('', v)
+    return mkTraceStart(v)
   }
 
   /**

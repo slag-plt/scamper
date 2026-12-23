@@ -1,7 +1,8 @@
 import VueRenderer from '../../lpm/renderers/vue'
-import { isPat, isExp } from '../ast.js'
-import PatRenderer from '../ast-components/PatRenderer.vue'
-import ExpRenderer from '../ast-components/ExpRenderer.vue'
+import { isTraceOutput, isTraceStart } from '../../lpm/trace'
+import TraceStepRenderer from '../ast-components/TraceStepRenderer.vue'
 
-VueRenderer.registerCustomRenderer(isPat, () => PatRenderer)
-VueRenderer.registerCustomRenderer(isExp, () => ExpRenderer)
+VueRenderer.registerCustomRenderer(
+  (v) => isTraceStart(v) || isTraceOutput(v),
+  () => TraceStepRenderer,
+)
