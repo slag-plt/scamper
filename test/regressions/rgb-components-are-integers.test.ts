@@ -14,21 +14,21 @@ describe('rgb-greyscale returns whole components (#609)', () => {
     expect(await runProgram(`
 (import image)
 (rgb-greyscale (rgb 32 32 32))
-`)).toEqual(['(rgba 32 32 32 255)'])
+`)).toEqual(['(rgb 32 32 32 255)'])
   })
 
   test('pure red rounds 0.30*255 = 76.5 up to 77', async () => {
     expect(await runProgram(`
 (import image)
 (rgb-greyscale (rgb 255 0 0))
-`)).toEqual(['(rgba 77 77 77 255)'])
+`)).toEqual(['(rgb 77 77 77 255)'])
   })
 
   test('the weights still sum to 1, so white stays white', async () => {
     expect(await runProgram(`
 (import image)
 (rgb-greyscale (rgb 255 255 255))
-`)).toEqual(['(rgba 255 255 255 255)'])
+`)).toEqual(['(rgb 255 255 255 255)'])
   })
 })
 
@@ -37,21 +37,21 @@ describe('rgb-average returns whole components (#609)', () => {
     expect(await runProgram(`
 (import image)
 (rgb-average (rgb 1 2 3) (rgb 4 5 6))
-`)).toEqual(['(rgba 3 4 5 255)'])
+`)).toEqual(['(rgb 3 4 5 255)'])
   })
 
   test('alpha is averaged and rounded too', async () => {
     expect(await runProgram(`
 (import image)
 (rgb-average (rgb 0 0 0 0) (rgb 0 0 0 1))
-`)).toEqual(['(rgba 0 0 0 1)'])
+`)).toEqual(['(rgb 0 0 0 1)'])
   })
 
   test('an even sum is exact', async () => {
     expect(await runProgram(`
 (import image)
 (rgb-average (rgb 10 20 30) (rgb 20 40 60))
-`)).toEqual(['(rgba 15 30 45 255)'])
+`)).toEqual(['(rgb 15 30 45 255)'])
   })
 })
 
@@ -62,6 +62,6 @@ describe('drawing-color averages children into whole components (#609)', () => {
     expect(await runProgram(`
 (import image)
 (drawing-color (beside (rectangle 10 10 "solid" "red") (rectangle 5 5 "solid" "blue")))
-`)).toEqual(['(rgba 128 0 128 255)'])
+`)).toEqual(['(rgb 128 0 128 255)'])
   })
 })

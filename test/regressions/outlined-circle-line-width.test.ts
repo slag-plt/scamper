@@ -17,8 +17,8 @@ test('outlined-circle takes an optional line width, defaulting to 1 (#460)', asy
   (drawing-width (outlined-circle 20 "red"))
   `),
   ).toEqual([
-    '(ellipse 21 21 "outline" (rgba 255 0 0 255) 1)',
-    '(ellipse 21 21 "outline" (rgba 255 0 0 255) 1)',
+    '(ellipse 21 21 "outline" (rgb 255 0 0 255) 1)',
+    '(ellipse 21 21 "outline" (rgb 255 0 0 255) 1)',
     '21',
   ])
 })

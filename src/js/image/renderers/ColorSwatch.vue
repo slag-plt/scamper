@@ -3,12 +3,13 @@
      writes them out after the square; see `TestResultRenderer.vue`. -->
 <script setup lang="ts">
 import { computed } from 'vue'
+import TextRenderer from '../../../lpm/renderers/text'
 import { Hsv, Rgb } from '../color'
-import { swatchLabel, swatchStyle } from './swatch'
+import { swatchStyle } from './swatch'
 
 const props = defineProps<{ value: Rgb | Hsv }>()
 
-const label = computed(() => swatchLabel(props.value))
+const label = computed(() => TextRenderer.render(props.value))
 </script>
 
 <template>

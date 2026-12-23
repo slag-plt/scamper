@@ -26,11 +26,11 @@ export type Color = string | Rgb | Hsv
 
 /** Converts between various representations of color in Scamper. */
 export function color_colorToRgb (v: L.Value): Rgb {
-  if (L.isStructKind<Rgb>(v, 'rgba')) {
+  if (color_isRgb(v)) {
     return v
   } else if (typeof v === 'string') {
     return color_colorNameToRgb(v)
-  } else if (L.isStructKind<Hsv>(v, 'hsv')) {
+  } else if (color_isHsv(v)) {
     return color_hsvToRgb(v)
   } else {
     throw new L.ScamperError('Runtime', `Shapes expect a valid color, received ${L.typeOf(v)}`)
@@ -39,26 +39,28 @@ export function color_colorToRgb (v: L.Value): Rgb {
 
 export function color_colorQ (v: L.Value): boolean {
   return (typeof v === 'string' && color_isColorName(v)) ||
-    L.isStructKind(v, 'rgba') ||
-    L.isStructKind(v, 'hsv')
+    color_isRgb(v) ||
+    color_isHsv(v)
 }
 
 /***** RGB(A) Colors **********************************************************/
 
 export interface Rgb extends L.Struct {
-  [L.structKind]: 'rgba'
+  [L.structKind]: 'rgb'
   red: number
   green: number
   blue: number
   alpha: number
 }
 
-export function color_isRgbComponent(n: number): boolean {
-  return n >= 0 && n <= 255
+export function color_isRgbComponent(v: L.Value): boolean {
+  return L.isNumber(v) && v >= 0 && v <= 255
 }
 
-export function color_isRgb (v: L.Value): boolean {
-  return L.isStructKind(v, 'rgba')
+// N.B., the name is not enough: a student may call a struct `rgb` as well.
+export function color_isRgb (v: L.Value): v is Rgb {
+  return L.isStructKind<Rgb>(v, 'rgb') &&
+    L.isNumber(v.red) && L.isNumber(v.green) && L.isNumber(v.blue) && L.isNumber(v.alpha)
 }
 
 export function color_rgb(...args: number[]): Rgb {
@@ -70,7 +72,7 @@ export function color_rgb(...args: number[]): Rgb {
   const blue = Math.max(0, Math.min(args[2], 255))
   const alpha = args[3] ?? 255
   return ({
-    [L.scamperTag]: 'struct', [L.structKind]: 'rgba',
+    [L.scamperTag]: 'struct', [L.structKind]: 'rgb',
     red, green, blue, alpha
   })
 }
@@ -401,8 +403,10 @@ export interface Hsv extends L.Struct {
   alpha: number
 }
 
-export function color_isHsv(v: L.Value): boolean {
-  return L.isStructKind(v, 'hsv')
+// N.B., checks the components for the same reason `color_isRgb` does.
+export function color_isHsv(v: L.Value): v is Hsv {
+  return L.isStructKind<Hsv>(v, 'hsv') &&
+    L.isNumber(v.hue) && L.isNumber(v.saturation) && L.isNumber(v.value) && L.isNumber(v.alpha)
 }
 
 // hsv
