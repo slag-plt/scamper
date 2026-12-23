@@ -21,12 +21,14 @@ const blue = '"rgb(0  0  255 / 50%)"'
 
 test.each([
   ['an rgb', '(rgb 255 0 0)', red],
+  ['a transparent rgb', '(rgb 0 0 0 0)', '"rgb(0  0  0 / 0%)"'],
   ['an hsv', '(hsv 240 100 100 128)', blue],
   ['a vector of colors', '(vector (rgb 255 0 0) "green" (hsv 240 100 100 128))', `(vector ${red} "green" ${blue})`],
   ['a list of colors', '(list (rgb 255 0 0) "green" (hsv 240 100 100 128))', `(vector ${red} "green" ${blue})`],
+  ['an empty list', '(list)', 'null'],
   ['a color name', '"red"', '"red"'],
   ['a CSS color', '"#ff000080"', '"#ff000080"'],
-])('#840: %s reaches Chart.js as CSS', async (_, color, css) => {
+])('#840: Chart.js can read %s', async (_, color, css) => {
   expect(await dataset('background-color', color)).toContain(`"backgroundColor" ${css}}`)
   expect(await dataset('border-color', color)).toContain(`"borderColor" ${css}}`)
 })

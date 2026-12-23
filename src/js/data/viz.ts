@@ -87,14 +87,18 @@ export function data_withPlotOptions (options: L.List, plot: Plot): Plot {
   }
 }
 
+/** An `rgb` or `hsv` as CSS, the only colors Chart.js reads; others unchanged. */
+function toCss (v: L.Value): L.Value {
+  return color_isRgb(v) || color_isHsv(v) ? color_rgbToCss(color_colorToRgb(v)) : v
+}
+
 /**
- * `v` with every `rgb` and `hsv` written as CSS, the only colors Chart.js reads.
- * A list becomes a vector, which gives one color to each bar or slice.
+ * A color, or a list or vector with one for each bar or slice, for Chart.js. An
+ * empty list has no color to convert, and is left as it is.
  */
 function toChartColor (v: L.Value): L.Value {
-  if (L.isList(v)) return L.listToVector(v).map(toChartColor)
-  if (Array.isArray(v)) return v.map(toChartColor)
-  return color_isRgb(v) || color_isHsv(v) ? color_rgbToCss(color_colorToRgb(v)) : v
+  if (v !== null && L.isList(v)) return L.listToVector(v).map(toCss)
+  return Array.isArray(v) ? v.map(toCss) : toCss(v)
 }
 
 function updateDatasetOption (key: string, value: L.Value, opts: ChartConfig): void {

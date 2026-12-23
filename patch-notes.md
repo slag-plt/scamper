@@ -35,7 +35,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.
 - Highlight an expression and choose Show Values to see every value it takes, one row for each call, in a tab beside the output.
 - The documentation of circle, rectangle and the other shapes now lists the colors they really accept: a color name, or a color made by rgb or hsv.
-- Plots now draw rgb and hsv colors instead of black and take a list of colors, one for each bar or slice, and rgb->string and hsv->string now write a color as Scheme code, such as (rgb 255 0 0 255).
+- Plots now draw rgb and hsv colors instead of black, and take a list of colors for their bars or slices; give them the color itself, since rgb->string and hsv->string now write it as Scheme code, such as (rgb 255 0 0 255).
 - In a Gradescope autograder, (gradescope-test-suite tests 0.99) now scores a submission by the fraction of tests passed, up to the limit given.
 - A program that never finishes no longer freezes the page, so Autorun and example checks can stop it.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
