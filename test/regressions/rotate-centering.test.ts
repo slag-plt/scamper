@@ -41,9 +41,10 @@ describe('rotate is centred, and no longer says otherwise (#454)', () => {
     expect(r.height).toBeCloseTo(Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a)), 6)
   })
 
-  // The centring invariant: the centre of the original box, carried through
-  // the transform the renderer applies (rotate about the origin, then shift by
-  // dx/dy), must land on the centre of the new box.
+  // The centring invariant for a rectangle, which looks the same from either
+  // side: the centre of the original box, carried through the transform the
+  // renderer applies (rotate about the origin, then shift by dx/dy), must land on
+  // the centre of the new box.
   test.each([0, 15, 30, 45, 90, 137, 180, -45, -137])(
     'the old centre lands on the new centre at %i degrees',
     (deg) => {

@@ -6,10 +6,9 @@ import { runProgram } from '../harness.js'
 // `rotate` used to build its bounding box from a per-shape point set whose
 // `above` case referenced `xOffset` (a copy-paste slip from `beside`, the only
 // place that name was declared), hitting the temporal dead zone so
-// `(rotate <angle> (above ...))` threw `ReferenceError`. #102 later replaced
-// that point set with the drawing's declared bounding-box corners, which never
-// touches the `above` internals; these tests keep the guarantee that rotating
-// an `above` succeeds and preserves its stacked dimensions.
+// `(rotate <angle> (above ...))` threw `ReferenceError`. Since #786
+// `rotate` again measures the parts of an `above`; these tests keep the
+// guarantee that rotating one succeeds and preserves its stacked dimensions.
 
 describe('rotate of an above drawing (#253)', () => {
   // The crash: rotating an `above` produces a real drawing, not a runtime error.

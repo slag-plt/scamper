@@ -15,8 +15,9 @@ import { runProgram } from '../harness.js'
 //   C. `path` reported only its content extent, ignoring the declared
 //      width/height, so `(rotate 0 (path 200 200 ...))` shrank to its ink.
 //
-// The fix rotates the drawing's declared bounding-box corners instead, which
-// is the identity at angle 0 for every shape and never touches the children.
+// The fix turned the drawing's declared bounding-box corners instead. Since #786
+// `rotate` measures the shapes again, so these pin that angle 0 is still the
+// identity for every shape and that the children are not touched.
 
 describe('rotate bounding box (#102)', () => {
   async function dims (shape: string): Promise<string[]> {
