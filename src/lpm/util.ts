@@ -636,7 +636,7 @@ export function snapshot(
     const copy: Record<string, L.Value> = {}
     seen.set(v, copy)
     for (const k of Object.keys(v)) {
-      copy[k] = snapshot(v[k], seen)
+      setKey(copy, k, snapshot(v[k], seen))
     }
     return copy
   } else {
@@ -769,6 +769,25 @@ export function eqv(v: L.Value, u: L.Value): boolean {
 }
 
 /**
+ * Sets key `k` of map `m` to `v`, in place. Use this rather than `m[k] = v`
+ * wherever a program chooses the key: assigning to `__proto__` runs
+ * Object.prototype's setter instead of adding a key, which loses the key or,
+ * given an object, leaves something that `hash?` says no to (#823).
+ */
+export function setKey(m: Record<string, L.Value>, k: string, v: L.Value): void {
+  if (k === '__proto__') {
+    Object.defineProperty(m, k, {
+      value: v,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+  } else {
+    m[k] = v
+  }
+}
+
+/**
  * Builds a map from alternating keys and values -- what a `{k1 v1 ...}`
  * literal and `make-hash` both do, defined once here so the literal and the
  * procedure cannot drift (#751), as the text renderer is for the printed
@@ -796,20 +815,7 @@ export function objFromArgs(args: L.Value[]): Record<string, L.Value> {
         `A map key must be a string, received ${typeOf(key)}`,
       )
     }
-    if (key === '__proto__') {
-      // A plain assignment of `__proto__` runs Object.prototype's setter
-      // instead of adding a key, so `{"__proto__" 1}` silently came out as
-      // `{}` -- and, given an object value, as something `hash?` said no to.
-      // Defined as a data property it is an ordinary key like any other.
-      Object.defineProperty(ret, key, {
-        value: args[i + 1],
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      })
-    } else {
-      ret[key] = args[i + 1]
-    }
+    setKey(ret, key, args[i + 1])
   }
   return ret
 }

@@ -1707,7 +1707,7 @@ export function prelude_hashSetBang(
   k: L.Value,
   v: L.Value,
 ): void {
-  h[checkKey('hash-set!', k)] = v
+  L.setKey(h, checkKey('hash-set!', k), v)
 }
 
 export function prelude_hashRemove(
@@ -1720,7 +1720,7 @@ export function prelude_hashRemove(
   const ret: Record<string, L.Value> = {}
   for (const f of Object.keys(h)) {
     if (f !== key) {
-      ret[f] = h[f]
+      L.setKey(ret, f, h[f])
     }
   }
   return ret
@@ -1752,7 +1752,7 @@ export function prelude_listToHash(l: L.List): Record<string, L.Value> {
       )
     }
     // A later pair wins, matching the map literal's duplicate-key behavior.
-    ret[checkKey('list->hash', entry.fst)] = entry.snd
+    L.setKey(ret, checkKey('list->hash', entry.fst), entry.snd)
   }
   return ret
 }
