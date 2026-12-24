@@ -68,8 +68,8 @@
   <em>Recursion Over Lists</em> and <em>Interactivity, Events, and Reactivity</em> —
   on one page, so the transcript widget can be seen doing the two things a real
   reading asks of it. The first reading is entirely non-interactive: its programs
-  run once and print. The second is interactive throughout: its programs draw to a
-  canvas, respond to the mouse and keyboard, and play music. Having both here is
+  run once and print. The second is interactive throughout: its programs show
+  scenes, respond to the mouse and keyboard, and play music. Having both here is
   the point — a page mixing the two kinds is the case worth checking. A short
   section at the end, marked as such, is not from either reading; it exercises the
   widget features the readings themselves happen not to use.
@@ -529,7 +529,7 @@ decomposition explain in a sentence or two:</p>
 <hr>
 
 <!-- ===================================================================== -->
-<!-- Reading two: interactive. Its widgets draw to a canvas, subscribe to   -->
+<!-- Reading two: interactive. Its widgets show scenes, subscribe to        -->
 <!-- the mouse, the keyboard and a timer, and play a composition. Each      -->
 <!-- keeps its own handlers, so the ball above keeps moving while the song  -->
 <!-- below plays.                                                          -->
@@ -583,7 +583,7 @@ occurred.</p>
 <p>This particular decomposition is a <em>reactive</em> program architecture.
 Specifically, our decomposition allows our model to react to events by way of the
 <code>update</code> function. The <code>view</code> function allows us to turn our
-continually evolving model into a component, <em>e.g.</em>, a canvas, viewable by
+continually evolving model into a component, <em>e.g.</em>, a scene, viewable by
 the user.</p>
 
 <h2>An Example: A Reactive Ball</h2>
@@ -594,7 +594,6 @@ a simple interactive application.</p>
 
 <div class="scamper-transcript" id="reactive-ball" data-height="34em">
   <script type="text/scamper">
-(import canvas)
 (import image)
 (import reactive)
 
@@ -606,10 +605,10 @@ a simple interactive application.</p>
   direction ; string?, "left" or "right"
 ))
 
-; The width of the canvas
+; The width of the scene
 (define width 300)
 
-; The height of the canvas
+; The height of the scene
 (define height 50)
 
 ; The length of the shape
@@ -622,21 +621,17 @@ a simple interactive application.</p>
 (define interval 25)
 
 (define view
-  (lambda (st canv)
+  (lambda (st)
     (match st
       [(state shape color x y dir)
-        (begin
-          (canvas-rectangle! canv 0 0
-            width height
-            "outline" "black")
-          (cond
-            [(equal? shape "circle")
-            ; N.B., canvas-circle! places the shape at the origin
-            ; instead of the upper-level corner.
-            (let ([rad (/ len 2)])
-              (canvas-circle! canv (+ x rad) (+ y rad) rad "solid" color))]
-            [(equal? shape "square")
-            (canvas-rectangle! canv x y len len "solid" color)]))])))
+       (scene width height
+         (list
+           ; An outline is drawn around its shape, which makes it 1 pixel bigger.
+           (image-at 0 0 (outlined-rectangle (- width 1) (- height 1) "black"))
+           (image-at x y
+             (if (equal? shape "circle")
+                 (solid-circle len color)
+                 (solid-square len color)))))])))
 
 (define move-shape
   (lambda (st)
@@ -670,8 +665,7 @@ a simple interactive application.</p>
             [else st])])])))
 
 (display
-  (reactive-canvas
-    width height
+  (reactive-scene
     ; The initial model
     (state "circle" "blue" (/ width 2) 0 "right")
     ; The view function
@@ -686,13 +680,12 @@ a simple interactive application.</p>
 </div>
 
 <p>The program uses a timer to simulate a ball moving back and forth in a box.
-You can click on the canvas to change the color of the ball. You can also press
+You can click on the scene to change the color of the ball. You can also press
 <code>c</code> to change the shape of the ball to a square and back.</p>
 
 <h3>The Model</h3>
 
-<pre><code>(import canvas)
-(import image)
+<pre><code>(import image)
 (import reactive)
 
 (struct state (
@@ -703,10 +696,10 @@ You can click on the canvas to change the color of the ball. You can also press
   direction ; string?, "left" or "right"
 ))
 
-; The width of the canvas
+; The width of the scene
 (define width 300)
 
-; The height of the canvas
+; The height of the scene
 (define height 50)
 
 ; The length of the shape
@@ -719,8 +712,8 @@ You can click on the canvas to change the color of the ball. You can also press
 (define interval 25)
 </code></pre>
 
-<p>First, we define the model that we will render to the canvas and update based
-on the events we receive. We use a <code>struct</code> to define this model,
+<p>First, we define the model that we will render as a scene and update based on
+the events we receive. We use a <code>struct</code> to define this model,
 calling it <code>state</code> to represent the <em>state of our program</em>. The
 state of the program captures salient characteristics of the shape. Notably, in
 order to simulate the shape's movement, we record the <code>x</code> and
@@ -730,11 +723,10 @@ order to simulate the shape's movement, we record the <code>x</code> and
 to the rate at which we update the simulation. These, along with other constant
 values, are defined as top-level identifiers used throughout the program.</p>
 
-<h3>The Reactive Canvas</h3>
+<h3>The Reactive Scene</h3>
 
 <pre><code>(display
-  (reactive-canvas
-    width height
+  (reactive-scene
     ; The initial model
     (state "circle" "blue" (/ width 2) 0 "right")
     ; The view function
@@ -747,35 +739,34 @@ values, are defined as top-level identifiers used throughout the program.</p>
     (on-key-up)))
 </code></pre>
 
-<p>Next, let's look at the function, <code>reactive-canvas</code> which puts
-together the different parts of our reactive program together. The function takes
-the following required parameters as input:</p>
+<p>Next, let's look at the function, <code>reactive-scene</code>, which puts the
+different parts of our reactive program together. The function takes the following
+required parameters as input:</p>
 
 <ul>
-  <li>The <code>width</code> of the canvas.</li>
-  <li>The <code>height</code> of the canvas.</li>
-  <li>A <code>initial</code> value for our model.</li>
-  <li>A <code>view</code> function that renders our model to the canvas.</li>
-  <li>A <code>update</code> function that updates the model in response to
+  <li>An <code>initial</code> value for our model.</li>
+  <li>A <code>view</code> function that returns the scene that shows our
+  model.</li>
+  <li>An <code>update</code> function that updates the model in response to
   events.</li>
 </ul>
 
-<p><code>reactive-canvas</code> also takes a number of <em>subscriptions</em>
+<p><code>reactive-scene</code> also takes a number of <em>subscriptions</em>
 which allow our model to respond to events. In our particular call to
-<code>reactive-canvas</code>, we subscribe to three events:</p>
+<code>reactive-scene</code>, we subscribe to three events:</p>
 
 <ul>
   <li><code>(on-timer interval)</code> subscribes to timer events. An event is
   generated by the timer every <code>interval</code> milliseconds.</li>
   <li><code>(on-mouse-click)</code> subscribes to mouse click events that are
-  generated when the user clicks on the canvas.</li>
+  generated when the user clicks on the scene.</li>
   <li><code>(on-key-up)</code> subscribes to keyboard events when a key is
-  depressed.</li>
+  released.</li>
 </ul>
 
 <p>We can subscribe to other events as well. All of these subscription functions
 are named with the prefix <code>on-</code> and can be passed to
-<code>reactive-canvas</code>. See the <code>reactive</code> library documentation
+<code>reactive-scene</code>. See the <code>reactive</code> library documentation
 for a complete list of these possible subscriptions.</p>
 
 <p><code>view</code> and <code>update</code> are functions that capture the other
@@ -784,42 +775,42 @@ parts of our reactive component that we define below.</p>
 <h3>View: Rendering Our Model</h3>
 
 <pre><code>(define view
-  (lambda (st canv)
+  (lambda (st)
     (match st
       [(state shape color x y dir)
-        (begin
-          (canvas-rectangle! canv 0 0
-            width height
-            "outline" "black")
-          (cond
-            [(equal? shape "circle")
-            ; N.B., canvas-circle! places the shape at the origin
-            ; instead of the upper-level corner.
-            (let ([rad (/ len 2)])
-              (canvas-circle! canv (+ x rad) (+ y rad) rad "solid" color))]
-            [(equal? shape "square")
-            (canvas-rectangle! canv x y len len "solid" color)]))])))
+       (scene width height
+         (list
+           ; An outline is drawn around its shape, which makes it 1 pixel bigger.
+           (image-at 0 0 (outlined-rectangle (- width 1) (- height 1) "black"))
+           (image-at x y
+             (if (equal? shape "circle")
+                 (solid-circle len color)
+                 (solid-square len color)))))])))
 </code></pre>
 
-<p>The <code>view</code> argument to <code>reactive-canvas</code> must be a
-function that takes two arguments:</p>
+<p>The <code>view</code> argument to <code>reactive-scene</code> must be a
+function that takes the current <code>state</code> of our model and returns a
+<em>scene</em>: a picture of a fixed size, made by placing images at
+coordinates.</p>
 
 <ul>
-  <li>The current <code>state</code> of our model.</li>
-  <li>The <code>canvas</code> we should draw our model to.</li>
+  <li><code>(scene width height placements)</code> makes a scene of the given size
+  from a list of placements. Later placements cover earlier ones.</li>
+  <li><code>(image-at x y image)</code> places an image, such as a drawing, with
+  its top-left corner at <code>(x, y)</code>. The point <code>(0, 0)</code> is the
+  top-left corner of the scene, and <code>y</code> grows downwards.</li>
 </ul>
 
 <p>The purpose of the function is to take this snapshot of the model and render
-it to our canvas. Observe how this function works <em>independently</em> of how
-the model changes through events! By separating rendering (<code>view</code>)
-from the program's logic (<code>update</code>), we greatly simplify our program
-design!</p>
+it. Observe how this function works <em>independently</em> of how the model
+changes through events! By separating rendering (<code>view</code>) from the
+program's logic (<code>update</code>), we greatly simplify our program design!</p>
 
-<p>To render our model, we use the canvas-drawing function found in the
-<code>canvas</code> library. These functions operate similarly to the shape
-functions found in the <code>image</code> library but allows for precise
-placement of shapes. The functions are also effectful—they draw to a canvas a
-side effect—and, thus, must be sequenced together using <code>begin</code>.</p>
+<p>Both functions are found in the <code>scene</code> library, which
+<code>(import image)</code> includes. A scene is a value, like the drawings that
+it is made of, so we can try out <code>view</code> on its own: evaluating
+<code>(view (state "square" "red" 20 0 "left"))</code> shows the scene for that
+state.</p>
 
 <h3>Update: Responding to Events</h3>
 
@@ -845,8 +836,8 @@ side effect—and, thus, must be sequenced together using <code>begin</code>.</p
 
 <p>The core of our simulation logic rests in the <code>update</code> function.
 The <code>update</code> function receives one of the events we subscribed to in
-our <code>reactive-canvas</code> call and updates the model based on the event.
-For each subscription we pass to <code>reactive-canvas</code>, the <em>event
+our <code>reactive-scene</code> call and updates the model based on the event.
+For each subscription we pass to <code>reactive-scene</code>, the <em>event
 message</em> takes on a different form, carrying different values depending on
 the event. Each of the event messages is a <code>struct</code> that we can break
 apart and analyze with pattern matching:</p>
@@ -900,7 +891,7 @@ every 5 milliseconds. One way we can improve this simple code is to use the
 <code>elapsed</code> value of our time event to move the shape in terms of time
 elapsed rather than a fixed amount per update. In addition to moving the shape,
 we also perform rudimentary <em>collision detection</em>, switching the direction
-of the shape if the shape runs over either side of the canvas.</p>
+of the shape if the shape runs over either side of the scene.</p>
 
 <h3>Reacting to Musical Compositions</h3>
 
@@ -912,7 +903,6 @@ programmatically controls the color of the shape.</p>
 
 <div class="scamper-transcript" id="animated-song" data-height="30em">
   <script type="text/scamper">
-(import canvas)
 (import image)
 (import music)
 (import reactive)
@@ -948,12 +938,11 @@ programmatically controls the color of the shape.</p>
 
 (define handlers (make-note-handlers))
 
-(reactive-canvas 100 100
-  "blue"
-  (lambda (st canv)
-    (begin
-      (canvas-rectangle! canv 0 0 100 100 "outline" "black")
-      (canvas-rectangle! canv 10 10 80 80 "solid" st)))
+(reactive-scene "blue"
+  (lambda (st)
+    (scene 100 100
+      (list (image-at 0 0 (outlined-square 99 "black"))
+            (image-at 10 10 (solid-square 80 st)))))
   (lambda (msg st)
     (match msg
       [(event-note color) color]))
@@ -986,21 +975,20 @@ play a <code>note-event</code> in parallel with the triggering note using
 the color of the shape we track as the state of our reactive program.</p>
 
 <p>We then need to hook up handlers to this composition and then register those
-handlers with our reactive canvas. The zero-argument function
+handlers with our reactive scene. The zero-argument function
 <code>make-note-handlers</code> creates an initially empty set of handlers.</p>
 
 <pre><code>(define handlers (make-note-handlers))
 </code></pre>
 
-<p>When creating our reactive canvas, we subscribe to these note events with the
+<p>When creating our reactive scene, we subscribe to these note events with the
 <code>on-note</code> function, passing these <code>handlers</code> along.</p>
 
-<pre><code>(reactive-canvas 100 100
-  "blue"
-  (lambda (st canv)
-    (begin
-      (canvas-rectangle! canv 0 0 100 100 "outline" "black")
-      (canvas-rectangle! canv 10 10 80 80 "solid" st)))
+<pre><code>(reactive-scene "blue"
+  (lambda (st)
+    (scene 100 100
+      (list (image-at 0 0 (outlined-square 99 "black"))
+            (image-at 10 10 (solid-square 80 st)))))
   (lambda (msg st)
     (match msg
       [(event-note color) color]))
@@ -1008,7 +996,7 @@ handlers with our reactive canvas. The zero-argument function
 </code></pre>
 
 <p>As a side effect, <code>on-note</code> will add this new
-<code>reactive-canvas</code> to <code>handlers</code>.</p>
+<code>reactive-scene</code> to <code>handlers</code>.</p>
 
 <p>Finally, we play our composition <em>modded to utilize
 <code>handlers</code></em> to handle any events that the composition
@@ -1080,13 +1068,13 @@ widget's handlers belong to that widget.</p>
 
 <div class="scamper-transcript" id="button-example">
   <script type="text/scamper">
-(import canvas)
+(import image)
 (import html)
 
-(define scratch (make-canvas 120 60))
-scratch
-(button "draw a circle"
-        (lambda () (canvas-circle! scratch 30 30 25 "solid" "orchid")))
+(define panel (tag "div" (solid-circle 50 "lightgray")))
+panel
+(button "color the circle"
+        (lambda () (tag-set-children! panel (solid-circle 50 "orchid"))))
   </script>
 </div>
 

@@ -325,6 +325,20 @@ export function drawing_wedge(radius: number, angle: number, mode: Mode, color: 
  */
 const maxDim = (ns: number[]): number => ns.length === 0 ? 0 : Math.max(...ns)
 
+interface Size {
+  width: number,
+  height: number
+}
+
+/**
+ * The size of `drawing`. A text does not store one: measuring it takes a
+ * browser, so it waits until the size is wanted, and a program that only makes,
+ * compares or prints text runs on the command line (#846).
+ */
+function sizeOf(drawing: Drawing): Size {
+  return drawing[L.structKind] === 'text' ? measureText(drawing) : drawing
+}
+
 interface Beside extends L.Struct, Described {
   [L.structKind]: 'beside',
   align: string,
@@ -336,8 +350,8 @@ interface Beside extends L.Struct, Described {
 const besideAlignPrim = (align: string, ...drawings: Drawing[]): Beside => ({
   [L.scamperTag]: 'struct', [L.structKind]: 'beside',
   align,
-  width: drawings.reduce((acc, d) => acc + d.width, 0),
-  height: maxDim(drawings.map(d => d.height)),
+  width: drawings.reduce((acc, d) => acc + sizeOf(d).width, 0),
+  height: maxDim(drawings.map(d => sizeOf(d).height)),
   drawings
 })
 
@@ -360,8 +374,8 @@ interface Above extends L.Struct, Described {
 const aboveAlignPrim = (align: string, ...drawings: Drawing[]): Above => ({
   [L.scamperTag]: 'struct', [L.structKind]: 'above',
   align,
-  width: maxDim(drawings.map(d => d.width)),
-  height: drawings.reduce((acc, d) => acc + d.height, 0),
+  width: maxDim(drawings.map(d => sizeOf(d).width)),
+  height: drawings.reduce((acc, d) => acc + sizeOf(d).height, 0),
   drawings
 })
 
@@ -386,8 +400,8 @@ const overlayAlignPrim = (xAlign: string, yAlign: string, ...drawings: Drawing[]
   [L.scamperTag]: 'struct', [L.structKind]: 'overlay',
   xAlign,
   yAlign,
-  width: maxDim(drawings.map(d => d.width)),
-  height: maxDim(drawings.map(d => d.height)),
+  width: maxDim(drawings.map(d => sizeOf(d).width)),
+  height: maxDim(drawings.map(d => sizeOf(d).height)),
   drawings
 })
 
@@ -422,28 +436,30 @@ function overlayOffsetPrim (dx: number, dy: number, width: number, height: numbe
 }
 
 export function drawing_overlayOffset(dx: number, dy: number, d1: Drawing, d2: Drawing): OverlayOffset {
+  const s1 = sizeOf(d1)
+  const s2 = sizeOf(d2)
   // N.B., tricky! Need to account for whether (a) we are shifting the smaller
   // or larger image and (b) whether we are shifting it positively or
   // negatively.
   let width
-  if (d1.width >= d2.width) {
+  if (s1.width >= s2.width) {
     width = dx >= 0
-      ? Math.max(d1.width, d2.width + Math.abs(dx))
-      : Math.abs(dx) + d1.width
+      ? Math.max(s1.width, s2.width + Math.abs(dx))
+      : Math.abs(dx) + s1.width
   } else {
     width = dx <= 0
-      ? Math.max(d2.width, d1.width + Math.abs(dx))
-      : Math.abs(dx) + d2.width
+      ? Math.max(s2.width, s1.width + Math.abs(dx))
+      : Math.abs(dx) + s2.width
   }
   let height
-  if (d1.height >= d2.height) {
+  if (s1.height >= s2.height) {
     height = dy >= 0
-      ? Math.max(d1.height, d2.height + Math.abs(dy))
-      : Math.abs(dy) + d1.height
+      ? Math.max(s1.height, s2.height + Math.abs(dy))
+      : Math.abs(dy) + s1.height
   } else {
     height = dy <= 0
-      ? Math.max(d2.height, d1.height + Math.abs(dy))
-      : Math.abs(dy) + d2.height
+      ? Math.max(s2.height, s1.height + Math.abs(dy))
+      : Math.abs(dy) + s2.height
   }
   // BUG: what if d2 is actually bigger than d1? Then the calculation needs to mirror!
   return overlayOffsetPrim(dx, dy, width, height, d1, d2)
@@ -496,13 +512,13 @@ interface WithDash extends L.Struct, Described {
   height: number
 }
 
-const withDashPrim = (dashSpec: number[], drawing: Drawing): WithDash => ({
-  [L.scamperTag]: 'struct', [L.structKind]: 'withDash',
-  dashSpec,
-  drawing,
-  width: drawing.width,
-  height: drawing.height
-})
+const withDashPrim = (dashSpec: number[], drawing: Drawing): WithDash => {
+  const { width, height } = sizeOf(drawing)
+  return {
+    [L.scamperTag]: 'struct', [L.structKind]: 'withDash',
+    dashSpec, drawing, width, height
+  }
+}
 
 /**
  * The dash lengths of `dashSpec` as the array a canvas takes (#491).
@@ -534,36 +550,38 @@ export function drawing_withDash(dashSpec: L.List, drawing: Drawing): WithDash {
 }
 interface DText extends L.Struct, Described {
   [L.structKind]: 'text',
-  width: number,
-  height: number,
   text: string,
   size: number,
   color: Rgb
   font: Font,
 }
 
-function textPrim (width: number, height: number, text: string,
-    font: Font, size: number, color: L.Value): DText {
+function textPrim (text: string, font: Font, size: number, color: L.Value): DText {
   return {
     [L.scamperTag]: 'struct', [L.structKind]: 'text',
-    width, height, text, size, color: color_colorToRgb(color), font
+    text, size, color: color_colorToRgb(color), font
   }
 }
 
 export function drawing_text(text: string, size: number, color: Rgb, font?: Font): DText {
+  return textPrim(text, font ?? font_font('Arial'), size, color)
+}
+
+/** The context every text is measured with, made when the first one is. */
+let measuring: CanvasRenderingContext2D | undefined
+
+function measureText({ text, size, font }: DText): Size {
   requireBrowser()
-  const f: Font = font ?? font_font('Arial')
-
-  // N.B., to calculate the width and height of text, we need to make a
-  // temporary canvas to measure the text's dimensions.
-  const canvas = document.createElement('canvas')
-  const ctx = context2d(canvas)
-  ctx.font = font_fontToFontString(f, size)
-  const met = ctx.measureText(text)
-  const width = met.width
-  const height = met.actualBoundingBoxAscent + met.actualBoundingBoxDescent + 1
-
-  return textPrim(width, height, text, f, size, color)
+  measuring ??= context2d(document.createElement('canvas'))
+  // A context that is given a font it cannot read keeps the one it had. Without
+  // the first line, that would be the font of the text measured before.
+  measuring.font = '10px sans-serif'
+  measuring.font = font_fontToFontString(font, size)
+  const met = measuring.measureText(text)
+  return {
+    width: met.width,
+    height: met.actualBoundingBoxAscent + met.actualBoundingBoxDescent + 1
+  }
 }
 
 /***** Extended Functions *****************************************************/
@@ -937,11 +955,11 @@ function describeDrawing(drawing: Drawing, depth: number): string {
 }
 
 export function drawing_drawingWidth(drawing: Drawing): number {
-  return drawing.width
+  return sizeOf(drawing).width
 }
 
 export function drawing_drawingHeight(drawing: Drawing): number {
-  return drawing.height
+  return sizeOf(drawing).height
 }
 
 export function drawing_drawingColor(drawing: Drawing): Rgb {
@@ -1023,14 +1041,13 @@ function recolorPrim(drawing: Drawing, color: L.Value): Drawing {
     case 'withDash':
       return withDashPrim(drawing.dashSpec, drawing_drawingRecolor(drawing.drawing, color))
     case 'text':
-      return textPrim(drawing.width, drawing.height, drawing.text,
-        drawing.font, drawing.size, drawing.color)
+      return textPrim(drawing.text, drawing.font, drawing.size, drawing.color)
   }
 }
 
 export function drawing_drawingToPixels(drawing: Drawing): Rgb[] {
   requireBrowser()
-  const canvas = drawing_renderer(drawing) as HTMLCanvasElement
+  const canvas = drawing_renderer(drawing)
   const ctx = context2d(canvas)
   const src = ctx.getImageData(0, 0, canvas.width, canvas.height).data
   const ret = []
@@ -1038,11 +1055,6 @@ export function drawing_drawingToPixels(drawing: Drawing): Rgb[] {
     ret.push(color_rgb(src[i], src[i + 1], src[i + 2], src[i + 3]))
   }
   return ret
-}
-
-export function drawing_drawingToCanvas(drawing: Drawing): HTMLCanvasElement {
-  requireBrowser()
-  return drawing_renderer(drawing) as HTMLCanvasElement
 }
 
 /***** Layout *****************************************************************/
@@ -1086,26 +1098,31 @@ function placements (drawing: Composition): { x: number, y: number, part: Drawin
     case 'beside': {
       let x = 0
       return drawing.drawings.map((part) => {
-        const place = { x, y: alignedAt(drawing.align, 'top', 'bottom', drawing.height, part.height), part }
-        x += part.width
+        const { width, height } = sizeOf(part)
+        const place = { x, y: alignedAt(drawing.align, 'top', 'bottom', drawing.height, height), part }
+        x += width
         return place
       })
     }
     case 'above': {
       let y = 0
       return drawing.drawings.map((part) => {
-        const place = { x: alignedAt(drawing.align, 'left', 'right', drawing.width, part.width), y, part }
-        y += part.height
+        const { width, height } = sizeOf(part)
+        const place = { x: alignedAt(drawing.align, 'left', 'right', drawing.width, width), y, part }
+        y += height
         return place
       })
     }
     case 'overlay':
       // Back to front, so that the first drawing ends up on top.
-      return [...drawing.drawings].reverse().map((part) => ({
-        x: alignedAt(drawing.xAlign, 'left', 'right', drawing.width, part.width),
-        y: alignedAt(drawing.yAlign, 'top', 'bottom', drawing.height, part.height),
-        part
-      }))
+      return [...drawing.drawings].reverse().map((part) => {
+        const { width, height } = sizeOf(part)
+        return {
+          x: alignedAt(drawing.xAlign, 'left', 'right', drawing.width, width),
+          y: alignedAt(drawing.yAlign, 'top', 'bottom', drawing.height, height),
+          part
+        }
+      })
     case 'overlayOffset': {
       const { dx, dy, d1, d2 } = drawing
       return [
@@ -1126,7 +1143,7 @@ function placements (drawing: Composition): { x: number, y: number, part: Drawin
  */
 function reach (drawing: Drawing, ux: number, uy: number): number {
   const along = (x: number, y: number) => x * ux + y * uy
-  const { width, height } = drawing
+  const { width, height } = sizeOf(drawing)
   // To the farthest corner of the box, whichever that is.
   const wholeBox = Math.max(width * ux, 0) + Math.max(height * uy, 0)
   switch (drawing[L.structKind]) {
@@ -1156,7 +1173,7 @@ function reach (drawing: Drawing, ux: number, uy: number): number {
     case 'overlayOffset':
       // An empty image, as recursion often starts from, covers nothing.
       return maxDim(placements(drawing)
-        .filter(({ part }) => part.width > 0 || part.height > 0)
+        .filter(({ part }) => sizeOf(part).width > 0 || sizeOf(part).height > 0)
         .map(({ x, y, part }) => along(x, y) + reach(part, ux, uy)))
     case 'rotate': {
       const cos = Math.cos(drawing.angle * Math.PI / 180)
@@ -1217,9 +1234,8 @@ function fillOrStroke (ctx: CanvasRenderingContext2D, drawing: Strokeable): void
 
 export function drawing_render (x: number, y: number, drawing: Drawing, canvas: HTMLCanvasElement) {
   const ctx = context2d(canvas)
-  // The canvas may be the user's own (`canvas-drawing!`), so the stroke
-  // settings a shape needs are put back before returning rather than left
-  // behind for whatever they draw next.
+  // A scene draws many images on one canvas, so the stroke settings a shape
+  // needs are put back before returning rather than left behind for the next.
   ctx.save()
   try {
     renderShape(x, y, drawing, canvas, ctx)
@@ -1324,7 +1340,7 @@ function renderShape (
  * Clears `canvas` to a solid background before a drawing is rendered onto it.
  * @param background the fill color (default 'white'). Callers rendering for
  *   *display* pass a themed color (see DrawingRenderer.vue); the default keeps
- *   off-screen/data uses (drawing->pixels, drawing->image) deterministic.
+ *   off-screen/data uses (drawing->pixels) deterministic.
  */
 export function drawing_clearDrawing (canvas: HTMLCanvasElement, background = 'white') {
   const ctx = context2d(canvas)
@@ -1341,12 +1357,14 @@ export function drawing_clearDrawing (canvas: HTMLCanvasElement, background = 'w
  */
 export const drawing_canvasClass = 'scamper-canvas'
 
-export function drawing_renderer (drawing: Drawing): HTMLElement {
+/** @returns a new canvas showing `drawing` on a white background. */
+export function drawing_renderer (drawing: Drawing): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.classList.add(drawing_canvasClass)
   canvas.setAttribute('aria-label', drawing_drawingDescription(drawing))
-  canvas.width = Math.ceil(drawing.width)
-  canvas.height = Math.ceil(drawing.height)
+  const { width, height } = sizeOf(drawing)
+  canvas.width = Math.ceil(width)
+  canvas.height = Math.ceil(height)
   drawing_clearDrawing(canvas)
   drawing_render(0, 0, drawing, canvas)
   return canvas

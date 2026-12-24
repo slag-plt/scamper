@@ -23,7 +23,8 @@ const SRC = `(define shout
 (shout 5)
 (+ 1 "a")`
 
-const MOVING = '(import canvas)\n(animate-with (lambda (t) (car t)))'
+const MOVING = `(import reactive)
+(reactive-scene 0 (lambda (t) (car t)) (lambda (msg t) (+ t 1)) (on-timer 20))`
 
 let wrapper: ReturnType<typeof mount> | undefined
 
@@ -119,7 +120,7 @@ test('after an edit, an error leads nowhere until the next run', async () => {
 })
 
 test('an animation that fails at every frame is underlined once, with its call', async () => {
-  await open('moving.scm', 'animate-with')
+  await open('moving.scm', 'reactive-scene')
   run()
   await waitFor(() => { expect(errors().length).toBeGreaterThan(0) })
   expect(errors()[0].textContent).toMatch(/in \(car [\d.]+\), called in \(\(lambda \(t\) \.\.\.\) [\d.]+\)/)

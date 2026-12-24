@@ -481,8 +481,8 @@ async function resolveImport(
 /**
  * What introduced a top-level name: `null` for a define, else the import that
  * brought it in. The `kind` is part of the identity, not decoration: a builtin
- * library and a file can carry the same name (a file called `canvas` beside the
- * `canvas` library), and they are two different modules.
+ * library and a file can carry the same name (a file called `image` beside the
+ * `image` library), and they are two different modules.
  */
 type ImportSource = { module: string; kind: A.Import['kind'] } | null
 

@@ -11,16 +11,14 @@ import { MockFileSystem } from '../stubs/mock-file-system'
 
 // Regression test for #682.
 //
-// Some names are exported by more than one builtin library: `canvas` exports
-// `color?`, `drawing?`, `fill-mode?` and `font?` beside the libraries they
-// belong to, and `image` exports all that both do (#845); `html` and `reactive`
-// both export `button?`; `image`, `lab` and `reactive` all export `html?`. Each
-// is a deliberate re-export of one and the same native, because a contract
-// predicate has to resolve in the module whose own contracts name it (see the
-// N.B.s in src/lib/canvas.scm).
+// Some names are exported by more than one builtin library: `html` and
+// `reactive` both export `button?`; `image`, `lab` and `reactive` all export
+// `html?`; and `image` exports all that the libraries it includes do (#845).
+// The first two are deliberate re-exports of one and the same native, because a
+// contract predicate has to resolve in the module whose own contracts name it.
 //
 // Importing two of them therefore brought one name in from two modules, which
-// the scope checker reported as "Global variable 'canvas?' is already
+// the scope checker reported as "Global variable 'html?' is already
 // defined". The warning was spurious: the program ran correctly in either
 // import order, because whichever binding won guarded the same native.
 //
@@ -60,7 +58,7 @@ const libs = [...builtinLibs.keys()]
 
 describe('#682: libraries re-exporting one native do not collide', () => {
   test('the reported pairings are clean', async () => {
-    expect(await scopeErrors('(import canvas)\n(import image)')).toEqual([])
+    expect(await scopeErrors('(import scene)\n(import image)')).toEqual([])
     expect(await scopeErrors('(import html)\n(import reactive)')).toEqual([])
     expect(await scopeErrors('(import image)\n(import lab)')).toEqual([])
     expect(await scopeErrors('(import image)\n(import reactive)')).toEqual([])
@@ -68,7 +66,7 @@ describe('#682: libraries re-exporting one native do not collide', () => {
   })
 
   test('order does not matter', async () => {
-    expect(await scopeErrors('(import image)\n(import canvas)')).toEqual([])
+    expect(await scopeErrors('(import image)\n(import scene)')).toEqual([])
     expect(await scopeErrors('(import reactive)\n(import html)')).toEqual([])
   })
 
@@ -125,23 +123,23 @@ describe('#682: a genuine collision is still reported', () => {
   })
 
   test('a file named after a library shadowing one of its names', async () => {
-    // The two namespaces are separate: a file called `canvas` is not the
-    // `canvas` library, however alike the names look. Its `canvas?` genuinely
+    // The two namespaces are separate: a file called `scene` is not the
+    // `scene` library, however alike the names look. Its `scene?` genuinely
     // shadows the library's -- at runtime the later import wins -- so both
     // orders warn, and `exportSameBinding` must never be consulted here.
-    const shadow = '(define-export canvas? (lambda (v) #t))'
+    const shadow = '(define-export scene? (lambda (v) #t))'
     expect(
       await scopeErrorsWithFiles(
-        { canvas: shadow },
-        '(import "canvas")\n(import image)',
+        { scene: shadow },
+        '(import "scene")\n(import image)',
       ),
-    ).toEqual(["Global variable 'canvas?' is already defined"])
+    ).toEqual(["Global variable 'scene?' is already defined"])
     expect(
       await scopeErrorsWithFiles(
-        { canvas: shadow },
-        '(import image)\n(import "canvas")',
+        { scene: shadow },
+        '(import image)\n(import "scene")',
       ),
-    ).toEqual(["Global variable 'canvas?' is already defined"])
+    ).toEqual(["Global variable 'scene?' is already defined"])
   })
 
   test('a file named after the library it collides with', async () => {
@@ -149,10 +147,10 @@ describe('#682: a genuine collision is still reported', () => {
     // #682: the file and the library were taken for one module re-imported, so
     // the collision was skipped as idempotent and nothing was reported at all.
     const errs = await scopeErrorsWithFiles(
-      { canvas: '(define-export canvas? (lambda (v) #t))' },
-      '(import "canvas")\n(import canvas)',
+      { scene: '(define-export scene? (lambda (v) #t))' },
+      '(import "scene")\n(import scene)',
     )
-    expect(errs).toEqual(["Global variable 'canvas?' is already defined"])
+    expect(errs).toEqual(["Global variable 'scene?' is already defined"])
   })
 
   test('re-importing one library really is idempotent', async () => {
@@ -190,31 +188,30 @@ describe('#682: exportSameBinding', () => {
     // Each of these is two distinct contract wrappers around one native, so
     // these assertions are exactly what pins the unwrapping: compare the
     // exported values directly and every one of them is false.
-    expect(SymbolDB.exportSameBinding('canvas', 'drawing', 'drawing?')).toBe(true)
     expect(SymbolDB.exportSameBinding('html', 'reactive', 'button?')).toBe(true)
     expect(SymbolDB.exportSameBinding('lab', 'reactive', 'html?')).toBe(true)
     expect(
-      builtinLibs.get('canvas')?.bindings.get('drawing?') ===
-        builtinLibs.get('drawing')?.bindings.get('drawing?'),
+      builtinLibs.get('html')?.bindings.get('button?') ===
+        builtinLibs.get('reactive')?.bindings.get('button?'),
     ).toBe(false)
   })
 
   test('a library and one it includes share every binding, constants too (#845)', () => {
-    expect(SymbolDB.exportSameBinding('canvas', 'image', 'make-canvas')).toBe(true)
+    expect(SymbolDB.exportSameBinding('scene', 'image', 'image-at')).toBe(true)
     expect(SymbolDB.exportSameBinding('color', 'image', 'transparent')).toBe(true)
   })
 
   test('a name only one of them exports does not', () => {
-    expect(SymbolDB.exportSameBinding('canvas', 'drawing', 'make-canvas')).toBe(
+    expect(SymbolDB.exportSameBinding('scene', 'drawing', 'image-at')).toBe(
       false,
     )
-    expect(SymbolDB.exportSameBinding('canvas', 'drawing', 'no-such-name')).toBe(
+    expect(SymbolDB.exportSameBinding('scene', 'drawing', 'no-such-name')).toBe(
       false,
     )
   })
 
   test('a module that is not a builtin library never matches', () => {
-    expect(SymbolDB.exportSameBinding('canvas', 'a.scm', 'canvas?')).toBe(false)
+    expect(SymbolDB.exportSameBinding('scene', 'a.scm', 'scene?')).toBe(false)
     expect(SymbolDB.exportSameBinding('a.scm', 'b.scm', 'helper')).toBe(false)
   })
 

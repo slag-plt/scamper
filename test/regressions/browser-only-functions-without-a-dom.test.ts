@@ -46,22 +46,32 @@ describe('#516: browser-only functions where there is no DOM', () => {
     expect(await report('(ignore 5)')).toBe('void')
   })
 
+  // An error would stop a graded file at the call that shows its component, and
+  // score it zero whatever its view and update do (#846).
+  test('reactive-scene does nothing, and neither do its subscriptions fail', async () => {
+    expect(await report(`
+(import reactive)
+(reactive-scene 0 (lambda (st) (error "called")) (lambda (msg st) st)
+  (on-timer 20) (on-mouse-click) (on-mouse-hover) (on-key-down) (on-key-up))
+"after"`)).toBe('void\n"after"')
+  })
+
   // The class itself, one row per function, each behind the `import` that
   // brings it into scope. Each is named by `applyFn`, which labels a native's
   // ScamperError with the function the student called -- which is why the
   // guard takes no argument.
   //
-  // N.B., the last two check *before* throwing their SuspendSignal, and that is
-  // what these two rows pin. Move either guard inside the action and the
+  // N.B., the last three check *before* throwing their SuspendSignal, and that is
+  // what these three rows pin. Move either guard inside the action and the
   // message and range are unchanged, but the `(image-load)` label is gone: an
   // error raised in the action is reported by the scheduler, which has no frame
   // to name it from.
   test.each([
-    ['make-canvas', '(import canvas)\n(make-canvas 100 100)'],
     ['tag', '(import html)\n(tag "div")'],
     ['audio-context', '(import audio)\n(audio-context 44100)'],
-    ['drawing->canvas', '(import image)\n(drawing->canvas (circle 10 "solid" "red"))'],
+    ['drawing->pixels', '(import image)\n(drawing->pixels (circle 10 "solid" "red"))'],
     ['title', '(import lab)\n(title "A Lab")'],
+    ['image-save!', '(import image)\n(image-save! (scene 5 5 null) "a.png")'],
     ['image-load', '(import image)\n(image-load "cat.png")'],
     ['with-image-from-url',
       '(import image)\n(with-image-from-url "http://e.com/a.png" (lambda (c) c))'],
@@ -73,10 +83,9 @@ describe('#516: browser-only functions where there is no DOM', () => {
   // instructor.
   test('none of them report a Javascript ReferenceError', async () => {
     const programs = [
-      '(import canvas)\n(animate-with (lambda (t) #f))',
       '(import html)\n(button "hi" (lambda () 1))',
       '(import image)\n(image-load "cat.png")',
-      '(import reactive)\n(reactive-canvas 10 10 0 (lambda (s c) c) (lambda (m s) s))',
+      '(import reactive)\n(reactive-container 0 (lambda (s) s) (lambda (m s) s))',
     ]
     for (const program of programs) {
       const line = await report(program)

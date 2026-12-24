@@ -92,12 +92,6 @@ function bypassSurface(): Map<string, string[]> {
  * no guard. A native missing from here fails the test below.
  */
 const KNOWN_SURFACE: Record<string, string> = {
-  canvas_canvasHeight: 'guarded',
-  canvas_canvasQ: 'total: the argument is any',
-  canvas_canvasToPixels: 'guarded',
-  canvas_canvasWidth: 'guarded',
-  canvas_pixelsQ: 'total: the argument is any -- it is the `pixels?` predicate itself',
-  canvas_pixelsToCanvas: 'guarded',
   color_colorToRgb: 'guarded',
   color_hsvComplement: 'reached only from the `color-` procedures, whose own contracts require a color',
   color_hsvHue: 'reached only from the `color-` procedures, whose own contracts require a color',
@@ -109,8 +103,11 @@ const KNOWN_SURFACE: Record<string, string> = {
   color_rgbSaturation: 'reached only from the `color-` procedures, whose own contracts require a color',
   color_rgbToHsv: 'reached only from the `color-` procedures, whose own contracts require a color',
   color_rgbValue: 'reached only from the `color-` procedures, whose own contracts require a color',
+  drawing_drawingHeight: 'reached only from `drawing->scene`, whose own contract requires a drawing',
   drawing_drawingQ: 'total: the argument is any',
   drawing_drawingToPixels: 'reached only from `image->pixels`, once `drawing?` has answered #t',
+  drawing_drawingWidth: 'reached only from `drawing->scene`, whose own contract requires a drawing',
+  drawing_solidRectangle: 'reached only from `drawing->scene`, with a size it measured and a color it names',
   prelude_append: 'guarded',
   prelude_apply: 'a bytecode closure rather than a Javascript native: it has no arguments of its own to read',
   prelude_car: 'guarded',
@@ -147,6 +144,10 @@ const KNOWN_SURFACE: Record<string, string> = {
   runtime_optArg: 'contract support: ##checkRest## reaches it only for what is left of a rest parameter',
   runtime_optRest: 'contract support: ##checkRest## reaches it only for what is left of a rest parameter',
   runtime_restError: 'contract support: its job is to raise',
+  scene_frozenCopy: 'reached only where a contract or `pixels?` has answered for the pixels',
+  scene_pixelsQ: 'total: the argument is any -- it is the `pixels?` predicate itself',
+  scene_sceneQ: 'total: the argument is any',
+  scene_sceneToPixels: 'reached only where a contract or `scene?` has answered for the scene',
   test_testResultErrorExn: 'guarded',
   test_testResultErrorExpected: 'guarded',
   test_testResultErrorGeneric: 'guarded',
@@ -172,7 +173,7 @@ test('#553: the table above holds no native library code has stopped reaching', 
 
 test('#553: the surface is computed, not hand-listed', () => {
   // A sanity check on the walk itself: `pixel-map` is a Scheme-level define
-  // whose body applies four natives by their top-level names, which is the
+  // whose body applies natives by their top-level names, which is the
   // shape the whole test depends on recognising.
-  expect(bypassSurface().get('canvas_pixelsToCanvas')).toEqual(['canvas:pixel-map'])
+  expect(bypassSurface().get('scene_pixelsQ')).toEqual(['image:image?', 'scene:pixel-map'])
 })

@@ -1,6 +1,7 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
 import { requireBrowser } from '../browser.js'
+import { toElement } from './element.js'
 
 export function html_isElement(v: L.Value): boolean {
   return typeof HTMLElement !== 'undefined' && v instanceof HTMLElement
@@ -60,12 +61,7 @@ export function html_tag(name: string, ...children: L.Value[]): HTMLElement {
     children = children.slice(1)
   }
   for (const child of children) {
-    // eslint-disable-next-line no-restricted-syntax -- html_tag calls requireBrowser() first, so there is no DOM-free path here; a guard would quietly send every child down the textContent branch instead.
-    if (child instanceof HTMLElement) {
-      elt.appendChild(child)
-    } else {
-      elt.textContent = child as string
-    }
+    elt.append(toElement(child) ?? (child as string | null | undefined) ?? '')
   }
   return elt
 }
@@ -75,20 +71,14 @@ export function html_tagSetChildren(elt: HTMLElement, ...children: L.Value[]) {
   // eslint-disable-next-line no-restricted-syntax -- requireBrowser() ran on the line above, and guarding a negated test honestly needs `typeof HTMLElement === 'undefined' || ...`, whose reading is "on the CLI, reject every argument" -- requireBrowser's message, badly spelled.
   if (!(elt instanceof HTMLElement)) {
     throw new L.ScamperError('Runtime', `expected an HTML element as the first argument, received ${MessageRenderer.render(elt)}`)
-  } else {
-    children.forEach((e, i) => {
-      // eslint-disable-next-line no-restricted-syntax -- as above: requireBrowser() covers it, and guarding a negated test would only restate its message.
-      if (!(e instanceof HTMLElement)) {
-        throw new L.ScamperError('Runtime', `expected an HTML element as the ${L.ordinal(i)} child, received ${MessageRenderer.render(e)}`)
-      }
-    })
-    // N.B., clear the current set of children
-    elt.replaceChildren(children as unknown as Node)
-    elt.textContent = ''
-    for (const child of children) {
-      elt.appendChild(child as HTMLElement)
-    }
   }
+  elt.replaceChildren(...children.map((child, i) => {
+    const element = toElement(child)
+    if (element === undefined) {
+      throw new L.ScamperError('Runtime', `expected an HTML element, a drawing or a scene as the ${L.ordinal(i)} child, received ${MessageRenderer.render(child)}`)
+    }
+    return element
+  }))
 }
 
 export function html_onKeydown(fn: L.ScamperFn): void {

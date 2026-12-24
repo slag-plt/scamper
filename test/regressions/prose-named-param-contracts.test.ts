@@ -128,7 +128,7 @@ describe('#590: tag-set-children! takes elements', () => {
     expect(
       await report('(import html)\n(tag-set-children! (tag "div") "kid")'),
     ).toEqual([
-      'Runtime error: (tag-set-children!) expected an element as the second argument, received "kid"',
+      'Runtime error: (tag-set-children!) expected element, drawing, or scene as the second argument, received "kid"',
     ])
   })
 
@@ -146,10 +146,10 @@ describe('#590: tag-set-children! takes elements', () => {
     }
   })
 
-  test('both parameters are declared element?, not any', () => {
+  test('neither parameter is declared any', () => {
     expect(declared('html', 'tag-set-children!')).toEqual([
       ['elt', 'element?'],
-      ['c', 'element?'],
+      ['c', '(or/p element? drawing? scene?)'],
     ])
   })
 

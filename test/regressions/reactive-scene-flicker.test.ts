@@ -5,23 +5,19 @@
 // painted it only after the browser had composited the blank one.
 //
 // The invariant here is that the canvas on screen is never cleared with
-// nothing drawn on it: the view paints a buffer, and a whole frame is copied
-// across in one step.
+// nothing drawn on it: a view returns a whole scene, and it is painted in one
+// step. (The component then was `reactive-canvas`, whose view painted.)
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as L from '../../src/lpm'
-import {
-  canvas_canvasHeight,
-  canvas_canvasQ,
-  canvas_canvasRectangle,
-  canvas_canvasWidth,
-} from '../../src/js/canvas'
-import { reactive_onTimer, reactive_reactiveCanvas } from '../../src/js/reactive'
+import { drawing_solidSquare } from '../../src/js/image/drawing'
+import { reactive_onTimer } from '../../src/js/reactive'
 import {
   clearRun,
   runFiberAt as runHeldFiberAt,
   runFibers as runHeldFibers,
   stubRun,
   type Fiber,
+  reactiveSceneCanvas,
 } from '../reactive-run'
 
 /** The 2d calls made on `canvas`, in order, as recorded by vitest-canvas-mock. */
@@ -32,24 +28,21 @@ function calls(canvas: HTMLCanvasElement): string[] {
   return ctx.__getEvents().map((e) => e.type)
 }
 
-describe('a reactive canvas does not flicker', () => {
+/** What painting the scene below calls, once. */
+const FRAME = ['save', 'fillRect', 'restore']
+
+describe('a reactive scene does not flicker', () => {
   let fibers: Fiber[]
   let frames: FrameRequestCallback[]
   let run: AbortController
 
-  /** The view: it paints one rectangle, so a frame is visible in the record. */
-  const view = (_st: L.Value, canv: L.Value) => {
-    canvas_canvasRectangle(
-      canv as HTMLCanvasElement,
-      0,
-      0,
-      10,
-      10,
-      'solid',
-      'red',
-    )
-    return undefined
-  }
+  /** A 100 by 50 scene with one square in it, so a frame is visible in the record. */
+  const scene = L.mkStruct('scene', ['width', 'height', 'placements'], [
+    100, 50,
+    L.mkList(L.mkStruct('image-at', ['x', 'y', 'image'], [0, 0, drawing_solidSquare(10, 'red')])),
+  ])
+
+  const view = () => scene
   /** The update: a new state every message, so the next frame has work to do. */
   const update = (_msg: L.Value, st: L.Value) => (st as number) + 1
 
@@ -86,7 +79,7 @@ describe('a reactive canvas does not flicker', () => {
   })
 
   test('the canvas on screen is untouched while a frame is in flight', () => {
-    const canvas = reactive_reactiveCanvas(100, 50, 0, view, update)
+    const canvas = reactiveSceneCanvas(0, view, update)
 
     runFrame()
 
@@ -97,22 +90,21 @@ describe('a reactive canvas does not flicker', () => {
   })
 
   test('a finished frame reaches the screen in one step', () => {
-    const canvas = reactive_reactiveCanvas(100, 50, 0, view, update)
+    const canvas = reactiveSceneCanvas(0, view, update)
 
     runFrame()
     runFibers()
 
-    // Cleared and painted together, with no composite in between.
-    expect(calls(canvas)).toEqual(['clearRect', 'drawImage'])
+    // Giving the canvas the scene's size is what clears it this first time.
+    expect([canvas.width, canvas.height]).toEqual([100, 50])
+    expect(calls(canvas)).toEqual(FRAME)
   })
 
   test('the frame on screen stays there while the next one is drawn', () => {
     // Only the interval: faking requestAnimationFrame too would take the draw
     // loop away from the stub above, which is what drives the frames here.
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const canvas = reactive_reactiveCanvas(
-      100,
-      50,
+    const canvas = reactiveSceneCanvas(
       0,
       view,
       update,
@@ -135,21 +127,15 @@ describe('a reactive canvas does not flicker', () => {
     expect(calls(canvas)).toEqual(onScreen)
 
     runFibers()
-    expect(calls(canvas)).toEqual([...onScreen, 'clearRect', 'drawImage'])
+    expect(calls(canvas)).toEqual([...onScreen, 'clearRect', ...FRAME])
   })
 
-  // The contention case: a view that needs longer than one frame. Before the
-  // fix this was the flicker stretched out -- the frame's draw calls landed on
-  // the canvas on screen in instalments, so the frames in between showed
-  // partial pictures, and a completed frame could even be cleared by the next
-  // frame's draw before it was ever painted. Buffered, a slow view costs frame
-  // *rate* and nothing else: the last whole frame stays up, and no second view
+  // The contention case: a view that needs longer than one frame. It costs
+  // frame *rate* and nothing else: the last scene stays up, and no second view
   // piles up behind the one still running.
   test('a view that outlives its frame costs frame rate, not the picture', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const canvas = reactive_reactiveCanvas(
-      100,
-      50,
+    const canvas = reactiveSceneCanvas(
       0,
       view,
       update,
@@ -179,24 +165,30 @@ describe('a reactive canvas does not flicker', () => {
 
     // It finishes, and exactly one new frame reaches the screen.
     runFibers()
-    expect(calls(canvas)).toEqual([...onScreen, 'clearRect', 'drawImage'])
+    expect(calls(canvas)).toEqual([...onScreen, 'clearRect', ...FRAME])
   })
 
-  // A view that fails half way through still has what it managed to paint put
-  // on screen, which is what the old code did implicitly by painting the
-  // canvas on screen directly. The error itself goes to the output pane, and
-  // the animation stops rather than spinning on a view that cannot run.
-  test('a view that errors shows what it drew and stops the animation', () => {
-    const failing = (st: L.Value, canv: L.Value) => {
-      view(st, canv)
-      throw new L.ScamperError('Runtime', 'the view gave up')
-    }
-    const canvas = reactive_reactiveCanvas(100, 50, 0, failing, update)
+  // The error itself goes to the output pane, and the animation stops rather
+  // than spinning on a view that cannot run.
+  test.each([
+    ['fails', () => { throw new L.ScamperError('Runtime', 'the view gave up') }],
+    ['returns no scene', () => drawing_solidSquare(10, 'red')],
+  ])('a view that %s leaves the last scene up and stops the animation', (_what, bad) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const canvas = reactiveSceneCanvas(
+      0,
+      (st: L.Value): L.Value => (st === 0 ? view : bad)(),
+      update,
+      reactive_onTimer(10),
+    )
 
     runFrame()
     runFibers()
-
-    expect(calls(canvas)).toEqual(['clearRect', 'drawImage'])
+    vi.advanceTimersByTime(10)
+    runFibers()
+    runFrame()
+    runFibers()
+    expect(calls(canvas)).toEqual(FRAME)
 
     // Stopped: the frame already requested starts no view, and the draw loop
     // asks for no further ones.
@@ -205,67 +197,10 @@ describe('a reactive canvas does not flicker', () => {
     expect(frames).toEqual([])
   })
 
-  // The view is handed the buffer rather than the canvas on screen, so what it
-  // gets has to still be a canvas of the same size: `canvas?` guards every
-  // drawing procedure in canvas.scm, and canvas-width/canvas-height have to
-  // agree with what the student asked for.
-  test('what the view is handed is a canvas of the declared size', () => {
-    const handed: L.Value[] = []
-    const record = (_st: L.Value, canv: L.Value) => {
-      handed.push(canv)
-      return undefined
-    }
-    const canvas = reactive_reactiveCanvas(100, 50, 0, record, update)
-
-    runFrame()
-    runFibers()
-
-    const [buffer] = handed
-    expect(canvas_canvasQ(buffer)).toBe(true)
-    expect(canvas_canvasWidth(buffer)).toBe(100)
-    expect(canvas_canvasHeight(buffer)).toBe(50)
-    // Off screen, which is the whole point: it is not the canvas being shown.
-    expect(buffer).not.toBe(canvas)
-    expect(document.body.contains(buffer as HTMLCanvasElement)).toBe(false)
-  })
-
-  // The buffer has to be wiped before each frame, or frames smear into each
-  // other -- every animation would leave trails. Nothing else here looks at the
-  // buffer, so without this the clear could be deleted with the suite still green.
-  test('the buffer is cleared before each frame', () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const handed: L.Value[] = []
-    const record = (st: L.Value, canv: L.Value) => {
-      handed.push(canv)
-      view(st, canv)
-      return undefined
-    }
-    reactive_reactiveCanvas(100, 50, 0, record, update, reactive_onTimer(10))
-
-    runFrame()
-    runFibers()
-    vi.advanceTimersByTime(10)
-    runFibers()
-    runFrame()
-    runFibers()
-
-    // The same buffer both times, cleared at the start of each frame.
-    expect(handed).toHaveLength(2)
-    expect(handed[1]).toBe(handed[0])
-    const buffer = handed[0] as HTMLCanvasElement
-    expect(calls(buffer)).toEqual([
-      'clearRect',
-      'fillRect',
-      'clearRect',
-      'fillRect',
-    ])
-  })
-
-  // Stopping the program mid-frame drops that frame rather than putting it on
-  // screen on the way out. A spawned fiber is not a child of its run, so a
-  // cancel does not reach the view still drawing -- it finishes regardless.
+  // A spawned fiber is not a child of its run, so a cancel does not reach a view
+  // that is still running -- it finishes regardless.
   test('a frame finishing after the program was stopped is dropped', () => {
-    const canvas = reactive_reactiveCanvas(100, 50, 0, view, update)
+    const canvas = reactiveSceneCanvas(0, view, update)
 
     runFrame()
     run.abort()
@@ -274,17 +209,26 @@ describe('a reactive canvas does not flicker', () => {
     expect(calls(canvas)).toEqual([])
   })
 
-  // An *update* error also sets `finished`, but a view that finished is still
-  // worth showing: the student gets their picture and the error, not a blank
-  // box. This is why the guard above tests `aborted` rather than `finished`.
+  // The same as above, one step later: the scene is made but not yet painted.
+  test('nor is one painted that was made before the program was stopped', () => {
+    const canvas = reactiveSceneCanvas(0, view, update)
+
+    runFrame()
+    runFiberAt(0)
+    run.abort()
+    runFibers()
+
+    expect(calls(canvas)).toEqual([])
+  })
+
+  // An *update* error also stops the component, but a scene that is finished is
+  // still worth showing: the student gets their picture and the error.
   test('a frame finishing after an update error is still shown', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const failing = () => {
       throw new L.ScamperError('Runtime', 'the update gave up')
     }
-    const canvas = reactive_reactiveCanvas(
-      100,
-      50,
+    const canvas = reactiveSceneCanvas(
       0,
       view,
       failing,
@@ -302,6 +246,6 @@ describe('a reactive canvas does not flicker', () => {
 
     // The view finishes, and its frame still reaches the screen.
     runFibers()
-    expect(calls(canvas)).toEqual(['clearRect', 'drawImage'])
+    expect(calls(canvas)).toEqual(FRAME)
   })
 })

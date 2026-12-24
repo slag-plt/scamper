@@ -1,6 +1,5 @@
 import * as L from '../lpm'
 import * as Audio from './audio/index.js'
-import * as Canvas from './canvas/index.js'
 import * as Data from './data/index.js'
 // N.B., `FileLib`, not `File`: `File` is a DOM global.
 import * as FileLib from './file/index.js'
@@ -12,6 +11,7 @@ import * as Prelude from './prelude/index.js'
 import * as Reactive from './reactive/index.js'
 import * as Rex from './rex/index.js'
 import * as Runtime from './runtime/index.js'
+import * as Scene from './scene/index.js'
 import * as Test from './test/index.js'
 // The `gradescope` library is plain Scamper (src/lib/gradescope.scm) and binds
 // no JS values, so it has no entry in `internals` below -- only a renderer,
@@ -41,7 +41,7 @@ const {
 //
 // Every binding name below is prefixed so that flattening all modules into a
 // single map can't collide. The prefix names the *concept*, which for most
-// modules is the same as the module (`prelude_numberQ`, `canvas_makeCanvas`).
+// modules is the same as the module (`prelude_numberQ`, `html_button`).
 //
 // N.B., `src/js/image/` is the exception: it backs the `color`, `drawing` and
 // `image` Scheme libraries, so it exports `color_*`, `drawing_*`, `font_*`, and
@@ -50,7 +50,6 @@ const {
 // `color_colorQ`.
 const internals = new Map<string, L.Value>([
   ...Object.entries(Audio),
-  ...Object.entries(Canvas),
   ...Object.entries(Data),
   ...Object.entries(FileLib),
   ...Object.entries(Html),
@@ -64,6 +63,7 @@ const internals = new Map<string, L.Value>([
   ...Object.entries(Reactive),
   ...Object.entries(Rex),
   ...Object.entries(Runtime),
+  ...Object.entries(Scene),
   ...Object.entries(Test),
 ])
 

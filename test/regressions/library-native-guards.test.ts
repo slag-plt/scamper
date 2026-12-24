@@ -26,11 +26,6 @@ function callRaw(native: string, args = ''): Promise<string[]> {
 describe('#553: each live native re-narrows what its contract narrows', () => {
   test.for([
     // [native, arguments, message, what it did before the guard]
-    ['canvas_canvasWidth', '5', 'canvas-width: expected a canvas', 'undefined'],
-    ['canvas_canvasHeight', '5', 'canvas-height: expected a canvas', 'undefined'],
-    ['canvas_canvasToPixels', '5', 'canvas->pixels: expected a canvas', 'a TypeError from getContext'],
-    ['canvas_pixelsToCanvas', '(vector 5) 1 1', 'pixels->canvas: expected a vector of rgb values', 'an all-black, fully transparent canvas'],
-    ['canvas_pixelsToCanvas', '(vector) "a" 1', 'pixels->canvas: expected an integer width and height', 'a 0x0 canvas'],
     ['prelude_lt', '"a" "b"', '<: expected numbers', '#t, from Javascript string comparison'],
     ['prelude_leq', '"a" "b"', '<=: expected numbers', '#t'],
     ['prelude_gt', '"b" "a"', '>: expected numbers', '#t'],
@@ -107,7 +102,6 @@ describe('#553: the guards do not cost the calls that were always right', () => 
     expect(
       await runProgram(`
 (import image)
-(import canvas)
 (import test)
 (sort (list 3 1 2) <)
 (vector-map (lambda (x) (+ x 1)) (vector 1 2))
@@ -116,7 +110,7 @@ describe('#553: the guards do not cost the calls that were always right', () => 
 (length (string->list "hi"))
 (for-range (lambda (i) i) 0 3)
 (test-result? (test-case "t" equal? 1 (lambda () 1)))
-(canvas? (pixel-map (lambda (p) p) (make-canvas 2 2)))
+(scene? (pixel-map (lambda (p) p) (scene 2 2 null)))
 `),
     ).toEqual([
       '(list 1 2 3)',

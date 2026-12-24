@@ -12,6 +12,8 @@
  */
 import '../../js/image/renderers/html.js'
 import '../../js/image/renderers/vue.js'
+import '../../js/scene/renderers/html.js'
+import '../../js/scene/renderers/vue.js'
 import '../../js/data/renderers/html.js'
 import '../../js/data/renderers/vue.js'
 import '../../js/prelude/renderers/html.js'

@@ -8,8 +8,9 @@ import { completionsFor } from '../../src/app/web/codemirror/lsp/completion'
 import { lookupFunctionDoc } from '../../src/app/web/codemirror/lsp/docs'
 import { runProgram } from './harness.js'
 
-// #845: the `image` library became `color`, `drawing`, `canvas` and `image`,
-// and importing `image` still provides all four.
+// #845: the `image` library was split up, and importing `image` still provides
+// every part: `color`, `drawing`, `scene` and `image`. Scenes replaced the
+// `canvas` library (#846).
 
 /** Everything `(import image)` provided before the split, written out so that no change to a library can change it. */
 const BEFORE = `
@@ -52,16 +53,23 @@ const RETIRED = [
   'image-description', 'describe-image',
 ]
 
-/** What the split added, beside what `canvas` already had. */
+/** What the split added. */
 const ADDED = [
   'image?', 'image->pixels', 'drawing-description', 'color->hsv', 'color-hue',
   'color-saturation', 'color-value', 'color-complement',
 ]
 
-const CANVAS_BEFORE = [
-  'canvas?', 'color?', 'drawing?', 'fill-mode?', 'font?', 'make-canvas',
-  'canvas-rectangle!', 'canvas-ellipse!', 'canvas-circle!', 'canvas-text!',
-  'canvas-drawing!', 'canvas-path!', 'animate-with', 'canvas-onclick!',
+/** What scenes replaced. */
+const RETIRED_CANVAS = [
+  'drawing->canvas', 'canvas-get-pixel', 'canvas->pixels', 'pixels->canvas',
+  'canvas-set-pixels!', 'canvas?', 'canvas-width', 'canvas-height',
+]
+
+/** What scenes added. */
+const SCENE = [
+  'scene?', 'placement?', 'scene', 'image-at', 'image-at/center',
+  'scene-width', 'scene-height', 'scene-placements', 'drawing->scene',
+  'pixels->scene', 'scene->pixels', 'scene-get-pixel',
 ]
 
 const exportsOf = (lib: string): string[] => [...(builtinLibs.get(lib)?.bindings.keys() ?? [])]
@@ -69,14 +77,10 @@ const exportsOf = (lib: string): string[] => [...(builtinLibs.get(lib)?.bindings
 describe('what each library provides', () => {
   test('image provides what it did, less the retired names and plus the new ones', () => {
     expect(BEFORE).toHaveLength(163)
-    const kept = BEFORE.filter((name) => !RETIRED.includes(name))
+    const kept = BEFORE.filter((name) => ![...RETIRED, ...RETIRED_CANVAS].includes(name))
     expect(exportsOf('image').sort()).toEqual(
-      [...new Set([...kept, ...ADDED, ...CANVAS_BEFORE])].sort(),
+      [...kept, ...ADDED, ...SCENE].sort(),
     )
-  })
-
-  test('canvas still provides everything it did', () => {
-    expect(exportsOf('canvas')).toEqual(expect.arrayContaining(CANVAS_BEFORE))
   })
 
   test('color and drawing each stand alone', async () => {
@@ -92,8 +96,17 @@ describe('what each library provides', () => {
   })
 
   test('a retired name is not found', async () => {
-    for (const name of RETIRED) {
+    for (const name of [...RETIRED, ...RETIRED_CANVAS]) {
       expect(await runProgram(`(import image)\n${name}`)).toEqual([
+        `Runtime error: Variable not found: ${name}`,
+      ])
+    }
+  })
+
+  test('neither is the canvas library, nor what used it', async () => {
+    expect(await runProgram('(import canvas)')).toEqual([expect.stringContaining('canvas')])
+    for (const name of ['reactive-canvas', 'animate-with', 'canvas-onclick!', 'make-canvas']) {
+      expect(await runProgram(`(import image)\n(import reactive)\n${name}`)).toEqual([
         `Runtime error: Variable not found: ${name}`,
       ])
     }
@@ -130,8 +143,8 @@ describe('the documentation', () => {
       allEntries().filter((e) => functionDocName(e.doc) === name).map((e) => e.module)
     expect(modulesOf('circle')).toEqual(['drawing'])
     expect(modulesOf('rgb')).toEqual(['color'])
-    expect(modulesOf('pixel-map')).toEqual(['canvas'])
-    expect(modulesOf('drawing->canvas')).toEqual(['canvas'])
+    expect(modulesOf('pixel-map')).toEqual(['scene'])
+    expect(modulesOf('drawing->scene')).toEqual(['scene'])
     expect(modulesOf('image?')).toEqual(['image'])
     expect(searchByName('solid-square').matches.map((e) => e.module)).toEqual(['drawing'])
   })
@@ -139,14 +152,13 @@ describe('the documentation', () => {
   test('image has the documentation of everything it provides', () => {
     const docs = docRegistry().get('image')
     expect(exportsOf('image').filter((name) => !docs?.has(name))).toEqual([])
-    // A predicate that canvas exports too is described as its own library does.
     expect(docs?.get('color?')).toBe(docRegistry().get('color')?.get('color?'))
   })
 
   test('a qualified import finds and completes included names', async () => {
     const src = '(import image img)\n(img.circ'
     const labels = (await completionsFor(src, src.length)).map((i) => i.label)
-    expect(labels).toEqual(expect.arrayContaining(['img.circle', 'img.rgb', 'img.make-canvas', 'img.image?']))
+    expect(labels).toEqual(expect.arrayContaining(['img.circle', 'img.rgb', 'img.image-at', 'img.image?']))
     expect(lookupFunctionDoc('(import image img)\nimg.circle', 'img.circle')?.doc).toBe(
       docRegistry().get('drawing')?.get('circle'),
     )
@@ -154,24 +166,23 @@ describe('the documentation', () => {
 })
 
 describe('image procedures take every kind of image', () => {
-  test('image? is a drawing, a canvas or a vector of pixels', async () => {
+  test('image? is a drawing, a scene or a vector of pixels', async () => {
     expect(await runProgram(`
 (import image)
 (image? (circle 10 "solid" "red"))
 (image? (beside (circle 10 "solid" "red") (circle 10 "solid" "red")))
-(image? (make-canvas 2 2))
+(image? (scene 2 2 null))
 (image? (vector (rgb 1 2 3)))
 (map image? (list 5 "red" #t null void (rgb 1 2 3) (list (rgb 1 2 3)) (vector 1 2)))
 `)).toEqual(['#t', '#t', '#t', '#t', '(list #f #f #f #f #f #f #f #f)'])
   })
 
-  // The colors themselves are checked against a real canvas, in
-  // image.browser.test.ts.
+  // A drawing's colors are checked in image.browser.test.ts.
   test('image->pixels accepts each of them', async () => {
     expect(await runProgram(`
 (import image)
 (vector-length (image->pixels (solid-square 3 "red")))
-(vector-length (image->pixels (make-canvas 2 5)))
+(vector-length (image->pixels (scene 2 5 null)))
 (image->pixels (vector (rgb 1 2 3)))
 (image->pixels "red")
 `)).toEqual([

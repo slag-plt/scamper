@@ -718,40 +718,16 @@ describe('color parameters accept every color representation', () => {
 })
 
 describe('drawing', () => {
-  describe('canvas?', () => {
-    test('is true for a value made by make-canvas', async () => {
-      expect(
-        await runProgram(`
-(import image)
-(import canvas)
-(canvas? (make-canvas 10 10))
-`),
-      ).toEqual(['#t'])
-    })
-
-    test('is false for non-canvas values', async () => {
-      expect(
-        await runProgram(`
-(import image)
-(canvas? (rectangle 10 10 "solid" "red"))
-(canvas? 5)
-(canvas? "canvas")
-`),
-      ).toEqual(['#f', '#f', '#f'])
-    })
-  })
-
   describe('html?', () => {
-    test('is true for a value made by tag, and for a canvas', async () => {
+    test('is true for a value made by tag, but not for a scene', async () => {
       expect(
         await runProgram(`
 (import image)
-(import canvas)
 (import html)
 (html? (tag "div"))
-(html? (make-canvas 10 10))
+(html? (scene 10 10 null))
 `),
-      ).toEqual(['#t', '#t'])
+      ).toEqual(['#t', '#f'])
     })
 
     test('is false for non-element values', async () => {
@@ -1315,15 +1291,13 @@ describe('drawing', () => {
   })
 
   describe('text', () => {
-    // vitest-canvas-mock's measureText reports width = text length and zero
-    // ascent/descent, so "hi" is a deterministic 2x1 box under jsdom.
     test('constructs a text drawing, defaulting the font to Arial', async () => {
       expect(
         await runProgram(`
 (import image)
 (text "hi" 12 "black")
 `),
-      ).toEqual(['(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
+      ).toEqual(['(text "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
     })
 
     test('accepts a font as an optional fourth argument', async () => {
@@ -1332,7 +1306,7 @@ describe('drawing', () => {
 (import image)
 (text "hi" 12 "black" (font "Georgia" "serif" #t #f))
 `),
-      ).toEqual(['(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Georgia" "serif" #t #f))'])
+      ).toEqual(['(text "hi" 12 (rgb 0 0 0 255) (font "Georgia" "serif" #t #f))'])
     })
   })
 
@@ -1507,17 +1481,16 @@ describe('drawing', () => {
       ).toEqual(['10', '15'])
     })
 
-    test('rejects a non-image value, including a canvas', async () => {
+    test('rejects a value that is not a drawing, including a scene', async () => {
       expect(
         await runProgram(`
 (import image)
-(import canvas)
 (drawing-width 5)
-(drawing-width (make-canvas 20 15))
+(drawing-width (scene 20 15 null))
 `),
       ).toEqual([
         'Runtime error: (drawing-width) expected a drawing as the first argument, received 5',
-        'Runtime error: (drawing-width) expected a drawing as the first argument, received [HTMLElement]',
+        'Runtime error: (drawing-width) expected a drawing as the first argument, received (scene 20 15 null)',
       ])
     })
   })
@@ -1533,17 +1506,16 @@ describe('drawing', () => {
       ).toEqual(['20', '15'])
     })
 
-    test('rejects a non-image value, including a canvas', async () => {
+    test('rejects a value that is not a drawing, including a scene', async () => {
       expect(
         await runProgram(`
 (import image)
-(import canvas)
 (drawing-height 5)
-(drawing-height (make-canvas 20 15))
+(drawing-height (scene 20 15 null))
 `),
       ).toEqual([
         'Runtime error: (drawing-height) expected a drawing as the first argument, received 5',
-        'Runtime error: (drawing-height) expected a drawing as the first argument, received [HTMLElement]',
+        'Runtime error: (drawing-height) expected a drawing as the first argument, received (scene 20 15 null)',
       ])
     })
   })
@@ -1636,7 +1608,7 @@ describe('drawing', () => {
 (import image)
 (drawing-recolor (text "hi" 12 "black") "green")
 `),
-      ).toEqual(['(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
+      ).toEqual(['(text "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
     })
 
     test('rejects a non-image value or a non-color', async () => {
@@ -1902,25 +1874,6 @@ describe('colour edge cases', () => {
   })
 })
 
-// N.B., pixel-map is a Scheme function (canvas.scm) composing canvas->pixels,
-// vector-map, and pixels->canvas. jsdom's canvas mock doesn't round-trip pixel
-// data (getImageData returns zeros), so the per-pixel color transform is covered
-// by the real-canvas browser tests; here we verify the composition runs
-// end-to-end, returns a canvas, and preserves the pixel grid.
-describe('pixel-map', () => {
-  test('maps over a canvas, returning a same-size canvas of rgb pixels', async () => {
-    expect(await runProgram(`
-(import image)
-(define c (drawing->canvas (solid-square 2 "blue")))
-(canvas-width c)
-(canvas-height c)
-(canvas? (pixel-map (lambda (p) p) c))
-(vector-length (canvas->pixels (pixel-map (lambda (p) p) c)))
-(rgb? (vector-ref (canvas->pixels (pixel-map (lambda (p) (rgb-greyscale p)) c)) 0))
-`)).toEqual(['2', '2', '#t', '4', '#t'])
-  })
-})
-
 // image-load / image-save! (issue #452) suspend the fiber on an async
 // filesystem action, the same shape as the `file` library's primitives, so they
 // are run through runProgram against an in-memory MockFileSystem exactly as
@@ -1954,20 +1907,20 @@ describe('image-load, image-save!', () => {
 `)).toEqual(['"caught"'])
   })
 
-  test('image-save! refuses a format a canvas cannot be encoded into', async () => {
+  test('image-save! refuses a format an image cannot be saved as', async () => {
     expect(await runProgram(`
 (import image)
-(image-save! (drawing->canvas (solid-square 2 "blue")) "out.gif")
+(image-save! (drawing->scene (solid-square 2 "blue")) "out.gif")
 `)).toEqual([
       'Runtime error: Cannot save "out.gif": an image can be saved as .png, .jpg, .jpeg, .webp',
     ])
   })
 
-  test('image-save! requires a canvas', async () => {
+  test('image-save! requires a scene', async () => {
     expect(await runProgram(`
 (import image)
-(image-save! "not-a-canvas" "out.png")
-`)).toEqual(['Runtime error: (image-save!) expected a canvas as the first argument, received "not-a-canvas"'])
+(image-save! "not-a-scene" "out.png")
+`)).toEqual(['Runtime error: (image-save!) expected a scene as the first argument, received "not-a-scene"'])
   })
 })
 

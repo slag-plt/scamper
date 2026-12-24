@@ -1,7 +1,5 @@
-// These are coverage placeholders, not real tests. reactive.scm binds
-// directly to the DOM event system, which needs a browser-API mocking
-// strategy that is a separate, larger effort. Until that lands, this file
-// just tracks which functions still need real tests.
+// What a component does with its events and what it shows is tested in a real
+// browser, in reactive.browser.test.ts.
 import { describe, expect, test } from 'vitest'
 import { runProgram } from './harness.js'
 
@@ -27,7 +25,7 @@ describe('button? resolves with only reactive imported', () => {
   })
 })
 
-// Regression (#405): reactive-canvas and reactive-container are variadic in
+// Regression (#405): reactive-scene and reactive-container are variadic in
 // their subscriptions -- the implementations take `...subscriptions` and the
 // documentation says "a number of subscriptions" -- but their declared
 // signatures named a single `sub1` with no `&`, and the arity check is taken
@@ -37,25 +35,25 @@ describe('button? resolves with only reactive imported', () => {
 // size does. No timer here: a subscription that outlives the test would keep
 // firing into a torn-down environment.
 describe('a reactive component takes as many subscriptions as it is given', () => {
-  const view = '(lambda (st canv) (canvas-rectangle! canv 0 0 10 10 "solid" "red"))'
+  const view = '(lambda (st) (scene 10 10 null))'
   const update = '(lambda (msg st) st)'
 
-  test('reactive-canvas accepts several', async () => {
+  test('reactive-scene accepts several', async () => {
     const out = (await runProgram(`
-    (import canvas)
+    (import scene)
     (import reactive)
-    (canvas? (reactive-canvas 10 10 0 ${view} ${update}
-                              (on-mouse-click) (on-key-up) (on-mouse-hover)))
+    (html? (reactive-scene 0 ${view} ${update}
+                           (on-mouse-click) (on-key-up) (on-mouse-hover)))
     `)).join('\n')
     expect(out).not.toContain('Arity mismatch')
     expect(out).toContain('#t')
   })
 
-  test('reactive-canvas still accepts exactly one', async () => {
+  test('reactive-scene still accepts exactly one', async () => {
     const out = (await runProgram(`
-    (import canvas)
+    (import scene)
     (import reactive)
-    (canvas? (reactive-canvas 10 10 0 ${view} ${update} (on-mouse-click)))
+    (html? (reactive-scene 0 ${view} ${update} (on-mouse-click)))
     `)).join('\n')
     expect(out).toContain('#t')
   })
@@ -76,9 +74,6 @@ describe('a reactive component takes as many subscriptions as it is given', () =
 
 test.todo('html?')
 test.todo('subscription?')
-test.todo('reactive-canvas')
-test.todo('reactive-container')
-test.todo('on-mouse-click')
 test.todo('on-mouse-hover')
 test.todo('on-key-down')
 test.todo('on-key-up')

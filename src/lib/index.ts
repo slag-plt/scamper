@@ -22,14 +22,11 @@ import { compileLibrary } from './precompile.js'
 
 /**
  * The libraries a library includes, so that importing `image` alone also
- * provides colors, drawings and canvases (#845). It is written here because a
+ * provides colors, drawings and scenes (#845). It is written here because a
  * library cannot export what it imports.
- *
- * Where two of them export a name, the later one's docstring is shown, so
- * `canvas`, which re-exports predicates from the others, comes first.
  */
 export const libraryIncludes: ReadonlyMap<string, readonly string[]> = new Map([
-  ['image', ['canvas', 'drawing', 'color']],
+  ['image', ['scene', 'drawing', 'color']],
 ])
 
 /**

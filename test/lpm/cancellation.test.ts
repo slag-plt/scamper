@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ReactiveElement } from '../../src/js/reactive'
 import { setRunResolver, Value } from '../../src/lpm'
 import { html_button, html_onKeydown } from '../../src/js/html/index.js'
-import { canvas_animateWith, canvas_canvasOnclick, canvas_makeCanvas } from '../../src/js/canvas/index.js'
-import { reactive_onTimer } from '../../src/js/reactive/index.js'
+import { reactive_onMouseClick, reactive_onTimer } from '../../src/js/reactive/index.js'
+import { reactiveSceneCanvas } from '../reactive-run'
 
 // Re-running (or stopping) a program aborts its run's AbortSignal, and every
 // long-lived event handler captures that signal at registration to tear itself
@@ -25,7 +25,7 @@ beforeEach(() => {
   setRunResolver(() => ({
     spawn: (_fn, args, onComplete) => {
       spawned.push(args)
-      onComplete?.(true)
+      onComplete?.(true, false)
     },
     signal: controller.signal,
   }))
@@ -58,17 +58,6 @@ describe('run cancellation', () => {
     expect(spawned.length).toBe(1)
   })
 
-  test('canvas-onclick! stops firing after the run is aborted', () => {
-    const canvas = canvas_makeCanvas(10, 10)
-    canvas_canvasOnclick(canvas, () => undefined)
-    canvas.dispatchEvent(new MouseEvent('click'))
-    expect(spawned.length).toBe(1)
-
-    controller.abort()
-    canvas.dispatchEvent(new MouseEvent('click'))
-    expect(spawned.length).toBe(1)
-  })
-
   test('on-timer clears its interval when the run is aborted', () => {
     vi.useFakeTimers()
     const updates: Value[] = []
@@ -90,32 +79,27 @@ describe('run cancellation', () => {
     vi.useRealTimers()
   })
 
-  test('animate-with stops requesting frames after the run is aborted', () => {
+  test('reactive-scene stops drawing and hearing clicks after the run is aborted', () => {
     const pending: FrameRequestCallback[] = []
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
       pending.push(cb)
       return pending.length
     })
-    /** The next queued frame callback; both loops below guard on length. */
-    const nextPending = (): FrameRequestCallback => {
-      const next = pending.shift()
-      if (next === undefined) throw new Error('no frame callback is pending')
-      return next
-    }
+    const canvas = reactiveSceneCanvas(
+      0, () => undefined, () => 0, reactive_onMouseClick(),
+    )
 
-    canvas_animateWith(() => undefined)
-    // Drain a few frames; each spawns (fake reports #t) and re-arms the loop.
-    for (let i = 0; i < 3 && pending.length > 0; i++) {
-      nextPending()(i)
-    }
-    const before = spawned.length
-    expect(before).toBe(3)
+    pending.shift()?.(0)
+    canvas.dispatchEvent(new MouseEvent('click'))
+    // A view, its painting and an update, and the loop has asked for its next
+    // frame.
+    expect(spawned).toHaveLength(3)
+    expect(pending).toHaveLength(1)
 
     controller.abort()
-    // Any already-queued frame callback must early-return: no spawn, no re-arm.
-    while (pending.length > 0) {
-      nextPending()(99)
-    }
-    expect(spawned.length).toBe(before)
+    pending.shift()?.(1)
+    canvas.dispatchEvent(new MouseEvent('click'))
+    expect(spawned).toHaveLength(3)
+    expect(pending).toEqual([])
   })
 })

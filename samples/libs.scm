@@ -4,8 +4,9 @@
 ; a click, so the file can be run start to finish and read as a transcript. Open
 ; it in the IDE to see the drawings, charts, and widgets rendered.
 ;
-; Unlike showcase.scm, this file needs a browser: `canvas`, `html`, and
-; `reactive` all reach for `document`, so it does not run under `npm run cli`.
+; Unlike showcase.scm, this file needs a browser: elements, reactive components
+; and the pixels of a drawing do not exist without one, so it does not run under
+; `npm run cli`.
 ;
 ; The `file` library is not shown here. Its functions read and write a user's
 ; own files, so they need a file system to talk to and there is nothing sensible
@@ -60,25 +61,33 @@
 (drawing-width (circle 50 "solid" "red"))
 
 ; ---------------------------------------------------------------------------
-; canvas -- drawing at precise coordinates
+; scene -- placing images at precise coordinates
 ; ---------------------------------------------------------------------------
 
-(import canvas)
+(import scene)
 
 ; `image` already includes this library, as it does `color` and `drawing`, so
 ; this import only matters to a program without that one.
 ;
-; Where `drawing` composes shapes, `canvas` places them. Its functions are
-; effectful -- each draws onto the canvas and returns nothing -- so they are
-; sequenced with `begin` and the canvas itself is what is displayed.
-(define c (make-canvas 200 100))
+; Where `drawing` composes shapes, `scene` places them. A scene has a size and a
+; list of placements, and later ones cover earlier ones.
+(define sun-and-house
+  (scene 200 100
+    (list (image-at 0 0 (outlined-rectangle 199 99 "black"))
+          (image-at/center 50 45 (solid-circle 60 "orange"))
+          (image-at 110 20 (solid-square 60 "steelblue"))
+          (image-at 10 80 (text "placed in a scene" 12 "black")))))
+sun-and-house
 
-(begin
-  (canvas-rectangle! c 0 0 200 100 "outline" "black")
-  (canvas-circle! c 50 50 30 "solid" "orange")
-  (canvas-rectangle! c 110 20 60 60 "solid" "steelblue")
-  (canvas-text! c 10 95 "drawn on a canvas" 12 "solid" "black")
-  c)
+; A scene is an image too, so it can be placed in another one.
+(scene 200 60
+  (list (image-at -100 0 sun-and-house)
+        (image-at 100 0 sun-and-house)))
+
+; Any image can be read pixel by pixel, and `pixel-map` changes them all.
+(define dot (drawing->scene (solid-circle 40 "teal")))
+(scene-get-pixel dot 20 20)
+(pixel-map rgb-complement dot)
 
 ; ---------------------------------------------------------------------------
 ; data -- charts and tabular data
@@ -123,11 +132,12 @@
 (import html)
 
 ; A button's callback is run for its effect, so the interesting ones change
-; something the reader can see -- here, a canvas defined above it.
-(define scratch (make-canvas 120 60))
-scratch
-(button "draw a circle"
-        (lambda () (canvas-circle! scratch 30 30 25 "solid" "orchid")))
+; something the reader can see -- here, an element defined above it. Drawings and
+; scenes can go inside an element, as text can.
+(define panel (tag "div" (solid-circle 50 "lightgray")))
+panel
+(button "color the circle"
+        (lambda () (tag-set-children! panel (solid-circle 50 "orchid"))))
 
 (text-area "notes")
 (tag "p" "an ordinary paragraph element")
@@ -138,16 +148,15 @@ scratch
 
 (import reactive)
 
-; A reactive component is a model, a view that draws it, an update that
-; responds to events, and as many subscriptions as it needs. This one counts
-; the clicks and key presses it receives, so it takes two.
-(reactive-canvas 200 60
-  0
-  (lambda (st canv)
-    (begin
-      (canvas-rectangle! canv 0 0 200 60 "outline" "black")
-      (canvas-text! canv 10 35
-        (string-append "events: " (number->string st)) 16 "solid" "black")))
+; A reactive component is a model, a view that returns the scene that shows it, an
+; update that responds to events, and as many subscriptions as it needs. This one
+; counts the clicks and key presses it receives, so it takes two.
+(reactive-scene 0
+  (lambda (st)
+    (scene 200 60
+      (list (image-at 0 0 (outlined-rectangle 199 59 "black"))
+            (image-at/center 100 30
+              (text (string-append "events: " (number->string st)) 16 "black")))))
   (lambda (msg st)
     (match msg
       [(event-mouse-click btn x y) (+ st 1)]

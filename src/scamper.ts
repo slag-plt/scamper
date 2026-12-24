@@ -13,6 +13,7 @@ import {
   ScamperError,
   setRunResolver,
   type RunHandle,
+  type SpawnCallback,
   Value,
 } from './lpm'
 import { Fiber } from './lpm/fiber'
@@ -291,14 +292,13 @@ export default class Scamper {
    * Runs the closure `fn` applied to `args` as a fresh fiber in the current
    * program's top-level environment (so it sees the user's definitions and
    * imports). Used by event/callback library functions -- a DOM/timer callback
-   * fires with no fiber running, so it must originate a new one. `onComplete`
-   * receives the closure's result (or null).
+   * fires with no fiber running, so it must originate a new one.
    */
   private spawnClosure(
     run: RunContext,
     fn: Value,
     args: Value[],
-    onComplete?: (result: Value | null) => void,
+    onComplete?: SpawnCallback,
   ): void {
     // The run's *evolving* top level, read now rather than captured when the
     // handler was registered, so a callback sees definitions made since.
@@ -316,11 +316,17 @@ export default class Scamper {
       fiber.setMaxCallStackDepth(run.fiber.maxCallStackDepth)
     }
     const id = crypto.randomUUID()
+    let failed = false
     this.scheduler.schedule({
       id,
       fiber,
-      err,
-      onComplete: () => onComplete?.(fiber.lastResult),
+      err: {
+        report: (e) => {
+          failed = true
+          err.report(e)
+        },
+      },
+      onComplete: () => onComplete?.(fiber.lastResult, failed),
     })
   }
 

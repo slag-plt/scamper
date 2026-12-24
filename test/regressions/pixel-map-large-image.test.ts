@@ -20,8 +20,7 @@ describe('pixel-map over a large image (#453)', () => {
     expect(
       await runProgram(`
 (import image)
-(import canvas)
-(canvas? (pixel-map (lambda (p) p) (make-canvas 100 100)))
+(scene? (pixel-map (lambda (p) p) (scene 100 100 null)))
 `),
     ).toEqual(['#t'])
   }, 60000)

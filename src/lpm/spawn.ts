@@ -24,13 +24,19 @@ import { ScamperError } from './error'
  */
 export const runField = '##run##'
 
+/**
+ * Receives what a spawned closure returned. `failed` says that an error was
+ * reported instead: `result` is then null, which is also the empty list.
+ */
+export type SpawnCallback = (result: Value | null, failed: boolean) => void
+
 export interface RunHandle {
   /**
    * Runs `(fn ...args)` as a new fiber in this run's top-level environment, so
    * it sees the program's definitions and reports to the program's error
-   * channel. `onComplete` receives the closure's result, or null.
+   * channel.
    */
-  spawn(fn: Value, args: Value[], onComplete?: (result: Value | null) => void): void
+  spawn(fn: Value, args: Value[], onComplete?: SpawnCallback): void
   /**
    * This run's AbortSignal, aborted when the program is re-run or stopped.
    * Pass it as `addEventListener`'s `{ signal }`, clear an interval on its
@@ -86,7 +92,7 @@ export function currentRun(): RunHandle {
 export function spawn(
   fn: Value,
   args: Value[],
-  onComplete?: (result: Value | null) => void,
+  onComplete?: SpawnCallback,
 ): void {
   if (resolver === undefined) {
     throw new ScamperError(

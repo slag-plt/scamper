@@ -548,11 +548,11 @@ export function listNth(n: number, l: L.List): L.Value {
  * Copies the four aggregates a value can be built from -- vectors, lists,
  * structs (`ref` is the mutable one) and maps (`hash` is a map: `hash?` is
  * `isObj`) -- and returns everything else by reference. In particular a `Raw`
- * object is *deliberately* not copied: a canvas or an HTML tag is the element
- * the page is showing, so drawing on it after displaying it keeps updating the
- * screen, as it always has. Data freezes; the DOM stays live. (One element in
+ * object is *deliberately* not copied: an HTML tag is the element the page is
+ * showing, so changing it after displaying it keeps updating the screen, as it
+ * always has. Data freezes; the DOM stays live. (One element in
  * two places is still one element -- DOMElementRenderer `replaceChildren`s it,
- * so displaying the same canvas twice *moves* it and only the last place
+ * so displaying the same element twice *moves* it and only the last place
  * updates. That predates this and is not what the exemption is about.)
  *
  * A struct's *hidden* fields are likewise shared rather than copied, and that
@@ -789,8 +789,8 @@ export function setKey(m: Record<string, L.Value>, k: string, v: L.Value): void 
 
 /**
  * The ordinals an error message names an argument's position with. Ten covers
- * every signature the standard library declares today -- canvas-ellipse! is the
- * widest, at ten parameters.
+ * every signature the standard library declares today -- `path` is the widest,
+ * at seven parameters.
  */
 const ordinalWords = [
   'first', 'second', 'third', 'fourth', 'fifth',

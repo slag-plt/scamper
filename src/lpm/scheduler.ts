@@ -994,7 +994,7 @@ export class Scheduler {
     // cost a compute-bound program ~7% of its runtime (#730).
     //
     // Only *minor* steps are batched. Any other step can apply a native of
-    // any cost -- `canvas->pixels` on a photo, say -- so a batch spanning
+    // any cost -- `scene->pixels` on a photo, say -- so a batch spanning
     // those would overshoot the quantum by 256 times whatever the dearest one
     // took, not by the tens of microseconds 256 LPM ops cost. Each one
     // therefore resets the count below, which keeps the old per-step bound

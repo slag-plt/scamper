@@ -13,7 +13,7 @@ import { libraryBindings } from './library-bindings'
 // the guard: the diagnostic the library load path throws away, asserted on here
 // instead.
 //
-// It found two when it was written. `canvas`'s `fill-mode?` had an N.B. note
+// It found two when it was written. A copy of `fill-mode?` had an N.B. note
 // written with `;;;` after its @category line, which made it a docstring line
 // the parser could not place; `null` could not say what it was, having no
 // notation for a constant. Both are fixed, and the list below is empty.

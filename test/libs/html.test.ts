@@ -201,10 +201,10 @@ describe('tag-set-children!', () => {
     expect(() => { html_tagSetChildren(42 as unknown as HTMLElement) }).toThrow(/expected an HTML element as the first argument/)
   })
 
-  test('throws when a child is not an HTML element', () => {
+  test('throws when a child is nothing to show', () => {
     const elt = html_tag('div')
     expect(() => { html_tagSetChildren(elt, 'not an element') })
-      .toThrow(/expected an HTML element as the first child, received "not an element"/)
+      .toThrow(/expected an HTML element, a drawing or a scene as the first child, received "not an element"/)
   })
 })
 

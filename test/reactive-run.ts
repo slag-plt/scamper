@@ -14,6 +14,7 @@
  * imported by a browser spec.
  */
 import * as L from '../src/lpm'
+import { reactive_reactiveScene } from '../src/js/reactive'
 
 /** A spawned fiber the test has not let run yet. */
 export type Fiber = () => void
@@ -30,15 +31,16 @@ export function stubRun(fibers: Fiber[]): AbortController {
   L.setRunResolver(() => ({
     spawn: (fn, args, onComplete) => {
       fibers.push(() => {
-        let result: L.Value | null
+        let result: L.Value | null = null
+        let failed = false
         try {
           result = (fn as L.JsFunction)(...args)
         } catch {
           // What the real spawn hands back for a fiber that raised: the error
-          // has gone to the program's error channel, and `null` is the result.
-          result = null
+          // has gone to the program's error channel.
+          failed = true
         }
-        onComplete?.(result)
+        onComplete?.(result, failed)
       })
     },
     signal: controller.signal,
@@ -73,4 +75,13 @@ export function runFibers(fibers: Fiber[]): void {
 export function runFiberAt(fibers: Fiber[], index: number): void {
   const [fiber] = fibers.splice(index, 1)
   fiber()
+}
+
+/** The canvas of a new reactive scene, which has one wherever there is a page. */
+export function reactiveSceneCanvas(
+  ...args: Parameters<typeof reactive_reactiveScene>
+): HTMLCanvasElement {
+  const canvas = reactive_reactiveScene(...args)
+  if (canvas === undefined) { throw new Error('this test needs a page') }
+  return canvas
 }

@@ -57,7 +57,7 @@ export const SAMPLES: Record<string, string> = {
   'hash?': '(list->hash (list (pair "a" 1)))',
   'ref?': '(ref 0)',
 
-  // image (and canvas, which imports it -- see HELPERS)
+  // color, drawing
   'color?': '"red"',
   'rgb?': '(rgb 0 0 0)',
   'rgb-component?': '0',
@@ -78,6 +78,12 @@ export const SAMPLES: Record<string, string> = {
   '(list-of pair?)': '(list (pair 0 0) (pair 10 0) (pair 5 8))',
   'diamond?': '(solid-diamond 10 20 "red")',
   'wedge?': '(solid-wedge 10 90 "red")',
+
+  // scene
+  'scene?': '(scene 20 10 (list (image-at 0 0 (scene 5 5 null))))',
+  '(list-of placement?)': '(list (image-at 0 0 (scene 5 5 null)))',
+  '(or/p drawing? scene?)': '(scene 5 5 null)',
+  'pixels?': '(vector (rgb 0 0 0) (rgb 255 0 0))',
 
   // music
   'dur?': 'qn',
@@ -104,6 +110,7 @@ export const SAMPLES: Record<string, string> = {
   // N.B., never on-timer: a timer subscription outlives the test (#375, and
   // the note in test/libs/reactive.test.ts).
   'subscription?': '(on-mouse-click)',
+  '(or/p element? drawing? scene?)': '(scene 5 5 null)',
 
   // audio
   'sample?': '(sample-node (vector 0 0.5))',
@@ -117,16 +124,10 @@ export const SAMPLES: Record<string, string> = {
 /**
  * Per-module overrides of {@link SAMPLES}: a predicate's *value* has to be
  * built from what the module under test exports, and two modules can spell the
- * same type differently. `canvas` makes a canvas directly, and `image` is
- * sampled with one converted from a drawing.
+ * same type differently.
  */
 export const MODULE_SAMPLES: Record<string, Record<string, string>> = {
-  canvas: {
-    'canvas?': '(make-canvas 10 10)',
-    'pixels?': '(canvas->pixels (make-canvas 2 2))',
-  },
   image: {
-    'canvas?': '(drawing->canvas (solid-square 10 "red"))',
     'image?': '(solid-square 10 "red")',
   },
 }
@@ -135,15 +136,16 @@ export const MODULE_SAMPLES: Record<string, Record<string, string>> = {
  * Modules imported *before* the module under test, so the module's own
  * bindings win the name race on anything both export.
  *
- * `canvas` re-exports `drawing?`/`color?`/`font?` as predicates only; the
- * constructors that build those values live in `drawing` and `color`.
- * `reactive`'s `button?` likewise comes from `html`, and its components draw on
- * a canvas. `gradescope` turns `test`'s results into its cases.
+ * `scene` takes drawings and colors, whose constructors live in `drawing` and
+ * `color`.
+ * `reactive`'s `button?` likewise comes from `html`, and its components show
+ * scenes. `gradescope` turns `test`'s results into its cases.
  */
 export const HELPERS: Record<string, string[]> = {
-  canvas: ['color', 'drawing'],
   gradescope: ['test'],
-  reactive: ['html', 'canvas'],
+  scene: ['color', 'drawing'],
+  html: ['color', 'drawing', 'scene'],
+  reactive: ['html', 'scene'],
 }
 
 /**
@@ -245,24 +247,9 @@ export const ARGS = new Map<string, string[]>([
   ['color:hex->component', ['"0a"']],
   ['color:hex->rgb', ['"ff8000"']],
 
-  // canvas: dimensions that have to match a buffer, and a path that is a list of
-  // points, like drawing's.
-  ['canvas:pixel-map', ['(lambda (c) c)', '(drawing->canvas (solid-square 4 "red"))']],
-  [
-    'canvas:pixels->canvas',
-    ['(canvas->pixels (drawing->canvas (solid-square 2 "red")))', '2', '2'],
-  ],
-  [
-    'canvas:canvas-set-pixels!',
-    [
-      '(drawing->canvas (solid-square 2 "red"))',
-      '(canvas->pixels (drawing->canvas (solid-square 2 "red")))',
-    ],
-  ],
-  [
-    'canvas:canvas-path!',
-    ['(make-canvas 10 10)', '(list (pair 0 0) (pair 10 10))', '"solid"', '"red"'],
-  ],
+  // scene: a function from a pixel to a pixel, and as many pixels as fit.
+  ['scene:pixel-map', ['(lambda (c) c)', '(scene 2 2 null)']],
+  ['scene:pixels->scene', ['(vector (rgb 0 0 0) (rgb 255 0 0))', '2', '1']],
 
   // data: a string that is actually delimited, and lists whose *elements* the
   // natives read -- numbers, pairs, or triples, which the generic `list?`
@@ -292,7 +279,7 @@ export const ARGS = new Map<string, string[]>([
   // Both write through the in-memory backend contracts.test.ts installs.
   [
     'image:image-save!',
-    ['(drawing->canvas (solid-square 10 "red"))', '"contract-output.png"'],
+    ['(scene 5 5 null)', '"contract-output.png"'],
   ],
   // Deliberately absent: jsdom settles no image decode, so a file that *is*
   // there hangs forever while a missing one reports cleanly -- after the
@@ -311,15 +298,10 @@ export const ARGS = new Map<string, string[]>([
   // `(vector 1 2 3)` is not.
   ['audio:sample-node', ['(vector 0 0.5)']],
 
-  // reactive: a component's view draws and its update returns a state.
+  // reactive: a component's view returns what to show and its update a state.
   [
-    'reactive:reactive-canvas',
-    [
-      '10', '10', '0',
-      '(lambda (st canv) (canvas-rectangle! canv 0 0 10 10 "solid" "red"))',
-      '(lambda (msg st) st)',
-      '(on-mouse-click)',
-    ],
+    'reactive:reactive-scene',
+    ['0', '(lambda (st) (scene 10 10 null))', '(lambda (msg st) st)', '(on-mouse-click)'],
   ],
   [
     'reactive:reactive-container',

@@ -35,6 +35,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - An rgb color now prints as a call to rgb, so you can paste it back into your program, and a struct of your own named hsv is no longer mistaken for a color.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.
 - Two new libraries: tree has binary trees and the procedures from the CSC 151 reading, and section fills in some of a procedure's arguments, so (Sf*v - 1) is a procedure that subtracts 1.
+- Scenes replace canvases: (scene width height placements) is a picture made from drawings placed with (image-at x y drawing), reactive-scene shows the scene your view returns, and the canvas library, reactive-canvas and animate-with are gone.
 - Highlight an expression and choose Show Values to see every value it takes, one row for each call, in a tab beside the output.
 - An error now shows the value it was given, which argument was wrong and the call it happened in, and the code it is about is underlined in the editor; click the error to go there.
 - The documentation of circle, rectangle and the other shapes now lists the colors they really accept: a color name, or a color made by rgb or hsv.
@@ -45,7 +46,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - A program that never finishes no longer freezes the page, so Autorun and example checks can stop it.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
 - equal? now gives an answer for values that contain themselves, and a map keeps the key "__proto__" whichever procedure puts it there.
-- The image library is now four, and importing image still gives you all of them: color, drawing, canvas, and image for what works on any image; image-width, image-height, image-color, image-recolor, image-description and describe-image are gone, so use drawing-width, drawing-height, drawing-color, drawing-recolor and drawing-description instead, or canvas-width and canvas-height for a canvas.
+- The image library is now four, and importing image still gives you all of them: color, drawing, scene, and image for what works on any image; image-width, image-height, image-color, image-recolor, image-description and describe-image are gone, so use drawing-width, drawing-height, drawing-color, drawing-recolor and drawing-description instead.
 - rotate no longer adds empty space around a drawing, so rotated shapes sit closer to their neighbors and may move a little in pictures you already have.
 - list-take, list-drop and list-tail now report a count that is negative or more than the length of the list, instead of using what is there, so write (list-take l (min 10 (length l))) for at most ten elements.
 - Error messages now show values as Scamper code, ex. (pair 1 2) when you call a pair as a procedure, and cut long ones short.

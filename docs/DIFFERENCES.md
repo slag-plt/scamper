@@ -629,7 +629,7 @@ Neither R7RS nor, as far as the source records, anyone else's:
   `member?` (#771) is the name HtDP's teaching languages use, though the source names no parent.
 + **`tally` and `tally-value`** (`src/lib/prelude.scm`) -- the names are Scamper's, though the function is not: counting the elements that satisfy a predicate is `count` in both SRFI-1 and Racket. Their argument order is discussed below.
 + **`list-take`, `list-drop`, `nonempty-list?`, `for-range`, `string->words`, `string-split-vector`, `vector-range`, `function?`** (a second name for `procedure?`, added in #608 because the readings say "function").
-+ **`js-var`**, the FFI root, which is exported to user programs (`src/lib/index.ts:42-52`, `:96`), so the whole native surface is reachable from student code -- `(js-var "prelude_car")` evaluates to `car`'s implementation, and `js-var` itself can be shadowed like any other binding.
++ **`js-var`**, the FFI root, which is exported to user programs (`src/lib/index.ts:39-49`, `:93`), so the whole native surface is reachable from student code -- `(js-var "prelude_car")` evaluates to `car`'s implementation, and `js-var` itself can be shadowed like any other binding.
 + **The reserved `##...##` names** that derived forms expand into, which are the one thing a program may *not* bind: `(define ##error## 1)` is a parse error.
 + **`import` of a *file*** (`(import "helpers.scm")`), which has no R7RS counterpart because R7RS libraries are named, not located.
 
@@ -703,7 +703,7 @@ Scamper's `reduce` and `reduce-left` take no such value and report an error on a
 The fold table above settles how a *combiner* receives its arguments.
 A second question runs through the rest of the library: when a procedure takes both a function and a collection, which of the two comes first?
 
-Scamper answers **function first** in seventeen of its nineteen collection procedures -- `map`, `filter`, `andmap`, `ormap`, the six folds, `string-map`, `vector-map`, `vector-map!`, `vector-for-each`, `vector-filter`, `for-range`, and `image`'s `pixel-map`.
+Scamper answers **function first** in seventeen of its nineteen collection procedures -- `map`, `filter`, `andmap`, `ormap`, the six folds, `string-map`, `vector-map`, `vector-map!`, `vector-for-each`, `vector-filter`, `for-range`, and `scene`'s `pixel-map`.
 A fold's seed always sits between the function and the list (`fold f v l`), which is what R6RS, SRFI-1, Racket and Clojure all do; there is no divergence to report there.
 
 Two procedures take the collection first, and they are not the same case.

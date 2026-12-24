@@ -8,7 +8,7 @@
 // cannot drift off-centre while the struct still looks right.
 import { expect, test } from 'vitest'
 import {
-  drawing_drawingToCanvas,
+  drawing_renderer,
   drawing_rectangle,
   drawing_rotate,
 } from '../../src/js/image/drawing.js'
@@ -70,7 +70,7 @@ function expectCentred(image: ImageData, index: number, axis: 'row' | 'column') 
 
 /** A red square turned 45 degrees, rendered as a student would see it. */
 function diamond(): HTMLCanvasElement {
-  return drawing_drawingToCanvas(
+  return drawing_renderer(
     drawing_rotate(45, drawing_rectangle(100, 100, 'solid', 'red')))
 }
 

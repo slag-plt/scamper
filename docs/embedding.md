@@ -124,7 +124,7 @@ A reading that only restyles itself under `@media (prefers-color-scheme: dark)` 
 
 ## Interactivity
 
-Interactive elements such as buttons, `on-keydown!`, `animate-with`, the reactive library, music playback and the file choosers all work, and each widget's handlers belong to that widget.
+Interactive elements such as buttons, `on-keydown!`, the reactive library, music playback and the file choosers all work, and each widget's handlers belong to that widget.
 One widget's button sees its own definitions and reports its own errors, and starting a later widget does not tear down an earlier one's animation.
 
 (_Note_: there are two bugs here to be still be resolved, #397 and #415.)

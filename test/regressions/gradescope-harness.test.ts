@@ -84,6 +84,70 @@ describe('run_autograder', { timeout: 40_000 }, () => {
     expect(results).toMatchObject({ tests: [{ name: 'double 4', score: 1 }] })
   })
 
+  // #846: a view returns a scene, which can be made and compared where there is
+  // no browser to show it. The submission makes its shapes another way than the
+  // harness does, and the scenes are equal all the same.
+  describe('a harness that grades a view', () => {
+    const VIEW_HARNESS = `
+(import test)
+(import gradescope)
+(import image)
+(import "ball.scm")
+(struct event-timer (time elapsed))
+(gradescope-test-suite
+  (list
+    (test-case "ball at 80" equal?
+      (scene 200 60
+        (list (image-at 0 0 (solid-rectangle 200 60 "white"))
+              (image-at 80 20 (solid-circle 20 "red"))
+              (image-at 5 5 (text "80" 12 "black"))))
+      (lambda () (ball-view 80)))
+    (test-case "ball moves" equal? 5
+      (lambda () (ball-update (event-timer 25 25) 0)))))`
+    const VIEW = `
+(import image)
+(define-export ball-view
+  (lambda (x)
+    (scene 200 60
+      (list (image-at 0 0 (rectangle 200 60 "solid" (rgb 255 255 255)))
+            (image-at x 20 (circle 20 "solid" "red"))
+            (image-at 5 5 (text (number->string x) 12 "black"))))))
+(define-export ball-update
+  (lambda (msg x)
+    (match msg [(event-timer time elapsed) (+ x 5)])))`
+
+    test('passes the right scene', () => {
+      const { results, status } = runHarness({
+        harness: VIEW_HARNESS, submission: { 'ball.scm': VIEW },
+      })
+      expect(status).toBe(0)
+      expect(results).toMatchObject({
+        tests: [{ name: 'ball at 80', score: 1 }, { name: 'ball moves', score: 1 }],
+      })
+    })
+
+    test('fails another one, and shows it', () => {
+      const { results } = runHarness({
+        harness: VIEW_HARNESS,
+        submission: { 'ball.scm': VIEW.replace('image-at x 20', 'image-at x 30') },
+      })
+      expect(results).toMatchObject({ tests: [{ score: 0 }, { score: 1 }] })
+      expect(JSON.stringify(results)).toContain('received (scene 200 60')
+    })
+
+    test('grades a submission that shows its component as well', () => {
+      const { results } = runHarness({
+        harness: VIEW_HARNESS,
+        submission: {
+          'ball.scm': `${VIEW}
+(import reactive)
+(reactive-scene 0 ball-view ball-update (on-timer 25))`,
+        },
+      })
+      expect(results).toMatchObject({ tests: [{ score: 1 }, { score: 1 }] })
+    })
+  })
+
   // #723: a cap turns the score into the fraction of tests passed.
   test('a harness with a cap writes an overall score', () => {
     const { results } = runHarness({
