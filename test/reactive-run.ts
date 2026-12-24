@@ -30,15 +30,16 @@ export function stubRun(fibers: Fiber[]): AbortController {
   L.setRunResolver(() => ({
     spawn: (fn, args, onComplete) => {
       fibers.push(() => {
-        let result: L.Value | null
+        let result: L.Value | null = null
+        let failed = false
         try {
           result = (fn as L.JsFunction)(...args)
         } catch {
           // What the real spawn hands back for a fiber that raised: the error
-          // has gone to the program's error channel, and `null` is the result.
-          result = null
+          // has gone to the program's error channel.
+          failed = true
         }
-        onComplete?.(result)
+        onComplete?.(result, failed)
       })
     },
     signal: controller.signal,

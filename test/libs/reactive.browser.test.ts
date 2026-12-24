@@ -92,6 +92,8 @@ describe('reactive-scene', () => {
     ['a view that returns something else',
       '(solid-square 6 "blue")',
       '(reactive-scene) expected view to return a scene, received (rectangle 6 6 "solid" (rgb 0 0 255 255))'],
+    ['a view that returns the empty list', 'null',
+      '(reactive-scene) expected view to return a scene, received null'],
     ['a view that fails', '(error "no such state")', '(error) no such state'],
   ])('%s is reported, and the last scene stays', async (_what, result, message) => {
     const { canvas, errors } = await runScene(`
@@ -109,6 +111,29 @@ describe('reactive-scene', () => {
     await vi.waitFor(() => { expect(errors).toHaveLength(1) })
     expect(errors[0]).toContain(message)
     expect(pixel(canvas, 1, 1)).toEqual(RED)
+  })
+})
+
+describe('the state of a component', () => {
+  // The result of a callback that failed is `null` too, and the component used
+  // to stop, saying nothing, once its state was an empty list.
+  test.each(['reactive-scene', 'reactive-container'])('%s goes on after its state becomes the empty list', async (name) => {
+    const { element, errors } = await run(`
+(${name} (list 0)
+  (lambda (st) (scene 10 10 (map (lambda (x) (image-at x 0 (solid-square 6 "red"))) st)))
+  (lambda (msg st) (if (null? st) (list 0) null))
+  (on-mouse-click))
+`)
+    const shown = () => {
+      const canvas = element instanceof HTMLCanvasElement ? element : element.querySelector('canvas')
+      return canvas === null || canvas.width === 0 ? undefined : pixel(canvas, 1, 1)
+    }
+    await vi.waitFor(() => { expect(shown()).toEqual(RED) })
+    element.dispatchEvent(new MouseEvent('click'))
+    await vi.waitFor(() => { expect(shown()).toEqual(EMPTY) })
+    element.dispatchEvent(new MouseEvent('click'))
+    await vi.waitFor(() => { expect(shown()).toEqual(RED) })
+    expect(errors).toEqual([])
   })
 })
 

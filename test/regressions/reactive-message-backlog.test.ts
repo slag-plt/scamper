@@ -98,8 +98,8 @@ describe('#725: a reactive component that falls behind', () => {
   })
 
   /** A scene whose view does nothing, since no frame is ever drawn here. */
-  function sceneWith(...subs: L.Value[]) {
-    return reactive_reactiveScene(0, () => undefined, update, L.mkList(...subs))
+  function sceneWith(...subs: ReturnType<typeof reactive_onTimer>[]) {
+    return reactive_reactiveScene(0, () => undefined, update, ...subs)
   }
 
   test('delivers the ticks it missed as one, with their time summed', () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ReactiveElement } from '../../src/js/reactive'
-import { mkList, setRunResolver, Value } from '../../src/lpm'
+import { setRunResolver, Value } from '../../src/lpm'
 import { html_button, html_onKeydown } from '../../src/js/html/index.js'
 import { reactive_onMouseClick, reactive_onTimer, reactive_reactiveScene } from '../../src/js/reactive/index.js'
 
@@ -24,7 +24,7 @@ beforeEach(() => {
   setRunResolver(() => ({
     spawn: (_fn, args, onComplete) => {
       spawned.push(args)
-      onComplete?.(true)
+      onComplete?.(true, false)
     },
     signal: controller.signal,
   }))
@@ -85,19 +85,20 @@ describe('run cancellation', () => {
       return pending.length
     })
     const canvas = reactive_reactiveScene(
-      0, () => undefined, () => 0, mkList(reactive_onMouseClick()),
+      0, () => undefined, () => 0, reactive_onMouseClick(),
     )
 
     pending.shift()?.(0)
     canvas.dispatchEvent(new MouseEvent('click'))
-    // One view and one update, and the loop has asked for its next frame.
-    expect(spawned).toHaveLength(2)
+    // A view, its painting and an update, and the loop has asked for its next
+    // frame.
+    expect(spawned).toHaveLength(3)
     expect(pending).toHaveLength(1)
 
     controller.abort()
     pending.shift()?.(1)
     canvas.dispatchEvent(new MouseEvent('click'))
-    expect(spawned).toHaveLength(2)
+    expect(spawned).toHaveLength(3)
     expect(pending).toEqual([])
   })
 })

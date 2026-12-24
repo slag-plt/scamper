@@ -140,7 +140,6 @@ const KNOWN_SURFACE: Record<string, string> = {
   prelude_vectorRef: 'guarded',
   prelude_vectorSet: 'guarded',
   prelude_vectorToList: 'guarded',
-  reactive_reactiveScene: 'reached only from `reactive-scene`, whose own contract requires procedures and subscriptions',
   runtime_nullQ: 'total: the argument is any',
   runtime_optArg: 'contract support: ##checkRest## reaches it only for what is left of a rest parameter',
   runtime_optRest: 'contract support: ##checkRest## reaches it only for what is left of a rest parameter',

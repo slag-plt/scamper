@@ -41,8 +41,7 @@ describe('a reactive scene does not flicker', () => {
     L.mkList(L.mkStruct('image-at', ['x', 'y', 'image'], [0, 0, drawing_solidSquare(10, 'red')])),
   ])
 
-  /** The view, in the form `reactive-scene` hands it on: it shows what it is for. */
-  const view = (_st: L.Value, show: L.Value) => (show as L.JsFunction)(scene)
+  const view = () => scene
   /** The update: a new state every message, so the next frame has work to do. */
   const update = (_msg: L.Value, st: L.Value) => (st as number) + 1
 
@@ -79,7 +78,7 @@ describe('a reactive scene does not flicker', () => {
   })
 
   test('the canvas on screen is untouched while a frame is in flight', () => {
-    const canvas = reactive_reactiveScene(0, view, update, null)
+    const canvas = reactive_reactiveScene(0, view, update)
 
     runFrame()
 
@@ -90,7 +89,7 @@ describe('a reactive scene does not flicker', () => {
   })
 
   test('a finished frame reaches the screen in one step', () => {
-    const canvas = reactive_reactiveScene(0, view, update, null)
+    const canvas = reactive_reactiveScene(0, view, update)
 
     runFrame()
     runFibers()
@@ -108,7 +107,7 @@ describe('a reactive scene does not flicker', () => {
       0,
       view,
       update,
-      L.mkList(reactive_onTimer(10)),
+      reactive_onTimer(10),
     )
 
     // One whole frame, on screen.
@@ -139,7 +138,7 @@ describe('a reactive scene does not flicker', () => {
       0,
       view,
       update,
-      L.mkList(reactive_onTimer(10)),
+      reactive_onTimer(10),
     )
 
     // One whole frame, on screen.
@@ -172,15 +171,14 @@ describe('a reactive scene does not flicker', () => {
   // than spinning on a view that cannot run.
   test.each([
     ['fails', () => { throw new L.ScamperError('Runtime', 'the view gave up') }],
-    ['returns no scene', (_st: L.Value, show: L.Value) =>
-      (show as L.JsFunction)(drawing_solidSquare(10, 'red'))],
+    ['returns no scene', () => drawing_solidSquare(10, 'red')],
   ])('a view that %s leaves the last scene up and stops the animation', (_what, bad) => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const canvas = reactive_reactiveScene(
       0,
-      (st: L.Value, show: L.Value): L.Value => (st === 0 ? view : bad)(st, show),
+      (st: L.Value): L.Value => (st === 0 ? view : bad)(),
       update,
-      L.mkList(reactive_onTimer(10)),
+      reactive_onTimer(10),
     )
 
     runFrame()
@@ -201,9 +199,21 @@ describe('a reactive scene does not flicker', () => {
   // A spawned fiber is not a child of its run, so a cancel does not reach a view
   // that is still running -- it finishes regardless.
   test('a frame finishing after the program was stopped is dropped', () => {
-    const canvas = reactive_reactiveScene(0, view, update, null)
+    const canvas = reactive_reactiveScene(0, view, update)
 
     runFrame()
+    run.abort()
+    runFibers()
+
+    expect(calls(canvas)).toEqual([])
+  })
+
+  // The same as above, one step later: the scene is made but not yet painted.
+  test('nor is one painted that was made before the program was stopped', () => {
+    const canvas = reactive_reactiveScene(0, view, update)
+
+    runFrame()
+    runFiberAt(0)
     run.abort()
     runFibers()
 
@@ -221,7 +231,7 @@ describe('a reactive scene does not flicker', () => {
       0,
       view,
       failing,
-      L.mkList(reactive_onTimer(10)),
+      reactive_onTimer(10),
     )
 
     // A view in flight, with an update queued behind it.

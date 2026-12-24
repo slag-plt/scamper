@@ -45,7 +45,7 @@ class ReactiveScene<T> implements ReactiveElement {
   // Empty until the first scene arrives, which has the size.
   private readonly canvas = sceneToCanvas(emptyScene)
   state: T
-  /* (state: T, paint: (scene: Scene) => void) => void */
+  /* (state: T) => Scene */
   viewFunc: L.ScamperFn
   /* (msg: Msg, state: T) => T */
   updateFunc: L.ScamperFn
@@ -93,22 +93,30 @@ class ReactiveScene<T> implements ReactiveElement {
     }
     this.drawing = true
     this.isDirty = false
-    this.run.spawn(this.viewFunc, [this.state as L.Value, this.paint], (result) => {
-      this.drawing = false
-      // A view error is reported to the output pane (result === null); stop,
-      // with the last scene still showing.
-      if (result === null) {
-        this.finished = true
+    this.run.spawn(this.viewFunc, [this.state as L.Value], (scene, viewFailed) => {
+      if (viewFailed) {
+        this.endFrame(true)
+        return
       }
+      // In a fiber as well, so that an error in it is reported like any other.
+      // The function has no name, or the error would show a call to it.
+      this.run.spawn((s: L.Value) => { this.paint(s) }, [scene], (_, failed) => {
+        this.endFrame(failed)
+      })
     })
+  }
+
+  /** After an error, which has been reported, the last scene stays up. */
+  private endFrame(failed: boolean): void {
+    this.drawing = false
+    this.finished ||= failed
   }
 
   /**
    * Shows what the view returned, all in this one call, so that the browser
-   * never puts part of a frame on screen (#724). The view's fiber makes the
-   * call, which is how an error in it is reported like any other.
+   * never puts part of a frame on screen (#724).
    */
-  private readonly paint = (scene: L.Value): void => {
+  private paint(scene: L.Value): void {
     // Stopped mid-frame: a spawned fiber is not a child of its run, so a cancel
     // does not reach this one and it finishes anyway. `aborted` rather than
     // `finished`, which an *update* error also sets: that frame is still shown.
@@ -141,9 +149,9 @@ class ReactiveScene<T> implements ReactiveElement {
     }
     this.updating = true
     const msg = L.shiftRequired(this.queue, 'the message queue')
-    this.run.spawn(this.updateFunc, [msg, this.state as L.Value], (newState) => {
-      if (newState === null) {
-        this.finished = true // an update error was reported to the output pane
+    this.run.spawn(this.updateFunc, [msg, this.state as L.Value], (newState, failed) => {
+      if (failed) {
+        this.finished = true // the error was reported to the output pane
       } else {
         this.state = newState as T
         this.isDirty = true
@@ -156,19 +164,14 @@ class ReactiveScene<T> implements ReactiveElement {
   getElement (): HTMLCanvasElement { return this.canvas }
 }
 
-/**
- * @param view takes a state and a procedure to call with the scene that shows
- *        it; `reactive-scene` makes this one out of the program's own.
- */
 export function reactive_reactiveScene (
     init: L.Value,
     view: L.ScamperFn,
     update: L.ScamperFn,
-    subscriptions: L.List): HTMLCanvasElement {
+    ...subscriptions: Subscription[]): HTMLCanvasElement {
   requireBrowser()
   const react = new ReactiveScene(init, view, update)
-  const subs = L.listToVector(subscriptions) as Subscription[]
-  subs.forEach(sub => { sub.register(react) })
+  subscriptions.forEach(sub => { sub.register(react) })
   return react.getElement()
 }
 
@@ -221,8 +224,8 @@ class ReactiveContainer<T> implements ReactiveElement {
       if (element !== undefined) {
         this.container.replaceChildren(element)
       }
-      // A view error (result === null) is reported to the output pane; a
-      // result that is nothing to show leaves the current contents in place.
+      // A view error is reported to the output pane, and a result that is
+      // nothing to show leaves the current contents in place.
       onDone?.()
     })
   }
@@ -245,9 +248,9 @@ class ReactiveContainer<T> implements ReactiveElement {
     }
     this.processing = true
     const msg = L.shiftRequired(this.queue, 'the message queue')
-    this.run.spawn(this.updateFunc, [msg, this.state as L.Value], (newState) => {
-      if (newState === null) {
-        this.finished = true // an update error was reported to the output pane
+    this.run.spawn(this.updateFunc, [msg, this.state as L.Value], (newState, failed) => {
+      if (failed) {
+        this.finished = true // the error was reported to the output pane
         this.processing = false
         return
       }
