@@ -6,11 +6,20 @@
 # CORS, no `SameSite=None`, and no exposure to browsers tightening third-party
 # cookie policy. Splitting the two across hosts costs all of that (see
 # docs/server-architecture.md).
-#
+{
+	# Whatever terminates TLS says whose request it passes on, and is believed if
+	# it connects from a private address. Strict takes the last public address in
+	# its list, since a browser can only add to the front, or the proxy's own if
+	# there is none. If nothing is in front of Caddy, remove this block.
+	servers {
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+	}
+}
+
 # `:80` rather than a hostname because TLS is terminated by whatever fronts
 # this -- the Reclaim Cloud environment's endpoint. Give Caddy the hostname
 # instead if you ever want it to obtain its own certificate.
-
 :80 {
 	encode gzip
 
@@ -27,8 +36,15 @@
 
 	# Everything the server owns: the API and BetterAuth's routes alike. The
 	# browser sees one origin, so the cookie rides along with no configuration.
+	#
+	# BetterAuth limits sign-ins by address, and takes one only if it is alone.
+	# It builds a URL from the protocol, and fails if there are two of those; it
+	# needs neither, since BETTER_AUTH_URL says what the browser sees.
 	handle /api/* {
-		reverse_proxy server:3000
+		reverse_proxy server:3000 {
+			header_up X-Forwarded-For {client_ip}
+			header_up -X-Forwarded-Proto
+		}
 	}
 
 	# The built front end. These are real files -- index.html is the IDE, plus

@@ -1,4 +1,4 @@
-import { betterAuth } from 'better-auth'
+import { betterAuth, type BetterAuthOptions } from 'better-auth'
 import { MysqlDialect } from 'kysely'
 import type { Pool } from 'mysql2'
 
@@ -27,13 +27,18 @@ import type { Pool } from 'mysql2'
  * protection `Lax` provides for free, and exposure to browsers restricting
  * third-party cookies. Serving both from one origin avoids all of it.
  */
-export function createAuth(
+export function createAuth(...settings: Parameters<typeof authOptions>) {
+  return betterAuth(authOptions(...settings))
+}
+
+/** @returns how BetterAuth is set up here, for `createAuth` and the tests */
+export function authOptions(
   pool: Pool,
   secret: string,
   baseURL: string,
   extraOrigins: string[] = [],
 ) {
-  return betterAuth({
+  return {
     // Which origins may create a session. BetterAuth defaults this to
     // `[baseURL]`, and refuses anything else with "Invalid origin" -- correct,
     // and the first thing to check when sign-in alone fails. `extraOrigins`
@@ -59,7 +64,19 @@ export function createAuth(
       // address when creating the account -- `accounts.ts` marks it verified.
       requireEmailVerification: false,
     },
-  })
+    // Requests are limited by address, which a whole class can share: a campus
+    // network often has a single public one.
+    rateLimit: {
+      customRules: {
+        // As many as BetterAuth allows of anything else, rather than three. The
+        // count starts again after ten seconds without a sign-in.
+        '/sign-in/email': { window: 10, max: 100 },
+        // The IDE asks this on every page load, and takes a refusal for being
+        // signed out. The file routes look up the same session, with no limit.
+        '/get-session': false,
+      },
+    },
+  } satisfies BetterAuthOptions
 }
 
 export type Auth = ReturnType<typeof createAuth>

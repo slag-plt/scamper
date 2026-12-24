@@ -199,6 +199,30 @@ jobs:
           exit 1
         fi
 
+    # From one address, as behind a campus network (#861). This runner reaches
+    # Caddy from a private address, as a platform's proxy does, so the server
+    # should see the address that it passes on, and not its own. Two protocols
+    # are what a chain of proxies may send, and BetterAuth cannot read them.
+    - name: Sign in as a whole class
+      run: |
+        statuses="$(seq 30 | xargs -P 30 -I{} curl -sS -o /dev/null -w '%{http_code}\n' \
+          -H 'Content-Type: application/json' \
+          -H 'Origin: http://localhost:8080' \
+          -H 'X-Forwarded-For: 203.0.113.9' \
+          -H 'X-Forwarded-Proto: https,http' \
+          -d "{\"email\":\"smoke@example.edu\",\"password\":\"${SMOKE_PASSWORD}\"}" \
+          http://localhost:8080/api/auth/sign-in/email | sort | uniq -c | xargs)"
+        if [ "${statuses}" != "30 200" ]; then
+          echo "::error::30 sign-ins at once answered ${statuses}"
+          exit 1
+        fi
+        seen="$(docker compose exec -T db mariadb -uscamper -psmoketestpassword scamper -N \
+          -e "SELECT COUNT(*) FROM session WHERE ipAddress = '203.0.113.9'")"
+        if [ "${seen}" != "30" ]; then
+          echo "::error::the server saw the class's address ${seen} times, not 30"
+          exit 1
+        fi
+
     # That the session actually authorises the file routes, and that a file
     # survives the round trip through MariaDB.
     - name: Save a file and read it back

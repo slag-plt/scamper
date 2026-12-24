@@ -2,7 +2,7 @@ import { betterAuth } from 'better-auth'
 import { memoryAdapter } from 'better-auth/adapters/memory'
 import type { Pool } from 'mysql2'
 
-import { createAuth, type Auth } from '../../server/src/auth'
+import { authOptions, type Auth } from '../../server/src/auth'
 
 /** Where the server under test says it is. */
 export const ORIGIN = 'http://localhost:3000'
@@ -18,7 +18,7 @@ export function memoryAuth() {
     account: [],
     verification: [],
   }
-  const { options } = createAuth(
+  const options = authOptions(
     {} as Pool,
     'a-secret-that-only-the-tests-use',
     ORIGIN,

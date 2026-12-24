@@ -92,7 +92,11 @@ If the platform terminates TLS and forwards to the container, the browser sees `
 
 The root `Caddyfile` binds `:80` and does not request a certificate, which is correct when the platform in front terminates TLS, the common case on a managed host.
 
-To have Caddy obtain its own certificate instead, replace `:80` in the `Caddyfile` with the hostname and publish 443 as well.
+That platform has to say whose request it passes on, in `X-Forwarded-For`, and Caddy believes it only if it connects from a private address.
+If it does not, the whole site counts as one address, and BetterAuth refuses further sign-ins from an address after 100 without a 10-second pause.
+The `ipAddress` column of the `session` table shows which addresses it sees.
+
+To have Caddy obtain its own certificate instead, replace `:80` in the `Caddyfile` with the hostname, remove the block that trusts a proxy, and publish 443 as well.
 Caddy handles Let's Encrypt itself, provided the name resolves to the host and both ports are reachable.
 
 ## Upgrades
