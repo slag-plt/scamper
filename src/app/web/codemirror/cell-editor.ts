@@ -25,7 +25,9 @@ import {
   fontSizeExtension,
 } from './codemirror'
 import { CommentExtension } from './extensions/comment'
+import { IndentationExtension } from './extensions/indentation'
 import { ScamperLanguage, ScamperSupport } from './extensions/language'
+import { ReformatExtension } from './extensions/reformat'
 import { scamperLspExtensions } from './lsp'
 
 /**
@@ -34,11 +36,11 @@ import { scamperLspExtensions } from './lsp'
  * Far smaller than {@link mkFreshEditorState}. There are no line numbers, no
  * fold gutter and no lint gutter, because a cell is a few lines rather than a
  * file, and none of the machinery that is about the file as an artifact --
- * inline queries, `@example` checks, the formatter. What it keeps is what makes
- * Scheme bearable to type: highlighting, bracket matching and closing, and
- * DrRacket indentation, all from the same language support the main editor
- * uses, plus -- for a cell given a `lspUri` -- hover docs, completion and
- * signature help from the same language server.
+ * inline queries, `@example` checks. What it keeps is what makes Scheme bearable
+ * to type: highlighting, bracket matching and closing, DrRacket indentation and
+ * the formatter, all the same as in the main editor, plus -- for a cell given a
+ * `lspUri` -- hover docs, completion and signature help from the same language
+ * server.
  */
 
 /**
@@ -182,6 +184,8 @@ function cellExtensions(config: CellEditorConfig): Extension {
     // The same comment chords the file editor has (#662), so the two agree
     // about what Ctrl-; does.
     CommentExtension,
+    // And the same two for its layout: Ctrl-I and Ctrl-Shift-I (#457).
+    isReadOnly ? [] : [IndentationExtension, ReformatExtension],
     EditorState.readOnly.of(isReadOnly),
     // A cell that has been run is a record of what was typed, not a box: it
     // can be selected and copied but not walked through with a caret.

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import ValueRenderer from '../../../lpm/renderers/vue/ValueRenderer.vue'
 import CellEditor from './CellEditor.vue'
+import ColumnRuler from '../../../scheme/ast-components/ColumnRuler.vue'
+import FormattedValue from '../../../scheme/ast-components/FormattedValue.vue'
 import PopupMenu from './PopupMenu.vue'
+import { provideColumns } from '../composables/use-columns'
 import { provideRenderOptions } from '../composables/use-render-options'
 import { canStepEntry, type ReplEntry } from '../composables/use-repl'
 import type { CellEditorHandle } from '../codemirror/cell-editor'
@@ -49,6 +51,7 @@ const emit = defineEmits<{
 }>()
 
 provideRenderOptions()
+const setColumns = provideColumns()
 
 /**
  * The document the prompt is, as far as the language server is concerned.
@@ -202,6 +205,7 @@ defineExpose({
          leaving it to be hunted for. -->
     <div ref="scrollEl" class="repl-scroll" role="log">
       <p class="repl-banner">{{ banner }}</p>
+      <ColumnRuler class="repl-ruler" @columns="setColumns" />
 
       <div v-for="entry in entries" :key="entry.id" class="repl-entry">
         <!-- The menu is offered over what was typed, not over what the entry
@@ -231,7 +235,7 @@ defineExpose({
           :key="i"
           class="repl-value"
         >
-          <ValueRenderer :value="value" :program="entry.programs[i]" />
+          <FormattedValue :value="value" :program="entry.programs[i]" />
         </div>
       </div>
 
@@ -321,6 +325,9 @@ defineExpose({
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* Room for a scroll bar at all times. If one could take it from the values as
+     it appears, laying them out again could make it disappear, and so on. */
+  scrollbar-gutter: stable;
   padding: 0.5em 0.6em;
 }
 
@@ -404,6 +411,11 @@ defineExpose({
 .repl-value {
   padding: 0.15em 0 0.15em 1.2em;
   white-space: pre-wrap;
+}
+
+/* As wide as a value. */
+.repl-ruler {
+  margin-left: 1.2em;
 }
 
 .repl-controls {

@@ -19,6 +19,7 @@ export function createSimpleVueRenderer<T>(
   return {
     type: 'vue',
     renderer: createTextRenderer<T>(formatFn),
+    text: (v) => formatFn(v as T),
   }
 }
 /**

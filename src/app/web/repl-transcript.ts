@@ -9,10 +9,11 @@
  *
  * The two are not identical, and cannot be: a drag copies the DOM the Vue
  * renderers built, so a drawing (a canvas) copies as nothing at all, while
- * this renders every value through TextRenderer and so writes the drawing's
- * constructor expression. Where they differ, this is the more useful text --
- * except for a value drawn as nothing at all, which is skipped so that what is
- * copied matches what was on the screen.
+ * this renders every value as text and so writes the drawing's constructor
+ * expression. Its lines are up to 80 columns wide, whatever the window's are.
+ * Where they differ, this is the more useful text -- except for a value drawn
+ * as nothing at all, which is skipped so that what is copied matches what was
+ * on the screen.
  *
  * Framework-free, so it can be tested on plain objects rather than by mounting
  * the window.
@@ -20,7 +21,7 @@
 import type { Value } from '../../lpm'
 import type { ProgramRenderers } from '../../lpm/program-renderers'
 import { drawsNothing } from '../../lpm/renderers'
-import TextRenderer from '../../lpm/renderers/text'
+import { valueToString } from '../../scheme/value-layout'
 import { currentTheme } from '../../theme'
 
 /** An entry, as the transcript needs to know it. */
@@ -36,18 +37,19 @@ export interface TranscriptEntry {
 /**
  * The most of one value that is copied. A value can be arbitrarily large -- a
  * list of every pixel in an image, say -- and handing tens of megabytes to the
- * clipboard helps nobody. This bounds what is written, not what is built:
- * TextRenderer has no limit to pass, so the whole string is rendered and then
+ * clipboard helps nobody. The indentation counts too, and can be most of a value
+ * that is nested deep. This bounds what is written, not what is built:
+ * the renderer has no limit to pass, so the whole string is rendered and then
  * cut.
  */
-const MAX_VALUE_CHARS = 4000
+const MAX_VALUE_CHARS = 20_000
 
 /** What stands in for the rest of a value too long to copy. */
 const ELISION = '...'
 
 /** One value, as the text a person read, capped at {@link MAX_VALUE_CHARS}. */
 function renderValue(v: Value, program?: ProgramRenderers): string {
-  const text = TextRenderer.render(v, { program: program?.restart(currentTheme.value) })
+  const text = valueToString(v, { program: program?.restart(currentTheme.value) })
   return text.length <= MAX_VALUE_CHARS
     ? text
     : text.slice(0, MAX_VALUE_CHARS) + ELISION

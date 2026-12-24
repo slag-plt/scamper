@@ -668,18 +668,22 @@ export type Layout = LayoutComments &
     // A runtime value (a lit/quote/plit payload) rendered by the value renderer
     // -- TextRenderer for text, ValueRenderer for the web (so images, lists,
     // etc. substituted into a trace render correctly). Highlighted by type.
-    | { kind: 'val'; value: L.Value }
+    // `columns` is how wide to count one that is drawn instead of written.
+    | { kind: 'val'; value: L.Value; columns?: number }
     // A delimited group whose children are space-separated. `form` names the
     // special form when the group is one, so pretty.ts can look its layout up
     // in style.ts. `alignItems` marks a group whose children are peers rather
     // than a head and its arguments -- parameter lists and binding lists.
+    // `breaks` is when it breaks, if not just when it is too wide. Two are for
+    // values alone: `fill` puts as many children on each line as fit, and
+    // `never` leaves it to the browser to wrap.
     | {
         kind: 'group'
         delim: 'paren' | 'bracket' | 'brace'
         children: Layout[]
         form?: string
         alignItems?: boolean
-        breaks?: 'always' | 'strict'
+        breaks?: 'always' | 'strict' | 'fill' | 'never'
       }
     // A "#" written immediately (no space) before its child -- the anonymous
     // function `#(body)`, whose child is the parenthesized body layout.
@@ -689,10 +693,10 @@ export type Layout = LayoutComments &
     | { kind: 'unit'; children: Layout[] }
   )
 
-const tok = (text: string): Layout => ({ kind: 'tok', text })
+export const tok = (text: string): Layout => ({ kind: 'tok', text })
 const kw = (text: string): Layout => ({ kind: 'tok', text, hl: 'keyword' })
-const val = (value: L.Value): Layout => ({ kind: 'val', value })
-const parens = (children: Layout[]): Layout => ({
+export const val = (value: L.Value): Layout => ({ kind: 'val', value })
+export const parens = (children: Layout[]): Layout & { kind: 'group' } => ({
   kind: 'group',
   delim: 'paren',
   children,
@@ -702,7 +706,7 @@ const brackets = (children: Layout[]): Layout => ({
   delim: 'bracket',
   children,
 })
-const braces = (children: Layout[]): Layout => ({
+export const braces = (children: Layout[]): Layout => ({
   kind: 'group',
   delim: 'brace',
   children,
@@ -759,7 +763,7 @@ const clause = (children: Layout[]): Layout => ({
 })
 const hash = (child: Layout): Layout => ({ kind: 'hash', child })
 /** A key and its value, which a breaking map literal keeps on one line. */
-const unit = (children: Layout[]): Layout => ({ kind: 'unit', children })
+export const unit = (children: Layout[]): Layout => ({ kind: 'unit', children })
 
 /**
  * `cs`'s text, one entry per line, with an empty entry marking a blank line the

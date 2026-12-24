@@ -24,11 +24,12 @@ export const PRINT_WIDTH = 80
  * - `flat`: no breaking at all, one line however long. Not something a person
  *   chooses; it is how a form is embedded in an error message and how two
  *   layouts are compared for equality (see `layoutToFlatString`).
+ * - `value`: for a value that a program printed (see `placeInValue`).
  */
-export type FormatMode = 'strict' | 'relaxed' | 'flat'
+export type FormatMode = 'strict' | 'relaxed' | 'flat' | 'value'
 
-/** The two modes the IDE offers; `flat` is internal. */
-export type UserFormatMode = Exclude<FormatMode, 'flat'>
+/** The two modes the IDE offers; the others are internal. */
+export type UserFormatMode = Exclude<FormatMode, 'flat' | 'value'>
 
 /** What formatting does unless a caller says otherwise. */
 export const DEFAULT_FORMAT_MODE: UserFormatMode = 'strict'

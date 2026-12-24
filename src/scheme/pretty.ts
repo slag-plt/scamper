@@ -6,6 +6,7 @@ import {
   styleOf,
   type FormatMode,
 } from './style.js'
+import type { Value } from '../lpm/lang.js'
 import TextRenderer from '../lpm/renderers/text.js'
 
 /**
@@ -16,19 +17,20 @@ import TextRenderer from '../lpm/renderers/text.js'
  * here and a form indented in the editor cannot disagree.
  *
  * The output is a {@link LayoutPlan} rather than text, which is what lets the
- * two backends share one decision. `renderToString` turns a plan into a string;
+ * two backends share one decision. `renderToString` turns a plan into a string
+ * (and `renderToParts` into text with values in it, for FormattedValue.vue);
  * LayoutRenderer.vue walks the same tree with the same plan and emits DOM, so
  * value leaves stay components and the trace's changed-path still resolves
  * against the tree it was computed on.
  *
  * The algorithm is the usual one: a group fits on one line or it does not, and
  * when it does not, every child past the opening line goes on a line of its own
- * (never packed greedily). A group's flat width includes its whole subtree, so a
- * form that must break because a subexpression is *long* breaks for free.
- * A subexpression that breaks because a *rule* says so is not visible in any
- * width, though, so that case is propagated explicitly -- see
- * {@link containsForcedBreak}. Both are rule 2b and rule 7's "if any of the
- * subexpressions require multiple lines".
+ * (never packed greedily, but for a list of values: see {@link placeInValue}).
+ * A group's flat width includes its whole subtree, so a form that must break
+ * because a subexpression is *long* breaks for free. A subexpression that breaks
+ * because a *rule* says so is not visible in any width, though, so that case is
+ * propagated explicitly -- see {@link containsForcedBreak}. Both are rule 2b and
+ * rule 7's "if any of the subexpressions require multiple lines".
  *
  * Comments are the one thing that breaks a line regardless of width: a line
  * comment runs to the end of its line, so nothing may follow one. A layout only
@@ -44,8 +46,8 @@ export interface GroupPlan {
   col: number
   /** The column at which the group's continuation lines start. */
   indent: number
-  /** How many leading children share the group's opening line. */
-  onOpeningLine: number
+  /** Whether the child at `index` starts a line, if the group is broken. */
+  startsLine: (index: number) => boolean
 }
 
 /** The decision for every group in a tree, keyed by node identity. */
@@ -175,6 +177,10 @@ function flatWidth(node: Layout, cache: Map<Layout, number>): number {
       width = node.text.length
       break
     case 'val': {
+      if (node.columns !== undefined) {
+        width = node.columns
+        break
+      }
       // A value renders through TextRenderer, which for a form lays it out --
       // so the text may itself span lines. Measure the widest of them: this is
       // the width the value needs, and taking the whole length would count
@@ -214,6 +220,84 @@ function openingLineCount(node: Layout & { kind: 'group' }): number {
   return alignsUnderItems(node) ? 1 : 2
 }
 
+/** How much of a line is left at the least for the arguments of a form in a value. */
+const MIN_ROOM = 1 / 3
+
+/**
+ * @param after the columns that follow `node` directly, such as brackets.
+ * @returns how wide the start of `node` is, up to where a browser can wrap it.
+ */
+function firstWord(node: Layout, after: number): number {
+  const upToSpace = (text: string) => {
+    const end = text.search(/\s/)
+    return end === -1 ? text.length + after : end
+  }
+  switch (node.kind) {
+    case 'tok':
+      return upToSpace(node.text)
+    case 'val':
+      return node.columns === undefined
+        ? upToSpace(TextRenderer.render(node.value))
+        : node.columns + after
+    case 'hash':
+      return 1 + firstWord(node.child, after)
+    case 'group': {
+      const count = node.children.length
+      if (count === 0) return 2 + after
+      return 1 + firstWord(node.children[0], count === 1 ? 1 + after : 0)
+    }
+    case 'unit':
+      return firstWord(node.children[0], node.children.length === 1 ? after : 0)
+  }
+}
+
+/**
+ * As {@link place}, for a group in a value. A value has no special forms and no
+ * comments, so the rule for applications is all it needs, but it leaves a group
+ * with little room on one line. A value nested deep, such as a linked list made
+ * of structs, would run off to the right otherwise. So does one with a word that
+ * would not fit on a line of its own: a browser wraps it after the indentation,
+ * which leaves an empty line above it.
+ */
+function placeInValue(
+  node: Layout & { kind: 'group' },
+  col: number,
+  tail: number,
+  cx: Ctx,
+): number {
+  const width = flatWidth(node, cx.widths)
+  const first = alignsUnderItems(node) ? 0 : 1
+  const head = first === 0 ? 0 : flatWidth(node.children[0], cx.widths) + 1
+  const indent = col + 1 + head
+  const after = (i: number) => (i === node.children.length - 1 ? 1 + tail : 0)
+  const sticksOut = (child: Layout, i: number) =>
+    i > first && indent + firstWord(child, after(i)) > cx.width
+  if (
+    node.breaks === 'never' ||
+    col + width + tail <= cx.width ||
+    indent > (1 - MIN_ROOM) * cx.width ||
+    node.children.some(sticksOut)
+  ) {
+    return col + width
+  }
+  const lineStarts = new Set<number>()
+  let cursor = indent
+  for (let i = first; i < node.children.length; i++) {
+    const child = node.children[i]
+    const fits = cursor + 1 + flatWidth(child, cx.widths) + after(i) <= cx.width
+    if (i > first && node.breaks === 'fill' && fits) {
+      cursor += 1
+    } else if (i > first) {
+      lineStarts.add(i)
+      cursor = indent
+    }
+    cursor = place(child, cursor, after(i), cx)
+  }
+  const startsLine = (i: number) => lineStarts.has(i)
+  cx.plan.set(node, { broken: true, col, indent, startsLine })
+  return cursor + 1
+}
+
 /**
  * Lay out `node` starting at column `col`, recording a plan for every group
  * beneath it.
@@ -249,6 +333,7 @@ function place(node: Layout, col: number, tail: number, cx: Ctx): number {
       return cursor
     }
     case 'group': {
+      if (cx.mode === 'value') return placeInValue(node, col, tail, cx)
       const kids = node.children
       const broken =
         mustBreak(node, cx) ||
@@ -301,7 +386,7 @@ function place(node: Layout, col: number, tail: number, cx: Ctx): number {
           : held === openingLineCount(node)
             ? alignCol
             : cursor + 1
-      cx.plan.set(node, { broken, col, indent, onOpeningLine: held })
+      cx.plan.set(node, { broken, col, indent, startsLine: (i) => i >= held })
 
       for (let i = held; i < kids.length; i++) {
         // Only the last child shares its line with the closing bracket.
@@ -346,10 +431,13 @@ export function separatorBefore(
   plan: GroupPlan | undefined,
   index: number,
 ): { br: true; indent: number } | { br: false } {
-  return plan && plan.broken && index >= plan.onOpeningLine
+  return plan?.broken && plan.startsLine(index)
     ? { br: true, indent: plan.indent }
     : { br: false }
 }
+
+/** A piece of what a layout is written as: text, or a value to be shown there. */
+export type Part = string | { value: Value }
 
 /**
  * The output under construction.
@@ -362,26 +450,36 @@ export function separatorBefore(
  * on it: see {@link write}.
  */
 interface Out {
-  parts: string[]
+  parts: Part[]
   pending: string[]
   indent: number | null
 }
 
+/** Add `part` to the output. Text after text becomes one part with it. */
+function put(out: Out, part: Part): void {
+  const last = out.parts.at(-1)
+  if (typeof part === 'string' && typeof last === 'string') {
+    out.parts[out.parts.length - 1] = last + part
+  } else {
+    out.parts.push(part)
+  }
+}
+
 /**
- * Write `text` on the current line, indenting it first if nothing is there yet.
+ * Write `part` on the current line, indenting it first if nothing is there yet.
  *
  * Indentation is paid this late so that a line nothing is written on stays
  * *empty* -- a blank line between comment paragraphs (#333) would otherwise be
  * padded with spaces, and the editor's indenter empties such a line, so
  * formatting would stop being a fixed point of it (docs/formatting.md).
  */
-function write(out: Out, text: string): void {
-  if (text === '') return
+function write(out: Out, part: Part): void {
+  if (part === '') return
   if (out.indent !== null) {
-    out.parts.push(' '.repeat(out.indent))
+    put(out, ' '.repeat(out.indent))
     out.indent = null
   }
-  out.parts.push(text)
+  put(out, part)
 }
 
 /** Hold `comments` back until the current line ends. */
@@ -391,14 +489,14 @@ function holdBack(out: Out, comments: string[]): void {
 
 function flushHeld(out: Out): void {
   if (out.pending.length === 0) return
-  out.parts.push(' ' + out.pending.join(' '))
+  put(out, ' ' + out.pending.join(' '))
   out.pending.length = 0
 }
 
 /** End the current line, writing anything held back; the next line owes `col`. */
 function endLine(out: Out, col: number): void {
   flushHeld(out)
-  out.parts.push('\n')
+  put(out, '\n')
   out.indent = col
 }
 
@@ -425,7 +523,7 @@ function emitBody(node: Layout, col: number, plan: LayoutPlan, out: Out): void {
       write(out, node.text)
       return
     case 'val':
-      write(out, TextRenderer.render(node.value))
+      write(out, { value: node.value })
       return
     case 'hash':
       write(out, '#')
@@ -528,20 +626,30 @@ function flatChildren(children: Layout[], parts: string[]): boolean {
 }
 
 /**
- * Render `root` to text, breaking lines at `width` columns.
+ * Render `root` to text with the values of its `val` leaves in it, breaking
+ * lines at `width` columns.
  *
  * @param col the column `root` begins at (see {@link planLayout}). The first
  *   line is *not* indented to it -- whatever put the cursor there has already
  *   written that much -- but every line after it is.
  */
-export function renderToString(
+export function renderToParts(
   root: Layout,
   width = PRINT_WIDTH,
   mode: FormatMode = DEFAULT_FORMAT_MODE,
   col = 0,
-): string {
+): Part[] {
   const out: Out = { parts: [], pending: [], indent: null }
   emit(root, col, planLayout(root, width, mode, col), out)
   flushHeld(out)
-  return out.parts.join('')
+  return out.parts
+}
+
+/** As {@link renderToParts}, with the values as text too. */
+export function renderToString(
+  ...args: Parameters<typeof renderToParts>
+): string {
+  return renderToParts(...args)
+    .map((p) => (typeof p === 'string' ? p : TextRenderer.render(p.value)))
+    .join('')
 }

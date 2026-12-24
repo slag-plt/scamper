@@ -46,7 +46,7 @@ if (isOutermost) provide(RenderOptionsKey, options)
 const replaced = computed((): Shown | undefined => {
   // Only something with a renderer of its own can show itself inside itself.
   if (parent?.isWithin(props.value)) return { text: CIRCULAR }
-  return depth >= MAX_DEPTH
+  return depth >= MAX_DEPTH || parent?.hasAsked
     ? undefined
     : VueRenderer.replace(props.value, options.value)
 })

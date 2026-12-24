@@ -19,6 +19,9 @@ const autocompleteNote = isMac
   ? `if macOS lets it through, ${suggestNote}`
   : suggestNote
 
+// The REPL's prompt has the file editor's keys for its layout too (#457).
+const promptNote = 'or the REPL prompt'
+
 interface Shortcut {
   label: string
   keys?: string[]
@@ -47,10 +50,10 @@ const groups: Group[] = [
   {
     title: 'Edit',
     items: [
-      { label: 'Reindent file', keys: ['Ctrl', 'I'] },
+      { label: 'Reindent file', keys: ['Ctrl', 'I'], note: promptNote },
       { label: 'Reindent selection', keys: ['Tab'] },
       { label: 'Outdent', keys: ['Shift', 'Tab'] },
-      { label: 'Reformat file', keys: [mod, 'Shift', 'I'] },
+      { label: 'Reformat file', keys: [mod, 'Shift', 'I'], note: promptNote },
       { label: 'Toggle comment', keys: [mod, '/'] },
       { label: 'Add comment', keys: [mod, ';'] },
       { label: 'Remove comment', keys: [mod, 'Shift', ';'] },

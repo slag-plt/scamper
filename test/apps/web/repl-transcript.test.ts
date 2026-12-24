@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'vitest'
 import { transcriptText } from '../../../src/app/web/repl-transcript'
 import { drawing_rectangle } from '../../../src/js/image/drawing'
+import type { Value } from '../../../src/lpm'
 import { ScamperError } from '../../../src/lpm/error'
+import TextRenderer from '../../../src/lpm/renderers/text'
+import { mkStruct } from '../../../src/lpm/util'
 
 // What the Copy button hands to the clipboard (#459): the transcript as plain
 // text, shaped like what a drag across the entries copies. Not identical to it
@@ -54,12 +57,23 @@ describe('the REPL transcript as text', () => {
 
   test('a value far too large to copy is cut short', () => {
     // Every pixel of a photo, say, is tens of megabytes of string.
-    const pixels = new Array<number>(2000).fill(0.5)
+    const pixels = new Array<number>(20_000).fill(0.5)
     const printed = transcriptText([
       { source: '(pixels photo)', values: [pixels] },
-    ]).split('\n')[1]
-    expect(printed.length).toBeLessThan(5000)
+    ]).replace('(pixels photo)\n', '')
+    expect(printed.length).toBeLessThan(25_000)
     expect(printed.endsWith('...')).toBe(true)
+  })
+
+  test('but not one that is long only for its indentation', () => {
+    const tree = (depth: number): Value =>
+      depth === 0
+        ? null
+        : mkStruct('node', ['v', 'l', 'r'], [depth, tree(depth - 1), tree(depth - 1)])
+    const printed = transcriptText([{ source: '', values: [tree(8)] }])
+    const code = TextRenderer.render(tree(8))
+    expect(printed.length).toBeGreaterThan(2 * code.length)
+    expect(printed.replace(/\n */g, ' ')).toBe(code)
   })
 
   test('nothing run yet is nothing to copy', () => {

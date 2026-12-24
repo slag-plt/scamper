@@ -52,9 +52,15 @@ describe('a cell editor', () => {
     return {
       view,
       /** Presses a key as CodeMirror's keymap handler sees it. */
-      press: (key: string, shift = false) => {
+      press: (key: string, shift = false, ctrl = false) => {
         view.contentDOM.dispatchEvent(
-          new KeyboardEvent('keydown', { key, shiftKey: shift, bubbles: true }),
+          new KeyboardEvent('keydown', {
+            key,
+            shiftKey: shift,
+            ctrlKey: ctrl,
+            keyCode: key.toUpperCase().charCodeAt(0),
+            bubbles: true,
+          }),
         )
       },
       done: () => {
@@ -132,6 +138,28 @@ describe('a cell editor', () => {
       expect(cell.view.state.doc.lines).toBe(2)
     } finally {
       cell.done()
+    }
+  })
+
+  // The keys of the file editor (#457).
+  test.each([
+    ['Ctrl-I indents, also a form that is not finished', 'i', false,
+      '(define f\n(lambda (x)', '(define f\n  (lambda (x)'],
+    ['Ctrl-Shift-I reformats', 'I', true,
+      '(define f (lambda (x)\n(+ x 1)))', '(define f\n  (lambda (x)\n    (+ x 1)))'],
+    ['Ctrl-Shift-I leaves a form that is not finished alone', 'I', true,
+      '(define f\n(lambda (x)', '(define f\n(lambda (x)'],
+  ])('%s', (_what, key, shift, typed, expected) => {
+    const cell = mount(typed)
+    const record = mount(typed, { isReadOnly: true })
+    try {
+      cell.press(key, shift, true)
+      record.press(key, shift, true)
+      expect(cell.view.state.doc.toString()).toBe(expected)
+      expect(record.view.state.doc.toString()).toBe(typed)
+    } finally {
+      cell.done()
+      record.done()
     }
   })
 

@@ -16,6 +16,8 @@ import { isArray, isList, isObj, isPair, isStruct } from '../util'
 export interface VueStrategyProps {
   type: 'vue'
   renderer: Component
+  /** What it writes, if it draws nothing but words. */
+  text?: (v: Value) => string
 }
 interface BaseStrategy {
   predicate: (v: Value) => boolean
@@ -101,6 +103,12 @@ const objStrategy: VueStrategy = {
 class _VueRenderer extends Renderer<Component> {
   getStrategy(value: Value): Strategy | undefined {
     return standardStrategies.find((s) => s.predicate(value))
+  }
+
+  /** @returns the text of a value that is drawn as nothing but words. */
+  textOf(value: Value): string | undefined {
+    const strategy = this.getStrategy(value)
+    return strategy?.type === 'vue' ? strategy.text?.(value) : undefined
   }
 
   render(value: Value, options: RenderOptions = {}): Component {
