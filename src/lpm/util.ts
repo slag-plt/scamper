@@ -361,6 +361,15 @@ export function pMatch(v: L.Value, p: L.Pat): [string, L.Value][] | null {
         }
         return bindings
       }
+      // `list` and `vector` are functions rather than structs, so a pattern
+      // that names one takes apart what it makes (#867). In a program with its
+      // own struct of that name, matched above, the pattern matches either.
+      if (p.name === 'list' && isList(v)) {
+        return matchList(v, p.args)
+      }
+      if (p.name === 'vector') {
+        return pMatch(v, mkPVec(p.args, p.range))
+      }
       return null
     }
 
@@ -382,6 +391,29 @@ export function pMatch(v: L.Value, p: L.Pat): [string, L.Value][] | null {
       return bindings
     }
   }
+}
+
+/**
+ * Matches a list against `(list p1 ... pk)`, reading no more than k elements.
+ * @returns a list of bindings, or null unless `v` has exactly k elements that match
+ */
+function matchList(v: L.List, args: L.Pat[]): [string, L.Value][] | null {
+  const bindings: [string, L.Value][] = []
+  let rest = v
+  for (const pat of args) {
+    // A program's own struct named `cons` passes for a list, but may have no
+    // tail, so each cell is checked.
+    if (rest === null || !isList(rest)) {
+      return null
+    }
+    const match = pMatch(rest.head, pat)
+    if (match === null) {
+      return null
+    }
+    bindings.push(...match)
+    rest = rest.tail
+  }
+  return rest === null ? bindings : null
 }
 
 /** @return true iff the given field name is a hidden field of a struct. */

@@ -573,7 +573,7 @@ Racket is the language the TypeScript names most often.
 Unattributed in the source but unmistakably Racket's:
 
 + **`struct`**, in both its spelling and its expansion to constructor / predicate / accessors.
-+ **`match`** (`reference.html#match`), whose `[pattern expression]` clause shape is Racket's.
++ **`match`** (`reference.html#match`), whose `[pattern expression]` clause shape is Racket's, as are its `(list x y)` and `(vector x y)` patterns.
 + **`sort`**, whose argument order is `(sort l lt?)` (`src/lib/prelude.scm`) -- Racket's, not SRFI-132's `(list-sort < lst)`.
   This is the one place the ecosystem genuinely disagrees with itself: R6RS (`list-sort proc list`) and SRFI-132 put the procedure first, while SRFI-95 and Racket put the data first.
   SRFI-132's rationale records the break in so many words -- "in SRFI 32, the data-first convention was used ... However, R6RS adopted the procedure-first convention, which is more consistent with other Scheme libraries that put the procedure first" -- so a reader arriving from R6RS finds `sort` backwards, and one arriving from Racket does not.

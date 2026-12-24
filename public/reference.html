@@ -504,8 +504,10 @@ MODULE.NAME</pre>
       <pre class="syntax">_                      ; matches anything, binds nothing
 NAME                   ; matches anything, binds NAME to it
 42  #t  #\a  "hi"      ; matches exactly that value
-(NAME PAT ...)         ; matches a struct or list built by NAME
-[PAT ...]              ; matches a vector of exactly that many elements</pre>
+(NAME PAT ...)         ; matches a struct, pair or cons built by NAME
+(list PAT ...)         ; matches a list of exactly that many elements
+[PAT ...]              ; matches a vector of exactly that many elements
+(vector PAT ...)       ; the same as [PAT ...]</pre>
       <p>
         A pattern appears on the left of a <code>match</code> clause and on the
         left of a <code>let</code> binding. <code>(cons h t)</code>,

@@ -1060,6 +1060,7 @@ export interface PVar {
   name: string
   range: Range
 }
+/** A constructor pattern: names a struct, or `list` or `vector` (see `pMatch`). */
 export interface PCtor {
   tag: 'pctor'
   name: string

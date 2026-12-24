@@ -48,6 +48,7 @@ There is no `quote`, and no `'` shorthand.
 `null` is the empty list. It is spelled as an identifier but reads as a literal, as does `()`, in an expression or a pattern.
 `else` is a reserved word, written only as the head of a `cond`'s last clause.
 A list is built with `list`, and a vector with the `[...]` literal.
+A constructor pattern names a struct, `list`, or `vector`: `(list x y)` matches a list of exactly two elements, and `(vector x y)` means `[x y]`.
 
 Like Clojure, brackets are not interchangable and each have their own meaning.
 `(...)` is an application or special form, `[...]` is a vector—or, in a pattern, a vector pattern—except in the fixed `[pattern expression]` positions of `let`, `match`, and `cond`.
