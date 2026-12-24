@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import Chart from 'chart.js/auto'
-import { type Plot, plotConfig } from '../viz'
+import { Plot } from '../viz'
 import { onThemeChange, readColorToken } from '../../../theme'
+import { plotConfig } from './config'
 
 const props = defineProps<{ value: Plot }>()
 const canvas = ref<HTMLCanvasElement | null>(null)

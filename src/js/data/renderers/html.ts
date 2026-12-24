@@ -1,6 +1,7 @@
 import * as L from '../../../lpm'
 import HTMLRenderer from '../../../lpm/renderers/html.js'
-import { Plot, data_plotQ, plotConfig } from '../viz.js'
+import { Plot, data_plotQ } from '../viz.js'
+import { plotConfig } from './config.js'
 
 import Chart from 'chart.js/auto'
 

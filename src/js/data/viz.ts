@@ -1,4 +1,3 @@
-import type { ChartConfiguration } from 'chart.js'
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
 import { color_colorToRgb, color_isHsv, color_isRgb, color_rgbToCss } from '../image/color.js'
@@ -21,20 +20,6 @@ export interface Plot extends L.Struct {
 
 export function data_plotQ (v: L.Value): boolean {
   return L.isStructKind(v, 'plot')
-}
-
-/**
- * @returns the configuration that draws `plot`, which Chart.js may keep: it
- *   writes its own settings into it, and the plot has to stay as it was made.
- */
-export function plotConfig ({ opts }: Plot): ChartConfiguration {
-  // The options are whatever `with-plot-options` was given, so there is nothing
-  // static to check them against; Chart.js validates them itself.
-  return {
-    ...opts,
-    data: { ...(opts.data as object) },
-    options: { ...(opts.options as object) },
-  } as unknown as ChartConfiguration
 }
 
 ///// Options Management ///////////////////////////////////////////////////////
