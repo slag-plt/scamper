@@ -24,7 +24,7 @@ export async function documentHighlightsAt(
     return []
   }
   const tree = await makeScopeTreeFromProgram(parseProgramFromSource([], src))
-  const target = resolveBinder(tree, ident.name, offset)
+  const target = resolveBinder(tree, ident.name, ident.from)
   if (target === undefined) {
     return []
   }

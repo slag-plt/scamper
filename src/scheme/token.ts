@@ -14,6 +14,8 @@ export interface IdentifierToken {
 export interface CallContext {
   /** The head identifier's name, e.g. `map` in `(map f lst)`. */
   name: string
+  /** The offset at which that name starts. */
+  from: number
   /** Zero-based index of the argument slot the cursor sits in. */
   activeParam: number
 }
@@ -81,7 +83,7 @@ export function enclosingCallAt(
   // The active slot is the number of arguments that already end at/before the
   // cursor -- i.e. how many are "complete" to its left.
   const activeParam = args.filter((a) => a.to <= offset).length
-  return { name: src.slice(head.from, head.to), activeParam }
+  return { name: src.slice(head.from, head.to), from: head.from, activeParam }
 }
 
 /**

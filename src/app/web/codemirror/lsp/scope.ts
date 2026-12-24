@@ -1,6 +1,7 @@
 import * as A from '../../../../scheme/ast'
 import { Range, mkLoc, mkRange } from '../../../../lpm'
 import { ScopeTree } from '../../../../scheme/scope-tree'
+import type { Export } from '../../../../scheme/symbol-db'
 
 /** A zero-width range at [offset], for scope containment queries (compared by idx). */
 export function rangeAtOffset(offset: number): Range {
@@ -17,7 +18,7 @@ export function resolveBinder(
   tree: ScopeTree,
   name: string,
   offset: number,
-): A.Identifier | undefined {
+): Export | undefined {
   const scope = tree.getInnermostScope(rangeAtOffset(offset)) ?? tree
   return scope.getVisibleIdentifiers().find((id) => id.name === name)
 }

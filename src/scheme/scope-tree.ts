@@ -12,7 +12,7 @@ export class ScopeTree {
   /** The parent scope or undefined if this is the top-level (global) scope */
   private parent: ScopeTree | undefined
   /** The identifiers bound by this current scope */
-  private identifiers: A.Identifier[]
+  private identifiers: SymbolDB.Export[]
   /** The children scopes, ordered by (non-overlapping) ranges */
   private children: ScopeTree[]
 
@@ -22,7 +22,7 @@ export class ScopeTree {
    * @param identifiers the identifiers contained in this scope (but not subscopes)
    * @param children the child scopes of this scope, ordered by (non-overlapping) ranges
    */
-  constructor (range: Range, identifiers: A.Identifier[], children: ScopeTree[]) {
+  constructor (range: Range, identifiers: SymbolDB.Export[], children: ScopeTree[]) {
     this.range = range
     this.parent = undefined
     this.children = children
@@ -58,7 +58,7 @@ export class ScopeTree {
   /**
    * @return all the identifiers visible in this scope in order of local-to-global scope.
    */
-  public getVisibleIdentifiers (): A.Identifier[] {
+  public getVisibleIdentifiers (): SymbolDB.Export[] {
     return [...this.identifiers, ...this.parent?.getVisibleIdentifiers() ?? []]
   }
 }
@@ -152,16 +152,16 @@ function scopesInExp(exp: A.Exp): ScopeTree[] {
     }
     case 'match': {
       // The scrutinee is evaluated in the enclosing scope; each branch's
-      // pattern variables are visible only within that branch's body.
+      // pattern variables are visible only within that branch's body, and each
+      // where the pattern introduces it. The rest of a pattern refers to structs.
       const scrutineeScopes = scopesInExp(exp.scrutinee)
-      const branchScopes = exp.branches.map(
-        (b) =>
-          new ScopeTree(
-            b.body.range,
-            patternIdentifiers(b.pat),
-            scopesInExp(b.body),
-          ),
-      )
+      const branchScopes = exp.branches.flatMap(({ pat, body }) => {
+        const variables = patternIdentifiers(pat)
+        return [
+          ...variables.map((v) => new ScopeTree(v.range, [v], [])),
+          new ScopeTree(body.range, variables, scopesInExp(body)),
+        ]
+      })
       return [...scrutineeScopes, ...branchScopes]
     }
   }
@@ -175,49 +175,23 @@ export async function makeScopeTreeFromProgram(
 ): Promise<ScopeTree> {
   // Ensure every imported file's symbols are in the DB before we build the tree.
   await SymbolDB.loadTransitiveImports(prog)
-  const identifiers: A.Identifier[] =
-    SymbolDB.alwaysImported.flatMap((s) => SymbolDB.get(s) ?? [])
-  const children: ScopeTree[] = []
-
-  for (const stmt of prog) {
+  const children = prog.flatMap((stmt) => {
     switch (stmt.tag) {
       case 'define':
-        identifiers.push(stmt.name)
-        children.push(...scopesInExp(stmt.value))
-        break
       case 'defexport':
-        // Binds its name in the current file exactly like a define; the export
-        // half only affects what an *importer* sees, not local visibility.
-        identifiers.push(stmt.name)
-        children.push(...scopesInExp(stmt.value))
-        break
-      case 'export':
-        // References existing names; introduces no binding.
-        break
-      case 'struct':
-        // The constructor name is bound directly. The derived predicate
-        // (`${name}?`) and field accessors (`${name}-${field}`) are
-        // synthesized during expansion and have no identifier node here.
-        // TODO: surface those generated bindings once we can attach source
-        // ranges to derived identifiers.
-        identifiers.push(stmt.name)
-        break
-      case 'import':
-        // TODO: do we need to scope imports? Are later imports visible in earlier code?
-        // A qualified import (with an alias) binds only `alias.member` names,
-        // which live outside the flat scope, so its exports are not surfaced
-        // here. An unqualified import injects the module's names into scope.
-        if (stmt.alias === undefined) {
-          SymbolDB.get(stmt)?.forEach((id) => identifiers.push(id))
-        }
-        break
       case 'display':
-        children.push(...scopesInExp(stmt.value))
-        break
+        return scopesInExp(stmt.value)
       case 'stmtexp':
-        children.push(...scopesInExp(stmt.expr))
-        break
+        return scopesInExp(stmt.expr)
+      case 'export':
+      case 'import':
+      case 'struct':
+        return []
     }
-  }
-  return new ScopeTree(rangeUnion(...prog.map((s) => s.range)), identifiers, children)
+  })
+  return new ScopeTree(
+    rangeUnion(...prog.map((s) => s.range)),
+    [...SymbolDB.topLevelNames(prog).values()],
+    children,
+  )
 }

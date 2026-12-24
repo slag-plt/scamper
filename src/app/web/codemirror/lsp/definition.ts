@@ -25,7 +25,7 @@ export async function definitionAt(
     return null
   }
   const tree = await makeScopeTreeFromProgram(parseProgramFromSource([], src))
-  const binder = resolveBinder(tree, ident.name, offset)
+  const binder = resolveBinder(tree, ident.name, ident.from)
   if (binder === undefined || !hasSourceRange(binder)) {
     return null
   }

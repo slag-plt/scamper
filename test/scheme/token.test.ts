@@ -46,10 +46,12 @@ describe('enclosingCallAt', () => {
     const src = '(map f lst)'
     expect(enclosingCallAt(src, src.indexOf('f'))).toEqual({
       name: 'map',
+      from: 1,
       activeParam: 0,
     })
     expect(enclosingCallAt(src, src.indexOf('lst'))).toEqual({
       name: 'map',
+      from: 1,
       activeParam: 1,
     })
   })
@@ -58,6 +60,7 @@ describe('enclosingCallAt', () => {
     // Cursor just before the close paren, after "f " -> second slot.
     expect(enclosingCallAt('(cons f )', 8)).toEqual({
       name: 'cons',
+      from: 1,
       activeParam: 1,
     })
   })
@@ -66,6 +69,7 @@ describe('enclosingCallAt', () => {
     const src = '(map (f x) lst)'
     expect(enclosingCallAt(src, src.indexOf('x'))).toEqual({
       name: 'f',
+      from: 6,
       activeParam: 0,
     })
   })

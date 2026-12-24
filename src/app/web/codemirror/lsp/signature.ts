@@ -14,12 +14,15 @@ import { lookupFunctionDoc } from './docs'
  * @returns the signature help, or null when the cursor isn't in a call to a
  *          documented function
  */
-export function signatureHelpAt(src: string, offset: number): SignatureHelp | null {
+export async function signatureHelpAt(
+  src: string,
+  offset: number,
+): Promise<SignatureHelp | null> {
   const call = enclosingCallAt(src, offset)
   if (call === undefined) {
     return null
   }
-  const found = lookupFunctionDoc(src, call.name)
+  const found = await lookupFunctionDoc(src, call.name, call.from)
   if (found === undefined) {
     return null
   }

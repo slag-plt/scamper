@@ -132,23 +132,23 @@ describe('completionsFor: qualified imports', () => {
 })
 
 describe('signatureHelpAt', () => {
-  test('describes a one-argument call with the active parameter', () => {
-    const sig = signatureHelpAt('(car )', 5)
+  test('describes a one-argument call with the active parameter', async () => {
+    const sig = await signatureHelpAt('(car )', 5)
     expect(sig).not.toBeNull()
     expect(sig?.signatures[0].label).toContain('car')
     expect(sig?.signatures[0].parameters?.length).toBe(1)
     expect(sig?.activeParameter).toBe(0)
   })
 
-  test('tracks the active parameter across arguments', () => {
+  test('tracks the active parameter across arguments', async () => {
     const src = '(equal? 1 )'
-    const sig = signatureHelpAt(src, src.lastIndexOf(')'))
+    const sig = await signatureHelpAt(src, src.lastIndexOf(')'))
     expect(sig?.signatures[0].parameters?.length).toBe(2)
     expect(sig?.activeParameter).toBe(1)
   })
 
-  test('returns null when not inside a documented call', () => {
-    expect(signatureHelpAt('(+ 1 2)', 0)).toBeNull()
+  test('returns null when not inside a documented call', async () => {
+    expect(await signatureHelpAt('(+ 1 2)', 0)).toBeNull()
   })
 })
 
@@ -209,12 +209,13 @@ describe('ScamperLanguageServer: completion & signature help', () => {
     expect(labels).toContain('car')
   })
 
-  test('answers a signature-help request', () => {
-    const { request, reply } = serve('(car )')
+  test('answers a signature-help request', async () => {
+    const { request, reply, flush } = serve('(car )')
     request(3, 'textDocument/signatureHelp', {
       textDocument: { uri: 'inmemory://main.scm' },
       position: { line: 0, character: 5 },
     })
+    await flush()
     expect((reply(3) as SignatureHelp).signatures[0].label).toContain('car')
   })
 })
