@@ -9,6 +9,7 @@ import {
   Pred,
   parseFunctionDocFromComments,
 } from './docstring/docstring'
+import { Struct, libraryStructs } from '../lib/structs.js'
 import * as SymbolDB from './symbol-db.js'
 import {
   ShapeEnv,
@@ -82,6 +83,38 @@ function scopeCheckPat(
       return
     }
   }
+}
+
+/**
+ * Warns of each pattern (name p1 ... pk) in `node` that can never match (#870),
+ * because no struct has that name, or none of that name has k fields.
+ * @param structs those of the libraries, the program and the files it imports
+ * @param mentioned the names that what does not parse may define
+ */
+function checkPatternNames(
+  diagnostics: ScamperDiagnostic[],
+  structs: Struct[],
+  mentioned: Names,
+  node: A.SchemeNode,
+): void {
+  if (node.tag === 'pctor' && !mentioned.includes(node.name.name)) {
+    const { name, range } = node.name
+    const warn = (why: string) => {
+      diagnostics.push(
+        mkDiagnostic('Scope', 'warning', `${why}, so this pattern never matches`, range),
+      )
+    }
+    const counts = new Set(structs.filter((s) => s.name === name).map((s) => s.fields))
+    if (counts.size === 0) {
+      warn(`No struct is named '${name}'`)
+    } else if (!counts.has('any') && !counts.has(node.args.length)) {
+      const fields = [...counts].sort().join(' or ')
+      warn(`Struct '${name}' has ${fields} ${fields === '1' ? 'field' : 'fields'}`)
+    }
+  }
+  astChildNodes(node).forEach((child) => {
+    checkPatternNames(diagnostics, structs, mentioned, child)
+  })
 }
 
 /**
@@ -662,8 +695,8 @@ function isBrokenImport(diagnostics: ScamperDiagnostic[], s: A.Stmt): boolean {
 /**
  * @returns the names that what does not parse in `prog` may bind or refer to,
  *   so that a mistake in a definition does not make every use of it one too:
- *   any name spelled there, any accessor of a struct, and any name at all if it
- *   is an import
+ *   any name spelled or defined there, any accessor of a struct, and any name at
+ *   all if it is an import
  */
 function mentionedNames(
   diagnostics: ScamperDiagnostic[],
@@ -673,13 +706,14 @@ function mentionedNames(
   if (prog.some((s) => isBrokenImport(diagnostics, s))) {
     return { includes: () => true }
   }
-  const broken = prog.filter((s) => hasSyntaxError(diagnostics, s))
-  // Half a struct lacks fields, and with them accessors such as `point-x`.
-  const prefixes = broken.flatMap((s) =>
-    s.tag === 'define' ? [`${s.name.name}-`] : [],
+  const broken = prog.flatMap((s) =>
+    s.tag === 'define' && hasSyntaxError(diagnostics, s) ? [s.name.name] : [],
   )
+  // Half a struct lacks fields, and with them accessors such as `point-x`.
+  const prefixes = broken.map((name) => `${name}-`)
   const texts = prog.flatMap(unknownsIn).map((u) => u.text)
   const spelled = new Set([
+    ...broken,
     ...texts.flatMap((text) => text.split(/[\s()[\]{}"';]+/)),
     // `img.`, half of a qualified name, is read as a reference to `img`.
     ...(texts.length > 0 ? qualified.keys() : []),
@@ -763,7 +797,8 @@ export async function scopeCheckProgram(
   // Ensure every imported file's symbols are in the DB before we resolve names.
   // Failures found below the top level are reported here (a direct import's
   // failure is reported when it is resolved in collectTopLevelBindings).
-  for (const f of await SymbolDB.loadTransitiveImports(prog)) {
+  const { failures, structs: ownStructs } = await SymbolDB.loadTransitiveImports(prog)
+  for (const f of failures) {
     diagnostics.push(
       mkDiagnostic(
         'Scope',
@@ -792,7 +827,12 @@ export async function scopeCheckProgram(
   const names: Names = {
     includes: (name) => globals.includes(name) || mentioned.includes(name),
   }
+  const structs = [...libraryStructs, ...ownStructs]
   for (const s of prog) {
     scopeCheckStmtBodies(diagnostics, names, qualified, shapes, s)
+    // Half a pattern cannot be held to a struct.
+    if (!hasSyntaxError(diagnostics, s)) {
+      checkPatternNames(diagnostics, structs, mentioned, s)
+    }
   }
 }

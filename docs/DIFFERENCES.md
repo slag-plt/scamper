@@ -101,7 +101,7 @@ There are no block comments (`#| ... |#`) and no datum comments (`#;`); `;` to e
 ### Binding and control
 
 **`let` (`reference.html#let`) is `letrec`.**
-This is the single most surprising difference, and it is deliberate: every binder in a `let` is in scope throughout all of the binding values *and* the body (`src/scheme/scope.ts:179-204`).
+This is the single most surprising difference, and it is deliberate: every binder in a `let` is in scope throughout all of the binding values *and* the body (`src/scheme/scope.ts:212-237`).
 A forward reference is not a scope error but a runtime one, raised only if the value is actually needed before it is built:
 
 ~~~
@@ -512,7 +512,7 @@ The top level is one mutually-recursive scope, so definition order does not matt
 0
 ~~~
 
-The source names this: "This matches Racket module semantics -- every module-level definition and import shares one mutually-recursive scope covering the whole body" (`src/scheme/scope.ts:513-524`).
+The source names this: "This matches Racket module semantics -- every module-level definition and import shares one mutually-recursive scope covering the whole body" (`src/scheme/scope.ts:546-557`).
 R7RS's top level is sequential by contrast.
 Name collisions between two user-introduced bindings are reported symmetrically, also following Racket.
 **By design.**
@@ -566,7 +566,7 @@ Racket is the language the TypeScript names most often.
   `make-hash` is the `{...}` literal written as a call, sharing its implementation, so a map can be built without reaching for braces (#751).
   The name is *not* Racket's, despite the section: Racket's `make-hash` takes an association list and returns a mutable table, and its alternating-arguments constructor is spelled `hash`.
 + **Module semantics.**
-  One mutually-recursive top-level scope, and symmetric collision reporting: "This matches Racket module semantics" (`src/scheme/scope.ts:513-524`).
+  One mutually-recursive top-level scope, and symmetric collision reporting: "This matches Racket module semantics" (`src/scheme/scope.ts:546-557`).
 + **Indentation.**
   "Scamper formats code by DrRacket's rules, in the editor and in the output and step panes" (`docs/formatting.md:3`, `src/scheme/style.ts:2`).
 

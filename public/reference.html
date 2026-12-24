@@ -514,7 +514,10 @@ NAME                   ; matches anything, binds NAME to it
         A pattern appears on the left of a <code>match</code> clause and on the
         left of a <code>let</code> binding. <code>(cons h t)</code>,
         <code>(person n a)</code> and <code>null</code> take apart a non-empty
-        list, a struct and the empty list respectively.
+        list, a struct and the empty list respectively. The editor warns if
+        no struct has the name in a pattern, or if a pattern for <code>cons</code>,
+        <code>pair</code> or one of your own structs has a part too many or too
+        few.
       </p>
       <pre class="example">(display (match [1 2] [[a b] (+ a b)] [_ 0]))</pre>
     </section>
