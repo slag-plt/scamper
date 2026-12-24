@@ -46,6 +46,16 @@ describe('#516: browser-only functions where there is no DOM', () => {
     expect(await report('(ignore 5)')).toBe('void')
   })
 
+  // An error would stop a graded file at the call that shows its component, and
+  // score it zero whatever its view and update do (#846).
+  test('reactive-scene does nothing, and neither do its subscriptions fail', async () => {
+    expect(await report(`
+(import reactive)
+(reactive-scene 0 (lambda (st) (error "called")) (lambda (msg st) st)
+  (on-timer 20) (on-mouse-click) (on-mouse-hover) (on-key-down) (on-key-up))
+"after"`)).toBe('void\n"after"')
+  })
+
   // The class itself, one row per function, each behind the `import` that
   // brings it into scope. Each is named by `applyFn`, which labels a native's
   // ScamperError with the function the student called -- which is why the
@@ -75,7 +85,7 @@ describe('#516: browser-only functions where there is no DOM', () => {
     const programs = [
       '(import html)\n(button "hi" (lambda () 1))',
       '(import image)\n(image-load "cat.png")',
-      '(import reactive)\n(reactive-scene 0 (lambda (s) s) (lambda (m s) s))',
+      '(import reactive)\n(reactive-container 0 (lambda (s) s) (lambda (m s) s))',
     ]
     for (const program of programs) {
       const line = await report(program)

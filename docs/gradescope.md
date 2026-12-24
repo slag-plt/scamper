@@ -94,9 +94,9 @@ The view of a `reactive-scene` returns a *scene*, a value that `equal?` can comp
 
 The `struct` is for the second test: `reactive` makes the messages that an update receives, but has no procedure to make one, so the harness defines the kind it needs, with the fields the documentation gives it.
 
-+ **The assignment must ask for the view and the update by name, in a file without the component.**
-  A call to `reactive-scene` needs a browser, so at the top level of the graded file it stops the run, and the submission scores zero.
-  Ask students to call it from a second file that imports the first.
++ **The assignment must ask for the view and the update by name.**
+  Students can leave their call to `reactive-scene` in the file, since it does nothing in the autograder.
+  Everything else that needs a page, such as `tag`, `button` and `reactive-container`, is still an error there, which at the top level scores zero.
 + **Two scenes are equal if they have the same size and place the same images at the same coordinates in the same order**, not if they look alike.
   To accept more than one answer, compare what matters, such as `(length (scene-placements (ball-view 0)))`.
 + **Text can be placed in a scene, but its size needs a browser.**

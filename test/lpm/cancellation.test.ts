@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ReactiveElement } from '../../src/js/reactive'
 import { setRunResolver, Value } from '../../src/lpm'
 import { html_button, html_onKeydown } from '../../src/js/html/index.js'
-import { reactive_onMouseClick, reactive_onTimer, reactive_reactiveScene } from '../../src/js/reactive/index.js'
+import { reactive_onMouseClick, reactive_onTimer } from '../../src/js/reactive/index.js'
+import { reactiveSceneCanvas } from '../reactive-run'
 
 // Re-running (or stopping) a program aborts its run's AbortSignal, and every
 // long-lived event handler captures that signal at registration to tear itself
@@ -84,7 +85,7 @@ describe('run cancellation', () => {
       pending.push(cb)
       return pending.length
     })
-    const canvas = reactive_reactiveScene(
+    const canvas = reactiveSceneCanvas(
       0, () => undefined, () => 0, reactive_onMouseClick(),
     )
 

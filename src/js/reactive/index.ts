@@ -164,12 +164,16 @@ class ReactiveScene<T> implements ReactiveElement {
   getElement (): HTMLCanvasElement { return this.canvas }
 }
 
+/**
+ * Does nothing where there is no page to show the scene on. An error would stop
+ * a file that a Gradescope harness imports to grade its view and update.
+ */
 export function reactive_reactiveScene (
     init: L.Value,
     view: L.ScamperFn,
     update: L.ScamperFn,
-    ...subscriptions: Subscription[]): HTMLCanvasElement {
-  requireBrowser()
+    ...subscriptions: Subscription[]): HTMLCanvasElement | undefined {
+  if (typeof document === 'undefined') { return undefined }
   const react = new ReactiveScene(init, view, update)
   subscriptions.forEach(sub => { sub.register(react) })
   return react.getElement()

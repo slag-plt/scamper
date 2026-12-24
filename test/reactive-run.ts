@@ -14,6 +14,7 @@
  * imported by a browser spec.
  */
 import * as L from '../src/lpm'
+import { reactive_reactiveScene } from '../src/js/reactive'
 
 /** A spawned fiber the test has not let run yet. */
 export type Fiber = () => void
@@ -74,4 +75,13 @@ export function runFibers(fibers: Fiber[]): void {
 export function runFiberAt(fibers: Fiber[], index: number): void {
   const [fiber] = fibers.splice(index, 1)
   fiber()
+}
+
+/** The canvas of a new reactive scene, which has one wherever there is a page. */
+export function reactiveSceneCanvas(
+  ...args: Parameters<typeof reactive_reactiveScene>
+): HTMLCanvasElement {
+  const canvas = reactive_reactiveScene(...args)
+  if (canvas === undefined) { throw new Error('this test needs a page') }
+  return canvas
 }

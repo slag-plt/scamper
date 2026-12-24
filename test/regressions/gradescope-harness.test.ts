@@ -135,18 +135,16 @@ describe('run_autograder', { timeout: 40_000 }, () => {
       expect(JSON.stringify(results)).toContain('received (scene 200 60')
     })
 
-    // Why the guide has the component in a file of its own.
-    test('scores zero when the submission shows a component itself', () => {
+    test('grades a submission that shows its component as well', () => {
       const { results } = runHarness({
         harness: VIEW_HARNESS,
         submission: {
           'ball.scm': `${VIEW}
 (import reactive)
-(reactive-scene 0 ball-view ball-update)`,
+(reactive-scene 0 ball-view ball-update (on-timer 25))`,
         },
       })
-      expect(results).toMatchObject({ score: 0 })
-      expect((results as { output: string }).output).toContain('needs a browser')
+      expect(results).toMatchObject({ tests: [{ score: 1 }, { score: 1 }] })
     })
   })
 

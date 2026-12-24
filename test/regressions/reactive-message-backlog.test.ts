@@ -24,7 +24,6 @@ import {
   reactive_onMouseHover,
   reactive_onNote,
   reactive_onTimer,
-  reactive_reactiveScene,
   reactive_reactiveContainer,
 } from '../../src/js/reactive'
 import {
@@ -32,6 +31,7 @@ import {
   runFibers as runHeldFibers,
   stubRun,
   type Fiber,
+  reactiveSceneCanvas,
 } from '../reactive-run'
 
 /** One delivered message, as a short string, so a spec reads as a sequence. */
@@ -99,7 +99,7 @@ describe('#725: a reactive component that falls behind', () => {
 
   /** A scene whose view does nothing, since no frame is ever drawn here. */
   function sceneWith(...subs: ReturnType<typeof reactive_onTimer>[]) {
-    return reactive_reactiveScene(0, () => undefined, update, ...subs)
+    return reactiveSceneCanvas(0, () => undefined, update, ...subs)
   }
 
   test('delivers the ticks it missed as one, with their time summed', () => {

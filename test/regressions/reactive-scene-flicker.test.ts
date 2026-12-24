@@ -10,13 +10,14 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as L from '../../src/lpm'
 import { drawing_solidSquare } from '../../src/js/image/drawing'
-import { reactive_onTimer, reactive_reactiveScene } from '../../src/js/reactive'
+import { reactive_onTimer } from '../../src/js/reactive'
 import {
   clearRun,
   runFiberAt as runHeldFiberAt,
   runFibers as runHeldFibers,
   stubRun,
   type Fiber,
+  reactiveSceneCanvas,
 } from '../reactive-run'
 
 /** The 2d calls made on `canvas`, in order, as recorded by vitest-canvas-mock. */
@@ -78,7 +79,7 @@ describe('a reactive scene does not flicker', () => {
   })
 
   test('the canvas on screen is untouched while a frame is in flight', () => {
-    const canvas = reactive_reactiveScene(0, view, update)
+    const canvas = reactiveSceneCanvas(0, view, update)
 
     runFrame()
 
@@ -89,7 +90,7 @@ describe('a reactive scene does not flicker', () => {
   })
 
   test('a finished frame reaches the screen in one step', () => {
-    const canvas = reactive_reactiveScene(0, view, update)
+    const canvas = reactiveSceneCanvas(0, view, update)
 
     runFrame()
     runFibers()
@@ -103,7 +104,7 @@ describe('a reactive scene does not flicker', () => {
     // Only the interval: faking requestAnimationFrame too would take the draw
     // loop away from the stub above, which is what drives the frames here.
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const canvas = reactive_reactiveScene(
+    const canvas = reactiveSceneCanvas(
       0,
       view,
       update,
@@ -134,7 +135,7 @@ describe('a reactive scene does not flicker', () => {
   // piles up behind the one still running.
   test('a view that outlives its frame costs frame rate, not the picture', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const canvas = reactive_reactiveScene(
+    const canvas = reactiveSceneCanvas(
       0,
       view,
       update,
@@ -174,7 +175,7 @@ describe('a reactive scene does not flicker', () => {
     ['returns no scene', () => drawing_solidSquare(10, 'red')],
   ])('a view that %s leaves the last scene up and stops the animation', (_what, bad) => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const canvas = reactive_reactiveScene(
+    const canvas = reactiveSceneCanvas(
       0,
       (st: L.Value): L.Value => (st === 0 ? view : bad)(),
       update,
@@ -199,7 +200,7 @@ describe('a reactive scene does not flicker', () => {
   // A spawned fiber is not a child of its run, so a cancel does not reach a view
   // that is still running -- it finishes regardless.
   test('a frame finishing after the program was stopped is dropped', () => {
-    const canvas = reactive_reactiveScene(0, view, update)
+    const canvas = reactiveSceneCanvas(0, view, update)
 
     runFrame()
     run.abort()
@@ -210,7 +211,7 @@ describe('a reactive scene does not flicker', () => {
 
   // The same as above, one step later: the scene is made but not yet painted.
   test('nor is one painted that was made before the program was stopped', () => {
-    const canvas = reactive_reactiveScene(0, view, update)
+    const canvas = reactiveSceneCanvas(0, view, update)
 
     runFrame()
     runFiberAt(0)
@@ -227,7 +228,7 @@ describe('a reactive scene does not flicker', () => {
     const failing = () => {
       throw new L.ScamperError('Runtime', 'the update gave up')
     }
-    const canvas = reactive_reactiveScene(
+    const canvas = reactiveSceneCanvas(
       0,
       view,
       failing,
