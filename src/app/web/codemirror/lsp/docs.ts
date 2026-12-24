@@ -8,71 +8,80 @@ import {
 } from '../../../../scheme/docstring/docstring'
 import { functionDocSignature } from '../../../../scheme/docstring/render'
 import type { ModuleDoc } from '../../../../scheme/docstring/module-doc'
+import { makeScopeTreeFromProgram } from '../../../../scheme/scope-tree'
+import * as SymbolDB from '../../../../scheme/symbol-db'
+import type { Export } from '../../../../scheme/symbol-db'
+import { resolveBinder } from './scope'
 
-/** A documentation entry plus the builtin module it came from (undefined for a user definition). */
+/** The documentation of a name. */
 export interface DocLookup {
   doc: FunctionDoc
+  /** The library that the program has it from, if it is not its own. */
   module?: string
+  /** How to get it, if it is a library's and the program does not have it. */
+  note?: string
 }
 
-/** Looks up a name in the builtin doc registry only (no user-source reparse). */
-export function findBuiltinDoc(name: string): DocLookup | undefined {
-  for (const [module, entries] of docRegistry()) {
-    const doc = entries.get(name)
-    if (doc !== undefined) {
-      return { doc, module }
-    }
+/** @returns the documentation of `binder`, a name that `program` defines or imports */
+export function docOf(program: A.Prog, binder: Export): DocLookup | undefined {
+  const { name, from } = binder
+  if (from !== undefined) {
+    // Files have no registered documentation.
+    const doc = from.kind === 'builtin' ? docRegistry().get(from.module)?.get(name) : undefined
+    return doc && { doc, module: from.module }
   }
-  return undefined
+  // Compared by identity, since a local variable may have the same name.
+  const definition = program.find((stmt): stmt is A.Define | A.DefineExport =>
+    (stmt.tag === 'define' || stmt.tag === 'defexport') && stmt.name === binder)
+  const { doc } = parseFunctionDocFromComments(definition?.docComments ?? [])
+  return doc && { doc }
 }
 
 /**
- * Resolves an identifier name to its documentation: first the builtin doc
- * registry (no reparse of the user's buffer), then a top-level `define` with a
- * docstring in the current source.
+ * @returns how `program`, which does not have `name`, can get it from any of
+ *   `libraries`
  */
-export function lookupFunctionDoc(
+function howToGet(name: string, libraries: string[], program: A.Prog): string {
+  const alias = [...A.qualifiedImportMap(program)]
+    .find(([, imp]) => imp.kind === 'builtin' && libraries.includes(imp.module))?.[0]
+  if (alias !== undefined) {
+    return `**Imported as \`${alias}\`:** write \`${alias}.${name}\` to use this name.`
+  }
+  const imports = libraries.map((library) => `\`(import ${library})\``).join(' or ')
+  return `**Missing import:** add ${imports} to use this name.`
+}
+
+/**
+ * @returns the documentation of what `name` means at `offset` in `src`. If it
+ *   means nothing there, that of a library which has it, since the program may
+ *   be missing the import (#881).
+ */
+export async function lookupFunctionDoc(
   src: string,
   name: string,
-): DocLookup | undefined {
-  // A qualified name (`alias.member`) resolves through the module its alias
-  // imports, not the flat doc registry.
+  offset: number,
+): Promise<DocLookup | undefined> {
+  const program = parseProgramFromSource([], src)
+  // Also reads the files that the program imports, which both cases need.
+  const tree = await makeScopeTreeFromProgram(program)
   if (A.isQualifiedName(name)) {
-    return lookupQualifiedDoc(src, name)
+    const { qualifier, member } = A.splitQualifiedName(name)
+    const imp = A.qualifiedImportMap(program).get(qualifier)
+    const binder = imp && SymbolDB.namesFrom(imp).find((n) => n.name === member)
+    return binder && docOf(program, binder)
   }
-  const builtin = findBuiltinDoc(name)
-  if (builtin !== undefined) {
-    return builtin
-  }
-  for (const stmt of parseProgramFromSource([], src)) {
-    if (
-      (stmt.tag === 'define' || stmt.tag === 'defexport') &&
-      stmt.name.name === name &&
-      stmt.docComments !== undefined
-    ) {
-      const { doc } = parseFunctionDocFromComments(stmt.docComments)
-      if (doc !== undefined) {
-        return { doc }
-      }
-    }
-  }
-  return undefined
-}
-
-/**
- * Resolves a qualified name `alias.member` to its documentation: find the
- * import that introduced `alias`, then look up `member` in that module's doc
- * registry. Only built-in modules carry registered docs; a file module has
- * none, so its members resolve to undefined (no hover).
- */
-function lookupQualifiedDoc(src: string, name: string): DocLookup | undefined {
-  const { qualifier, member } = A.splitQualifiedName(name)
-  const imp = A.qualifiedImportMap(parseProgramFromSource([], src)).get(qualifier)
-  if (imp?.kind !== 'builtin') {
-    return undefined
-  }
-  const doc = docRegistry().get(imp.module)?.get(member)
-  return doc !== undefined ? { doc, module: imp.module } : undefined
+  // A name in one of these refers to nothing: it is a new field or alias, say.
+  const isDeclared = program.some(({ tag, range }) =>
+    (tag === 'struct' || tag === 'import') &&
+    range.begin.idx <= offset && offset <= range.end.idx)
+  if (isDeclared) return undefined
+  const binder = resolveBinder(tree, name, offset)
+  if (binder !== undefined) return docOf(program, binder)
+  const libraries = [...docRegistry()]
+  const doc = libraries.find(([, docs]) => docs.has(name))?.[1].get(name)
+  // `image` has what `drawing` has, so either would do.
+  const same = libraries.filter(([, docs]) => docs.get(name) === doc).map(([module]) => module)
+  return doc && { doc, note: howToGet(name, same, program) }
 }
 
 /** A module's comment plus the module it belongs to. */
@@ -99,13 +108,6 @@ export function lookupModuleDoc(
   name: string,
   offset: number,
 ): ModuleLookup | undefined {
-  // Nothing to find, so nothing is parsed. Hovering is on the path of every
-  // pointer move, and the parse below is O(file size) where the builtin lookup
-  // it precedes is a map read -- worth skipping outright while no module
-  // carries a comment, which is every module today.
-  if (moduleDocRegistry().size === 0) {
-    return undefined
-  }
   for (const stmt of parseProgramFromSource([], src)) {
     if (
       stmt.tag !== 'import' ||
@@ -137,11 +139,11 @@ export function moduleDocMarkdown(
   }
 }
 
-/** Renders a doc entry as Markdown: a signature code block, the description, then the source module. */
-export function functionDocMarkdown(
-  doc: FunctionDoc,
-  module?: string,
-): MarkupContent {
+/**
+ * Renders documentation as Markdown: a signature code block, the description,
+ * then the library or how to get the name from one.
+ */
+export function functionDocMarkdown({ doc, module, note }: DocLookup): MarkupContent {
   const parts = [
     '```scheme',
     functionDocSignature(doc),
@@ -151,6 +153,9 @@ export function functionDocMarkdown(
   ]
   if (module !== undefined) {
     parts.push('', `_${module}_`)
+  }
+  if (note !== undefined) {
+    parts.push('', note)
   }
   return { kind: 'markdown', value: parts.join('\n') }
 }

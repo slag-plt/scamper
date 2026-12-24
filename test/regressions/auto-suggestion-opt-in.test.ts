@@ -164,11 +164,11 @@ describe('#449: parameter help while typing is opt-in', () => {
         },
       }),
     )
-    const reply = (id: number): unknown => {
+    const reply = (id: number): Promise<unknown> => vi.waitFor(() => {
       const found = sent.find((m) => m.id === id)
       if (found === undefined) throw new Error(`no reply to request ${id}`)
       return found.result
-    }
+    })
     return { request, reply }
   }
 
@@ -182,25 +182,25 @@ describe('#449: parameter help while typing is opt-in', () => {
   // What Ctrl+Shift+Space sends.
   const invoked = { triggerKind: 1, isRetrigger: false }
 
-  test('a typed trigger character is ignored while the preference is off', () => {
+  test('a typed trigger character is ignored while the preference is off', async () => {
     const { request, reply } = serve('(car )', false)
     request(2, 'textDocument/signatureHelp', { ...at, context: typed })
-    expect(reply(2)).toBeNull()
+    expect(await reply(2)).toBeNull()
   })
 
-  test('an explicit request is answered regardless', () => {
+  test('an explicit request is answered regardless', async () => {
     const { request, reply } = serve('(car )', false)
     request(2, 'textDocument/signatureHelp', { ...at, context: invoked })
-    expect((reply(2) as SignatureHelp).signatures[0].label).toContain('car')
+    expect((await reply(2) as SignatureHelp).signatures[0].label).toContain('car')
   })
 
-  test('a typed trigger character is answered once the preference is on', () => {
+  test('a typed trigger character is answered once the preference is on', async () => {
     const { request, reply } = serve('(car )', true)
     request(2, 'textDocument/signatureHelp', { ...at, context: typed })
-    expect((reply(2) as SignatureHelp).signatures[0].label).toContain('car')
+    expect((await reply(2) as SignatureHelp).signatures[0].label).toContain('car')
   })
 
-  test('a tooltip already showing keeps following the cursor', () => {
+  test('a tooltip already showing keeps following the cursor', async () => {
     // triggerKind 3 (ContentChange) is only sent while a tooltip is open, so
     // it is the manually opened one being kept up to date, never a new one.
     const { request, reply } = serve('(car )', false)
@@ -208,6 +208,6 @@ describe('#449: parameter help while typing is opt-in', () => {
       ...at,
       context: { triggerKind: 3, isRetrigger: true },
     })
-    expect((reply(2) as SignatureHelp).signatures[0].label).toContain('car')
+    expect((await reply(2) as SignatureHelp).signatures[0].label).toContain('car')
   })
 })

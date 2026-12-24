@@ -159,7 +159,7 @@ describe('the documentation', () => {
     const src = '(import image img)\n(img.circ'
     const labels = (await completionsFor(src, src.length)).map((i) => i.label)
     expect(labels).toEqual(expect.arrayContaining(['img.circle', 'img.rgb', 'img.image-at', 'img.image?']))
-    expect(lookupFunctionDoc('(import image img)\nimg.circle', 'img.circle')?.doc).toBe(
+    expect((await lookupFunctionDoc('(import image img)\nimg.circle', 'img.circle', 19))?.doc).toBe(
       docRegistry().get('drawing')?.get('circle'),
     )
   })

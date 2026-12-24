@@ -19,7 +19,7 @@ export interface HoverResult {
  * @returns the rendered docs and the identifier's span, or null when the
  *          offset isn't on a documented identifier
  */
-export function hoverAt(src: string, offset: number): HoverResult | null {
+export async function hoverAt(src: string, offset: number): Promise<HoverResult | null> {
   const ident = identifierAt(src, offset)
   if (ident === undefined) {
     return null
@@ -27,7 +27,7 @@ export function hoverAt(src: string, offset: number): HoverResult | null {
   // Modules first: inside an import the name is a module, and asking about
   // functions there would answer about a function that merely shares its name
   // (#411). Everywhere else this finds nothing and costs one parse.
-  const module = lookupModuleDoc(src, ident.name, offset)
+  const module = lookupModuleDoc(src, ident.name, ident.from)
   if (module !== undefined) {
     return {
       contents: moduleDocMarkdown(module.module, module.doc),
@@ -35,12 +35,12 @@ export function hoverAt(src: string, offset: number): HoverResult | null {
       to: ident.to,
     }
   }
-  const found = lookupFunctionDoc(src, ident.name)
+  const found = await lookupFunctionDoc(src, ident.name, ident.from)
   if (found === undefined) {
     return null
   }
   return {
-    contents: functionDocMarkdown(found.doc, found.module),
+    contents: functionDocMarkdown(found),
     from: ident.from,
     to: ident.to,
   }

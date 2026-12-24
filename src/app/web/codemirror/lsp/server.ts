@@ -207,13 +207,13 @@ export class ScamperLanguageServer {
         this.respond(id, null)
         break
       case 'textDocument/hover':
-        this.respond(id, this.hover(params as HoverParams))
+        this.respondAsync(id, this.hover(params as HoverParams))
         break
       case 'textDocument/completion':
         this.respondAsync(id, this.completion(params as CompletionParams))
         break
       case 'textDocument/signatureHelp':
-        this.respond(id, this.signatureHelp(params as SignatureHelpParams))
+        this.respondAsync(id, this.signatureHelp(params as SignatureHelpParams))
         break
       case 'textDocument/definition':
         this.respondAsync(id, this.definition(params as DefinitionParams))
@@ -261,14 +261,14 @@ export class ScamperLanguageServer {
     return { capabilities, serverInfo: { name: 'scamper-lsp', version: '0.1.0' } }
   }
 
-  private hover(params: HoverParams): Hover | null {
+  private async hover(params: HoverParams): Promise<Hover | null> {
     const doc = this.docs.get(params.textDocument.uri)
     if (doc === undefined) {
       return null
     }
     const f = frame(doc)
     const offset = positionToOffset(params.position, doc.lineStarts, doc.text.length)
-    const result = hoverAt(f.src, f.in(offset))
+    const result = await hoverAt(f.src, f.in(offset))
     if (result === null) {
       return null
     }
@@ -288,7 +288,7 @@ export class ScamperLanguageServer {
     return completionsFor(f.src, f.in(offset), f.range)
   }
 
-  private signatureHelp(params: SignatureHelpParams): SignatureHelp | null {
+  private async signatureHelp(params: SignatureHelpParams): Promise<SignatureHelp | null> {
     const doc = this.docs.get(params.textDocument.uri)
     if (doc === undefined) {
       return null

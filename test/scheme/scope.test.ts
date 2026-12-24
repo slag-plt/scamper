@@ -472,14 +472,11 @@ describe('scope tree', () => {
         .map((i) => i.name)
       expect(names).toEqual(expect.arrayContaining(['x', 'y', '+']))
     })
-    test('a struct binds its constructor name', async () => {
+    test('a struct binds its constructor, predicate and accessors', async () => {
       const names = (await treeOf('(struct posn (x y))'))
         .getVisibleIdentifiers()
         .map((i) => i.name)
-      expect(names).toContain('posn')
-      // N.B., the derived `posn?`/`posn-x`/`posn-y` bindings are only
-      // synthesized during expansion, so the surface scope tree omits them.
-      expect(names).not.toContain('posn?')
+      expect(names).toEqual(expect.arrayContaining(['posn', 'posn?', 'posn-x', 'posn-y']))
     })
   })
 

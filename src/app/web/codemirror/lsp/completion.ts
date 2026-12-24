@@ -1,16 +1,11 @@
 import type { CompletionItem } from 'vscode-languageserver-protocol'
-import { docRegistry } from '../../../../lib'
-import {
-  FunctionDoc,
-  parseFunctionDocFromComments,
-} from '../../../../scheme/docstring/docstring'
 import { functionDocSignature } from '../../../../scheme/docstring/render'
 import { makeScopeTreeFromProgram } from '../../../../scheme/scope-tree'
 import * as A from '../../../../scheme/ast'
 import type { Prog } from '../../../../scheme/ast'
 import * as SymbolDB from '../../../../scheme/symbol-db'
 import { parseProgramFromSource } from '../../../../scheme/lezer-bridge'
-import { findBuiltinDoc, functionDocMarkdown } from './docs'
+import { DocLookup, docOf, functionDocMarkdown } from './docs'
 import { rangeAtOffset } from './scope'
 import {
   computeLineStarts,
@@ -57,7 +52,6 @@ export async function completionsFor(
     return qualified
   }
 
-  const userDocs = topLevelUserDocs(program)
   const tree = await makeScopeTreeFromProgram(program)
   const scope = tree.getInnermostScope(rangeAtOffset(offset)) ?? tree
 
@@ -73,7 +67,7 @@ export async function completionsFor(
       continue
     }
     seen.add(id.name)
-    items.push(itemFor(id.name, userDocs))
+    items.push({ label: id.name, ...describe(docOf(program, id)) })
   }
   // Surface qualified-import aliases so the user can discover `alias.member`.
   for (const alias of A.qualifiedImportMap(program).keys()) {
@@ -111,74 +105,30 @@ function qualifiedMemberCompletions(
   // Through the caller's mapper: where an edit lands is a fact about the
   // document, which is not always the source being analysed.
   const range = toRange(offset - token.length, offset)
-  const docs = imp.kind === 'builtin' ? docRegistry().get(imp.module) : undefined
   const items: CompletionItem[] = []
   const seen = new Set<string>()
-  for (const { name: member } of SymbolDB.get(imp) ?? []) {
-    if (member.includes('##') || seen.has(member)) {
+  for (const member of SymbolDB.namesFrom(imp)) {
+    if (member.name.includes('##') || seen.has(member.name)) {
       continue
     }
-    seen.add(member)
-    const label = `${qualifier}.${member}`
-    const doc = docs?.get(member)
+    seen.add(member.name)
+    const label = `${qualifier}.${member.name}`
     items.push({
       label,
-      kind: doc !== undefined ? KIND_FUNCTION : KIND_VARIABLE,
       filterText: label,
       textEdit: { range, newText: label },
-      ...(doc !== undefined
-        ? {
-            detail: functionDocSignature(doc).split('\n')[0],
-            documentation: functionDocMarkdown(doc, imp.module),
-          }
-        : {}),
+      ...describe(docOf(program, member)),
     })
   }
   return items
 }
 
-/** A completion item for a name, documented from a builtin or a user docstring where available. */
-function itemFor(
-  name: string,
-  userDocs: Map<string, FunctionDoc>,
-): CompletionItem {
-  const builtin = findBuiltinDoc(name)
-  if (builtin !== undefined) {
-    return documentedItem(name, builtin.doc, builtin.module)
-  }
-  const userDoc = userDocs.get(name)
-  if (userDoc !== undefined) {
-    return documentedItem(name, userDoc)
-  }
-  return { label: name, kind: KIND_VARIABLE }
-}
-
-function documentedItem(
-  name: string,
-  doc: FunctionDoc,
-  module?: string,
-): CompletionItem {
+/** The part of a completion item that says what a name is, from its documentation. */
+function describe(found: DocLookup | undefined): Partial<CompletionItem> {
+  if (found === undefined) return { kind: KIND_VARIABLE }
   return {
-    label: name,
     kind: KIND_FUNCTION,
-    detail: functionDocSignature(doc).split('\n')[0],
-    documentation: functionDocMarkdown(doc, module),
+    detail: functionDocSignature(found.doc).split('\n')[0],
+    documentation: functionDocMarkdown(found),
   }
-}
-
-/** name -> FunctionDoc for the program's documented top-level definitions. */
-function topLevelUserDocs(program: Prog): Map<string, FunctionDoc> {
-  const docs = new Map<string, FunctionDoc>()
-  for (const stmt of program) {
-    if (
-      (stmt.tag === 'define' || stmt.tag === 'defexport') &&
-      stmt.docComments !== undefined
-    ) {
-      const { doc } = parseFunctionDocFromComments(stmt.docComments)
-      if (doc !== undefined) {
-        docs.set(stmt.name.name, doc)
-      }
-    }
-  }
-  return docs
 }

@@ -17,9 +17,9 @@ const files = new Map<string, FileExports>()
 /** A module, as an import names it. A file may have the name of a library. */
 export type Source = Pick<A.Import, 'module' | 'kind'>
 
-/** A name that a module exports. */
+/** A name that a module exports or that a program has in scope. */
 export interface Export extends A.Identifier {
-  /** The module that it is from, if this one only passes it on. */
+  /** The module that it is from, unless it is defined in the one at hand. */
   from?: Source
 }
 
@@ -63,6 +63,43 @@ async function parseFile(filename: string): Promise<{ prog: A.Prog; parses: bool
   return { prog, parses: diagnostics.length === 0 }
 }
 
+/** @returns what the module exports, each name with the module that it is from */
+export function namesFrom(source: Source): Export[] {
+  return (get(source) ?? []).map((name) => ({ ...name, from: name.from ?? source }))
+}
+
+/**
+ * @returns what each top-level name of `prog` means, outside of any local
+ *   scope: the newest definition or import of it. A name imported under an
+ *   alias is left out. The files that `prog` imports must be in the DB already.
+ */
+export function topLevelNames(prog: A.Prog): Map<string, Export> {
+  const names = new Map<string, Export>()
+  const add = (name: Export) => names.set(name.name, name)
+  alwaysImported.flatMap(namesFrom).forEach(add)
+  // Imports come first in a file, so its own definitions win over them.
+  for (const stmt of prog) {
+    switch (stmt.tag) {
+      case 'import':
+        if (stmt.alias === undefined) namesFrom(stmt).forEach(add)
+        break
+      case 'define':
+      case 'defexport':
+        add(stmt.name)
+        break
+      case 'struct': {
+        // As in expansion.ts: also the predicate and an accessor of each field.
+        const { name, range } = stmt.name
+        add(stmt.name)
+        add(A.mkId(`${name}?`, range))
+        stmt.fields.forEach((f) => add(A.mkId(`${name}-${f.name}`, f.range)))
+        break
+      }
+    }
+  }
+  return names
+}
+
 /**
  * @returns what a module exports: the names its `export` / `define-export`
  *   statements declare (the union), and whether all of them are `defined`,
@@ -74,51 +111,16 @@ async function parseFile(filename: string): Promise<{ prog: A.Prog; parses: bool
  *   taken for offsets into the importing one.
  */
 function moduleExports(prog: A.Prog): { exports: Export[]; defined: boolean } {
-  // Where each name the module can use is from: undefined for its own.
-  const sources = new Map<string, Source | undefined>()
-  const exported = new Set<string>()
-  const define = (name: string) => { sources.set(name, undefined) }
-  const bring = (source: Source) => {
-    get(source)?.forEach((id) => sources.set(id.name, id.from ?? source))
-  }
-  alwaysImported.forEach(bring)
-  // Imports come first in a file, so its own definitions win over them.
-  for (const stmt of prog) {
-    switch (stmt.tag) {
-      case 'import':
-        if (stmt.alias === undefined) bring(stmt)
-        break
-      case 'define':
-        define(stmt.name.name)
-        break
-      case 'defexport':
-        define(stmt.name.name)
-        exported.add(stmt.name.name)
-        break
-      case 'struct':
-        // A struct binds the constructor plus the synthesized `${name}?`
-        // predicate and `${name}-${field}` accessors (see expansion.ts); any of
-        // them may be named by an export statement.
-        define(stmt.name.name)
-        define(`${stmt.name.name}?`)
-        for (const field of stmt.fields) {
-          define(`${stmt.name.name}-${field.name}`)
-        }
-        break
-      case 'export':
-        for (const n of stmt.names) {
-          exported.add(n.name)
-        }
-        break
-    }
-  }
-  const names = [...exported]
-  return {
-    exports: names
-      .filter((name) => sources.has(name))
-      .map((name) => ({ ...A.mkId(name), from: sources.get(name) })),
-    defined: names.every((name) => sources.has(name)),
-  }
+  const exported = new Set(prog.flatMap((s) =>
+    s.tag === 'defexport' ? [s.name.name]
+    : s.tag === 'export' ? s.names.map((n) => n.name)
+    : []))
+  const known = topLevelNames(prog)
+  const exports = [...exported].flatMap((name) => {
+    const meaning = known.get(name)
+    return meaning === undefined ? [] : [{ ...A.mkId(name), from: meaning.from }]
+  })
+  return { exports, defined: exports.length === exported.size }
 }
 
 /** @returns the structs that `prog` defines, whether or not it is expanded */

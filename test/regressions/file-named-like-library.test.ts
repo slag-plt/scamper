@@ -95,9 +95,9 @@ describe('suggestions and documentation tell the file from the library (#878)', 
     expect(await documented('(import "drawing" d)\nd.')).toBeUndefined()
   })
 
-  test('documentation', () => {
-    expect(lookupFunctionDoc('(import image i)', 'i.circle')).toBeDefined()
-    expect(lookupFunctionDoc('(import "image" i)', 'i.circle')).toBeUndefined()
+  test('documentation', async () => {
+    expect(await lookupFunctionDoc('(import image i)', 'i.circle', 0)).toBeDefined()
+    expect(await lookupFunctionDoc('(import "image" i)', 'i.circle', 0)).toBeUndefined()
     expect(lookupModuleDoc('(import image i)', 'i', 14)).toBeDefined()
     expect(lookupModuleDoc('(import "image" i)', 'i', 16)).toBeUndefined()
   })
