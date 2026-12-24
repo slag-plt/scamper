@@ -86,29 +86,11 @@ When migrating data, there are two sets of tables to consider, in this order:
 2. **Scamper's data** (`files`, `histories`, `snapshots`, in `server/schema.sql`), which reference `user`.
    `server/src/db.ts` applies them at every start; every statement is `IF NOT EXISTS`.
 
-The CLI is a separate build stage: it pulls in Prisma, Drizzle, and a native SQLite binding for databases this server does not use, and is kept out of the image that serves requests.
+The CLI (the `auth` package) is a separate build stage, and is kept out of the image that serves requests.
+On an empty database it logs `ERROR [Better Auth]: Database schema mismatch` and then makes the tables, which is what a first deployment looks like.
 
-### Implementation notes
-
-`npm audit` reports a **critical** advisory against `better-auth` and a **high** one against `drizzle-orm`, both reachable from `@better-auth/cli`.
-Both are known and neither is actionable.
-As of 2026-08-11:
-
-- **The server is not affected.**
-  It runs `better-auth@1.7`; the advisory covers `<= 1.6.21`.
-  What is flagged is a *second, older copy* -- `better-auth@1.4.21`, nested inside `@better-auth/cli@1.4.21` -- which drags `drizzle-orm@0.41.0` along with it.
-- **Nothing we run reaches the vulnerable code.**
-  Every one of those advisories is in an OAuth, OIDC, magic-link, SCIM, or organization flow.
-  This server has no identity provider and no plugins: email and password, and accounts made by hand.
-- **It is not in the serving image.**
-  The CLI is a devDependency, so `npm ci --omit=dev` leaves it out; it exists only in the `migrate` stage, in a container that runs once at deploy time and exits.
-- **Accounts do not use it.**
-  `server/src/admin.ts` goes through BetterAuth's runtime internals -- the server's own copy -- not the CLI.
-  Creating and resetting accounts never touches the flagged tree.
-
-There is no newer *stable* `@better-auth/cli`: 1.4.21 is latest, and the only thing past it is a 1.5.0 beta.
-**Do not pin that beta to silence the alert.**
-Upgrade when a stable CLI past 1.4.21 ships, and re-check this if the server gains a social provider or one of the plugins named above.
+Accounts do not use it: `server/src/admin.ts` goes through BetterAuth's runtime internals.
+See `docs/dependencies.md` before upgrading either.
 
 ### Running without Docker
 

@@ -1,6 +1,6 @@
 # Dependencies and security alerts
 
-Dependabot alerts on this repository fall into three families, and none of them
+Dependabot alerts on this repository fall into two families, and none of them
 has yet been a vulnerability a student or a server was exposed to.
 This is the standing explanation, so that triage is a lookup rather than an
 investigation each time.
@@ -8,10 +8,9 @@ investigation each time.
 +   **The build toolchain** — `vite`, `vitest`, `undici`, and the transitives
     underneath them. These are ordinary patch bumps and are simply taken; see
     *Taking a toolchain bump* below.
-+   **`better-auth` itself**, the running server's auth. Patches are taken; every
++   **`better-auth`**, the running server's auth. Patches are taken; every
     advisory so far has also needed a plugin or a database this deployment does
     not use. See *The `better-auth` advisories*.
-+   **The `@better-auth/cli` subtree**, a deploy-time tool. Described below.
 
 ## Check the scope first
 
@@ -24,9 +23,9 @@ gh api repos/slag-plt/scamper/dependabot/alerts --paginate \
 
 +   `runtime` — a package that reaches a built artefact. These matter; treat one
     as real until shown otherwise.
-+   `development` — a build or deploy-time dependency. On this repository these
-    are either the build toolchain, which is upgraded, or the
-    `@better-auth/cli` subtree described below, which is not.
++   `development` — a build or deploy-time dependency: the build toolchain, or
+    `auth`, the tool that makes the server's tables. Neither runs while the
+    server answers requests.
 
 Scope is a starting point, not the answer. `brace-expansion`, `source-map-js`
 and `zod` have all been reported as `runtime` while reaching nothing a browser
@@ -34,75 +33,50 @@ loads, and the `better-auth` advisories are `runtime` and genuinely about the
 server's auth -- but turn out to need plugins it does not install. Read the
 advisory's own "Am I affected?" conditions before either dismissing or acting.
 
-## The `@better-auth/cli` subtree
+## Taking a new version of `better-auth`
 
-`@better-auth/cli` is a `devDependency` of `@scamper/server`.
-It exists for one command, `better-auth migrate`, which creates BetterAuth's
-tables; `server/Dockerfile`'s `migrate` stage runs it and nothing else.
+It comes as two packages that are released together:
 
-It drags a large tree behind it — `@mrleebo/prisma-ast` → `chevrotain` →
-`lodash`, plus its own bundled copies of `better-auth` and `drizzle-orm` —
-and that tree is where the alerts come from.
++   `better-auth`, which the server and the front end
+    (`src/app/web/auth-client.ts`) use, so both `package.json` files name it;
++   `auth`, a `devDependency` of the server, for one command: `auth migrate`,
+    which makes the tables. Only the `migrate` stage of `server/Dockerfile` has
+    it. It replaced `@better-auth/cli`, which stopped at 1.4.
 
-Three things make them harmless here, and it is worth checking each still holds
-rather than assuming:
+`auth` brings the exact `better-auth` of its own version, so if the two differ,
+npm installs a second copy and the tables are made by that one. A pull request
+from Dependabot raises only one of them, and so may `npm update`. Raise all three
+ranges to the new version instead, run `npm install`, and check that there is a
+single version:
 
-+   **It is not in the image that serves requests.** `server/Dockerfile`
-    installs that one with `npm ci --omit=dev`, so none of the subtree is
-    present. Only the `migrate` stage carries it, and that container runs for
-    about two seconds at deploy and answers no network traffic.
-+   **The flagged `better-auth` is not the one the server runs.** The CLI
-    bundles an old copy. The server depends on `better-auth` directly, and it
-    is that version which handles sign-in. Compare the advisory's range against
-    the resolved *direct* dependency, not against whatever `npm ls` shows first:
+```console
+npm ls better-auth --all
+```
 
-    ```console
-    npm ls better-auth --all      # the CLI's copy and the server's are different
-    ```
-+   **`drizzle-orm` is not a dependency of the server at all.** It appears only
-    underneath the CLI. Nothing in `server/src` imports it.
+They are held with `~`, which takes patches and refuses the next minor version,
+because that may change the tables. 1.7.0 did: it added a required `issuer`
+column to `account` and signed in by it, which would have locked out every
+existing account until each row was given one. 1.7.3 took it out again. So
+before taking a minor version:
 
-## Why it is not simply upgraded
-
-There is no stable version to move to.
-`@better-auth/cli`'s `latest` tag has at times been *older* than the version the
-lockfile resolves, with the next line published only as `1.5.0-beta`.
-Forcing newer transitives through `overrides` would put `npm run db:migrate` at
-risk — the only way to create BetterAuth's tables — in exchange for quieting
-alerts about code that never runs in production.
-
-If the CLI ever publishes a current stable release, taking it is the fix, and it
-should retire most of this page.
-
-## Why `better-auth` is held to one minor version
-
-`better-auth` is pinned with `~` rather than `^`, in both `package.json` and
-`server/package.json`, so it takes patches and refuses the next minor.
-A minor version may change its tables, and `npm run db:migrate` cannot follow:
-it derives its migration from the copy of `better-auth` bundled inside
-`@better-auth/cli`, which is 1.4. Such a server would run against tables that
-its own migration tool cannot make.
-
-This is not hypothetical. Early 1.7 releases added a required `issuer` column to
-the `account` table and signed in by it, which would have locked out every
-existing user. It was gone again by 1.7.16, which has the same tables as 1.6.30.
-
-So before taking a minor version:
-
-+   Compare the tables. `getAuthTables({})` from `better-auth/db` lists every
-    column, so print it with both versions. If they differ, the change needs a
-    migration that the CLI will not write.
-+   Rehearse it on one database: bring up the compose stack on the old version,
-    make accounts and save a file, bring it up on the new one, and sign in with
-    the same passwords. `server-smoke` starts from an empty database, so it
-    cannot show this. Go back to the old version as well, since that is what a
-    rollback (`SCAMPER_TAG`) does.
-+   Read what changed in `internalAdapter`, which `server/src/accounts.ts` uses
-    and which is not a public interface.
-
-The front end imports `better-auth/client` (`src/app/web/auth-client.ts`), so the
-root `package.json` declares `better-auth` too. Keep the two ranges identical:
-they resolve to one hoisted copy, and letting them drift installs two.
++   **Compare the tables.** `getAuthTables({})` from `better-auth/db` lists every
+    column. `auth migrate` adds a new column only if it is optional. It refuses
+    to add a required one to a table with rows, and to run at all if there is a
+    required column that it does not know. Under compose the server then does
+    not start.
++   **Rehearse it on one database.** Bring up the compose stack on the old
+    version, make accounts and save a file, bring it up on the new one, and sign
+    in with the same passwords. `server-smoke` starts from an empty database, so
+    it does not show this.
++   **Go back to the old version too**, as a rollback (`SCAMPER_TAG`) would. If
+    the new one added a required column, the old one will not start until that
+    column is dropped or made optional.
++   **Sign in, rather than ask for `/api/v1/health`**, on a server that runs
+    without Docker. Nothing runs `auth migrate` there, and since 1.7 the server
+    refuses all sign-ins and sessions if its tables are not as it expects, while
+    health still says `ok`.
++   **Read what changed in `internalAdapter`**, which `server/src/accounts.ts`
+    uses and which is not a public interface.
 
 ## The `better-auth` advisories
 
@@ -155,9 +129,7 @@ A toolchain bump is invisible to a student, so it adds no patch-notes line.
 ## What is worth acting on
 
 +   Any alert whose scope is `runtime`.
-+   Any alert against `better-auth` whose range covers the version in
-    `server/package.json`'s `dependencies` — that is the running server's auth,
-    and it is a different question from the CLI's bundled copy.
++   Any alert against `better-auth`, which is the running server's auth.
 +   Anything reported against a package that no longer has an importer.
     `showdown` was carried for a long time with no `import` anywhere, and simply
     deleting it retired three advisories.
