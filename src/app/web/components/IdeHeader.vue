@@ -38,6 +38,7 @@ const emit = defineEmits<{
   openRepl: []
   showAst: []
   showValues: []
+  showEnvironment: []
 }>()
 
 const session = useScamperSession()
@@ -236,6 +237,16 @@ function searchOpenWindow(searchTerm: string) {
         aria-label="Show syntax tree"
         :disabled="!canRun"
         @click="emit('showAst')"
+      ></button>
+      <!-- What the last run defined, each value drawn as boxes and
+           pointers, in its own window. -->
+      <button
+        type="button"
+        class="icon-button fa-solid fa-eye"
+        title="Show what the last run defined"
+        aria-label="Show environment"
+        :disabled="!canRun"
+        @click="emit('showEnvironment')"
       ></button>
       <button
         type="button"

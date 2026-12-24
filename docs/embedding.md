@@ -113,6 +113,7 @@ A widget grows to fit its contents.
 ## Showing values another way
 
 `data-renderer` picks the renderers a widget uses.
+With `debug`, it draws lists, pairs, vectors and structs as boxes and pointers.
 With `text`, it writes a value as code where it would draw a picture:
 
 ```html

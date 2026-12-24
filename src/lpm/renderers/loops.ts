@@ -11,23 +11,23 @@ export const CIRCULAR = '[circular]'
  * link to each other would be drawn once for every path through the maze.
  *
  * @param draw draws one value, using the function returned here for the values
- *   inside it.
+ *   inside it. It is given any further arguments of that function's.
  */
-export function breakLoops<T>(
-  draw: (v: Value) => T,
+export function breakLoops<T, Args extends unknown[] = []>(
+  draw: (v: Value, ...args: Args) => T,
   circular: () => T,
-): (v: Value) => T {
+): (v: Value, ...args: Args) => T {
   const enclosing = new Set<Value>()
   const drawn = new Set<Value>()
   let loops = 0
-  return (v) => {
+  return (v, ...args) => {
     if (enclosing.has(v) || drawn.has(v)) {
       loops++
       return circular()
     }
     const before = loops
     enclosing.add(v)
-    const result = draw(v)
+    const result = draw(v, ...args)
     enclosing.delete(v)
     if (loops > before) drawn.add(v)
     return result

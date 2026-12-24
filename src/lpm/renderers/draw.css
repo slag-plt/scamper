@@ -1,0 +1,218 @@
+/*
+ * Box-and-pointer drawings (see draw.ts). Lines are drawn in the text color
+ * and a focused box is filled with it, so a drawing reads in either theme.
+ */
+
+.scamper-box-row {
+  /* From the left of one box to the left of the next. */
+  --box-step: 28px;
+  display: grid;
+  /* The boxes, and the shortest arrow; the values make rows of their own. */
+  grid-template-rows: auto 20px;
+  justify-items: start;
+  width: max-content;
+}
+
+.scamper-list-row {
+  --box-step: 105px;
+}
+
+.scamper-box-row,
+.scamper-struct-fields {
+  font-family: var(--font-mono, monospace);
+}
+
+.scamper-list-cell {
+  display: flex;
+  width: 100%;
+}
+
+.scamper-vector-box,
+.scamper-list-box,
+.scamper-null-box {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 2px solid currentColor;
+  box-sizing: border-box;
+}
+
+.scamper-list-cell > :nth-child(2) {
+  margin-left: -2px;
+}
+
+.scamper-vector-box:focus,
+.scamper-list-box:focus {
+  background: currentColor;
+}
+
+/* Crossed out from corner to corner, for a pointer to nothing. */
+.scamper-null-box {
+  background: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 1px),
+    currentColor calc(50% - 1px),
+    currentColor 50%,
+    transparent 50%
+  );
+}
+
+.scamper-null-box:focus {
+  background: linear-gradient(
+      to bottom right,
+      transparent calc(50% - 1px),
+      var(--bg, Canvas) calc(50% - 1px),
+      var(--bg, Canvas) 50%,
+      transparent 50%
+    )
+    currentColor;
+}
+
+.scamper-index-box {
+  height: 16px;
+  font-size: 0.8em;
+}
+
+/* Down from a box to its value: a stem, and the head above the value. */
+.scamper-arrow-stem {
+  width: 4px;
+  margin-left: 13px;
+  background: currentColor;
+}
+
+.scamper-val-box {
+  padding-bottom: 10px;
+}
+
+.scamper-val-box::before {
+  /* The second form keeps a screen reader from reading the arrow out. */
+  content: '▼';
+  content: '▼' / '';
+  display: block;
+  width: 30px;
+  height: 14px;
+  line-height: 10px;
+  text-align: center;
+}
+
+/* A vector's arrows are hollow. */
+.scamper-vector-row > .scamper-arrow-stem {
+  box-sizing: border-box;
+  border: solid currentColor;
+  border-width: 0 1px;
+  background: none;
+}
+
+.scamper-vector-row > .scamper-val-box::before {
+  content: '▽';
+  content: '▽' / '';
+}
+
+.scamper-box-text {
+  max-width: 40ch;
+  overflow-wrap: anywhere;
+}
+
+/* Short text is centered under its arrow. */
+.scamper-val-box > .scamper-box-text {
+  min-width: 30px;
+  text-align: center;
+}
+
+.scamper-more-box {
+  align-self: end;
+  padding-left: 8px;
+  line-height: 30px;
+  white-space: nowrap;
+}
+
+.scamper-list-arrow {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 30px;
+}
+
+.scamper-list-arrow::before {
+  content: '';
+  flex: 1;
+  height: 4px;
+  background: currentColor;
+}
+
+.scamper-list-arrow::after {
+  content: '▶';
+  content: '▶' / '';
+  margin-left: -3px;
+}
+
+.scamper-struct-fields {
+  display: grid;
+  grid-template-columns: auto 45px auto;
+  justify-items: start;
+  width: max-content;
+}
+
+.scamper-struct-name {
+  grid-column: 1 / -1;
+  font-weight: bold;
+}
+
+.scamper-struct-field {
+  justify-self: stretch;
+  /* The struct's spine, which joins its fields. */
+  border-left: 6px solid currentColor;
+  padding-bottom: 14px;
+}
+
+/* The last field closes the spine. */
+.scamper-struct-field:nth-last-child(3) {
+  border-left: none;
+}
+
+.scamper-struct-box {
+  box-sizing: border-box;
+  min-width: 50px;
+  min-height: 30px;
+  padding: 3px 5px;
+  border: 2px solid currentColor;
+}
+
+.scamper-empty-box {
+  width: max-content;
+}
+
+.scamper-struct-field:nth-last-child(3) > .scamper-struct-box {
+  border-left-width: 6px;
+}
+
+.scamper-struct-field:not(:nth-last-child(3)) > .scamper-struct-box {
+  border-left: none;
+}
+
+.scamper-struct-field + .scamper-list-arrow {
+  width: 100%;
+}
+
+.scamper-struct-value {
+  padding: 0 0 14px 5px;
+}
+
+.scamper-struct-value > .scamper-box-text {
+  line-height: 30px;
+}
+
+.scamper-struct-box:focus {
+  border-color: var(--fg, CanvasText);
+  background: var(--fg, CanvasText);
+  color: var(--bg, Canvas);
+}
+
+.scamper-binding {
+  display: flex;
+  margin-bottom: 16px;
+}
+
+.scamper-binding-name {
+  white-space: pre;
+}

@@ -107,21 +107,21 @@ describe('choosing a category', () => {
     }
     const { value } = newKind()
     const marked = (v: Value) => U.isList(v) && v !== null && v.head === value
-    HtmlRenderer.registerCustomRenderer(marked, mark, 'debug')
+    HtmlRenderer.registerCustomRenderer(marked, mark, 'text')
     const list = U.mkList(value)
     expect(HtmlRenderer.render(list).tagName).toBe('CODE')
-    expect(HtmlRenderer.render(list, { category: 'debug' }).tagName).toBe('HR')
-    expect(last).toEqual({ category: 'debug' })
+    expect(HtmlRenderer.render(list, { category: 'text' }).tagName).toBe('HR')
+    expect(last).toEqual({ category: 'text' })
   })
 
   test('the same holds for the components of the IDE', () => {
     const { is, value, code } = newKind()
     VueRenderer.registerCustomRenderer(
-      (v) => U.isArray(v) && is(v[0]), () => Marker, 'debug')
+      (v) => U.isArray(v) && is(v[0]), () => Marker, 'text')
     expect(mountValue([value], 'default').host.textContent).toBe(
       `(vector ${code})`,
     )
-    expect(mountValue([value], 'debug').host.querySelector('hr')).not.toBeNull()
+    expect(mountValue([value], 'text').host.querySelector('hr')).not.toBeNull()
   })
 })
 

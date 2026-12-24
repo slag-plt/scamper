@@ -90,7 +90,8 @@ HtmlRenderer.registerCustomRenderer(isFoo, (v, render, options) => ...)
 Whoever runs a program chooses a **category** of renderers: from the View menu in the IDE, with `--renderer` on the command line, or with `data-renderer` in a reading (#779).
 
 +   `default` shows a value as itself.
-+   `debug` shows what a value is made of.
++   `debug` shows what a value is made of: lists, pairs, vectors and structs as boxes and pointers.
+    A struct with a `default` renderer keeps that one, so a library that has one only registers for `debug` as well if it has more to show.
 +   `text` shows words and code alone.
 
 Name the categories a renderer is for at the end of the call; with none, it is for `default`.

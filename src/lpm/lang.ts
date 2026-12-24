@@ -233,6 +233,11 @@ export class Env {
     return r.slot
   }
 
+  /** @returns the top-level bindings of this environment, in the order made. */
+  getTopLevel(): [string, Value][] {
+    return [...this.topLevel]
+  }
+
   /**
    * @param exports when given, only these top-level names are included (a
    *   module exports only what it declares -- see Fiber.getModule); when

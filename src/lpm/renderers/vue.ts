@@ -110,7 +110,8 @@ class _VueRenderer extends Renderer<Component> {
 
     const strategy = this.getStrategy(value)
     if (strategy) {
-      return strategy.type === 'vue' ? strategy.renderer : DOMElementRenderer
+      if (strategy.type === 'vue') return strategy.renderer
+      return options.leaveElements ? PlainTextRenderer : DOMElementRenderer
     }
 
     // there may be a custom renderer for this value

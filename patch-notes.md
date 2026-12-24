@@ -29,6 +29,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 - The file drawer has a search field that lists the files with your text in their name or contents, and clicking a file found by its contents opens it at the first match.
 - Preferences, What's New and the sign-in window now open every time, even after you close them with Esc or by clicking outside them.
+- The View menu can now show lists, pairs, vectors and structs as boxes and pointers, and the new Environment panel draws everything your program defined that way.
 - Greatly sped up function contract-checking.
 - The new procedure (dark-mode?) returns #t when Scamper is in dark mode, so your program can choose colors that suit it.
 - Colors now appear as small squares, so a list of them fits on one line; rest the pointer on a square to see the color's components.

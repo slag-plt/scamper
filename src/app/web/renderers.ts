@@ -2,7 +2,7 @@
  * Registers the Vue- and HTML-based custom renderers for every builtin
  * library's value types (drawings, colors, plots, test results, samples,
  * reactive files, compositions, ...), plus the AST/trace renderers used by
- * the IDE and tracer.
+ * the IDE and tracer, and the box-and-pointer drawings of the `debug` category.
  *
  * Only ever load this in a browser context: it transitively imports Vue
  * single-file components, which the CLI's plain Node runtime cannot load.
@@ -27,3 +27,4 @@ import '../../js/test/renderers/vue.js'
 import '../../js/gradescope/renderers/html.js'
 import '../../js/gradescope/renderers/vue.js'
 import '../../scheme/renderers/vue.js'
+import '../../lpm/renderers/debug.js'

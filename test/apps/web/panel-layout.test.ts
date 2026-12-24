@@ -79,6 +79,7 @@ describe('normalize', () => {
     // default's priority order rather than the canonical one.
     expect(l.recency).toEqual([
       'output',
+      'env',
       'ast',
       'repl',
       'trace',
@@ -251,6 +252,7 @@ describe('presence', () => {
       'trace',
       'repl',
       'ast',
+      'env',
     ])
   })
 

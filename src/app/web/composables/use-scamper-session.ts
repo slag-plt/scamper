@@ -8,6 +8,7 @@ import {
 } from 'vue'
 import Scamper, { type DisplayRequest } from '../../../scamper'
 import type { ScamperError } from '../../../lpm'
+import type { Env } from '../../../lpm/lang'
 import type { ResultsPaneType } from './use-results-pane'
 import type { EditorAccessor } from './editor-context'
 
@@ -19,8 +20,11 @@ export interface ScamperSessionOptions {
    * Called with the source that was run, once a run has finished on its own.
    * A run that was superseded or stopped never reaches this. What checks the
    * file's `@example` lines hangs off it (issue #374).
+   *
+   * @param env the top level the run left, which the Environment panel draws;
+   *        undefined when the program did not compile, and so never ran.
    */
-  onRunSettled?: (src: string) => void
+  onRunSettled?: (src: string, env?: Env) => void
   /** Called with each error that running `src` puts in the output. */
   onError?: (src: string, e: ScamperError) => void
   /** Called when the output, errors included, is taken away. */
@@ -96,12 +100,12 @@ function createScamperSession(
 
     activeRun.value = run
     const runId = run.id
-    void run.done.finally(() => {
+    void run.done.then((env) => {
       // Guarded so a run that a newer one superseded says nothing: what
       // listens is about the file as it is now.
       if (activeRun.value?.id !== runId) return
       activeRun.value = null
-      onRunSettled?.(src)
+      onRunSettled?.(src, env)
     })
     onRunScheduled?.(src)
   }
