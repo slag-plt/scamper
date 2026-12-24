@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import ValueRenderer from '../../../lpm/renderers/vue/ValueRenderer.vue'
+import { provideRenderOptions } from '../composables/use-render-options'
 import {
   tableOf,
   VALUES_LIMIT_MS,
@@ -18,6 +19,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ chooseExample: [example: number] }>()
+
+provideRenderOptions()
 
 const taken = computed(() =>
   props.snapshot.kind === 'values' ? props.snapshot : null,

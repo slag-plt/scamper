@@ -3,4 +3,5 @@ import VueRenderer from '../../../lpm/renderers/vue.js'
 import ReactiveFileChooserRenderer from './ReactiveFileChooserRenderer.vue'
 
 VueRenderer.registerCustomRenderer(
-  (v) => L.isStructKind(v, 'reactive-file-chooser'), () => ReactiveFileChooserRenderer)
+  (v) => L.isStructKind(v, 'reactive-file-chooser'), () => ReactiveFileChooserRenderer,
+  'default', 'text')

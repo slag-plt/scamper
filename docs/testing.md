@@ -36,6 +36,7 @@ Paths in the tree below are relative to `test/`.
     - `util.test.ts` — LPM utility functions
     - `lang.test.ts` — core LPM constructs: values, modules, environments
     - `fiber.test.ts` — fiber execution
+    - `renderer-categories.test.ts` (#779) — which renderer a category picks, in each of the places values are shown, and what `text` leaves alone
     - `native-contract.test.ts` — the native contract check (#734): arity, optionals, rest, `or/p`, `list-of`
 + `libs/` — one `.test.ts` per module of `src/js/`
     - `prelude`, `rex`, `data`, `runtime`, `test`, `scene`, `image`, `lab`, and `html` have real coverage

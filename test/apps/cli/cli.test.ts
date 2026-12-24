@@ -35,6 +35,19 @@ describe('scamper CLI', { timeout: 30_000 }, () => {
     expect(result.status).toBe(1)
   })
 
+  test('--renderer takes a category, and refuses anything else (#779)', () => {
+    const shown = runCli(['--renderer', 'text', fixture('success.scm')])
+    expect(shown.stdout).toBe('3\n')
+    expect(shown.status).toBe(0)
+
+    const refused = runCli(['--renderer', 'loud', fixture('success.scm')])
+    expect(refused.stderr).toBe(
+      'Unknown renderer "loud": expected one of default, debug, text\n',
+    )
+    expect(refused.stdout).toBe('')
+    expect(refused.status).toBe(1)
+  })
+
   // A step is laid out by the same rules as the panes, and the "--> " marker is
   // part of the line: the step is laid out as beginning after it, so an `if`'s
   // branches sit under its test rather than under the marker, and eighty

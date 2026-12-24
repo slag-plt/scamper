@@ -1,4 +1,4 @@
-import { Renderer } from './index'
+import { Renderer, RenderOptions } from './index'
 import { Component, defineComponent, h, PropType } from 'vue'
 import CodeElement from './vue/components/CodeElement.vue'
 import VectorRenderer from './vue/components/VectorRenderer.vue'
@@ -9,8 +9,8 @@ import StructRenderer from './vue/components/StructRenderer.vue'
 import ObjRenderer from './vue/components/ObjRenderer.vue'
 import DOMElementRenderer from './vue/components/DOMElementRenderer.vue'
 import ErrorRenderer from './vue/components/ErrorRenderer.vue'
+import PlainTextRenderer from './vue/components/PlainTextRenderer.vue'
 import { Value } from '../lang'
-import TextRenderer from './text'
 import { isArray, isList, isObj, isPair, isStruct } from '../util'
 
 export interface VueStrategyProps {
@@ -44,10 +44,6 @@ export function createTextRenderer<T>(formatFn: (val: T) => string): Component {
 
 export const FallbackRenderer = createTextRenderer(
   (v) => `[Blob: ${JSON.stringify(v)}]`,
-)
-/** Draws a value as its text, for one that components cannot draw. */
-export const PlainTextRenderer = createTextRenderer((v: Value) =>
-  TextRenderer.render(v),
 )
 
 /**
@@ -107,7 +103,11 @@ class _VueRenderer extends Renderer<Component> {
     return standardStrategies.find((s) => s.predicate(value))
   }
 
-  render(value: Value): Component {
+  render(value: Value, options: RenderOptions = {}): Component {
+    const render = (v: Value) => this.render(v, options)
+    const chosen = this.getChosenRendererFor(value, options)
+    if (chosen) return chosen(value, render, options)
+
     const strategy = this.getStrategy(value)
     if (strategy) {
       return strategy.type === 'vue' ? strategy.renderer : DOMElementRenderer
@@ -116,7 +116,9 @@ class _VueRenderer extends Renderer<Component> {
     // there may be a custom renderer for this value
     const customRenderer = this.getCustomRendererFor(value)
     if (customRenderer) {
-      return customRenderer(value, (v) => this.render(v))
+      return options.category === 'text'
+        ? PlainTextRenderer
+        : customRenderer(value, render, options)
     }
 
     // otherwise, it can either be a struct, error, or we don't have a renderer for it

@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import type { Category } from '../../lpm/renderers'
 
 /**
  * How the output pane is displayed.
@@ -43,4 +44,43 @@ export function setShowSourceWithOutput(on: boolean): void {
 
 export function toggleShowSourceWithOutput(): void {
   setShowSourceWithOutput(!showSourceWithOutput.value)
+}
+
+const CATEGORY_KEY = 'scamper.output.renderer'
+
+/** The ways to show values that the IDE offers, as its menu and its pane say them. */
+export const CATEGORY_CHOICES: {
+  category: Category
+  menuLabel: string
+  label: string
+}[] = [
+  { category: 'default', menuLabel: 'Values as Usual', label: 'As usual' },
+  { category: 'text', menuLabel: 'Values as Text', label: 'As text' },
+]
+
+/**
+ * Which renderers show the values in the output, the REPL and the Values panel
+ * (#779). Changing it draws what is already there again; nothing is run.
+ */
+export const valueCategory = ref<Category>(
+  (() => {
+    try {
+      const stored = localStorage.getItem(CATEGORY_KEY)
+      return (
+        CATEGORY_CHOICES.find((c) => c.category === stored)?.category ??
+        'default'
+      )
+    } catch {
+      return 'default' // no storage
+    }
+  })(),
+)
+
+export function setValueCategory(category: Category): void {
+  valueCategory.value = category
+  try {
+    localStorage.setItem(CATEGORY_KEY, category)
+  } catch {
+    // Applies for this session regardless; remembering it is a bonus.
+  }
 }

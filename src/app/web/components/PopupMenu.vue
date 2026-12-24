@@ -58,6 +58,11 @@ const hasChecks = computed(() =>
   props.items.some((item) => item.checked !== undefined),
 )
 
+function roleOf(item: MenuItem): string {
+  if (item.checked === undefined) return 'menuitem'
+  return item.radio === true ? 'menuitemradio' : 'menuitemcheckbox'
+}
+
 function choose(item: MenuItem) {
   if (item.disabled || item.separator || item.run === undefined) {
     return
@@ -191,7 +196,7 @@ onUnmounted(() => {
       <li
         v-else
         :id="`${menuId}-${String(i)}`"
-        :role="item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'"
+        :role="roleOf(item)"
         :class="{
           disabled: item.disabled,
           danger: item.danger,

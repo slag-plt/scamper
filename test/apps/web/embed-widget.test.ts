@@ -60,6 +60,15 @@ describe('readSpec', () => {
     })
   })
 
+  test.each([
+    ['', 'default'],
+    ['data-renderer="text"', 'text'],
+    ['data-renderer="nonsense"', 'default'],
+  ])('shows values as asked: %s', (attribute, category) => {
+    const el = widget(`<div class="${EMBED_CLASS}" ${attribute}>1</div>`)
+    expect(readSpec(el).category).toBe(category)
+  })
+
   test('takes it from the element text beside a preamble script', () => {
     // The combination the other three miss: "reads a preamble" above writes
     // both halves as scripts, so nothing here noticed that the bare-text
@@ -127,6 +136,18 @@ describe('running a widget', () => {
     // The preamble is setup the reader is not meant to see.
     expect(captions(el)).toEqual(['(+ x 1)'])
     expect(transcript(el)).not.toContain('41')
+  })
+
+  test('writes a picture as text where the block asks for that (#779)', async () => {
+    const code = '(import image) (circle 20 "solid" "red")'
+    document.body.innerHTML = `
+      <div class="${EMBED_CLASS}" id="usual">${code}</div>
+      <div class="${EMBED_CLASS}" id="text" data-renderer="text">${code}</div>`
+    await runEmbeds()
+
+    expect(byId('usual').querySelector('canvas')).not.toBeNull()
+    expect(byId('text').querySelector('canvas')).toBeNull()
+    expect(transcript(byId('text'))).toContain('(ellipse 20 20')
   })
 
   test('a fixed height gets a scrollbar; otherwise it sizes to its contents', async () => {

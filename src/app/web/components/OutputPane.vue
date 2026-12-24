@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useOutputPane } from '../composables/use-output-pane'
+import { provideRenderOptions } from '../composables/use-render-options'
 import ValueRenderer from '../../../lpm/renderers/vue/ValueRenderer.vue'
 import SourceCaption from './SourceCaption.vue'
 import { showSourceWithOutput } from '../output-prefs'
@@ -9,6 +10,7 @@ import { formatMode } from '../editor-prefs'
 const scrollEl = ref<HTMLDivElement | null>(null)
 const { reset, blocks, virtualizer, display, scrollToBottom } =
   useOutputPane(scrollEl)
+provideRenderOptions()
 
 // Showing the captions changes the height of every row that has one, and the
 // virtualizer places rows from measurements it has already cached -- so without

@@ -33,6 +33,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - The new procedure (dark-mode?) returns #t when Scamper is in dark mode, so your program can choose colors that suit it.
 - Colors now appear as small squares, so a list of them fits on one line; rest the pointer on a square to see the color's components.
 - An rgb color now prints as a call to rgb, so you can paste it back into your program, and a struct of your own named hsv is no longer mistaken for a color.
+- The View menu can now show values as text, so a drawing in the output, the REPL or the Values panel is written as code instead of drawn; the output already there changes without running again.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.
 - Two new libraries: tree has binary trees and the procedures from the CSC 151 reading, and section fills in some of a procedure's arguments, so (Sf*v - 1) is a procedure that subtracts 1.
 - Scenes replace canvases: (scene width height placements) is a picture made from drawings placed with (image-at x y drawing), reactive-scene shows the scene your view returns, and the canvas library, reactive-canvas and animate-with are gone.

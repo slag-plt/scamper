@@ -1,5 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { fireEvent, findByRole, getByRole, queryByRole } from '@testing-library/dom'
+import {
+  fireEvent,
+  findByRole,
+  getAllByRole,
+  getByRole,
+  queryByRole,
+} from '@testing-library/dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../../src/fs'
@@ -17,7 +23,9 @@ import {
 } from '../../../src/app/web/editor-prefs'
 import {
   setShowSourceWithOutput,
+  setValueCategory,
   showSourceWithOutput,
+  valueCategory,
 } from '../../../src/app/web/output-prefs'
 import { initialize } from '../../../src/scamper'
 
@@ -92,6 +100,7 @@ describe('IDE menu bar', () => {
     const menu = await openMenu(title)
     const item =
       queryByRole(menu, 'menuitem', { name: label }) ??
+      queryByRole(menu, 'menuitemradio', { name: label }) ??
       getByRole(menu, 'menuitemcheckbox', { name: label })
     item.click()
     await flushPromises()
@@ -391,6 +400,25 @@ describe('IDE menu bar', () => {
       ).toHaveAttribute('aria-checked', 'true')
     } finally {
       setShowSourceWithOutput(false)
+      wrapper.unmount()
+    }
+  })
+
+  test('View says which way values are shown, one at a time (#779)', async () => {
+    const wrapper = await mountIde('hello.scm')
+    const ticked = async () => {
+      const menu = await openMenu('View')
+      return getAllByRole(menu, 'menuitemradio')
+        .filter((item) => item.getAttribute('aria-checked') === 'true')
+        .map((item) => item.textContent.replace('✓', '').trim())
+    }
+    try {
+      expect(await ticked()).toEqual(['Values as Usual'])
+      await pick('View', 'Values as Text')
+      expect(valueCategory.value).toBe('text')
+      expect(await ticked()).toEqual(['Values as Text'])
+    } finally {
+      setValueCategory('default')
       wrapper.unmount()
     }
   })

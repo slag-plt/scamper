@@ -1,5 +1,6 @@
 import Scamper, { type Env } from '../../../scamper'
 import { EmbedDisplay } from './embed-display'
+import { type Category, isCategory } from '../../../lpm/renderers'
 
 /**
  * The reading widget (#375): a block of Scamper code in a page, replaced by a
@@ -27,6 +28,8 @@ export interface EmbedSpec {
   continues: string | null
   /** A fixed height with a scrollbar, or null to size to the contents. */
   height: string | null
+  /** How its values are shown: `data-renderer`, if that names a category. */
+  category: Category
 }
 
 /**
@@ -74,12 +77,14 @@ function ownText(el: HTMLElement): string {
 export function readSpec(el: HTMLElement): EmbedSpec {
   const scripted = scriptText(el, '')
   const continues = el.getAttribute('data-continues')
+  const category = el.getAttribute('data-renderer') ?? 'default'
   return {
     el,
     code: (scripted ?? ownText(el)).trim(),
     preamble: (scriptText(el, '-preamble') ?? '').trim(),
     continues,
     height: el.getAttribute('data-height'),
+    category: isCategory(category) ? category : 'default',
   }
 }
 
@@ -152,7 +157,7 @@ async function runOne(
     env = await request.done
   }
 
-  const display = new EmbedDisplay(body)
+  const display = new EmbedDisplay(body, { category: spec.category })
   const request = await scamper.executeEmbedded({
     src: spec.code,
     out: display,

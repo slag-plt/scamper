@@ -5,4 +5,6 @@ import TraceStepRenderer from '../ast-components/TraceStepRenderer.vue'
 VueRenderer.registerCustomRenderer(
   (v) => isTraceStart(v) || isTraceOutput(v),
   () => TraceStepRenderer,
+  'default',
+  'text',
 )

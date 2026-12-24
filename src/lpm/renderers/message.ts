@@ -24,7 +24,7 @@ class Renderer extends Text.Renderer {
     const write = (x: Value): string => (left-- <= 0 ? '' : draw(x))
     const draw = breakLoops(
       (x) =>
-        this.getCustomRendererFor(x)?.(x, write) ?? this.renderCode(x, write),
+        this.getCustomRendererFor(x)?.(x, write, {}) ?? this.renderCode(x, write),
       () => CIRCULAR,
     )
     const text = write(v)

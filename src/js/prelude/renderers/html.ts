@@ -1,10 +1,15 @@
 import * as L from '../../../lpm'
 import HTMLRenderer from '../../../lpm/renderers/html.js'
+import type { RenderOptions } from '../../../lpm/renderers/index.js'
 import { ReactiveFileChooser } from '../files.js'
 
 ///// Reactive file chooser ////////////////////////////////////////////////////
 
-function renderReactiveFileChooser (v: L.Value): HTMLElement {
+function renderReactiveFileChooser (
+  v: L.Value,
+  _render: unknown,
+  options: RenderOptions,
+): HTMLElement {
   const rf = v as ReactiveFileChooser
   // Taken from the value rather than resolved here. Rendering looks like it
   // happens during a step, but the scheduler clears `steppingTaskId` before it
@@ -25,7 +30,7 @@ function renderReactiveFileChooser (v: L.Value): HTMLElement {
         // render its result; a callback error surfaces in the output pane.
         rf[L.runField].spawn(rf.callback, [text], (r) => {
           if (r !== null) {
-            outp.appendChild(HTMLRenderer.render(r))
+            outp.appendChild(HTMLRenderer.render(r, options))
           }
         })
       } else {
@@ -45,4 +50,5 @@ function renderReactiveFileChooser (v: L.Value): HTMLElement {
 }
 
 HTMLRenderer.registerCustomRenderer(
-  (v) => L.isStructKind(v, 'reactive-file-chooser'), renderReactiveFileChooser)
+  (v) => L.isStructKind(v, 'reactive-file-chooser'), renderReactiveFileChooser,
+  'default', 'text')

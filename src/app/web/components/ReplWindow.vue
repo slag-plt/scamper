@@ -3,6 +3,7 @@ import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import ValueRenderer from '../../../lpm/renderers/vue/ValueRenderer.vue'
 import CellEditor from './CellEditor.vue'
 import PopupMenu from './PopupMenu.vue'
+import { provideRenderOptions } from '../composables/use-render-options'
 import { canStepEntry, type ReplEntry } from '../composables/use-repl'
 import type { CellEditorHandle } from '../codemirror/cell-editor'
 import { transcriptText } from '../repl-transcript'
@@ -46,6 +47,8 @@ const emit = defineEmits<{
   /** Step through an entry that has already run (#424). */
   step: [entry: ReplEntry]
 }>()
+
+provideRenderOptions()
 
 /**
  * The document the prompt is, as far as the language server is concerned.
