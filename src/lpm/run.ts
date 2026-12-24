@@ -23,7 +23,7 @@ export interface RunFiberOptions {
  * This is the way to run a program. Only the scheduler services blocking
  * primitives (`with-file`, the `file` library, `with-image-from-url`, which
  * suspend the fiber mid-expression) and file imports; a hand-stepped fiber sees
- * a SuspendSignal escape as an uncaught throw and ignores import steps.
+ * a SuspendSignal escape as an uncaught throw, and has no files to import.
  *
  * @returns a promise that resolves when the program finishes, and rejects if it
  * dies of an ICE or other non-Scamper error. Ordinary runtime errors are

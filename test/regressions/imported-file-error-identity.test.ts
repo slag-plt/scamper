@@ -104,7 +104,6 @@ describe('an error in an imported file says which file (#557)', () => {
     })
     expect(await runProgram('(import "a.scm")\n"done"')).toEqual([
       'Runtime error [b.scm 2:15-2:21]: (car) expected pair or nonempty-list as the first argument, received 5',
-      '"done"',
     ])
   })
 
@@ -114,7 +113,6 @@ describe('an error in an imported file says which file (#557)', () => {
     mockFS({ 'm.scm': '(define x\n   (1 2' })
     expect(await runProgram('(import "m.scm")\n"after"')).toEqual([
       'Parser error [m.scm 1:1-1:1]: This "(" is never closed: 2 closing brackets are missing.',
-      '"after"',
     ])
   })
 })

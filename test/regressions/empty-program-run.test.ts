@@ -135,14 +135,9 @@ describe('#366: the sibling entry points on an empty program', () => {
   })
 })
 
-// The scheduler has a fifth `schedule` call site that #366's fix in
-// `execute()` does not reach: the `import-file` branch, which builds a fiber
-// for the imported module's own program. A module file that is empty,
-// whitespace-only, or comment-only compiles to zero statements, so that fiber
-// is born done and `schedule` rejects it -- this time from inside a detached
-// promise, with the importing task already pulled out of the run queue. The
-// importer is never resumed, so the run hangs rather than merely doing
-// nothing: a worse symptom than the one #366 reported.
+// A module file that is empty, whitespace-only, or comment-only compiles to zero
+// statements too, so its fiber is born done and must not be scheduled: that threw
+// inside a detached promise, and the importer never ran.
 describe('#366: importing a file with no statements', () => {
   beforeEach(async () => {
     setBackend(localBackend(await MockFileSystem.create()))
@@ -151,11 +146,6 @@ describe('#366: importing a file with no statements', () => {
   test('binds nothing and lets the importer continue', async () => {
     await getFS().saveFile('empty.scm', '')
     expect(await runProgram('(import "empty.scm")\n(display 1)')).toEqual(['1'])
-  })
-
-  test('is still fine as the last statement', async () => {
-    await getFS().saveFile('empty.scm', '')
-    expect(await runProgram('(display 1)\n(import "empty.scm")')).toEqual(['1'])
   })
 
   test('is still fine for a comment-only module', async () => {

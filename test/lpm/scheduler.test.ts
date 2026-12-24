@@ -20,7 +20,7 @@ import {
   waitForSteps,
   withSuppressedRejections,
 } from '../util'
-import { importFileStep, minorStep, traceStep, yieldStep } from '../../src/lpm/fiber'
+import { minorStep, traceStep, yieldStep } from '../../src/lpm/fiber'
 
 patchSchedulerYieldForTests()
 
@@ -409,151 +409,76 @@ describe('Scheduler', () => {
     })
   })
 
-  describe('import-file handling', () => {
-    test('reports an error and removes the fiber when the imported file does not exist', async () => {
+  describe('loading imports', () => {
+    /** A fiber that imports `name` and then prints 1. */
+    const importing = (name: string) => trackFiberSteps(
+      makeTestFiber([U.mkImport(name, 'file'), U.mkDisp([U.mkLit(1)])]),
+    )
+
+    test('a task runs once its files are in, and other tasks run meanwhile', async () => {
       const sched = new Scheduler()
+      let finish: (src: string) => void = () => undefined
       const fs = new MockFileSystem()
+      vi.spyOn(fs, 'fileExists').mockResolvedValue(true)
+      vi.spyOn(fs, 'loadFile').mockReturnValue(new Promise((resolve) => { finish = resolve }))
       vi.spyOn(FS, 'getFS').mockReturnValue(fs)
 
-      const importer = new MockFiber()
-      importer.stepImpl = () => importFileStep('missing.scm')
-      const onComplete = vi.fn()
-      const task = { ...makeTask(importer), onComplete }
-
-      sched.schedule(task)
-      await sleep(QUANTUM_WAIT_MS)
-      sched.pauseExecution()
-
-      expect(task.ch.errLog).toHaveLength(1)
-      expect(task.ch.errLog[0]).toContain('does not exist')
-      expect(importer.stepCallCount).toBe(1)
-      expect(onComplete).toHaveBeenCalledOnce()
-    })
-
-    test('loads, compiles, and resumes the importing fiber on a successful import', async () => {
-      const sched = new Scheduler()
-      const fs = new MockFileSystem()
-      await fs.saveFile('helper.scm', '42')
-      vi.spyOn(FS, 'getFS').mockReturnValue(fs)
-
-      // Two statements so that advanceStmt (invoked once the import resolves)
-      // doesn't itself mark the fiber done, which would make the reschedule
-      // below throw.
-      const importer = makeTestFiber([
-        U.mkStmtExp([U.mkLit(1)]),
-        U.mkStmtExp([U.mkLit(2)]),
-      ])
-      let stepCount = 0
-      let emitted = false
-      vi.spyOn(importer, 'step').mockImplementation(() => {
-        stepCount++
-        if (!emitted) {
-          emitted = true
-          return importFileStep('helper.scm')
-        }
-        return traceStep
-      })
-      const advanceStmt = vi.spyOn(importer, 'advanceStmt')
-      const task = makeTask(importer)
+      const task = makeTask(importing('helper.scm'))
       const sibling = trackFiberSteps(makeNeverCompletingFiber())
-
       sched.schedule(task)
       sched.schedule(makeTask(sibling))
-      await sleep(QUANTUM_WAIT_MS)
-      sched.pauseExecution()
-      await sleep(QUANTUM_WAIT_MS)
+      await waitForSteps(sibling, 1)
+      expect(task.fiber.stmtIndex).toBe(0)
+      expect(task.ch.log).toEqual([])
 
-      expect(advanceStmt).toHaveBeenCalledOnce()
-      expect(stepCount).toBeGreaterThan(1)
-      expect(sibling.stepCallCount).toBeGreaterThan(0)
+      finish('42')
+      await vi.waitFor(() => { expect(task.ch.log).toHaveLength(1) })
+      sched.pauseExecution()
+      expect(task.ch.errLog).toEqual([])
     })
 
-    test('drops the import without resuming the fiber when the file fails to compile', async () => {
-      const sched = new Scheduler()
-      const fs = new MockFileSystem()
-      await fs.saveFile('broken.scm', '(+ 1')
-      vi.spyOn(FS, 'getFS').mockReturnValue(fs)
-
-      const importer = new MockFiber()
-      importer.stepImpl = () => importFileStep('broken.scm')
-      const task = makeTask(importer)
-
-      sched.schedule(task)
-      await sleep(QUANTUM_WAIT_MS)
-      sched.pauseExecution()
-      await sleep(QUANTUM_WAIT_MS)
-
-      expect(importer.stepCallCount).toBe(1)
-      // The compile failure must surface on the err channel, not be dropped
-      // silently along with the import.
-      expect(task.ch.errLog).toHaveLength(1)
-      expect(task.ch.errLog[0]).toMatch(/Parser error/)
-    })
-
-    test('reports a load failure and still resumes the importing fiber', async () => {
+    test('a task whose file cannot be loaded completes without a step', async () => {
       const sched = new Scheduler()
       const fs = new MockFileSystem()
       vi.spyOn(fs, 'fileExists').mockResolvedValue(true)
       vi.spyOn(fs, 'loadFile').mockRejectedValue(new Error('disk error'))
       vi.spyOn(FS, 'getFS').mockReturnValue(fs)
 
-      const importer = makeTestFiber([
-        U.mkStmtExp([U.mkLit(1)]),
-        U.mkStmtExp([U.mkLit(2)]),
-      ])
-      let stepCount = 0
-      let emitted = false
-      vi.spyOn(importer, 'step').mockImplementation(() => {
-        stepCount++
-        if (!emitted) {
-          emitted = true
-          return importFileStep('flaky.scm')
-        }
-        return traceStep
-      })
-      const advanceStmt = vi.spyOn(importer, 'advanceStmt')
-      const task = makeTask(importer)
-
+      const fiber = importing('flaky.scm')
+      const onComplete = vi.fn()
+      const task = { ...makeTask(fiber), onComplete }
       sched.schedule(task)
-      await sleep(QUANTUM_WAIT_MS)
-      sched.pauseExecution()
-      await sleep(QUANTUM_WAIT_MS)
-
-      expect(task.ch.errLog).toHaveLength(1)
-      expect(task.ch.errLog[0]).toContain('failed to load')
-      expect(advanceStmt).toHaveBeenCalledOnce()
-      expect(stepCount).toBeGreaterThan(1)
+      await vi.waitFor(() => { expect(onComplete).toHaveBeenCalledOnce() })
+      expect(fiber.stepCallCount).toBe(0)
+      expect(task.ch.errLog).toEqual([expect.stringContaining('failed to load')])
     })
 
-    test('a QueryTask can also import files and resumes correctly', async () => {
+    test('a QueryTask loads its files too', async () => {
       const sched = new Scheduler()
       const fs = new MockFileSystem()
       await fs.saveFile('mod.scm', '42')
       vi.spyOn(FS, 'getFS').mockReturnValue(fs)
 
-      const importer = makeTestFiber([
-        U.mkStmtExp([U.mkLit(1)]),
-        U.mkStmtExp([U.mkLit(2)]),
-      ])
-      let stepCount = 0
-      let emitted = false
-      vi.spyOn(importer, 'step').mockImplementation(() => {
-        stepCount++
-        if (!emitted) {
-          emitted = true
-          return importFileStep('mod.scm')
-        }
-        return traceStep
-      })
-      const queryTask = makeQueryTask(importer)
+      const fiber = importing('mod.scm')
+      const task = makeQueryTask(fiber)
+      sched.schedule(task)
+      await waitForSteps(fiber, 2)
+      expect(task.err.errors).toEqual([])
+    })
 
-      sched.schedule(queryTask)
-      await sleep(QUANTUM_WAIT_MS)
-      sched.pauseExecution()
-      await sleep(QUANTUM_WAIT_MS)
+    test('a step asked for while files load happens once they are in', async () => {
+      const sched = new Scheduler()
+      const fs = new MockFileSystem()
+      await fs.saveFile('mod.scm', '42')
+      vi.spyOn(FS, 'getFS').mockReturnValue(fs)
 
-      expect(stepCount).toBeGreaterThan(1)
-      expect(queryTask.err.errors).toEqual([])
+      const onComplete = vi.fn()
+      const task = {
+        ...makeTask(importing('mod.scm')), isTracing: true, stepping: true, onComplete,
+      }
+      sched.schedule(task)
+      await sched.resume(task.id, 'all')
+      expect(onComplete).toHaveBeenCalledOnce()
     })
   })
 

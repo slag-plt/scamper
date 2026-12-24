@@ -321,7 +321,7 @@ By contrast `(eqv? (sqrt -1) (sqrt -1))` is `#f`: `NaN` is not `eqv?` to itself,
 
 ### Pairs, lists and mutation
 
-**A pair and a cons cell are different types**, following Clojure (`src/lpm/lang.ts:782-784`, `src/js/prelude/index.ts`).
+**A pair and a cons cell are different types**, following Clojure (`src/lpm/lang.ts:814-816`, `src/js/prelude/index.ts`).
 A cons cell's tail must be a list; a pair holds any two values.
 So `cons` does not build a pair:
 
@@ -448,7 +448,7 @@ It is a library binding, as `src/scheme/raise.ts:273` notes and as the grammar c
 A 200,000-deep tail loop and a 200,000-deep mutual recursion both return normally.
 
 **Non-tail recursion is capped by an explicit counter.**
-The default limit is 10,000 frames (`src/lpm/limits.ts:10`), enforced in `Fiber.pushFrame` (`src/lpm/fiber.ts:323-331`):
+The default limit is 10,000 frames (`src/lpm/limits.ts:10`), enforced in `Fiber.pushFrame` (`src/lpm/fiber.ts:309-317`):
 
 ~~~
 > (define sum (lambda (n) (if (zero? n) 0 (+ n (sum (- n 1))))))
@@ -484,6 +484,25 @@ A one-argument `import` injects the module's exports into scope; a two-argument 
 A module exports only what its `export` statements list.
 See `docs/language.md` for the grammar; the built-in module names are the `.scm` files in `src/lib/`.
 
+Loading follows R7RS (chapter 5), except where a REPL entry or a reading continues an earlier program:
+
++ Imports come first in a file, and one anywhere else is an error (5.1):
+
+  ~~~
+  (define n 4)
+  (import image)
+  Parser error [2:1-2:14]: Imports must come before everything else in a file
+  ~~~
+
++ A file is loaded once, however many times and by however many files it is imported under one file name.
+  R7RS asks this only of one program or library that imports a library twice, and leaves open whether different ones share a copy (5.6).
++ Every import is loaded before the program's first statement runs, and the program does not run if one of them fails.
+  Files that import each other are an error, a case that R7RS does not mention.
++ R7RS makes it an error for a program to redefine an imported name, or to import two meanings of one (5.2).
+  Here the newest meaning wins, and the editor warns.
+
+What an imported file displays is not shown, where the expressions of an R7RS library may have any effect as it loads (5.6).
+
 The top level is one mutually-recursive scope, so definition order does not matter for procedures:
 
 ~~~
@@ -505,7 +524,7 @@ Name collisions between two user-introduced bindings are reported symmetrically,
 | 6.1 Equivalence | all three present; `eq?` is a second name for `eqv?` | added in issue #641 once `ref`/`hash-set!` made identity worth asking about. Deviations: `2` is `eqv?` to `2.0`, and `0` to `-0` |
 | 6.2 Numbers | JS doubles; no exactness, rationals, complex, bignums, or radix syntax; division by zero raises; `square` is `sqr`; `string->number` takes a radix, `number->string` does not | design: "the Javascript numeric stack" (`index.ts`); `sqr` frees `square` for the image library (`prelude.scm`). `gcd`/`lcm` **not yet** (`index.ts`) |
 | 6.3 Booleans | `not`, `boolean?`; no `boolean=?` | unremarked. Extensions: `nand`, `nor`, `implies`, `xor`, `true?`, `false?` |
-| 6.4 Pairs and lists | pair and cons are distinct types; `null` not `'()`; immutable; no `member`/`assoc` family, but a boolean `member?` | design: Clojure's split (`lang.ts:782`); "the pure, functional subset" (`index.ts`) |
+| 6.4 Pairs and lists | pair and cons are distinct types; `null` not `'()`; immutable; no `member`/`assoc` family, but a boolean `member?` | design: Clojure's split (`lang.ts:814`); "the pure, functional subset" (`index.ts`) |
 | 6.5 Symbols | none | **not yet** by the label (`index.ts`), but the note itself doubts it |
 | 6.6 Characters | essentially complete | -- |
 | 6.7 Strings | immutable; no `string-set!`, `string-copy`, `string-fill!`, 1-arg `make-string` | design: "don't make sense in an immutable context" (`index.ts`); `string-set!` "since it is effectful" (`index.ts`) |
@@ -590,7 +609,7 @@ What is Clojure, each attributed in the source:
 + **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:261`, `src/scheme/anon-tokens.ts:4`).
   Nesting is disallowed, matching Clojure (#605, settling issue #571).
 + **The `&` rest-parameter marker** -- "Clojure-style" (`src/scheme/syntax.grammar:147-153`).
-+ **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:782-784`), echoed at `src/js/prelude/index.ts`.
++ **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:814-816`), echoed at `src/js/prelude/index.ts`.
 + **`true?` and `false?`** (#772), which ask whether a value *is* `#t` or `#f` and accept any value, as Clojure's do (`src/js/prelude/index.ts`).
   Racket's `racket/bool` has `false?` but no `true?`.
   Without truthiness, `false?` differs from `not` only in accepting a non-boolean: `(false? 0)` is `#f` where `(not 0)` raises.

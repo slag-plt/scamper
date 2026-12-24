@@ -143,15 +143,4 @@ describe('a file module is isolated from its importer\'s scope', () => {
       ),
     ).toEqual(['2'])
   })
-
-  test("the module cannot capture the importer's define either way round", async () => {
-    // The import statement runs before the define here, and after it above;
-    // isolation must not depend on statement order.
-    expect(
-      await runWithFiles(
-        { 'm.scm': '(define-export second (lambda (l) (car (cdr l))))' },
-        '(define car 5)\n(import "m.scm")\n(second (list 1 2 3))',
-      ),
-    ).toEqual(['2'])
-  })
 })

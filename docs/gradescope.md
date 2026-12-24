@@ -127,4 +127,4 @@ Either way, the change takes effect when the autograder is rebuilt.
 
 ## When a submission will not run
 
-If the student's file does not compile, its imports fail, or the run exceeds `SCAMPER_TIMEOUT` seconds (120 by default), `gradescope/run_autograder` writes a zero with the error message as the submission's output.
+If the student's file does not compile, one of its statements or imports fails, or the run exceeds `SCAMPER_TIMEOUT` seconds (120 by default), `gradescope/run_autograder` writes a zero with the error message as the submission's output.

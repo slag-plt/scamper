@@ -98,10 +98,7 @@ describe('#682: libraries re-exporting one native do not collide', () => {
 })
 
 describe('#682: a genuine collision is still reported', () => {
-  test('a define and an import of one name, either order', async () => {
-    expect(
-      await scopeErrors('(define html? (lambda (v) #t))\n(import image)'),
-    ).toEqual(["Global variable 'html?' is already defined"])
+  test('a define and an import of one name', async () => {
     expect(
       await scopeErrors('(import image)\n(define html? (lambda (v) #t))'),
     ).toEqual(["Global variable 'html?' is already defined"])

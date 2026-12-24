@@ -947,6 +947,25 @@ function progFromTree(ctx: Ctx, tree: Tree, { repairs, forms }: Stretch): A.Prog
 }
 
 /**
+ * Reports each import in `prog` that comes after another statement. A file's
+ * imports load before it runs, so they belong at its top (R7RS 5.1).
+ */
+function reportLateImports(diagnostics: ScamperDiagnostic[], prog: A.Prog): void {
+  // N.B., what does not parse might be an import that is still being typed.
+  const body = prog.findIndex((s) =>
+    s.tag !== 'import' && !(s.tag === 'stmtexp' && s.expr.tag === 'unknown'))
+  if (body < 0) return
+  for (const stmt of prog.slice(body)) {
+    if (stmt.tag === 'import') {
+      // N.B., not a 'Parse' error, which would mean that what it brings is
+      // unknown, and silence every warning about an undefined name.
+      diagnostics.push(mkDiagnostic('Scope', 'error',
+        'Imports must come before everything else in a file', stmt.range))
+    }
+  }
+}
+
+/**
  * Parses `src` as far as it can be, whatever is wrong with it. A program that
  * does not parse has its brackets repaired first (see repair.ts).
  * @param diagnostics gains an error for everything wrong, and is untouched
@@ -969,6 +988,7 @@ export function parseProgramFromSource(
   const prog = hasSyntaxError(tree)
     ? repairBrackets(src).flatMap((s) => read(s, parser.parse(s.text)))
     : read({ text: src, toSource: (i) => i, repairs: [], forms: [], unclosed: [] }, tree)
+  reportLateImports(found, prog)
   diagnostics.push(...found.sort(byPosition))
   return prog
 }

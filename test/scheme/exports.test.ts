@@ -59,7 +59,7 @@ async function moduleExports(src: string): Promise<string[]> {
 /**
  * Imports `moduleSrc` as the file module `m.scm` -- flat, or qualified under
  * `alias` -- then runs `userSrc` against it, and returns the displayed/reported
- * output. Goes through the scheduler's real `import-file` handling over a mock
+ * output. Goes through the scheduler's real loading of imports over a mock
  * file system, rather than staging the module load by hand.
  */
 async function withImportedModule(

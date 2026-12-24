@@ -11,6 +11,22 @@
 ; The `file` library is not shown here. Its functions read and write a user's
 ; own files, so they need a file system to talk to and there is nothing sensible
 ; for a sample to open.
+;
+; A file's imports come before everything else in it, so they are all here.
+; `image` already includes `scene`, as it does `color` and `drawing`: that import
+; only matters to a program without `image`.
+(import image)
+(import scene)
+(import data)
+(import music)
+(import html)
+(import reactive)
+(import lab)
+(import rex)
+(import tree)
+(import renderer)
+(import section)
+(import test)
 
 ; ---------------------------------------------------------------------------
 ; prelude -- always available, no import needed
@@ -23,8 +39,6 @@
 ; ---------------------------------------------------------------------------
 ; image -- shapes, combined into pictures, and the colors they are drawn in
 ; ---------------------------------------------------------------------------
-
-(import image)
 
 ; A shape is a value like any other, described by its size, whether it is
 ; filled, and its color.
@@ -64,11 +78,6 @@
 ; scene -- placing images at precise coordinates
 ; ---------------------------------------------------------------------------
 
-(import scene)
-
-; `image` already includes this library, as it does `color` and `drawing`, so
-; this import only matters to a program without that one.
-;
 ; Where `drawing` composes shapes, `scene` places them. A scene has a size and a
 ; list of placements, and later ones cover earlier ones.
 (define sun-and-house
@@ -93,8 +102,6 @@ sun-and-house
 ; data -- charts and tabular data
 ; ---------------------------------------------------------------------------
 
-(import data)
-
 (plot-category
   (list "red" "green" "blue")
   (dataset-bar "votes" (list 8 5 12)))
@@ -108,8 +115,6 @@ sun-and-house
 ; ---------------------------------------------------------------------------
 ; music -- compositions
 ; ---------------------------------------------------------------------------
-
-(import music)
 
 ; A note is a MIDI number and a duration; `seq` plays compositions one after
 ; another and `par` plays them at the same time.
@@ -129,8 +134,6 @@ sun-and-house
 ; html -- buttons, text areas, and raw elements
 ; ---------------------------------------------------------------------------
 
-(import html)
-
 ; A button's callback is run for its effect, so the interesting ones change
 ; something the reader can see -- here, an element defined above it. Drawings and
 ; scenes can go inside an element, as text can.
@@ -145,8 +148,6 @@ panel
 ; ---------------------------------------------------------------------------
 ; reactive -- components that respond to events
 ; ---------------------------------------------------------------------------
-
-(import reactive)
 
 ; A reactive component is a model, a view that returns the scene that shows it, an
 ; update that responds to events, and as many subscriptions as it needs. This one
@@ -168,8 +169,6 @@ panel
 ; lab -- structuring a worksheet
 ; ---------------------------------------------------------------------------
 
-(import lab)
-
 (title "A Lab About Colors")
 (part "Part 1: Mixing")
 (problem "Write a function that averages two colors.")
@@ -178,8 +177,6 @@ panel
 ; ---------------------------------------------------------------------------
 ; rex -- regular expressions
 ; ---------------------------------------------------------------------------
-
-(import rex)
 
 (define digits (rex-repeat (rex-char-range #\0 #\9)))
 (rex-matches? digits "12345")
@@ -190,8 +187,6 @@ panel
 ; ---------------------------------------------------------------------------
 ; tree -- binary trees
 ; ---------------------------------------------------------------------------
-
-(import tree)
 
 ; (leaf) is the empty tree, and (leaf v) is a tree holding only v.
 (define management
@@ -214,8 +209,6 @@ management
 ; renderer -- saying how values are shown
 ; ---------------------------------------------------------------------------
 
-(import renderer)
-
 (struct fraction (num den))
 (set-renderer! fraction?
   (lambda (f)
@@ -227,8 +220,6 @@ management
 ; section -- filling in some of a procedure's arguments
 ; ---------------------------------------------------------------------------
 
-(import section)
-
 ; One letter per argument: v is given now, and * later.
 (map (Sf*v - 1) (list 1 2 3))
 ((Sfv*v substring "abcdef" 4) 1)
@@ -236,8 +227,6 @@ management
 ; ---------------------------------------------------------------------------
 ; test -- checking that code does what it should
 ; ---------------------------------------------------------------------------
-
-(import test)
 
 (test-case "adding two numbers"
   equal? 4

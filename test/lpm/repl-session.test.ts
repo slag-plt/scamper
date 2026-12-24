@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test, vi } from 'vitest'
+import * as fs from '../../src/fs'
 import Scamper, { initialize } from '../../src/scamper'
 import { ScamperError } from '../../src/lpm/error'
 import TextRenderer from '../../src/lpm/renderers/text'
@@ -215,6 +216,36 @@ describe('interrupting a REPL entry', () => {
       session.end()
     }).not.toThrow()
   })
+})
+
+// The entries of a session share an id, and an action that one waits for cannot
+// be called off, so it may finish while a later entry waits for its own (#868).
+test('an entry stopped while it waited does not disturb the next', async () => {
+  const waiting = new Map<string, (src: string) => void>()
+  vi.spyOn(fs, 'getFS').mockReturnValue({
+    fileExists: () => Promise.resolve(true),
+    loadFile: (name: string) =>
+      new Promise<string>((resolve) => { waiting.set(name, resolve) }),
+  } as unknown as ReturnType<typeof fs.getFS>)
+  const isWaiting = (name: string) =>
+    vi.waitFor(() => { expect(waiting.has(name)).toBe(true) })
+  try {
+    const { session, out } = open()
+    await session.evaluate('(import file)')
+    const first = session.evaluate('(file->string "a.txt")')
+    await isWaiting('a.txt')
+    session.interrupt()
+    await first
+    const second = session.evaluate('(file->string "b.txt")')
+    await isWaiting('b.txt')
+    waiting.get('a.txt')?.('too late')
+    waiting.get('b.txt')?.('in time')
+    await second
+    expect(out.lines).toEqual([expect.stringContaining('cancelled'), '"in time"'])
+    session.end()
+  } finally {
+    vi.restoreAllMocks()
+  }
 })
 
 // The file the REPL was opened on seeds it: its definitions, without its

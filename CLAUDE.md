@@ -147,11 +147,12 @@ The back-end of Scamper is the Little Pattern Machine (LPM), which runs each exp
 Scamper programs as a collection of fibers of execution. See `docs/language.md`.
 
 1. **Op definitions** (`src/lpm/lang.ts`): LPM values, runtime structures, and the op language
-2. **Fibers** (`src/lpm/fiber.ts`) and the **scheduler** (`src/lpm/scheduler.ts`) that runs them
-3. **Op execution** (`src/lpm/handlers`)
-4. **Output system** (`src/lpm/output`): definitions of output and error channels with implementations for text and web-based rendering
-5. **Rendering system** (`src/lpm/renderers`): one renderer of LPM values for each place they are shown (Vue, HTML, text), in which each value can have several under different categories (`default`, `debug`, `text`), chosen by whoever runs the program; a program adds its own with `set-renderer!` (`src/lpm/program-renderers.ts`) (#779)
-6. **Raising** (`src/scheme/raise.ts`, `sugar.ts`, `trace.ts`): turns a running frame back into source, for traces and step mode
+2. **Loading** (`src/lpm/load.ts`): reads and runs every file a program imports, each once, before its first statement
+3. **Fibers** (`src/lpm/fiber.ts`) and the **scheduler** (`src/lpm/scheduler.ts`) that runs them
+4. **Op execution** (`src/lpm/handlers`)
+5. **Output system** (`src/lpm/output`): definitions of output and error channels with implementations for text and web-based rendering
+6. **Rendering system** (`src/lpm/renderers`): one renderer of LPM values for each place they are shown (Vue, HTML, text), in which each value can have several under different categories (`default`, `debug`, `text`), chosen by whoever runs the program; a program adds its own with `set-renderer!` (`src/lpm/program-renderers.ts`) (#779)
+7. **Raising** (`src/scheme/raise.ts`, `sugar.ts`, `trace.ts`): turns a running frame back into source, for traces and step mode
 
 ### Apps
 
