@@ -72,10 +72,6 @@ export function drawing_drawingQ (v: L.Value): boolean {
          L.isStructKind(v, 'rotate') || L.isStructKind(v, 'withDash') ||
          L.isStructKind(v, 'text')
 }
-// TODO: in the new 151 library, images generalize to more than just shapes!
-// In particular, images include shapes, image files, etc. We don't have
-// such a unified view in Scamper (yet), so for now, shape? is an alias of
-// image?
 
 interface Ellipse extends L.Struct, Described {
   [L.structKind]: 'ellipse',
@@ -787,7 +783,7 @@ export function drawing_wedgeAngle(v: Wedge): number { return v.angle }
 
 /***** Descriptions ***********************************************************/
 
-// A description is alt text: it is what `describe-image` returns and what the
+// A description is alt text: it is what `drawing-description` returns and what the
 // canvas announces to a screen reader. A student may give one to any shape, and
 // one is generated from the structure otherwise -- so every image has some
 // description, and a composition's is built from its parts' (#432).
@@ -940,23 +936,12 @@ function describeDrawing(drawing: Drawing, depth: number): string {
   }
 }
 
-// TODO: this need to be factored out to a general image lib that handles both
-// drawings and canvases.
-
 export function drawing_drawingWidth(drawing: Drawing): number {
-  if (drawing_drawingQ(drawing)) {
-    return drawing.width
-  } else {
-    return (drawing as unknown as HTMLCanvasElement).width
-  }
+  return drawing.width
 }
 
 export function drawing_drawingHeight(drawing: Drawing): number {
-  if (drawing_drawingQ(drawing)) {
-    return drawing.height
-  } else {
-    return (drawing as unknown as HTMLCanvasElement).height
-  }
+  return drawing.height
 }
 
 export function drawing_drawingColor(drawing: Drawing): Rgb {

@@ -93,7 +93,7 @@ describe('the article follows how a name is said', () => {
 describe('a derived predicate is described, not printed', () => {
   // `(list-of pair?)` fell through to "a value matching `(list-of pair?)`",
   // handing a student the predicate's source. Every `list-of` parameter in the
-  // library is covered here: image.scm's three point lists, and the data.scm
+  // library is covered here: drawing.scm's three point lists, and the data.scm
   // element types this issue also declared.
   test.each([
     ['(import image)\n(polygon 5 "red" "solid")', 'a list of pairs'],

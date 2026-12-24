@@ -99,26 +99,19 @@ describe('a variable used before it is defined reports where it is (#753)', () =
   })
 })
 
-// N.B., no case for the builtin arm of either error, because a library cannot
-// reach it. Two things close it off:
+// N.B., no case for the builtin arm of either error, because only a bug in one
+// of our own libraries reaches it. A library that names something unbound does
+// load, since `compileLibrary` (src/lib/precompile.ts) does not check scope.
 //
-//   - A library source cannot name anything outside {its own top level} u
-//     prelude u runtime and still load. `scopeCheckProgram`
-//     (src/scheme/scope.ts:702-742) seeds globals with the runtime and prelude
-//     symbols only and warns on any undefined variable, and loadLibrary
-//     (src/lib/index.ts:33-39) turns *any* diagnostic into an ICE.
-//   - A builtin closure's free names cannot be captured by the student either:
-//     `extendWithImport` (src/lpm/lang.ts:255-266) always re-homes, so they
-//     resolve against the module's own bindings over an env holding runtime and
-//     prelude with an empty top level. That re-homing is there precisely
-//     because a user's `(define car 5)` used to capture the prelude's internal
-//     calls to `car`.
+// A student's program cannot cause it: `extendWithImport` (src/lpm/lang.ts)
+// always re-homes a builtin closure, so its free names resolve against the
+// module's own bindings over an env holding runtime and prelude with an empty
+// top level. That re-homing is there precisely because a user's
+// `(define car 5)` used to capture the prelude's internal calls to `car`.
 //
 // The fallback stays, for two reasons rather than as dead defence. At library
 // load time a frame's `callRange` is `noRange`, whose `begin.idx` is -1, so
 // `ScamperError.toString` prints no location and `isPlaceable` refuses to
 // place it: the fallback degrades to the old unlocated behaviour instead of
-// inventing `[1:1-1:1]`. And a name in *pattern* position escapes the scope
-// check across libraries -- gradescope.scm:107-113 names test.scm's
-// constructors -- so were such a name ever to move into value position, the
+// inventing `[1:1-1:1]`. And were a library to name something unbound, the
 // builtin arm would fire and correctly blame the student's call.

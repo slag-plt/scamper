@@ -45,6 +45,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - A program that never finishes no longer freezes the page, so Autorun and example checks can stop it.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
 - equal? now gives an answer for values that contain themselves, and a map keeps the key "__proto__" whichever procedure puts it there.
+- The image library is now four, and importing image still gives you all of them: color, drawing, canvas, and image for what works on any image; image-width, image-height, image-color, image-recolor, image-description and describe-image are gone, so use drawing-width, drawing-height, drawing-color, drawing-recolor and drawing-description instead, or canvas-width and canvas-height for a canvas.
 - rotate no longer adds empty space around a drawing, so rotated shapes sit closer to their neighbors and may move a little in pictures you already have.
 - list-take, list-drop and list-tail now report a count that is negative or more than the length of the list, instead of using what is there, so write (list-take l (min 10 (length l))) for at most ten elements.
 - Error messages now show values as Scamper code, ex. (pair 1 2) when you call a pair as a procedure, and cut long ones short.

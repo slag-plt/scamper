@@ -21,6 +21,18 @@ import { librarySources } from './generated/sources.js'
 import { compileLibrary } from './precompile.js'
 
 /**
+ * The libraries a library includes, so that importing `image` alone also
+ * provides colors, drawings and canvases (#845). It is written here because a
+ * library cannot export what it imports.
+ *
+ * Where two of them export a name, the later one's docstring is shown, so
+ * `canvas`, which re-exports predicates from the others, comes first.
+ */
+export const libraryIncludes: ReadonlyMap<string, readonly string[]> = new Map([
+  ['image', ['canvas', 'drawing', 'color']],
+])
+
+/**
  * Runs a standard library module, given as its compiled program in the
  * serialized form of docs/lpm-format.md (see compileLibrary), and snapshots
  * the resulting top-level bindings as a Module.
@@ -125,16 +137,21 @@ let docs: Docs | undefined
  */
 function libraryDocs(): Docs {
   if (docs === undefined) {
+    const own = new Map<string, Map<string, FunctionDoc>>()
     docs = { functions: new Map(), modules: new Map() }
     for (const [name, src] of librarySources) {
       const { program } = tokenizeAndParse(src, {
         allowInternalNames: name === 'runtime',
       })
-      docs.functions.set(name, program ? extractDocs(program) : new Map<string, FunctionDoc>())
+      own.set(name, program ? extractDocs(program) : new Map<string, FunctionDoc>())
       const moduleDoc = program ? moduleDocOf(src, program) : undefined
       if (moduleDoc !== undefined) {
         docs.modules.set(name, moduleDoc)
       }
+    }
+    for (const name of own.keys()) {
+      const mods = [...(libraryIncludes.get(name) ?? []), name]
+      docs.functions.set(name, new Map(mods.flatMap((mod) => [...(own.get(mod) ?? [])])))
     }
   }
   return docs
@@ -143,7 +160,8 @@ function libraryDocs(): Docs {
 /**
  * @returns module name -> (binding name -> FunctionDoc) for every builtin
  * library, for consumers that need to read parsed docstrings (e.g. a
- * search/docs viewer) without recompiling library source themselves. A binding
+ * search/docs viewer) without recompiling library source themselves. A library
+ * also has the entries of those it includes (see libraryIncludes). A binding
  * with no documented entry is simply absent, so a two-level
  * `.get(mod)?.get(name)` naturally yields undefined for "no docstring"/"module
  * doesn't exist".
@@ -215,15 +233,19 @@ export async function initializeLibs(): Promise<void> {
   if (initialized) {
     return
   }
-  for (const [name, mod] of await Promise.all(
-    (await libraryPrograms()).map(
-      async ([name, text]): Promise<[string, L.Module]> => [
-        name,
-        await loadLibrary(name, text),
-      ],
+  const loaded = new Map(
+    await Promise.all(
+      (await libraryPrograms()).map(
+        async ([name, text]): Promise<[string, L.Module]> => [
+          name,
+          await loadLibrary(name, text),
+        ],
+      ),
     ),
-  )) {
-    builtinLibs.set(name, mod)
+  )
+  for (const [name, mod] of loaded) {
+    const included = (libraryIncludes.get(name) ?? []).flatMap((n) => loaded.get(n) ?? [])
+    builtinLibs.set(name, included.length > 0 ? L.Module.fromLibs(...included, mod) : mod)
   }
   initialized = true
 }

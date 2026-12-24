@@ -178,6 +178,7 @@ beforeAll(async () => {
  * the reason. Only natives, and or/p and list-of over natives, check natively.
  */
 const NOT_NATIVE = new Map<string, string>([
+  ['image:image->pixels', 'image? is written in Scheme'],
   ['tree:node', 'binary-tree? is written in Scheme'],
   ['tree:binary-tree', 'binary-tree? is written in Scheme'],
 ])

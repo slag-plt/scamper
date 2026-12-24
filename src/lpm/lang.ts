@@ -542,6 +542,10 @@ export class Module {
     this.bindings.set(name, v)
   }
 
+  /**
+   * @returns one module holding all that `mods` hold. A later module's binding
+   *   wins, except that one module's private name never hides another's export.
+   */
   static fromLibs(...mods: Module[]): Module {
     const ret = new Module()
     for (const lib of mods) {
@@ -549,6 +553,10 @@ export class Module {
         ret.registerValue(name, value)
       }
     }
+    ret.allBindings = new Map([
+      ...mods.flatMap((lib) => [...(lib.allBindings ?? lib.bindings)]),
+      ...ret.bindings,
+    ])
     return ret
   }
 }

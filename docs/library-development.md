@@ -27,7 +27,7 @@ For example, a library named `foo` is divided into two directories:
 
 `js-var` looks a name up in a single map of every Javascript binding, built in `src/js/index.ts`.
 That map is flat, so **every Javascript export is prefixed with its library's name** — `test_testResultOk`, `canvas_makeCanvas`.
-`src/js/image/` is the exception: it backs four concepts and exports `drawing_*`, `color_*`, `font_*`, and `image_*`.
+`src/js/image/` is the exception: it backs the `color`, `drawing` and `image` libraries, and exports `drawing_*`, `color_*`, `font_*`, and `image_*`.
 
 ## Scamper-to-Javascript mapping
 
@@ -92,6 +92,17 @@ A call is checked natively when every predicate in the signature is a native, or
 The wrapper's Scheme body then runs only for a call that fails, to report it, so a contract costs a few Javascript calls rather than an interpreted wrapper.
 Any other predicate silently uses the wrapper on every call, which is correct but slow; `test/libs/contract-parity.test.ts` names each binding that does.
 A parameter must not share a name with a predicate in its own signature, or the native check is skipped.
+
+A predicate is looked up in the library whose signature names it, so a library binds every predicate its parameters use, even one that belongs to another library.
+`src/lib/drawing.scm` binds `color?` with a plain `define`, which keeps it private; `src/lib/canvas.scm` exports its copies, since programs that import only `canvas` use them.
+A name that two libraries export must be the same native in both, or importing both is reported as a collision (#682).
+
+## A library that includes others
+
+`(import image)` also provides everything in `color`, `drawing` and `canvas` (#845).
+A library cannot say so itself, because it exports only what it defines, so `libraryIncludes` in `src/lib/index.ts` lists what each library includes and the loader merges them.
+The included names are in scope in the library's own definitions and signatures, so `src/lib/image.scm` binds no predicates of its own for them.
+The documentation page lists each procedure under the library that defines it, not under the one that includes it.
 
 ## Wiring a new library
 

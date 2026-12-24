@@ -121,7 +121,7 @@ describe('#403: search is part of the docs app', () => {
   })
 
   test('results carry unique ids even across modules', () => {
-    // `drawing?`, `html?` and five others are exported by more than one module,
+    // `drawing?`, `html?` and a few others are exported by more than one module,
     // so a bare function name is not a usable key or anchor.
     const entries = searchByFilters({ ...noFilters(), returnTypes: ['boolean'] })
     const ids = entries.map(entryId)
@@ -244,7 +244,7 @@ describe('#403: the search rules survived the move', () => {
 
   test('the filter vocabularies came across whole', () => {
     expect(tagList).toHaveLength(47)
-    expect(typeList).toHaveLength(29)
+    expect(typeList).toHaveLength(31)
     expect(new Set(tagList).size).toBe(tagList.length)
     expect(new Set(typeList).size).toBe(typeList.length)
   })

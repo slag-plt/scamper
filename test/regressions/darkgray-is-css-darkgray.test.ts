@@ -63,7 +63,7 @@ describe('the CSS gray names keep their CSS values (#738)', () => {
     // "dark" gray came out light has to be able to find the answer where they
     // are already looking, which is the library documentation.
     const src = readFileSync(
-      resolve(__dirname, '../../src/lib/image.scm'),
+      resolve(__dirname, '../../src/lib/color.scm'),
       'utf-8',
     )
     const diagnostics: ScamperDiagnostic[] = []
@@ -105,7 +105,7 @@ describe('the CSS gray names keep their CSS values (#738)', () => {
     // description, so without these cross-references the note is unreachable
     // from where the surprise actually happens.
     const src = readFileSync(
-      resolve(__dirname, '../../src/lib/image.scm'),
+      resolve(__dirname, '../../src/lib/color.scm'),
       'utf-8',
     )
     const diagnostics: ScamperDiagnostic[] = []

@@ -20,7 +20,7 @@
 (string-append "scam" "per")
 
 ; ---------------------------------------------------------------------------
-; image -- shapes, combined into pictures
+; image -- shapes, combined into pictures, and the colors they are drawn in
 ; ---------------------------------------------------------------------------
 
 (import image)
@@ -52,6 +52,10 @@
 (rgb-lighter (rgb 100 100 100))
 (rgb->hsv (rgb 255 0 0))
 
+; The `color-` procedures take a color in any form: a name, an rgb or an hsv.
+(color-hue "teal")
+(color-complement (hsv 180 100 50))
+
 ; A drawing knows its own dimensions.
 (drawing-width (circle 50 "solid" "red"))
 
@@ -61,7 +65,10 @@
 
 (import canvas)
 
-; Where `image` composes shapes, `canvas` places them. Its functions are
+; `image` already includes this library, as it does `color` and `drawing`, so
+; this import only matters to a program without that one.
+;
+; Where `drawing` composes shapes, `canvas` places them. Its functions are
 ; effectful -- each draws onto the canvas and returns nothing -- so they are
 ; sequenced with `begin` and the canvas itself is what is displayed.
 (define c (make-canvas 200 100))

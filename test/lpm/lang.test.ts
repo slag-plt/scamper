@@ -139,6 +139,16 @@ describe('Module.fromLibs', () => {
     const combined = Module.fromLibs(a, b)
     expect(combined.bindings.get('x')).toBe('second')
   })
+
+  test('keeps private names, but never over another module\'s export', () => {
+    const a = mkModule({ x: 'exported' })
+    const b = mkModule({ y: 2 })
+    b.allBindings = new Map<string, Value>([['y', 2], ['x', 'private'], ['z', 'helper']])
+    const combined = Module.fromLibs(a, b)
+    expect([...combined.bindings.keys()]).toEqual(['x', 'y'])
+    expect(combined.allBindings?.get('x')).toBe('exported')
+    expect(combined.allBindings?.get('z')).toBe('helper')
+  })
 })
 
 describe('Module.registerValue', () => {

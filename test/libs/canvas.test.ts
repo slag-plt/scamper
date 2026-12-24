@@ -82,12 +82,12 @@ describe('canvas-onclick!', () => {
   test.skip('invokes the Scamper callback with click coordinates')
 })
 
-// Regression: color? and image? are used in canvas.scm's drawing-function
-// contracts but defined in image.scm. canvas.scm must re-export them; otherwise
-// every drawing call runs `(color? ...)` / `(drawing? ...)` against an unbound
-// name and throws "Variable not found" unless the user also imports image.
-describe('cross-module predicates (color?, image?) resolve with only canvas imported', () => {
-  test('color? and image? are in scope', async () => {
+// Regression: color? and drawing? are used in canvas.scm's drawing-function
+// contracts but belong to color.scm and drawing.scm. canvas.scm must re-export
+// them; otherwise every drawing call runs `(color? ...)` / `(drawing? ...)`
+// against an unbound name and throws "Variable not found".
+describe('cross-module predicates (color?, drawing?) resolve with only canvas imported', () => {
+  test('color? and drawing? are in scope', async () => {
     expect(await runProgram(`
     (import canvas)
     (color? "red")

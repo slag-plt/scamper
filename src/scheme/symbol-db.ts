@@ -187,15 +187,16 @@ export async function loadTransitiveImports(
 
 /**
  * @returns whether builtin libraries `a` and `b` both export `name` as the same
- *   procedure, so the name they share denotes one binding rather than two --
- *   `canvas` and `image` both export `canvas?`, and deliberately, since a
+ *   value, so the name they share denotes one binding rather than two --
+ *   `canvas` and `drawing` both export `drawing?`, and deliberately, since a
  *   contract predicate must resolve in the module whose contracts name it
- *   (#682). Each library wraps its own exports in checks built from its own
- *   docstrings, so the two wrappers are never the same object; what they guard
- *   is (behindContracts).
+ *   (#682), and `image` exports all that both do (#845). Each library wraps its
+ *   own exports in checks built from its own docstrings, so the two wrappers are
+ *   never the same object; what they guard is (behindContracts).
  *
- *   Procedures only: two libraries binding a name to equal *numbers* are two
- *   bindings that happen to agree, not one shared native.
+ *   Procedures and other objects only, such as the color `transparent`: two
+ *   libraries binding a name to equal *numbers* are two bindings that happen to
+ *   agree, not one shared native.
  *
  *   False if either module is not a builtin library, or does not export `name`.
  *   That is the conservative answer, and the caller must ensure it is the one a
@@ -211,7 +212,8 @@ export function exportSameBinding(a: string, b: string, name: string): boolean {
     return false
   }
   const va = behindContracts(ba.get(name))
-  return isFunction(va) && va === behindContracts(bb.get(name))
+  const isObject = typeof va === 'object' && va !== null
+  return (isFunction(va) || isObject) && va === behindContracts(bb.get(name))
 }
 
 /**

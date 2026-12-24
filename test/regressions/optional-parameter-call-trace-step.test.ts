@@ -91,17 +91,17 @@ describe('a call with optional parameters takes a trace step (#737)', () => {
 
   test('an image shape reduces to the shape it built', async () => {
     // The patch note promises the image shapes, and 36 of the 40 procedures
-    // with optional parameters are in image.scm, so this is the case a
+    // with optional parameters are in drawing.scm, so this is the case a
     // multimedia course actually meets. The intermediate is the image value
     // printing as its own constructor, not a library internal leaking out:
     // `square` really does build a rectangle.
     expect(
       await reductionTrace(
-        '(import image)\n(image-width (square 10 "solid" "red"))',
+        '(import image)\n(drawing-width (square 10 "solid" "red"))',
       ),
     ).toEqual([
-      '(image-width (square 10 "solid" "red"))',
-      '(image-width (rectangle 10 10 "solid" (rgb 255 0 0 255)))',
+      '(drawing-width (square 10 "solid" "red"))',
+      '(drawing-width (rectangle 10 10 "solid" (rgb 255 0 0 255)))',
       '10',
     ])
   })

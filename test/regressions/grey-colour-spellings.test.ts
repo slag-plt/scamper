@@ -55,7 +55,7 @@ describe('the grey spellings are colour names too (#757)', () => {
       await runProgram(`
 (import image)
 (color? "dimgrey")
-(image-width (circle 20 "solid" "dimgrey"))
+(drawing-width (circle 20 "solid" "dimgrey"))
 `),
     ).toEqual(['#t', '20'])
   })

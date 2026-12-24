@@ -41,6 +41,7 @@ Paths in the tree below are relative to `test/`.
     - `prelude`, `rex`, `data`, `runtime`, `test`, `canvas`, `image`, `lab`, and `html` have real coverage
     - `audio.test.ts`, `music.test.ts`, and `reactive.test.ts` are `test.todo` stubs, pending a browser-API mocking strategy
     - `canvas.test.ts` and `image.test.ts` each have a `.browser.test.ts` sibling for functions that need a real browser; see [Browser-mode tests](#browser-mode-tests)
+    - `image-libraries.test.ts` (#845) — `image` provides all of `color`, `drawing` and `canvas`, and the documentation lists what `image` includes under its own library
     - `generated-sources-freshness.test.ts` — the generated library sources match `src/lib/*.scm`
     - `precompiled-libs.test.ts` (#489) — every library survives the serialized form, and the text of the generated `programs.ts` reads back as every library, in order, as `compileLibrary` writes it
     - `docstring-arity.test.ts` — every documented binding's signature declares the arity its implementation actually has, since contract insertion makes the docstring the runtime arity (#496)

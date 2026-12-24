@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import * as A from '../../src/scheme/ast.js'
 import { tokenizeAndParse } from '../../src/scheme/index.js'
+import { libraryIncludes } from '../../src/lib/index.js'
 import { librarySources } from '../../src/lib/generated/sources.js'
 
 // https://github.com/slag-plt/scamper/issues/553
@@ -51,19 +52,22 @@ function jsVarOf(value: A.Exp): string | undefined {
 /**
  * Every native reachable without its contract: for each library, the natives
  * its *Scheme-level* definitions (the ones not bound straight to a `js-var`)
- * apply by their top-level names.
+ * apply by their top-level names, or by those of a library it includes.
  *
  * @returns native name -> the `module:definition` sites that reach it.
  */
 function bypassSurface(): Map<string, string[]> {
   const surface = new Map<string, string[]>()
-  for (const [mod, src] of librarySources) {
+  const definesOf = new Map(librarySources.map(([mod, src]) => {
     const prog = tokenizeAndParse(src, { allowInternalNames: true }).program ?? []
-    const defines = prog.filter(
+    return [mod, prog.filter(
       (s): s is A.Define | A.DefineExport => s.tag === 'define' || s.tag === 'defexport',
-    )
+    )] as const
+  }))
+  for (const [mod, defines] of definesOf) {
+    const inScope = [...(libraryIncludes.get(mod) ?? []), mod].flatMap((m) => definesOf.get(m) ?? [])
     const natives = new Map(
-      defines.flatMap((d) => {
+      inScope.flatMap((d) => {
         const native = jsVarOf(d.value)
         return native === undefined ? [] : [[d.name.name, native] as const]
       }),
@@ -89,10 +93,24 @@ function bypassSurface(): Map<string, string[]> {
  */
 const KNOWN_SURFACE: Record<string, string> = {
   canvas_canvasHeight: 'guarded',
+  canvas_canvasQ: 'total: the argument is any',
   canvas_canvasToPixels: 'guarded',
   canvas_canvasWidth: 'guarded',
   canvas_pixelsQ: 'total: the argument is any -- it is the `pixels?` predicate itself',
   canvas_pixelsToCanvas: 'guarded',
+  color_colorToRgb: 'guarded',
+  color_hsvComplement: 'reached only from the `color-` procedures, whose own contracts require a color',
+  color_hsvHue: 'reached only from the `color-` procedures, whose own contracts require a color',
+  color_hsvSaturation: 'reached only from the `color-` procedures, whose own contracts require a color',
+  color_hsvValue: 'reached only from the `color-` procedures, whose own contracts require a color',
+  color_isHsv: 'total: the argument is any',
+  color_rgbComplement: 'reached only from the `color-` procedures, whose own contracts require a color',
+  color_rgbHue: 'reached only from the `color-` procedures, whose own contracts require a color',
+  color_rgbSaturation: 'reached only from the `color-` procedures, whose own contracts require a color',
+  color_rgbToHsv: 'reached only from the `color-` procedures, whose own contracts require a color',
+  color_rgbValue: 'reached only from the `color-` procedures, whose own contracts require a color',
+  drawing_drawingQ: 'total: the argument is any',
+  drawing_drawingToPixels: 'reached only from `image->pixels`, once `drawing?` has answered #t',
   prelude_append: 'guarded',
   prelude_apply: 'a bytecode closure rather than a Javascript native: it has no arguments of its own to read',
   prelude_car: 'guarded',
@@ -156,5 +174,5 @@ test('#553: the surface is computed, not hand-listed', () => {
   // A sanity check on the walk itself: `pixel-map` is a Scheme-level define
   // whose body applies four natives by their top-level names, which is the
   // shape the whole test depends on recognising.
-  expect(bypassSurface().get('canvas_pixelsToCanvas')).toEqual(['image:pixel-map'])
+  expect(bypassSurface().get('canvas_pixelsToCanvas')).toEqual(['canvas:pixel-map'])
 })

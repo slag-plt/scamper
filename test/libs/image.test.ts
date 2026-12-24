@@ -4,7 +4,6 @@ import { localBackend, setBackend } from '../../src/fs'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import { runProgram } from './harness.js'
 import { image_isReactiveImageFile, image_withImageFile } from '../../src/js/image/image.js'
-import { drawing_drawingWidth, drawing_drawingHeight } from '../../src/js/image/drawing.js'
 
 describe('color', () => {
   // N.B., the legacy `color` constructor was retired in #103 -- it was a pure
@@ -163,8 +162,9 @@ describe('color', () => {
 
   // https://github.com/slag-plt/scamper/issues/251
   // color-name?, find-colors, and color-name->rgb declared their string
-  // parameter's contract as `string` instead of `string?`. Fixed in image.scm
-  // so the contract layer treats it as the `string?` predicate.
+  // parameter's contract as `string` instead of `string?`. Fixed so the
+  // contract layer treats it as the `string?` predicate; `color-name?` has since
+  // become a predicate over any value (#845).
   test('color-name?', async () => {
     expect(
       await runProgram(`
@@ -178,7 +178,7 @@ describe('color', () => {
       '#t',
       '#t',
       '#f',
-      'Runtime error: (color-name?) expected a string as the first argument, received 5',
+      '#f',
     ])
   })
 
@@ -361,9 +361,6 @@ transparent
   })
 
   test('rgb-hue', async () => {
-    // rgb-hue's own implementation picks a random hue when a color is
-    // achromatic (max === min channel), so only chromatic colors give a
-    // deterministic answer here.
     expect(
       await runProgram(`
 (import image)
@@ -1499,7 +1496,7 @@ describe('drawing', () => {
     })
   })
 
-  describe('image-width', () => {
+  describe('drawing-width', () => {
     test('reads the width field of a drawing', async () => {
       expect(
         await runProgram(`
@@ -1525,7 +1522,7 @@ describe('drawing', () => {
     })
   })
 
-  describe('image-height', () => {
+  describe('drawing-height', () => {
     test('reads the height field of a drawing', async () => {
       expect(
         await runProgram(`
@@ -1551,7 +1548,7 @@ describe('drawing', () => {
     })
   })
 
-  describe('image-color', () => {
+  describe('drawing-color', () => {
     test('reads the color of a leaf drawing', async () => {
       expect(
         await runProgram(`
@@ -1602,7 +1599,7 @@ describe('drawing', () => {
     })
   })
 
-  describe('image-recolor', () => {
+  describe('drawing-recolor', () => {
     test('replaces the color of a leaf drawing, accepting a string or rgb color', async () => {
       expect(
         await runProgram(`
@@ -1812,7 +1809,7 @@ describe('rotation dimensions (declared-corner correctness)', () => {
   })
 })
 
-describe('image-color of composite drawings', () => {
+describe('drawing-color of composite drawings', () => {
   test('beside/above/overlay average their children (uniform colour)', async () => {
     expect(await runProgram(`
 (import image)
@@ -1846,8 +1843,8 @@ describe('image-color of composite drawings', () => {
   })
 })
 
-describe('image-recolor of composite drawings', () => {
-  // image-recolor rebuilds each drawing kind with the new colour; checking the
+describe('drawing-recolor of composite drawings', () => {
+  // drawing-recolor rebuilds each drawing kind with the new colour; checking the
   // recoloured drawing's colour confirms the rebuild reached every leaf.
   test('leaf kinds (triangle, path)', async () => {
     expect(await runProgram(`
@@ -1886,19 +1883,6 @@ describe('overlay/offset dimension branches', () => {
   })
 })
 
-describe('image-width / image-height of a canvas', () => {
-  // A canvas is not a drawing struct, so image-width/height fall through to the
-  // HTMLCanvasElement branch. The Scamper-level contract rejects a raw canvas,
-  // so exercise that fallback by calling the JS functions directly.
-  test('return the canvas dimensions', () => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 30
-    canvas.height = 20
-    expect(drawing_drawingWidth(canvas as unknown as never)).toBe(30)
-    expect(drawing_drawingHeight(canvas as unknown as never)).toBe(20)
-  })
-})
-
 describe('colour edge cases', () => {
   // Too few args trip the outer call-arity contract; too many (5) reach
   // color_hsv's own "expected 3 or 4 arguments" guard.
@@ -1908,16 +1892,18 @@ describe('colour edge cases', () => {
 (hsv 1 2 3 4 5)
 `)).toEqual(['Runtime error: (hsv) expected 3 or 4 arguments, received 5'])
   })
-  test('rgb-hue of a grey colour is a hue in [0, 360)', async () => {
+  test('the hue of a gray is 0, however it is asked for (#845)', async () => {
     expect(await runProgram(`
 (import image)
-(and (>= (rgb-hue (rgb 5 5 5)) 0) (< (rgb-hue (rgb 5 5 5)) 360))
-`)).toEqual(['#t'])
+(map rgb-hue (list (rgb 5 5 5) (rgb 0 0 0) (rgb 255 255 255)))
+(map color-hue (list "gray" "black" "white" transparent (rgb 5 5 5)))
+(hsv-hue (color->hsv "gray"))
+`)).toEqual(['(list 0 0 0)', '(list 0 0 0 0 0)', '0'])
   })
 })
 
-// N.B., pixel-map is a Scheme function (image.scm) composing drawing->pixels,
-// vector-map, and pixels->image. jsdom's canvas mock doesn't round-trip pixel
+// N.B., pixel-map is a Scheme function (canvas.scm) composing canvas->pixels,
+// vector-map, and pixels->canvas. jsdom's canvas mock doesn't round-trip pixel
 // data (getImageData returns zeros), so the per-pixel color transform is covered
 // by the real-canvas browser tests; here we verify the composition runs
 // end-to-end, returns a canvas, and preserves the pixel grid.
@@ -1995,17 +1981,17 @@ describe('csc151 shapes', () => {
       expect(await runProgram(`
 (import image)
 (define tri (list (pair 0 0) (pair 20 0) (pair 10 30)))
-(image-width (solid-polygon tri "red"))
-(image-height (solid-polygon tri "red"))
-(image-width (solid-polygon (list (pair 100 50) (pair 120 50) (pair 110 80)) "red"))
+(drawing-width (solid-polygon tri "red"))
+(drawing-height (solid-polygon tri "red"))
+(drawing-width (solid-polygon (list (pair 100 50) (pair 120 50) (pair 110 80)) "red"))
 `)).toEqual(['20', '30', '20'])
     })
 
     test('an outline grows the box by its line width', async () => {
       expect(await runProgram(`
 (import image)
-(image-width (outlined-polygon (list (pair 0 0) (pair 20 0) (pair 10 30)) "red" 4))
-(image-height (outlined-polygon (list (pair 0 0) (pair 20 0) (pair 10 30)) "red" 4))
+(drawing-width (outlined-polygon (list (pair 0 0) (pair 20 0) (pair 10 30)) "red" 4))
+(drawing-height (outlined-polygon (list (pair 0 0) (pair 20 0) (pair 10 30)) "red" 4))
 `)).toEqual(['24', '34'])
     })
 
@@ -2019,8 +2005,8 @@ describe('csc151 shapes', () => {
     test('an empty polygon has no size rather than a negative one', async () => {
       expect(await runProgram(`
 (import image)
-(image-width (solid-polygon null "red"))
-(image-height (solid-polygon null "red"))
+(drawing-width (solid-polygon null "red"))
+(drawing-height (solid-polygon null "red"))
 `)).toEqual(['0', '0'])
     })
   })
@@ -2029,9 +2015,9 @@ describe('csc151 shapes', () => {
     test('takes the size it is given', async () => {
       expect(await runProgram(`
 (import image)
-(image-width (solid-diamond 20 30 "red"))
-(image-height (solid-diamond 20 30 "red"))
-(image-width (outlined-diamond 20 30 "red" 4))
+(drawing-width (solid-diamond 20 30 "red"))
+(drawing-height (solid-diamond 20 30 "red"))
+(drawing-width (outlined-diamond 20 30 "red" 4))
 (diamond-width (outlined-diamond 20 30 "red" 4))
 (diamond-height (solid-diamond 20 30 "red"))
 `)).toEqual(['20', '30', '24', '20', '30'])
@@ -2049,8 +2035,8 @@ describe('csc151 shapes', () => {
     test('takes the size it is given, right angle at the bottom-left', async () => {
       expect(await runProgram(`
 (import image)
-(image-width (solid-right-triangle 20 30 "blue"))
-(image-height (solid-right-triangle 20 30 "blue"))
+(drawing-width (solid-right-triangle 20 30 "blue"))
+(drawing-height (solid-right-triangle 20 30 "blue"))
 (right-triangle-width (solid-right-triangle 20 30 "blue"))
 (right-triangle-height (solid-right-triangle 20 30 "blue"))
 (polygon-points (solid-right-triangle 20 30 "blue"))
@@ -2065,10 +2051,10 @@ describe('csc151 shapes', () => {
     test('is the same shape as triangle', async () => {
       expect(await runProgram(`
 (import image)
-(equal? (image-width (solid-equilateral-triangle 20 "red"))
-        (image-width (solid-triangle 20 "red")))
-(equal? (image-height (solid-equilateral-triangle 20 "red"))
-        (image-height (solid-triangle 20 "red")))
+(equal? (drawing-width (solid-equilateral-triangle 20 "red"))
+        (drawing-width (solid-triangle 20 "red")))
+(equal? (drawing-height (solid-equilateral-triangle 20 "red"))
+        (drawing-height (solid-triangle 20 "red")))
 (equilateral-triangle-edge (solid-equilateral-triangle 20 "red"))
 `)).toEqual(['#t', '#t', '20'])
     })
@@ -2078,24 +2064,24 @@ describe('csc151 shapes', () => {
     test('a quarter turn occupies one quadrant of its circle', async () => {
       expect(await runProgram(`
 (import image)
-(image-width (solid-wedge 10 90 "green"))
-(image-height (solid-wedge 10 90 "green"))
+(drawing-width (solid-wedge 10 90 "green"))
+(drawing-height (solid-wedge 10 90 "green"))
 `)).toEqual(['10', '10'])
     })
 
     test('a full turn is as big as the whole circle', async () => {
       expect(await runProgram(`
 (import image)
-(image-width (solid-wedge 10 360 "green"))
-(image-height (solid-wedge 10 360 "green"))
+(drawing-width (solid-wedge 10 360 "green"))
+(drawing-height (solid-wedge 10 360 "green"))
 `)).toEqual(['20', '20'])
     })
 
     test('a half turn is a semicircle', async () => {
       expect(await runProgram(`
 (import image)
-(image-width (solid-wedge 10 180 "green"))
-(image-height (solid-wedge 10 180 "green"))
+(drawing-width (solid-wedge 10 180 "green"))
+(drawing-height (solid-wedge 10 180 "green"))
 `)).toEqual(['20', '10'])
     })
 
@@ -2104,7 +2090,7 @@ describe('csc151 shapes', () => {
 (import image)
 (wedge-radius (solid-wedge 10 90 "green"))
 (wedge-angle (solid-wedge 10 90 "green"))
-(image-width (outlined-wedge 10 90 "green" 4))
+(drawing-width (outlined-wedge 10 90 "green" 4))
 `)).toEqual(['10', '90', '14'])
     })
   })
@@ -2195,32 +2181,20 @@ describe('csc151 shapes', () => {
       ])
     })
   })
-
-  describe('image-* aliases', () => {
-    test('are the drawing-* procedures under csc151 names', async () => {
-      expect(await runProgram(`
-(import image)
-(equal? (image-width (solid-square 20 "red")) (drawing-width (solid-square 20 "red")))
-(equal? (image-height (solid-square 20 "red")) (drawing-height (solid-square 20 "red")))
-(equal? (image-color (solid-square 20 "red")) (drawing-color (solid-square 20 "red")))
-(image-color (image-recolor (solid-square 20 "red") "blue"))
-`)).toEqual(['#t', '#t', '#t', '(rgb 0 0 255 255)'])
-    })
-  })
 })
 
 describe('image descriptions', () => {
   test('a shape describes itself when it is not told what it is', async () => {
     expect(await runProgram(`
 (import image)
-(describe-image (solid-circle 20 "red"))
-(describe-image (outlined-square 30 "blue" 2))
-(describe-image (solid-ellipse 20 30 "red"))
-(describe-image (solid-triangle 20 "red"))
-(describe-image (solid-wedge 10 90 "green"))
-(describe-image (solid-diamond 20 30 "purple"))
-(describe-image (solid-right-triangle 20 30 "purple"))
-(describe-image (solid-polygon (list (pair 0 0) (pair 10 0) (pair 5 8)) "orange"))
+(drawing-description (solid-circle 20 "red"))
+(drawing-description (outlined-square 30 "blue" 2))
+(drawing-description (solid-ellipse 20 30 "red"))
+(drawing-description (solid-triangle 20 "red"))
+(drawing-description (solid-wedge 10 90 "green"))
+(drawing-description (solid-diamond 20 30 "purple"))
+(drawing-description (solid-right-triangle 20 30 "purple"))
+(drawing-description (solid-polygon (list (pair 0 0) (pair 10 0) (pair 5 8)) "orange"))
 `)).toEqual([
       '"a solid red circle with diameter 20"',
       '"an outlined blue square with side 30"',
@@ -2236,24 +2210,16 @@ describe('image descriptions', () => {
   test('a description given to a shape is returned verbatim', async () => {
     expect(await runProgram(`
 (import image)
-(describe-image (solid-circle 20 "red" "a sun"))
-(image-description (outlined-square 30 "blue" 2 "a window"))
+(drawing-description (solid-circle 20 "red" "a sun"))
+(drawing-description (outlined-square 30 "blue" 2 "a window"))
 `)).toEqual(['"a sun"', '"a window"'])
-  })
-
-  test('image-description and describe-image are the same procedure', async () => {
-    expect(await runProgram(`
-(import image)
-(equal? (image-description (solid-circle 20 "red"))
-        (describe-image (solid-circle 20 "red")))
-`)).toEqual(['#t'])
   })
 
   test('a composition describes itself from its parts', async () => {
     expect(await runProgram(`
 (import image)
-(describe-image (beside (solid-circle 20 "red") (outlined-square 30 "blue" 2)))
-(describe-image (above (solid-circle 20 "red") (solid-circle 20 "red")))
+(drawing-description (beside (solid-circle 20 "red") (outlined-square 30 "blue" 2)))
+(drawing-description (above (solid-circle 20 "red") (solid-circle 20 "red")))
 `)).toEqual([
       '"a center-aligned sequence of images (a solid red circle with diameter 20' +
         ' beside an outlined blue square with side 30)"',
@@ -2265,7 +2231,7 @@ describe('image descriptions', () => {
   test("a part's own description is what the composition uses", async () => {
     expect(await runProgram(`
 (import image)
-(describe-image (beside (solid-circle 20 "red" "a sun") (solid-square 10 "green" "a leaf")))
+(drawing-description (beside (solid-circle 20 "red" "a sun") (solid-square 10 "green" "a leaf")))
 `)).toEqual([
       '"a center-aligned sequence of images (a sun beside a leaf)"',
     ])
@@ -2274,16 +2240,16 @@ describe('image descriptions', () => {
   test('redescribe names a composition, which takes no description of its own', async () => {
     expect(await runProgram(`
 (import image)
-(describe-image (redescribe (beside (solid-circle 20 "red")) "two dots"))
-(image-width (redescribe (solid-square 20 "red") "a box"))
+(drawing-description (redescribe (beside (solid-circle 20 "red")) "two dots"))
+(drawing-width (redescribe (solid-square 20 "red") "a box"))
 `)).toEqual(['"two dots"', '20'])
   })
 
   test('a rotation and a recolouring keep the description they were given', async () => {
     expect(await runProgram(`
 (import image)
-(describe-image (rotate 45 (solid-square 20 "red" "a box")))
-(describe-image (image-recolor (solid-square 20 "red" "a box") "blue"))
+(drawing-description (rotate 45 (solid-square 20 "red" "a box")))
+(drawing-description (drawing-recolor (solid-square 20 "red" "a box") "blue"))
 `)).toEqual([
       '"a box, rotated by 45 degrees"',
       '"a box"',
@@ -2300,15 +2266,15 @@ describe('image descriptions', () => {
     (if (= n 0)
         (solid-circle 5 "red")
         (beside (nest (- n 1)) (nest (- n 1))))))
-(string-contains (describe-image (nest 6)) "a composition of 2 images")
-(< (string-length (describe-image (nest 8))) 2000)
+(string-contains (drawing-description (nest 6)) "a composition of 2 images")
+(< (string-length (drawing-description (nest 8))) 2000)
 `)).toEqual(['#t', '#t'])
   })
 
   test('a wide composition lists a few parts and counts the rest', async () => {
     expect(await runProgram(`
 (import image)
-(describe-image (beside (solid-square 1 "red") (solid-square 2 "red")
+(drawing-description (beside (solid-square 1 "red") (solid-square 2 "red")
                         (solid-square 3 "red") (solid-square 4 "red")
                         (solid-square 5 "red") (solid-square 6 "red")
                         (solid-square 7 "red") (solid-square 8 "red")))
@@ -2328,8 +2294,8 @@ describe('image descriptions', () => {
 (define nest
   (lambda (n img)
     (if (= n 0) img (beside (nest (- n 1) img) (solid-square 1 "blue")))))
-(string-contains (describe-image (nest 3 (solid-circle 5 "red" "a sun"))) "a sun")
-(string-contains (describe-image (nest 6 (solid-circle 5 "red" "a sun"))) "a sun")
+(string-contains (drawing-description (nest 3 (solid-circle 5 "red" "a sun"))) "a sun")
+(string-contains (drawing-description (nest 6 (solid-circle 5 "red" "a sun"))) "a sun")
 `)).toEqual(['#t', '#f'])
   })
 
