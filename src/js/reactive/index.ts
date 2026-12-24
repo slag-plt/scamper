@@ -1,8 +1,10 @@
 import * as L from '../../lpm'
-
+import MessageRenderer from '../../lpm/renderers/message.js'
 import { NoteHandlers, NoteMsg } from '../music/index.js'
-import { context2d } from '../image/context.js'
 import { requireBrowser } from '../browser.js'
+import { toElement } from '../html/element.js'
+import { sceneToCanvas, showScene } from '../scene/paint.js'
+import { emptyScene, isScene } from '../scene/scene.js'
 
 /***** Reactive Components ****************************************************/
 
@@ -30,25 +32,20 @@ export function reactive_subscriptionQ(v: L.Value): boolean {
 }
 
 /**
- * A ReactiveCanvas is a canvas that acts as a view over a model of type T.
+ * A ReactiveScene is a canvas that shows a scene, as a view over a model of
+ * type T.
  */
-class ReactiveCanvas<T> implements ReactiveElement {
+class ReactiveScene<T> implements ReactiveElement {
   // The run this component belongs to, captured at construction -- which
   // happens while the program is stepping. Its draw loop and its updates fire
   // long afterwards, when a lookup would find the foreground program instead
   // (#375).
   private readonly run: L.RunHandle = L.currentRun()
 
-  canvas: HTMLCanvasElement
-  // The canvas the view paints, which is not the one on screen (#724). A view
-  // fiber cannot finish inside the frame that spawned it -- the scheduler
-  // yields to the event loop first -- so clearing the visible canvas and
-  // repainting it were separated by a composite, and a student saw the gap as a
-  // flicker. The view draws a whole frame here, and only a finished one is
-  // copied across.
-  private readonly buffer: HTMLCanvasElement
+  // Empty until the first scene arrives, which has the size.
+  private readonly canvas = sceneToCanvas(emptyScene)
   state: T
-  /* (state: T, canvas: HTMLCanvasElement) => void */
+  /* (state: T, paint: (scene: Scene) => void) => void */
   viewFunc: L.ScamperFn
   /* (msg: Msg, state: T) => T */
   updateFunc: L.ScamperFn
@@ -61,24 +58,12 @@ class ReactiveCanvas<T> implements ReactiveElement {
   // and the view is coalesced on the rAF loop: at most one view fiber in
   // flight, run only when the model is dirty. So a view that takes longer than
   // a frame costs frame *rate* and nothing else -- no second view starts behind
-  // it, and the canvas on screen keeps the last whole frame until this one is
-  // finished.
+  // it, and the canvas keeps the last scene until this one is finished.
   private queue: Msg[] = []
   private updating = false
   private drawing = false
 
-  constructor(
-      width: number,
-      height: number,
-      state: T,
-      view: L.ScamperFn,
-      update: L.ScamperFn) {
-    this.canvas = document.createElement('canvas')
-    this.canvas.width = width
-    this.canvas.height = height
-    this.buffer = document.createElement('canvas')
-    this.buffer.width = width
-    this.buffer.height = height
+  constructor(state: T, view: L.ScamperFn, update: L.ScamperFn) {
     this.state = state
     this.viewFunc = view
     this.updateFunc = update
@@ -108,40 +93,38 @@ class ReactiveCanvas<T> implements ReactiveElement {
     }
     this.drawing = true
     this.isDirty = false
-    context2d(this.buffer).clearRect(0, 0, this.buffer.width, this.buffer.height)
-    this.run.spawn(this.viewFunc, [this.state as L.Value, this.buffer], (result) => {
-      // Stopped mid-frame: a spawned fiber is not a child of its run, so a
-      // cancel does not reach this one and it finishes anyway. Its frame is
-      // dropped rather than put on screen as the program ends. Deliberately
-      // `aborted` rather than `finished`, which an *update* error also sets --
-      // and a frame that finished is worth showing even as the program stops.
-      if (this.run.signal?.aborted === true) {
-        this.drawing = false
-        return
-      }
-      // Whatever the view managed to paint is shown, error or not: a view that
-      // failed half way through used to leave its partial frame on screen,
-      // having painted the canvas on screen directly.
-      this.present()
+    this.run.spawn(this.viewFunc, [this.state as L.Value, this.paint], (result) => {
       this.drawing = false
-      // A view error is reported to the output pane (result === null); stop.
+      // A view error is reported to the output pane (result === null); stop,
+      // with the last scene still showing.
       if (result === null) {
         this.finished = true
       }
     })
   }
 
-  /** Copies the finished frame onto the canvas on screen, in one step. */
-  private present() {
-    // `width`/`height` are whatever the student asked for, and drawImage throws
-    // on a zero-dimension source -- out of a spawn callback, where there is no
-    // onFatal to catch it, so it would take the scheduler's loop down with it.
-    if (this.buffer.width === 0 || this.buffer.height === 0) {
+  /**
+   * Shows what the view returned, all in this one call, so that the browser
+   * never puts part of a frame on screen (#724). The view's fiber makes the
+   * call, which is how an error in it is reported like any other.
+   */
+  private readonly paint = (scene: L.Value): void => {
+    // Stopped mid-frame: a spawned fiber is not a child of its run, so a cancel
+    // does not reach this one and it finishes anyway. `aborted` rather than
+    // `finished`, which an *update* error also sets: that frame is still shown.
+    if (this.run.signal?.aborted === true) {
       return
     }
-    const ctx = context2d(this.canvas)
-    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
-    ctx.drawImage(this.buffer, 0, 0)
+    if (!isScene(scene)) {
+      throw new L.ScamperError(
+        'Runtime',
+        `expected view to return a scene, received ${MessageRenderer.render(scene)}`,
+        undefined,
+        undefined,
+        'reactive-scene',
+      )
+    }
+    showScene(this.canvas, scene)
   }
 
   update (msg: Msg) {
@@ -170,20 +153,23 @@ class ReactiveCanvas<T> implements ReactiveElement {
     })
   }
 
-  getElement (): HTMLElement { return this.canvas }
+  getElement (): HTMLCanvasElement { return this.canvas }
 }
 
-export function reactive_reactiveCanvas (
-    width: number,
-    height: number,
+/**
+ * @param view takes a state and a procedure to call with the scene that shows
+ *        it; `reactive-scene` makes this one out of the program's own.
+ */
+export function reactive_reactiveScene (
     init: L.Value,
     view: L.ScamperFn,
     update: L.ScamperFn,
-    ...subscriptions: Subscription[]): HTMLCanvasElement {
+    subscriptions: L.List): HTMLCanvasElement {
   requireBrowser()
-  const react = new ReactiveCanvas(width, height, init, view, update)
-  subscriptions.forEach(sub => { sub.register(react) })
-  return react.getElement() as HTMLCanvasElement
+  const react = new ReactiveScene(init, view, update)
+  const subs = L.listToVector(subscriptions) as Subscription[]
+  subs.forEach(sub => { sub.register(react) })
+  return react.getElement()
 }
 
 /**
@@ -199,12 +185,12 @@ class ReactiveContainer<T> implements ReactiveElement {
 
   container: HTMLDivElement
   state: T
-  /* (state: T) => HTMLElement */
+  /* (state: T) => HTMLElement | Drawing | Scene */
   viewFunc: L.ScamperFn
   /* (msg: Msg, state: T) => T */
   updateFunc: L.ScamperFn
   finished: boolean
-  // As with ReactiveCanvas, update and view run as fibers (L.spawn). Messages
+  // As with ReactiveScene, update and view run as fibers (L.spawn). Messages
   // are processed one at a time, each fully (update, then re-render) before the
   // next, so a message never sees a half-applied update -- and a waiting tick
   // or hover position is coalesced rather than queued (see enqueue, #725).
@@ -226,18 +212,17 @@ class ReactiveContainer<T> implements ReactiveElement {
     })
   }
 
-  // Renders the current state: run the view fiber, then swap its HTMLElement
-  // result into the container. N.B., a virtual-DOM diff would be more efficient
-  // than the full re-render here.
+  // Renders the current state: run the view fiber, then swap its result into the
+  // container. N.B., a virtual-DOM diff would be more efficient than the full
+  // re-render here.
   private renderView(onDone?: () => void) {
     this.run.spawn(this.viewFunc, [this.state as L.Value], (result) => {
-      // eslint-disable-next-line no-restricted-syntax -- a ReactiveContainer is only built after requireBrowser(), and its constructor needs document; a guard would silently drop every view result rather than say a browser is needed.
-      if (result instanceof HTMLElement) {
-        this.container.innerHTML = ''
-        this.container.appendChild(result)
+      const element = toElement(result)
+      if (element !== undefined) {
+        this.container.replaceChildren(element)
       }
       // A view error (result === null) is reported to the output pane; a
-      // non-HTMLElement result leaves the current contents in place.
+      // result that is nothing to show leaves the current contents in place.
       onDone?.()
     })
   }

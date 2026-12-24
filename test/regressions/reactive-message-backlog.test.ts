@@ -24,7 +24,7 @@ import {
   reactive_onMouseHover,
   reactive_onNote,
   reactive_onTimer,
-  reactive_reactiveCanvas,
+  reactive_reactiveScene,
   reactive_reactiveContainer,
 } from '../../src/js/reactive'
 import {
@@ -97,20 +97,13 @@ describe('#725: a reactive component that falls behind', () => {
     clearRun()
   })
 
-  /** A canvas whose view does nothing, since no frame is ever drawn here. */
-  function canvasWith(...subs: Parameters<typeof reactive_reactiveCanvas>[5][]) {
-    return reactive_reactiveCanvas(
-      100,
-      50,
-      0,
-      () => undefined,
-      update,
-      ...subs,
-    )
+  /** A scene whose view does nothing, since no frame is ever drawn here. */
+  function sceneWith(...subs: L.Value[]) {
+    return reactive_reactiveScene(0, () => undefined, update, L.mkList(...subs))
   }
 
   test('delivers the ticks it missed as one, with their time summed', () => {
-    canvasWith(reactive_onTimer(10))
+    sceneWith(reactive_onTimer(10))
 
     // One tick, whose update is left in flight.
     vi.advanceTimersByTime(10)
@@ -126,7 +119,7 @@ describe('#725: a reactive component that falls behind', () => {
   })
 
   test('delivers only the latest hover position', () => {
-    const canvas = canvasWith(reactive_onMouseHover())
+    const canvas = sceneWith(reactive_onMouseHover())
     const move = (x: number, y: number) => {
       canvas.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y }))
     }
@@ -145,7 +138,7 @@ describe('#725: a reactive component that falls behind', () => {
   // timer and hover subscribed, arrivals alternate, so the newest message is
   // never the same kind as the one at the back and nothing would ever merge.
   test('coalesces each kind even when the kinds interleave', () => {
-    const canvas = canvasWith(reactive_onTimer(10), reactive_onMouseHover())
+    const canvas = sceneWith(reactive_onTimer(10), reactive_onMouseHover())
     const move = (x: number, y: number) => {
       canvas.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y }))
     }
@@ -166,7 +159,7 @@ describe('#725: a reactive component that falls behind', () => {
   })
 
   test('never drops or reorders anything the student did', () => {
-    const canvas = canvasWith(
+    const canvas = sceneWith(
       reactive_onTimer(10),
       reactive_onMouseClick(),
       reactive_onKeyDown(),
@@ -205,7 +198,7 @@ describe('#725: a reactive component that falls behind', () => {
 
   test('delivers every note, including a chord that fires at once', () => {
     const handlers: NoteHandlers = music_makeNoteHandlers()
-    canvasWith(reactive_onNote(handlers))
+    sceneWith(reactive_onNote(handlers))
     const play = (id: string) => {
       handlers.forEach((h) => {
         h({
@@ -227,7 +220,7 @@ describe('#725: a reactive component that falls behind', () => {
   })
 
   test('changes nothing for a program that keeps up', () => {
-    canvasWith(reactive_onTimer(10))
+    sceneWith(reactive_onTimer(10))
 
     // Each tick is fully processed before the next arrives, so nothing is ever
     // waiting and no message is ever merged.
@@ -246,7 +239,7 @@ describe('#725: a reactive component that falls behind', () => {
   })
 
   test('bounds the queue however far behind it falls', () => {
-    canvasWith(reactive_onTimer(10))
+    sceneWith(reactive_onTimer(10))
 
     vi.advanceTimersByTime(10)
     expect(fibers).toHaveLength(1)
@@ -265,7 +258,7 @@ describe('#725: a reactive component that falls behind', () => {
   // events rather than integrating `elapsed` -- and summing into the waiting
   // message instead of the arriving one would do exactly that.
   test('a merged tick carries the newest time, and is still a struct', () => {
-    canvasWith(reactive_onTimer(10))
+    sceneWith(reactive_onTimer(10))
 
     vi.advanceTimersByTime(10)
     vi.advanceTimersByTime(40)
@@ -288,7 +281,7 @@ describe('#725: a reactive component that falls behind', () => {
   // -- and the backlog outlives the release, so the sprite keeps going after
   // the student lets go. The repeats coalesce; nothing the student did is lost.
   test('coalesces a held key without losing the press or another key', () => {
-    canvasWith(reactive_onKeyDown(), reactive_onKeyUp())
+    sceneWith(reactive_onKeyDown(), reactive_onKeyUp())
     const down = (key: string, repeat = false) => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key, repeat }))
     }
@@ -318,7 +311,7 @@ describe('#725: a reactive component that falls behind', () => {
   })
 
   test('never merges a repeat into the initial press', () => {
-    canvasWith(reactive_onTimer(10), reactive_onKeyDown())
+    sceneWith(reactive_onTimer(10), reactive_onKeyDown())
     const down = (key: string, repeat = false) => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key, repeat }))
     }
@@ -345,7 +338,7 @@ describe('#725: a reactive component that falls behind', () => {
   test('delivers every button click', () => {
     const button = document.createElement('button')
     button.id = 'go'
-    canvasWith(reactive_onButtonClick(button))
+    sceneWith(reactive_onButtonClick(button))
 
     button.click()
     expect(fibers).toHaveLength(1)

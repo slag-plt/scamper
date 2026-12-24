@@ -110,6 +110,7 @@ export const SAMPLES: Record<string, string> = {
   // N.B., never on-timer: a timer subscription outlives the test (#375, and
   // the note in test/libs/reactive.test.ts).
   'subscription?': '(on-mouse-click)',
+  '(or/p element? drawing? scene?)': '(scene 5 5 null)',
 
   // audio
   'sample?': '(sample-node (vector 0 0.5))',
@@ -141,14 +142,15 @@ export const MODULE_SAMPLES: Record<string, Record<string, string>> = {
  * `canvas` re-exports `drawing?`/`color?`/`font?` as predicates only; the
  * constructors that build those values live in `drawing` and `color`, whose
  * values `scene` takes as well.
- * `reactive`'s `button?` likewise comes from `html`, and its components draw on
- * a canvas. `gradescope` turns `test`'s results into its cases.
+ * `reactive`'s `button?` likewise comes from `html`, and its components show
+ * scenes. `gradescope` turns `test`'s results into its cases.
  */
 export const HELPERS: Record<string, string[]> = {
   canvas: ['color', 'drawing'],
   gradescope: ['test'],
   scene: ['color', 'drawing'],
-  reactive: ['html', 'canvas'],
+  html: ['color', 'drawing', 'scene'],
+  reactive: ['html', 'scene'],
 }
 
 /**
@@ -307,15 +309,10 @@ export const ARGS = new Map<string, string[]>([
   // `(vector 1 2 3)` is not.
   ['audio:sample-node', ['(vector 0 0.5)']],
 
-  // reactive: a component's view draws and its update returns a state.
+  // reactive: a component's view returns what to show and its update a state.
   [
-    'reactive:reactive-canvas',
-    [
-      '10', '10', '0',
-      '(lambda (st canv) (canvas-rectangle! canv 0 0 10 10 "solid" "red"))',
-      '(lambda (msg st) st)',
-      '(on-mouse-click)',
-    ],
+    'reactive:reactive-scene',
+    ['0', '(lambda (st) (scene 10 10 null))', '(lambda (msg st) st)', '(on-mouse-click)'],
   ],
   [
     'reactive:reactive-container',

@@ -40,13 +40,18 @@
 ;;; (tag name & c) -> element?
 ;;;  name : string?
 ;;;  c : any
-;;; Creates an HTML element with the given name and children.
+;;; Creates an HTML element with the given name and children. A child is an HTML element, a drawing, a scene, or a string.
 ;;; @category html, tag-set-children?
 (define-export tag (js-var "html_tag"))
 
+;; Named by the contract below; `drawing` and `scene` are the libraries that
+;; provide them.
+(define drawing? (js-var "drawing_drawingQ"))
+(define scene? (js-var "scene_sceneQ"))
+
 ;;; (tag-set-children! elt & c) -> void?
 ;;;  elt : element?
-;;;  c : element?
+;;;  c : (or/p element? drawing? scene?)
 ;;; Sets `elt`'s children to be `c1`, `c2`, ..
 ;;; @category html, mutation, predicates, tag-func
 (define-export tag-set-children! (js-var "html_tagSetChildren"))

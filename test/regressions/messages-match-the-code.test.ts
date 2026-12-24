@@ -29,14 +29,14 @@ describe('a message names the value it is about', () => {
   test('a rejected child is described, not its parent', () => {
     const parent = html_tag('div')
     expect(() => { html_tagSetChildren(parent, 'not an element') }).toThrow(
-      'expected an HTML element as the first child, received "not an element"',
+      'expected an HTML element, a drawing or a scene as the first child, received "not an element"',
     )
   })
 
   test('the ordinal counts from one, as a contract message does', () => {
     const parent = html_tag('div')
     expect(() => { html_tagSetChildren(parent, html_tag('p'), 42) }).toThrow(
-      'expected an HTML element as the second child, received 42',
+      'expected an HTML element, a drawing or a scene as the second child, received 42',
     )
   })
 

@@ -58,13 +58,17 @@ export function onlyBitmapOf(scene: Scene): Bitmap | undefined {
     : undefined
 }
 
+const mkScene = (width: number, height: number, placements: L.List): Scene =>
+  L.mkStruct('scene', ['width', 'height', 'placements'], [width, height, placements]) as Scene
+
+/** A scene of no size. */
+export const emptyScene = mkScene(0, 0, null)
+
 /** @returns a scene of `picture`'s size that shows it. */
 export function pictureToScene(picture: HTMLCanvasElement): Scene {
   const { width, height } = picture
   const bitmap = L.mkStruct('bitmap', ['width', 'height', 'source'], [width, height, picture])
-  return L.mkStruct(
-    'scene', ['width', 'height', 'placements'], [width, height, L.mkList(bitmap)]
-  ) as Scene
+  return mkScene(width, height, L.mkList(bitmap))
 }
 
 /***** Descriptions ***********************************************************/

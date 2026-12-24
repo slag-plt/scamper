@@ -54,7 +54,7 @@ function widgets(): HTMLElement[] {
 /** The widget holding the animated ball, the page's only timer. */
 const BALL = 'reactive-ball'
 
-/** The widget holding the composition that drives a canvas. */
+/** The widget holding the composition that drives a scene. */
 const SONG = 'animated-song'
 
 /** The two widgets whose runs register handlers and outlive their programs. */

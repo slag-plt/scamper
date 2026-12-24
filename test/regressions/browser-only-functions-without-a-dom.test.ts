@@ -77,7 +77,7 @@ describe('#516: browser-only functions where there is no DOM', () => {
       '(import canvas)\n(animate-with (lambda (t) #f))',
       '(import html)\n(button "hi" (lambda () 1))',
       '(import image)\n(image-load "cat.png")',
-      '(import reactive)\n(reactive-canvas 10 10 0 (lambda (s c) c) (lambda (m s) s))',
+      '(import reactive)\n(reactive-scene 0 (lambda (s) s) (lambda (m s) s))',
     ]
     for (const program of programs) {
       const line = await report(program)
