@@ -141,7 +141,7 @@ function attachInto(node: A.SchemeNode, comments: A.Comment[]): void {
   let pendingLeading: A.Comment[] = []
   let lastKid: A.SchemeNode | null = null
   const flush = (c: A.Comment) => {
-    if (lastKid !== null && lastKid.range.end.line === c.range.begin.line) {
+    if (lastKid?.range.end.line === c.range.begin.line) {
       lastKid.trailing = append(lastKid.trailing, [c])
     } else {
       pendingLeading.push(c)

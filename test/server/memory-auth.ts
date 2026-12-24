@@ -19,6 +19,8 @@ export function memoryAuth() {
     verification: [],
   }
   const options = authOptions(
+    // Never used, since `database` is replaced below.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
     {} as Pool,
     'a-secret-that-only-the-tests-use',
     ORIGIN,

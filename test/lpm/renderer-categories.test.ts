@@ -111,7 +111,7 @@ describe('choosing a category', () => {
       return document.createElement('hr')
     }
     const { value } = newKind()
-    const marked = (v: Value) => U.isList(v) && v !== null && v.head === value
+    const marked = (v: Value) => U.isList(v) && v?.head === value
     HtmlRenderer.registerCustomRenderer(marked, mark, 'text')
     const list = U.mkList(value)
     expect(HtmlRenderer.render(list).tagName).toBe('CODE')

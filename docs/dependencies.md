@@ -124,6 +124,13 @@ EOF
 rm -rf node_modules/vitest node_modules/@vitest && npm install
 ```
 
+If a package has no release yet that takes a fixed version, `overrides` in
+`package.json` can force one. There is one override, for `js-beautify`, which
+`@vue/test-utils` brings: its latest version, 2.0.3, still asks for a `glob` and
+an `editorconfig` with known flaws. Only its command-line tool loads them, and
+nothing here runs that. Remove the override once `npm view js-beautify
+dependencies` names newer ones.
+
 A toolchain bump is invisible to a student, so it adds no patch-notes line.
 
 ## What is worth acting on

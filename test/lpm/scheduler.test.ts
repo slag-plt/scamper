@@ -22,6 +22,12 @@ import {
 } from '../util'
 import { minorStep, traceStep, yieldStep } from '../../src/lpm/fiber'
 
+/** @returns `error`, which must be a `ReportError` */
+function asReport(error: unknown): ReportError {
+  if (!(error instanceof ReportError)) throw new Error(`not a ReportError: ${String(error)}`)
+  return error
+}
+
 patchSchedulerYieldForTests()
 
 describe('Scheduler', () => {
@@ -657,9 +663,7 @@ describe('Scheduler', () => {
       await sleep(QUANTUM_WAIT_MS)
 
       expect(queryTask.err.errors).toHaveLength(1)
-      const reported = queryTask.err.errors[0]
-      expect(reported).toBeInstanceOf(ReportError)
-      expect((reported as ReportError).value).toBe(reportedValue)
+      expect(asReport(queryTask.err.errors[0]).value).toBe(reportedValue)
       expect(reportFiber.stepCallCount).toBe(1)
       expect(sibling.stepCallCount).toBeGreaterThan(0)
     })
@@ -738,7 +742,7 @@ describe('Scheduler', () => {
       sched.pauseExecution()
 
       expect(queryTask.err.errors).toHaveLength(1)
-      expect((queryTask.err.errors[0] as ReportError).range).toBe(range)
+      expect(asReport(queryTask.err.errors[0]).range).toBe(range)
     })
 
     test('a reporting QueryTask is removed without dropping or duplicating sibling tasks', async () => {
@@ -764,9 +768,7 @@ describe('Scheduler', () => {
       await sleep(QUANTUM_WAIT_MS)
 
       expect(queryTask.err.errors).toHaveLength(1)
-      expect((queryTask.err.errors[0] as ReportError).value).toBe(
-        'sibling check',
-      )
+      expect(asReport(queryTask.err.errors[0]).value).toBe('sibling check')
       expect(reportFiber.stepCallCount).toBe(1)
       expect(siblingA.stepCallCount).toBeGreaterThan(1)
       expect(siblingB.stepCallCount).toBeGreaterThan(1)
