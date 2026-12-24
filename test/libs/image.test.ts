@@ -361,9 +361,6 @@ transparent
   })
 
   test('rgb-hue', async () => {
-    // rgb-hue's own implementation picks a random hue when a color is
-    // achromatic (max === min channel), so only chromatic colors give a
-    // deterministic answer here.
     expect(
       await runProgram(`
 (import image)
@@ -1895,11 +1892,13 @@ describe('colour edge cases', () => {
 (hsv 1 2 3 4 5)
 `)).toEqual(['Runtime error: (hsv) expected 3 or 4 arguments, received 5'])
   })
-  test('rgb-hue of a grey colour is a hue in [0, 360)', async () => {
+  test('the hue of a gray is 0, however it is asked for (#845)', async () => {
     expect(await runProgram(`
 (import image)
-(and (>= (rgb-hue (rgb 5 5 5)) 0) (< (rgb-hue (rgb 5 5 5)) 360))
-`)).toEqual(['#t'])
+(map rgb-hue (list (rgb 5 5 5) (rgb 0 0 0) (rgb 255 255 255)))
+(map color-hue (list "gray" "black" "white" transparent (rgb 5 5 5)))
+(hsv-hue (color->hsv "gray"))
+`)).toEqual(['(list 0 0 0)', '(list 0 0 0 0 0)', '0'])
   })
 })
 

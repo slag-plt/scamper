@@ -183,7 +183,7 @@
 
 ;;; (rgb-hue rgb) -> number?
 ;;;  rgb : rgb?
-;;; Returns the hue component of the rgb value.
+;;; Returns the hue component of the rgb value. A gray has no hue, so its result is 0.
 ;;; @category color, hsv, image, rgb, rgb-alpha, rgb-pseudo-complement, rgb-saturation, rgb-value
 (define-export rgb-hue (js-var "color_rgbHue"))
 
@@ -264,7 +264,7 @@
 
 ;;; (color-hue v) -> number?
 ;;;  v : color?
-;;; Returns the hue component of `v`. A gray that is not an `hsv` value has no hue, so its result is random, as it is for `rgb-hue`.
+;;; Returns the hue component of `v`. A gray that is not an `hsv` value has no hue, so its result is 0.
 ;;; @category color, hsv, image, color-func, color->hsv, color-saturation, color-value
 (define-export color-hue
   (lambda (v) (if (hsv? v) (hsv-hue v) (rgb-hue (color->rgb v)))))
