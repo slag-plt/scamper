@@ -413,6 +413,24 @@ describe('IDE syntax tree window', () => {
     }
   })
 
+  test('uploading a new version of the open file moves the tree to it', async () => {
+    const wrapper = await mountIde()
+    try {
+      await showTree()
+      fireEvent.drop(getByRole(document.body, 'button', { name: 'Open a.scm' }), {
+        dataTransfer: { files: [new File(['(display "new")'], 'a.scm')] },
+      })
+      await flushPromises()
+      const confirm = getByRole(document.body, 'dialog', { name: 'Overwrite file' })
+      getByRole(confirm, 'button', { name: 'Overwrite' }).click()
+      await vi.waitFor(() => {
+        expect(astWindow()?.textContent).toContain('"new"')
+      })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('closing the file closes it', async () => {
     const wrapper = await mountIde()
     try {

@@ -64,7 +64,7 @@ import {
   isUserFile,
 } from '../../../fs/fs'
 import { findText } from '../file-search'
-import { FileSession } from '../file-session'
+import { FileSession, UnsavedEditsError } from '../file-session'
 import { appShortcut } from '../edit-commands'
 import { archiveFilename, buildArchive } from '../archive'
 import ModalHost from './ModalHost.vue'
@@ -737,10 +737,22 @@ async function populateFileDrawer() {
   syncRecentFiles()
 }
 
+/**
+ * Lists the files again after something was done with them. That is done whether
+ * or not they can be listed, so the list just stays as it was if they cannot.
+ */
+async function refreshFileDrawer() {
+  try {
+    await populateFileDrawer()
+  } catch (e) {
+    if (isNotSignedIn(e) || isUnreachable(e)) reportError(e, (message) => message)
+  }
+}
+
 // Turning it on has to reveal what is already there, rather than waiting for
 // the next thing that happens to repopulate the drawer.
 watch(showHiddenFiles, () => {
-  void populateFileDrawer()
+  void refreshFileDrawer()
 })
 
 /**
@@ -846,7 +858,7 @@ function showPatchNotesIfNeeded() {
  */
 async function handleSignOut() {
   if (fileServer === null) return
-  await saveCurrentFile()
+  if (!(await finishOpenFile('Sign out'))) return
   await signOut(fileServer.client)
   restart()
 }
@@ -1104,6 +1116,7 @@ async function openBinaryFile(filename: string) {
   // Saves and closes whatever was open, exactly as a switch to a text file
   // does -- but without loading this one, which has no text to load.
   await fileSession.leaveCurrentFile()
+  stopRuns()
   editor().initializeDummyDoc()
   releaseBinaryFile()
   setCurrentFile(filename)
@@ -1121,31 +1134,40 @@ async function openBinaryFile(filename: string) {
   binaryFile.value = { name: filename, url }
 }
 
-/** @param find text to go to in the file, once it is open */
+/** Stops whatever runs the open file, which is about to be left. */
+function stopRuns() {
+  session.stopRun()
+  // One scheduled by the last keystroke, and the ones behind the example marks.
+  live.cancel()
+  examples.cancel()
+}
+
+/**
+ * Opens `filename`, unless the open file cannot be saved or `filename` cannot be
+ * loaded. Then everything stays as it is (#886).
+ * @param find text to go to in the file, once it is open
+ */
 async function switchToFile(filename: string, find?: string): Promise<void> {
   if (!fs || !fileSession) return
   const focused = document.activeElement
   isLoadingFile = true
   stopAutosaving()
-  session.stopRun()
-  // A run scheduled by the last keystroke, and any example marks, are about
-  // the file being left.
-  live.cancel()
-  examples.cancel()
 
   try {
     if (isBinaryName(filename)) {
       await openBinaryFile(filename)
     } else {
-      releaseBinaryFile()
       // Forces a save of the outgoing file before loading the new one so a
       // quick edit is never lost on switch (issue #238). The guarded
       // saveCurrentFile() would no-op here because isLoadingFile is already set.
-      const src = await fileSession.switchTo(filename)
-      currentFile.value = filename
-      editor().initializeDoc(src, {
-        readOnly: isHiddenName(filename),
-        filename,
+      await fileSession.switchTo(filename, (src) => {
+        stopRuns()
+        releaseBinaryFile()
+        currentFile.value = filename
+        editor().initializeDoc(src, {
+          readOnly: isHiddenName(filename),
+          filename,
+        })
       })
       if (find !== undefined) {
         selectText(find)
@@ -1156,6 +1178,12 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
     }
   } catch (e) {
     reportError(e, (message) => `${message}\n\n${e instanceof Error ? (e.stack ?? '') : ''}`)
+    // Whatever wanted to open a file may have just made or renamed it.
+    void refreshFileDrawer()
+    return
+  } finally {
+    startAutosaving()
+    isLoadingFile = false
   }
   // At once, not after the listing below: until then it would show the old
   // file's tree over the new one, and a click would select the wrong code.
@@ -1168,9 +1196,7 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
   debugConsole.forget()
   config.lastOpenedFilename = currentFile.value
   if (currentFile.value !== null) noteRecentFile(currentFile.value)
-  await populateFileDrawer()
-  startAutosaving()
-  isLoadingFile = false
+  await refreshFileDrawer()
   // With live evaluation on, the file that has just been opened shows its
   // output at once rather than an empty pane waiting for a keystroke. Last of
   // all, because this checks `canRun`, which refuses while a file is loading.
@@ -1191,6 +1217,8 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
  * @returns true iff the error was handled here
  */
 function reportError(error: unknown, describe: (message: string) => string): boolean {
+  // The save that failed has reported why.
+  if (error instanceof UnsavedEditsError) return true
   if (isNotSignedIn(error)) {
     sessionLapsed.value = true
     signInError.value =
@@ -1326,6 +1354,34 @@ async function writeUpload(target: FS.t, filename: string, file: File) {
   }
 }
 
+/** Uploads `file` and opens it, asking first if that replaces another one. */
+async function uploadFile(file: File) {
+  if (!fs || !fileSession) return
+  const filename = file.name
+  try {
+    if (await fs.fileExists(filename)) {
+      const ok = await modalConfirm({
+        title: 'Overwrite file',
+        message: `File "${filename}" already exists. Do you want to overwrite it?`,
+        confirmLabel: 'Overwrite',
+      })
+      if (!ok) return
+    }
+    const target = fs
+    await fileSession.replaceFile(filename, () => writeUpload(target, filename, file))
+  } catch (e) {
+    reportError(e, (message) => `Failed to upload file "${filename}": ${message}`)
+    startAutosaving()
+    return
+  }
+  // The editor has the text that was just replaced.
+  if (filename === currentFile.value) {
+    setCurrentFile(null)
+    editor().initializeDummyDoc()
+  }
+  await switchToFile(filename)
+}
+
 /**
  * Asks for a file and uploads it. The picker is made here rather than kept in
  * the markup because two places offer an upload -- the drawer and the File
@@ -1342,50 +1398,13 @@ function handlePickUpload() {
 }
 
 async function handleUploadFile(file: File) {
-  if (!fs || !fileSession) return
   if (!(await requireServer('Uploading a file'))) return
-  const filename = file.name
-  if (await fs.fileExists(filename)) {
-    const ok = await modalConfirm({
-      title: 'Overwrite file',
-      message: `File "${filename}" already exists. Do you want to overwrite it?`,
-      confirmLabel: 'Overwrite',
-    })
-    if (!ok) return
-    // Serialize the overwrite against any in-flight save so the writable is
-    // closed before the file is removed (see file-session.ts).
-    await fileSession.deleteFile(filename, { replacing: true })
-  }
-  await writeUpload(fs, filename, file)
-  setCurrentFile(null)
-  await switchToFile(filename)
+  await uploadFile(file)
 }
 
 async function handleFileDrop(droppedFiles: FileList) {
-  if (!fs || !fileSession) return
   if (!(await requireServer('Uploading files'))) return
-  stopAutosaving()
-  for (const file of droppedFiles) {
-    try {
-      const filename = file.name
-      if (await fs.fileExists(filename)) {
-        const ok = await modalConfirm({
-          title: 'Overwrite file',
-          message: `File "${filename}" already exists. Do you want to overwrite it?`,
-          confirmLabel: 'Overwrite',
-        })
-        if (!ok) continue
-        // Serialize the overwrite against any in-flight save (see above).
-        await fileSession.deleteFile(filename, { replacing: true })
-      }
-      await writeUpload(fs, filename, file)
-      setCurrentFile(null)
-      await switchToFile(filename)
-    } catch (e) {
-      if (e instanceof Error)
-        displayError(`Failed to upload file "${file.name}": ${e.message}`)
-    }
-  }
+  for (const file of droppedFiles) await uploadFile(file)
 }
 
 /**
@@ -1441,21 +1460,22 @@ async function handleRename(from: string) {
     // the one thing that made a deleted file recoverable is the worst
     // outcome here.
     if (!(await confirmDiscardingHistory(newName))) return
-    const wasOpen = from === currentFile.value
     try {
       // N.B., renaming closes the fs worker's handle to the file, so an open
-      // one is loaded fresh afterwards. The session serializes against any
-      // in-flight save first.
+      // one is loaded fresh afterwards. The session saves it and serializes
+      // against any in-flight save first.
       await fileSession.renameFile(from, newName)
     } catch (e) {
-      if (e instanceof Error) displayError(e.message)
+      reportError(e, (message) => message)
+      startAutosaving()
       return
     }
-    if (wasOpen) {
-      setCurrentFile(null)
+    if (fileSession.getCurrentFile() === newName) currentFile.value = newName
+    // Not if the student has picked another file meanwhile, which is loading.
+    if (currentFile.value === newName && !isLoadingFile) {
       await switchToFile(newName)
     } else {
-      await populateFileDrawer()
+      await refreshFileDrawer()
       // The rename stopped autosave to serialize against an in-flight save;
       // nothing about the open file changed, so put it back.
       startAutosaving()
@@ -1473,19 +1493,20 @@ async function handleDelete(target: string) {
     danger: true,
   })
   if (!ok) return
-  const wasOpen = target === currentFile.value
   try {
     // The session stops autosave and awaits any in-flight save before removing
     // the file, so an open OPFS writable can't block the delete (issue #184).
     await fileSession.deleteFile(target)
   } catch (e) {
-    if (e instanceof Error) displayError(`Failed to delete ${target}: ${e.message}`)
+    reportError(e, (message) => `Failed to delete ${target}: ${message}`)
+    startAutosaving()
     return
   }
   // Deleting some other file leaves the editor alone: what is open is still
-  // open, and stopping its run would be a surprise.
-  if (wasOpen) closeOpenFile()
-  await populateFileDrawer()
+  // open, and stopping its run would be a surprise. Asked only now, since the
+  // student can have opened another one meanwhile.
+  if (target === currentFile.value) closeOpenFile()
+  await refreshFileDrawer()
   startAutosaving()
 }
 
@@ -1500,9 +1521,7 @@ function closeOpenFile() {
   editor().initializeDummyDoc()
   config.lastOpenedFilename = null
   saveConfig()
-  session.stopRun()
-  live.cancel()
-  examples.cancel()
+  stopRuns()
   session.resetOutput()
   // Its ranges were into the file that has gone.
   syntaxTree.close()
@@ -1512,13 +1531,32 @@ function closeOpenFile() {
   isDirty.value = false
 }
 
+/**
+ * Saves the open file before it is let go of, and asks if that is not possible.
+ * @param action what is about to happen, as in "Close and lose them?"
+ * @returns whether to go ahead
+ */
+async function finishOpenFile(action: string): Promise<boolean> {
+  if (!fileSession || currentFile.value === null) return true
+  try {
+    await fileSession.finishOpenFile()
+    return true
+  } catch (e) {
+    if (!(e instanceof UnsavedEditsError)) throw e
+    return modalConfirm({
+      title: `${action} without saving?`,
+      message:
+        `${currentFile.value} has changes that could not be saved. ` +
+        `${action} and lose them?`,
+      confirmLabel: `${action} and lose changes`,
+      danger: true,
+    })
+  }
+}
+
 /** Closes the open file, saving it first so nothing typed is lost. */
 async function handleCloseFile() {
-  if (currentFile.value === null) return
-  // Best effort, exactly like the download: offline this declines by itself
-  // rather than refusing to close, since the file stays on disk either way.
-  await saveCurrentFile()
-  closeOpenFile()
+  if (await finishOpenFile('Close')) closeOpenFile()
 }
 
 /**
@@ -1569,7 +1607,7 @@ async function copyFileTo(
   if (options.open) {
     await switchToFile(newName)
   } else {
-    await populateFileDrawer()
+    await refreshFileDrawer()
   }
 }
 
@@ -1975,7 +2013,7 @@ onMounted(async () => {
       },
       onKeptBoth: (filename, copy) => {
         void handleKeptBoth(filename, copy)
-        void populateFileDrawer()
+        void refreshFileDrawer()
       },
       // Offline, autosave declines rather than stopping: the timer keeps
       // ticking and starts writing again by itself once the server answers.

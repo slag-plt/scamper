@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { isHiddenName, type FileEntry, type FS } from '../../../src/fs/fs'
-import { FileSession, type FileSessionOptions } from '../../../src/app/web/file-session'
+import {
+  FileSession,
+  UnsavedEditsError,
+  type FileSessionOptions,
+} from '../../../src/app/web/file-session'
 import {
   FlatFileHistory,
   historyFilename,
@@ -288,7 +292,7 @@ describe('FileSession autosave lifecycle', () => {
   // Offline the timer keeps running and every tick declines (#357). Pausing
   // this way rather than stopping the timer is what makes reconnecting
   // automatic: there is nothing to restart.
-  test('canSave gates autosave, and lifting it resumes saving', () => {
+  test('canSave gates autosave, and lifting it resumes saving', async () => {
     const fs = new FakeFS(true)
     fs.files.set('a.scm', 'x')
     let online = false
@@ -299,13 +303,13 @@ describe('FileSession autosave lifecycle', () => {
     s.setCurrentFile('a.scm')
     s.startAutosave()
 
-    vi.advanceTimersByTime(5000)
+    await vi.advanceTimersByTimeAsync(5000)
     expect(fs.saveCalls).toEqual([])
     // Still running, so nothing has to notice the reconnect and restart it.
     expect(s.isAutosaving()).toBe(true)
 
     online = true
-    vi.advanceTimersByTime(1000)
+    await vi.advanceTimersByTimeAsync(1000)
     expect(fs.saveCalls).toEqual(['a.scm'])
   })
 
@@ -340,15 +344,16 @@ describe('FileSession switchTo (issue #238)', () => {
 
     // switchTo awaits the forced outgoing save, whose writable stays open until
     // we close it; do so once the save is in flight so the switch can proceed.
-    const switchPromise = s.switchTo('b.scm')
+    const show = vi.fn()
+    const switchPromise = s.switchTo('b.scm', show)
     await Promise.resolve()
     fs.closeOpenSave()
-    const src = await switchPromise
+    await switchPromise
 
     // The outgoing file's edit was persisted before the switch (the bug lost it).
     expect(fs.files.get('a.scm')).toBe('a edited')
-    // The new file's contents are returned for the caller to load.
-    expect(src).toBe('b on disk')
+    // The new file's contents are handed over for the editor.
+    expect(show).toHaveBeenCalledExactlyOnceWith('b on disk')
     // The session now tracks the new file.
     expect(s.getCurrentFile()).toBe('b.scm')
   })
@@ -376,7 +381,7 @@ describe('FileSession switchTo (issue #238)', () => {
     })
     s.setCurrentFile('a.scm')
 
-    await s.switchTo('b.scm')
+    await s.switchTo('b.scm', () => undefined)
 
     // The outgoing save must strictly precede the incoming load. Closing out
     // its history (issue #42) happens in between, still ahead of the load.
@@ -393,10 +398,11 @@ describe('FileSession switchTo (issue #238)', () => {
     const s = new FileSession(fs, new FlatFileHistory(fs), editor)
     // No current file (e.g. after a delete): nothing to save on switch.
 
-    const src = await s.switchTo('b.scm')
+    const show = vi.fn()
+    await s.switchTo('b.scm', show)
 
     expect(fs.saveCalls).toEqual([])
-    expect(src).toBe('b on disk')
+    expect(show).toHaveBeenCalledExactlyOnceWith('b on disk')
     expect(s.getCurrentFile()).toBe('b.scm')
   })
 })
@@ -472,7 +478,7 @@ describe('FileSession save history (issue #42)', () => {
     // An edit that would otherwise fold into the open entry.
     doc = 'second'
 
-    await s.switchTo('b.scm')
+    await s.switchTo('b.scm', () => undefined)
 
     expect(await snapshotsOf(fs, 'a.scm')).toEqual(['second', 'first'])
   })
@@ -500,15 +506,14 @@ describe('FileSession save history (issue #42)', () => {
     expect(history.deletedAt).toBeTypeOf('string')
   })
 
-  test('deleting to make way for an overwrite does not mark the history', async () => {
-    // The upload path deletes only to close the writable; the file is back a
-    // moment later, so its history was never of a deleted file.
+  test('replacing a file does not mark its history as of a deleted one', async () => {
     const { fs, s } = mkSession(() => 'edited')
     await s.save()
 
-    await s.deleteFile('a.scm', { replacing: true })
+    await s.replaceFile('a.scm', () => fs.saveFile('a.scm', 'uploaded'))
 
     expect((await loadHistory(fs, 'a.scm')).deletedAt).toBeUndefined()
+    expect(s.getCurrentFile()).toBeNull()
   })
 
   test('renaming carries the history to the new name', async () => {
@@ -574,14 +579,14 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
   async function open(options: FileSessionOptions = {}) {
     const fs = await MockFileSystem.create()
     await fs.saveFile('a.scm', 'one')
-    const editor = { text: '' }
+    const editor = { text: '', show: (contents: string) => { editor.text = contents } }
     const s = new FileSession(
       fs,
       new FlatFileHistory(fs),
       { getDoc: () => editor.text, isEditorLoaded: () => true },
       options,
     )
-    editor.text = await s.switchTo('a.scm')
+    await s.switchTo('a.scm', editor.show)
     return { fs, s, editor }
   }
 
@@ -612,6 +617,111 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
 
     const { snapshots } = await loadHistory(fs, 'a.scm')
     expect(snapshots.map((snapshot) => snapshot.contents)).toEqual(['two', 'one'])
+  })
+
+  // Loading takes a while on a slow connection, and the editor still takes edits.
+  test('what is typed while another file loads is saved', async () => {
+    const { fs, s, editor } = await open()
+    await fs.saveFile('b.scm', 'other')
+    const load = fs.loadFile.bind(fs)
+    vi.spyOn(fs, 'loadFile').mockImplementationOnce((filename) => {
+      editor.text = 'typed meanwhile'
+      return load(filename)
+    })
+
+    await s.switchTo('b.scm', editor.show)
+    expect(editor.text).toBe('other')
+    expect(s.getCurrentFile()).toBe('b.scm')
+    expect(await fs.loadFile('a.scm')).toBe('typed meanwhile')
+  })
+
+  test('a file that cannot be saved is not left', async () => {
+    const { fs, s, editor } = await open()
+    vi.spyOn(fs, 'saveFile').mockRejectedValueOnce(new Error('no'))
+    editor.text = 'two'
+    await expect(s.leaveCurrentFile()).rejects.toThrow(UnsavedEditsError)
+    expect(s.getCurrentFile()).toBe('a.scm')
+
+    await s.leaveCurrentFile()
+    expect(s.getCurrentFile()).toBeNull()
+    expect(await fs.loadFile('a.scm')).toBe('two')
+  })
+
+  // The file's own line breaks are not an edit, and the editor never has them.
+  test('a file from Windows that nobody edits counts as saved', async () => {
+    let online = true
+    const { fs, s, editor } = await open({ canSave: () => online })
+    await fs.saveFile('b.txt', 'one\r\ntwo\r\n')
+    await s.switchTo('b.txt', () => { editor.text = 'one\ntwo\n' })
+    await s.save()
+    expect(await fs.loadFile('b.txt')).toBe('one\r\ntwo\r\n')
+
+    online = false
+    expect(s.hasStrandedEdits()).toBe(false)
+    await s.leaveCurrentFile()
+    expect(s.getCurrentFile()).toBeNull()
+  })
+
+  /** Makes the next call of `method` wait, and returns what lets it go on. */
+  function hold(fs: MockFileSystem, method: 'renameFile' | 'deleteFile') {
+    const run = fs[method].bind(fs) as (...args: string[]) => Promise<void>
+    let go: (error?: Error) => void = () => undefined
+    const gate = new Promise<void>((resolve, reject) => {
+      go = (error) => { if (error) reject(error); else resolve() }
+    })
+    vi.spyOn(fs, method).mockImplementationOnce(async (...args: string[]) => {
+      await gate
+      await run(...args)
+    })
+    return (error?: Error) => { go(error) }
+  }
+
+  // The session used to say that no file was open in the meantime, and to name
+  // the renamed one afterwards, whatever had been opened by then.
+  test.each([
+    ['works', undefined, 'b.scm'],
+    ['fails', new Error('no'), 'a.scm'],
+  ])('a file opened while a rename runs that %s stays apart', async (_, error, name) => {
+    const { fs, s, editor } = await open()
+    await fs.saveFile('other.scm', 'other')
+    const go = hold(fs, 'renameFile')
+    const renaming = s.renameFile('a.scm', 'b.scm').catch(() => undefined)
+    await Promise.resolve()
+    editor.text = 'typed meanwhile'
+    const switching = s.switchTo('other.scm', editor.show)
+    go(error)
+    await Promise.all([renaming, switching])
+    await s.save()
+
+    expect(s.getCurrentFile()).toBe('other.scm')
+    expect(await fs.loadFile('other.scm')).toBe('other')
+    expect(await fs.loadFile(name)).toBe('typed meanwhile')
+  })
+
+  test('a file opened while a delete runs that fails stays apart', async () => {
+    const { fs, s, editor } = await open()
+    await fs.saveFile('other.scm', 'other')
+    const go = hold(fs, 'deleteFile')
+    const deleting = s.deleteFile('a.scm').catch(() => undefined)
+    const switching = s.switchTo('other.scm', editor.show)
+    go(new Error('no'))
+    await Promise.all([deleting, switching])
+    await s.save()
+
+    expect(s.getCurrentFile()).toBe('other.scm')
+    expect(await fs.loadFile('a.scm')).toBe('one')
+  })
+
+  // The editor's text goes to a copy, so it is not in the file that is renamed.
+  test('renaming a file that was changed elsewhere too renames that version', async () => {
+    const { fs, s, editor } = await open()
+    await fs.saveFile('a.scm', 'theirs')
+    editor.text = 'mine'
+    await s.renameFile('a.scm', 'b.scm')
+
+    expect(await fs.loadFile('b.scm')).toBe('theirs')
+    expect(s.getCurrentFile()).toBe('a (from this browser).scm')
+    expect(await fs.loadFile('a (from this browser).scm')).toBe('mine')
   })
 
   test('the session goes on with the copy, history included', async () => {
@@ -710,6 +820,17 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
       expect(await recorded(fs)).toEqual(['three', 'two'])
     })
 
+    // As the editor has them, without the line breaks that Windows puts there.
+    test('gets an uploaded file from Windows that nobody edits', async () => {
+      const { fs, s, editor } = await openAfterTwoEdits()
+      await s.replaceFile('a.scm', () => fs.saveFile('a.scm', 'x\r\ny'))
+      await s.switchTo('a.scm', () => { editor.text = 'x\ny' })
+      await s.save()
+      vi.advanceTimersByTime(MERGE_WINDOW_MS)
+      await s.save()
+      expect((await recorded(fs))[0]).toBe('x\ny')
+    })
+
     test('does not get them on top of newer work from elsewhere', async () => {
       const { fs, s } = await openAfterTwoEdits()
       await fs.saveFile('a.scm', 'theirs')
@@ -737,7 +858,7 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
     editor.text = 'two'
     const saving = s.save()
     editor.text = 'three'
-    await s.switchTo('b.scm')
+    await s.switchTo('b.scm', () => undefined)
     await saving
 
     expect(await fs.loadFile('a.scm')).toBe('three')
