@@ -1,4 +1,4 @@
-import { ErrorChannel, ICE, OutputChannel, rangesEqual, ReportError, ScamperError, SetRecursionDepthSignal, SuspendSignal, Value } from '.'
+import { ErrorChannel, FiberSignal, ICE, OutputChannel, rangesEqual, ReportError, ScamperError, SuspendSignal, Value } from '.'
 import { noteCalls } from './calls'
 import {
   blockOnStep,
@@ -7,6 +7,7 @@ import {
   minorStep,
   StepResult,
 } from './fiber'
+import { programRenderers } from './program-renderers.js'
 import { FiberTraceStepper } from './raiser.js'
 import { schedulerYield } from './scheduler-yield.js'
 import { mkTraceOutput, mkTraceStart } from './trace/index.js'
@@ -296,12 +297,12 @@ export class Scheduler {
     try {
       return fiber.step()
     } catch (e) {
-      if (e instanceof SetRecursionDepthSignal) {
+      if (e instanceof FiberSignal) {
         // Defensive: applyFn handles this signal and never rethrows it, so
         // arriving here means a primitive threw one outside a call.
         throw new ICE(
           'Scheduler.stepTask',
-          'A set-recursion-depth signal escaped applyFn!',
+          'A fiber signal escaped applyFn!',
         )
       }
       if (e instanceof SuspendSignal) {
@@ -648,7 +649,11 @@ export class Scheduler {
       }
     } else if (stepResult.tag === 'display') {
       this.captionUpTo(task, fiber.stmtIndex - 1)
-      out.send(fiber.lastResult)
+      // Its renderers belong to this task's run, whenever they are used.
+      this.steppingTaskId = task.id
+      const program = programRenderers(fiber)
+      this.steppingTaskId = undefined
+      out.send(fiber.lastResult, program)
     } else if (!isMinor) {
       // A trace (major) step: render the reduction, if it is user-visible.
       emittedVisible = this.emitReduction(task)

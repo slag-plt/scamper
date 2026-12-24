@@ -294,6 +294,9 @@ export const ARGS = new Map<string, string[]>([
   ['music:note-handlers', ['(vector (lambda (msg) 0))']],
   ['reactive:on-note', ['(vector (lambda (msg) 0))']],
 
+  // renderer: a `string?` that names a category.
+  ['renderer:set-renderer!', ['(lambda (v) #f)', '(lambda (v) v)', '"text"']],
+
   // audio: numbers in [-1.0, 1.0], which the generic `vector?` sample
   // `(vector 1 2 3)` is not.
   ['audio:sample-node', ['(vector 0 0.5)']],

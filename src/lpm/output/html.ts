@@ -1,4 +1,5 @@
 import * as LPM from '..'
+import type { ProgramRenderers } from '../program-renderers.js'
 import HtmlRenderer from '../renderers/html.js'
 import { drawsNothing, RenderOptions } from '../renderers/index.js'
 import { OutputChannel, ErrorChannel } from './channel.js'
@@ -49,8 +50,11 @@ export class HTMLDisplay implements OutputChannel, ErrorChannel {
     this.levels = [root]
   }
 
-  send(v: LPM.Value): void {
-    renderToOutput(this.levels[this.levels.length - 1], v, this.options)
+  send(v: LPM.Value, program?: ProgramRenderers): void {
+    renderToOutput(this.levels[this.levels.length - 1], v, {
+      ...this.options,
+      program,
+    })
     this._totalSends++
   }
 

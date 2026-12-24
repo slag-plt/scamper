@@ -1,5 +1,5 @@
 import { noteCalls, type Call } from '../calls'
-import { arityMismatchMsg, ICE, ScamperError, SetRecursionDepthSignal, SuspendSignal } from '../error'
+import { arityMismatchMsg, FiberSignal, ICE, ScamperError, SuspendSignal } from '../error'
 import { Fiber, minorStep, StepResult, traceStep } from '../fiber'
 import { Closure, HOLE, JsFunction, Let, Ops, Provenance, Scope, UNBOUND, Value } from '../lang'
 import { Frame } from '../frame'
@@ -181,12 +181,12 @@ function callNative(
     currFrame.values.push(fn(...args))
     return traceStep
   } catch (e) {
-    if (e instanceof SetRecursionDepthSignal) {
-      // `set-maximum-recursion-depth!` reaching the fiber it applies to (the
-      // primitive has no handle on one). The depth is already validated, so
-      // this is the whole of the call: set it and push the void the docstring
-      // promises. The signal is handled here and never escapes.
-      fiber.setMaxCallStackDepth(e.depth)
+    if (e instanceof FiberSignal) {
+      // A primitive reaching the fiber it applies to, which it has no handle
+      // on. It has checked its arguments, so this is the whole of the call:
+      // make the change and push the void that such primitives return. The
+      // signal is handled here and never escapes.
+      e.change(fiber)
       currFrame.values.push(undefined)
       return traceStep
     }

@@ -2,6 +2,7 @@ import { computed, ref, shallowRef, triggerRef, type Ref } from 'vue'
 import Scamper, { type Env, type ReplSession } from '../../../scamper'
 import type { ErrorChannel, OutputChannel, Value } from '../../../lpm'
 import type { ScamperError } from '../../../lpm/error'
+import type { ProgramRenderers } from '../../../lpm/program-renderers'
 import { snapshot } from '../../../lpm/util'
 
 /**
@@ -19,6 +20,8 @@ export interface ReplEntry {
   source: string
   /** What it printed, errors included, in the order it arrived. */
   values: Value[]
+  /** The renderers the program had when it printed each of them, if any. */
+  programs: (ProgramRenderers | undefined)[]
   isRunning: boolean
   /**
    * Whether it ran, and so counts as part of the program the next entry
@@ -155,8 +158,8 @@ export function useRepl(): Repl {
    * happened rather than back under the entry that set it up.
    */
   const channel: OutputChannel & ErrorChannel = {
-    send: (v: Value) => {
-      record(v)
+    send: (v: Value, program?: ProgramRenderers) => {
+      record(v, program)
     },
     report: (e: ScamperError) => {
       record(e)
@@ -174,7 +177,7 @@ export function useRepl(): Repl {
     },
   }
 
-  function record(v: Value): void {
+  function record(v: Value, program?: ProgramRenderers): void {
     // A closed session's handlers are torn down, but a value already on its way
     // must not resurrect a transcript that is gone.
     if (session.value === null) return
@@ -187,6 +190,7 @@ export function useRepl(): Repl {
         id: nextId++,
         source: '',
         values: [],
+        programs: [],
         isRunning: false,
         ran: false,
         env: null,
@@ -196,6 +200,7 @@ export function useRepl(): Repl {
     // Snapshotted because the transcript draws later, and an entry stays on
     // screen while later ones run: see OutputChannel.send (#750).
     entry.values.push(snapshot(v))
+    entry.programs.push(program)
     triggerRef(entries)
   }
 
@@ -212,6 +217,7 @@ export function useRepl(): Repl {
       id: nextId++,
       source: '',
       values: [],
+      programs: [],
       isRunning: true,
       ran: false,
       env: null,
@@ -261,6 +267,7 @@ export function useRepl(): Repl {
       id: nextId++,
       source: text,
       values: [],
+      programs: [],
       isRunning: true,
       ran: false,
       // Taken now, before `evaluate` runs and extends it: this is the top level

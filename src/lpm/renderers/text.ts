@@ -1,22 +1,33 @@
 import { structKind, Value } from '../lang.js'
 import * as R from './index.js'
 import * as U from '../util.js'
-import { breakLoops, CIRCULAR } from './loops.js'
+import type { Shown } from '../program-renderers.js'
+import { mkDraw } from './loops.js'
 
 /** Renders a value as the Scamper code that writes it. */
 export class Renderer extends R.Renderer<string> {
   public render(v: Value, options: R.RenderOptions = {}): string {
     // N.B., a nested value comes back through `write`, so that a custom
     // renderer also claims one inside an aggregate.
-    const write: (x: Value) => string = breakLoops(
+    const write: (x: Value) => string = mkDraw(
+      (x) => this.replace(x, options),
       (x) => {
         const custom =
           this.getChosenRendererFor(x, options) ?? this.getCustomRendererFor(x)
         return custom?.(x, write, options) ?? this.renderCode(x, write)
       },
-      () => CIRCULAR,
+      (words) => words,
     )
     return write(v)
+  }
+
+  /** As `replace` for any other, but for where only text can be shown. */
+  public override replace(
+    v: Value,
+    { category, program }: R.RenderOptions,
+  ): Shown | undefined {
+    const debug = category === 'debug' ? program?.show(v, 'debug') : undefined
+    return debug ?? super.replace(v, { category: 'text', program })
   }
 
   /**

@@ -23,7 +23,7 @@ function entry(
   source: string,
   values: ReplEntry['values'] = [],
 ): ReplEntry {
-  return { id, source, values, isRunning: false, ran: true, env: Env.empty }
+  return { id, source, values, programs: [], isRunning: false, ran: true, env: Env.empty }
 }
 
 /**
@@ -31,7 +31,7 @@ function entry(
  * can be read and fixed, but it never ran and so cannot be stepped.
  */
 function refusedEntry(id: number, source: string): ReplEntry {
-  return { id, source, values: [], isRunning: false, ran: false, env: null }
+  return { id, source, values: [], programs: [], isRunning: false, ran: false, env: null }
 }
 
 /** The step button on the `n`th entry, or null when it offers none. */

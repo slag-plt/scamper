@@ -44,6 +44,7 @@ Paths in the tree below are relative to `test/`.
     - `prelude`, `rex`, `data`, `runtime`, `test`, `scene`, `image`, `lab`, and `html` have real coverage
     - `audio.test.ts`, `music.test.ts`, and most of `reactive.test.ts` are `test.todo` stubs, pending a browser-API mocking strategy
     - `scene.test.ts`, `image.test.ts` and `reactive.test.ts` each have a `.browser.test.ts` sibling for functions that need a real browser; see [Browser-mode tests](#browser-mode-tests)
+    - `renderer.test.ts` (#779) — the renderers a program sets: which one is used, in each place values are shown, where they come from, and what happens when one fails or never ends
     - `image-libraries.test.ts` (#845) — `image` provides all of `color`, `drawing` and `scene`, and the documentation lists what `image` includes under its own library
     - `generated-sources-freshness.test.ts` — the generated library sources match `src/lib/*.scm`
     - `precompiled-libs.test.ts` (#489) — every library survives the serialized form, and the text of the generated `programs.ts` reads back as every library, in order, as `compileLibrary` writes it
@@ -77,7 +78,7 @@ Paths in the tree below are relative to `test/`.
 A `*.browser.test.ts` file runs under real headless Chromium via Vitest's browser mode and Playwright (`test/vitest.browser.config.ts`).
 This is needed by five features utilized by Scamper:
 
-+ A real Canvas2D and font-metrics implementation — `test/libs/scene.browser.test.ts` and `test/libs/image.browser.test.ts`, for pixel rendering, `getImageData` round-trips, and `measureText`.
++ A real Canvas2D and font-metrics implementation — `test/libs/scene.browser.test.ts`, `test/libs/image.browser.test.ts` and `test/libs/tree.browser.test.ts`, for pixel rendering, `getImageData` round-trips, and `measureText`.
 + Real layout, for a component's geometry.
 + Real animation-frame timing against the real scheduler — `test/regressions/reactive-scene-flicker.browser.test.ts`, which samples what a frame actually puts on screen.
   A mock cannot say when a spawned fiber runs relative to a composite, which is what #724 turned on.

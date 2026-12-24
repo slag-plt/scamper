@@ -1,5 +1,6 @@
 import type { Fiber } from './fiber.js'
 import type { Frame } from './frame.js'
+import type { Category } from './renderers/index.js'
 import { Range } from './range.js'
 import { ICE, ScamperError } from './error.js'
 
@@ -104,6 +105,11 @@ export class Env {
    * for a new Env.
    */
   private importsReversed?: Module[]
+  /**
+   * The renderers for the values of the program with this top level, those it set
+   * and those it imported, in the order to try them: the newest first.
+   */
+  readonly renderers: readonly ProgramRenderer[]
 
   /** Constructs a new environemnt from the given maps */
   constructor(
@@ -112,12 +118,14 @@ export class Env {
     scope: Scope | undefined,
     qualified = new Map<string, Module>(),
     freeNames = new Map<string, Value>(),
+    renderers: readonly ProgramRenderer[] = [],
   ) {
     this.imports = imports
     this.topLevel = topLevel
     this.scope = scope
     this.qualified = qualified
     this.freeNames = freeNames
+    this.renderers = renderers
   }
 
   /** The empty environment */
@@ -318,7 +326,14 @@ export class Env {
    *   place of the one it has (a callee's, or a closure's, for raising it).
    */
   withScope(scope: Scope | undefined): Env {
-    return new Env(this.imports, this.topLevel, scope, this.qualified, this.freeNames)
+    return new Env(
+      this.imports,
+      this.topLevel,
+      scope,
+      this.qualified,
+      this.freeNames,
+      this.renderers,
+    )
   }
 
   /**
@@ -336,11 +351,14 @@ export class Env {
     // reasoning that the injected exports already covered every sibling -- but
     // lookup consults the importer's top level *before* its imports, so a user
     // `(define car 5)` captured the prelude's own internal calls to `car`.
+    const rehomed = this.rehomeExports(lib, name)
     return new Env(
-      this.extendImports(name, this.rehomeExports(lib, name)),
+      this.extendImports(name, rehomed),
       this.topLevel,
       this.scope,
       this.qualified,
+      undefined,
+      this.importRenderers(rehomed, this.imports.get(name)),
     )
   }
 
@@ -351,11 +369,14 @@ export class Env {
    * predicates still resolve even though the module's names aren't in scope.
    */
   extendWithQualifiedImport(alias: string, lib: Module): Env {
+    const rehomed = this.rehomeExports(lib, alias)
     return new Env(
       this.imports,
       this.topLevel,
       this.scope,
-      new Map([...this.qualified, [alias, this.rehomeExports(lib, alias)]]),
+      new Map([...this.qualified, [alias, rehomed]]),
+      undefined,
+      this.importRenderers(rehomed, this.qualified.get(alias)),
     )
   }
 
@@ -473,6 +494,11 @@ export class Env {
         exported.registerValue(name, rehomedAll.bindings.get(name))
       }
     }
+    exported.renderers = lib.renderers.map((r) => ({
+      ...r,
+      accepts: rehomeValue(r.accepts),
+      render: rehomeValue(r.render),
+    }))
     return exported
   }
 
@@ -482,7 +508,29 @@ export class Env {
       this.extendBindings(this.topLevel, bindings),
       this.scope,
       this.qualified,
+      undefined,
+      this.renderers,
     )
+  }
+
+  /** @returns this environment with `renderer` ahead of the ones it has. */
+  extendWithRenderer(renderer: ProgramRenderer): Env {
+    return new Env(
+      this.imports,
+      this.topLevel,
+      this.scope,
+      this.qualified,
+      this.freeNames,
+      [renderer, ...this.renderers],
+    )
+  }
+
+  /** @returns the renderers with those of `lib`, imported in place of `before`. */
+  private importRenderers(lib: Module, before?: Module): ProgramRenderer[] {
+    return [
+      ...lib.renderers,
+      ...this.renderers.filter((r) => !before?.renderers.includes(r)),
+    ]
   }
 
   /** Push a new innermost local scope containing `locals`. */
@@ -524,6 +572,15 @@ export class Env {
   }
 }
 
+/** A renderer that a program set with `set-renderer!` (see program-renderers.ts). */
+export interface ProgramRenderer {
+  category: Category
+  /** The function that says which values it is for. */
+  accepts: Value
+  /** The function that gives what to show in place of one. */
+  render: Value
+}
+
 /** A module is a collection of importable top-level definitions. */
 export class Module {
   /** The module's exported bindings -- what an importer sees. */
@@ -535,6 +592,8 @@ export class Module {
    * Undefined ⇒ treat as equal to `bindings` (the module has no privates).
    */
   allBindings?: Map<string, Value>
+  /** The renderers that importing the module brings along. */
+  renderers: readonly ProgramRenderer[] = []
 
   constructor() {
     this.bindings = new Map()
@@ -562,6 +621,7 @@ export class Module {
       ...mods.flatMap((lib) => [...(lib.allBindings ?? lib.bindings)]),
       ...ret.bindings,
     ])
+    ret.renderers = mods.toReversed().flatMap((lib) => lib.renderers)
     return ret
   }
 }

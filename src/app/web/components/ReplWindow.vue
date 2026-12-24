@@ -231,7 +231,7 @@ defineExpose({
           :key="i"
           class="repl-value"
         >
-          <ValueRenderer :value="value" />
+          <ValueRenderer :value="value" :program="entry.programs[i]" />
         </div>
       </div>
 

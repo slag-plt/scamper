@@ -10,7 +10,7 @@ import { functionDocName } from '../../scheme/docstring/render'
 export const moduleOrder = [
   'prelude', 'image', 'color', 'drawing', 'scene', 'lab', 'music', 'test',
   'gradescope', 'audio', 'html', 'reactive', 'data', 'rex', 'file',
-  'tree', 'section',
+  'tree', 'section', 'renderer',
 ]
 
 /** A documented function, together with the module it came from. */

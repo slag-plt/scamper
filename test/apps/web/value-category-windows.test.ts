@@ -26,6 +26,7 @@ const mountRepl = () =>
           id: 0,
           source: 'c',
           values: [circle],
+          programs: [],
           isRunning: false,
           ran: true,
           env: Env.empty,

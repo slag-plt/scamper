@@ -19,6 +19,7 @@ import {
 import { Fiber } from './lpm/fiber'
 import { DiscardOutput } from './lpm/output/discard'
 import { SimpleErrorChannel } from './lpm/output/simple-error'
+import { programRenderers, type ProgramRenderers } from './lpm/program-renderers'
 import {
   DEFAULT_TRACE_STEP_LIMIT,
   TraceCollector,
@@ -605,8 +606,9 @@ export default class Scamper {
    *
    * @param limitMs how long it may take. The scheduler has no step budget, so
    *        a program that loops forever has to be stopped from outside.
-   * @returns what it reported once it is over, or `'timeout'`; and a way to
-   *          abandon it, after which `done` never settles.
+   * @returns what it reported once it is over, or `'timeout'`; a way to
+   *          abandon it, after which `done` never settles; and the renderers it
+   *          has set by the time that is called.
    */
   public runAside(
     prog: Prog,
@@ -614,13 +616,15 @@ export default class Scamper {
   ): {
     cancel: () => void
     done: Promise<readonly ScamperError[] | 'timeout'>
+    renderers: () => ProgramRenderers | undefined
   } {
     const err = new SimpleErrorChannel()
     const id = crypto.randomUUID()
     const fiber = new Fiber(prog, getDefaultEnv())
+    const renderers = () => programRenderers(fiber)
     // A completed fiber is rejected by `schedule` (#366); nothing to report.
     if (fiber.isDone()) {
-      return { cancel: () => undefined, done: Promise.resolve(err.errors) }
+      return { cancel: () => undefined, done: Promise.resolve(err.errors), renderers }
     }
     let watchdog: ReturnType<typeof setTimeout> | undefined
     const cancel = () => {
@@ -654,7 +658,7 @@ export default class Scamper {
         },
       })
     })
-    return { cancel, done }
+    return { cancel, done, renderers }
   }
 
   /**

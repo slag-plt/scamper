@@ -57,6 +57,20 @@ export type RunResolver = () => RunHandle | undefined
 
 let resolver: RunResolver | undefined
 
+/** The run of the `withRun` in progress, if there is one. */
+let ambient: RunHandle | undefined
+
+/** @returns what `f` does, with `run` as the run that its calls belong to. */
+export function withRun<T>(run: RunHandle, f: () => T): T {
+  const before = ambient
+  ambient = run
+  try {
+    return f()
+  } finally {
+    ambient = before
+  }
+}
+
 /** Registered by the Scamper singleton at startup. See {@link currentRun}. */
 export function setRunResolver(fn: RunResolver): void {
   resolver = fn
@@ -78,7 +92,7 @@ const NO_RUN: RunHandle = {
  * inside the callback, is what ties a handler to the wrong program.
  */
 export function currentRun(): RunHandle {
-  return resolver?.() ?? NO_RUN
+  return ambient ?? resolver?.() ?? NO_RUN
 }
 
 /**

@@ -1,5 +1,6 @@
 import { Value } from '../lang.js'
 import { ScamperError } from '../error.js'
+import type { ProgramRenderers } from '../program-renderers.js'
 
 /**
  * An abstract sink that can receive output from LPM. Output channels are also
@@ -14,8 +15,9 @@ export interface OutputChannel {
    * earlier statement had already printed (#750).
    *
    * @param v the value to print
+   * @param program the renderers that the program has set by now, if any
    */
-  send: (v: Value) => void
+  send: (v: Value, program?: ProgramRenderers) => void
 
   /**
    * Pushes a new output level to this channel.

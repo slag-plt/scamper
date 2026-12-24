@@ -321,7 +321,7 @@ By contrast `(eqv? (sqrt -1) (sqrt -1))` is `#f`: `NaN` is not `eqv?` to itself,
 
 ### Pairs, lists and mutation
 
-**A pair and a cons cell are different types**, following Clojure (`src/lpm/lang.ts:720-722`, `src/js/prelude/index.ts`).
+**A pair and a cons cell are different types**, following Clojure (`src/lpm/lang.ts:780-782`, `src/js/prelude/index.ts`).
 A cons cell's tail must be a list; a pair holds any two values.
 So `cons` does not build a pair:
 
@@ -505,7 +505,7 @@ Name collisions between two user-introduced bindings are reported symmetrically,
 | 6.1 Equivalence | all three present; `eq?` is a second name for `eqv?` | added in issue #641 once `ref`/`hash-set!` made identity worth asking about. Deviations: `2` is `eqv?` to `2.0`, and `0` to `-0` |
 | 6.2 Numbers | JS doubles; no exactness, rationals, complex, bignums, or radix syntax; division by zero raises; `square` is `sqr`; `string->number` takes a radix, `number->string` does not | design: "the Javascript numeric stack" (`index.ts`); `sqr` frees `square` for the image library (`prelude.scm`). `gcd`/`lcm` **not yet** (`index.ts`) |
 | 6.3 Booleans | `not`, `boolean?`; no `boolean=?` | unremarked. Extensions: `nand`, `nor`, `implies`, `xor`, `true?`, `false?` |
-| 6.4 Pairs and lists | pair and cons are distinct types; `null` not `'()`; immutable; no `member`/`assoc` family, but a boolean `member?` | design: Clojure's split (`lang.ts:720`); "the pure, functional subset" (`index.ts`) |
+| 6.4 Pairs and lists | pair and cons are distinct types; `null` not `'()`; immutable; no `member`/`assoc` family, but a boolean `member?` | design: Clojure's split (`lang.ts:780`); "the pure, functional subset" (`index.ts`) |
 | 6.5 Symbols | none | **not yet** by the label (`index.ts`), but the note itself doubts it |
 | 6.6 Characters | essentially complete | -- |
 | 6.7 Strings | immutable; no `string-set!`, `string-copy`, `string-fill!`, 1-arg `make-string` | design: "don't make sense in an immutable context" (`index.ts`); `string-set!` "since it is effectful" (`index.ts`) |
@@ -590,7 +590,7 @@ What is Clojure, each attributed in the source:
 + **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:261`, `src/scheme/anon-tokens.ts:4`).
   Nesting is disallowed, matching Clojure (#605, settling issue #571).
 + **The `&` rest-parameter marker** -- "Clojure-style" (`src/scheme/syntax.grammar:147-153`).
-+ **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:720-722`), echoed at `src/js/prelude/index.ts`.
++ **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:780-782`), echoed at `src/js/prelude/index.ts`.
 + **`true?` and `false?`** (#772), which ask whether a value *is* `#t` or `#f` and accept any value, as Clojure's do (`src/js/prelude/index.ts`).
   Racket's `racket/bool` has `false?` but no `true?`.
   Without truthiness, `false?` differs from `not` only in accepting a non-boolean: `(false? 0)` is `#f` where `(not 0)` raises.
@@ -625,6 +625,7 @@ Neither R7RS nor, as far as the source records, anyone else's:
 + **`pair`** as a constructor separate from `cons`, forced by the pair/cons split.
 + **The `tree` library** (`src/lib/tree.scm`, #836), binary trees for Grinnell's CSC 151, whose reading on trees supplies the `binary-tree-` and `bt/` names.
   `leaf` serves two purposes: `(leaf)` is the empty tree, and `(leaf v)` is a node with no children.
++ **The `renderer` library** (`src/lib/renderer.scm`, #779), whose `set-renderer!` lets a program say how its values are shown.
 + **`member?`, `index-of`, `assoc-key?`, `assoc-ref`, `assoc-set`**, the replacement for the `member`/`assoc` family.
   `member?` (#771) is the name HtDP's teaching languages use, though the source names no parent.
 + **`tally` and `tally-value`** (`src/lib/prelude.scm`) -- the names are Scamper's, though the function is not: counting the elements that satisfy a predicate is `count` in both SRFI-1 and Racket. Their argument order is discussed below.

@@ -18,8 +18,10 @@
  * the window.
  */
 import type { Value } from '../../lpm'
+import type { ProgramRenderers } from '../../lpm/program-renderers'
 import { drawsNothing } from '../../lpm/renderers'
 import TextRenderer from '../../lpm/renderers/text'
+import { currentTheme } from '../../theme'
 
 /** An entry, as the transcript needs to know it. */
 export interface TranscriptEntry {
@@ -27,6 +29,8 @@ export interface TranscriptEntry {
   source: string
   /** What it printed, errors included, in the order it arrived. */
   values: readonly Value[]
+  /** The renderers each of them is shown with, if the program has any. */
+  programs?: readonly (ProgramRenderers | undefined)[]
 }
 
 /**
@@ -42,8 +46,8 @@ const MAX_VALUE_CHARS = 4000
 const ELISION = '...'
 
 /** One value, as the text a person read, capped at {@link MAX_VALUE_CHARS}. */
-function renderValue(v: Value): string {
-  const text = TextRenderer.render(v)
+function renderValue(v: Value, program?: ProgramRenderers): string {
+  const text = TextRenderer.render(v, { program: program?.restart(currentTheme.value) })
   return text.length <= MAX_VALUE_CHARS
     ? text
     : text.slice(0, MAX_VALUE_CHARS) + ELISION
@@ -64,14 +68,14 @@ export function transcriptText(entries: readonly TranscriptEntry[]): string {
     if (entry.source.length > 0) {
       lines.push(entry.source)
     }
-    for (const value of entry.values) {
+    for (const [i, value] of entry.values.entries()) {
       // A value the reader saw nothing of contributes nothing to copy. Void is
       // the case: #612 made the web renderers draw it as an empty element, so
       // writing TextRenderer's "void" here would put a word on the clipboard
       // that was never on the screen (#635). The CLI keeps printing it, where
       // there is no hidden element to be had and an autograder reads the text.
       if (drawsNothing(value)) { continue }
-      lines.push(renderValue(value))
+      lines.push(renderValue(value, entry.programs?.[i]))
     }
   }
   return lines.join('\n')

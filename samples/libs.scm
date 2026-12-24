@@ -211,6 +211,19 @@ management
 (tree-size management)
 
 ; ---------------------------------------------------------------------------
+; renderer -- saying how values are shown
+; ---------------------------------------------------------------------------
+
+(import renderer)
+
+(struct fraction (num den))
+(set-renderer! fraction?
+  (lambda (f)
+    (string-append (number->string (fraction-num f)) "/"
+                   (number->string (fraction-den f)))))
+(list (fraction 1 2) (fraction 3 4))
+
+; ---------------------------------------------------------------------------
 ; section -- filling in some of a procedure's arguments
 ; ---------------------------------------------------------------------------
 

@@ -32,6 +32,13 @@ const table = computed(() =>
     : tableOf(taken.value.rows, taken.value.params, taken.value.expression),
 )
 
+/** The renderers for each cell of each row, and for the row's value. */
+const programs = computed(() =>
+  table.value.rows.map((row) =>
+    [...row.cells, row.value].map(() => taken.value?.program?.forAnother()),
+  ),
+)
+
 /** What ran, as the subject of a sentence. */
 const subject = computed(
   () => taken.value?.examples.at(taken.value.example) ?? 'This code',
@@ -131,13 +138,21 @@ const notes = computed<string[]>(() => {
               >
                 <!-- The renderer draws void as nothing at all (#596), which here
                      would look like a value gone missing. -->
-                <ValueRenderer v-if="cell !== undefined" :value="cell" />
+                <ValueRenderer
+                  v-if="cell !== undefined"
+                  :value="cell"
+                  :program="programs[i][j]"
+                />
                 <code v-else>void</code>
               </div>
             </td>
             <td class="values-value">
               <div v-if="row.finished" class="values-cell">
-                <ValueRenderer v-if="row.value !== undefined" :value="row.value" />
+                <ValueRenderer
+                  v-if="row.value !== undefined"
+                  :value="row.value"
+                  :program="programs[i].at(-1)"
+                />
                 <code v-else>void</code>
               </div>
               <em v-else-if="taken?.end !== null">never finished</em>

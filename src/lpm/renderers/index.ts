@@ -1,4 +1,5 @@
 import * as LPM from '../lang.js'
+import type { ProgramRenderers, Shown } from '../program-renderers.js'
 import { isVoid } from '../util.js'
 
 export type TypeTest    = (v: LPM.Value) => boolean
@@ -26,6 +27,8 @@ export interface RenderOptions {
    * place at a time, so showing it takes it from wherever it was.
    */
   leaveElements?: boolean
+  /** The renderers of the program the value is from, if it has any. */
+  program?: ProgramRenderers
 }
 
 /**
@@ -100,6 +103,33 @@ export abstract class Renderer<T> {
     { category = 'default' }: RenderOptions,
   ): RenderFn<T> | null {
     return category === 'default' ? null : this.getCustomRendererFor(v, category)
+  }
+
+  /**
+   * @returns what the program's renderers show in place of `v`, if one of them
+   *   is for it. They come before the ones registered here of the same category.
+   */
+  public replace (
+    v: LPM.Value,
+    { category = 'default', program }: RenderOptions,
+  ): Shown | undefined {
+    const chosen = program?.show(v, category)
+    if (
+      chosen !== undefined ||
+      category === 'default' ||
+      this.getCustomRendererFor(v, category) !== null
+    ) {
+      return chosen
+    }
+    const usual = program?.show(v, 'default')
+    // In `text`, only words will do. For anything else but an error, `v` is
+    // written as code.
+    return category === 'text' &&
+      usual !== undefined &&
+      'value' in usual &&
+      !(usual.value instanceof Error)
+      ? undefined
+      : usual
   }
 
   /** @returns whether a custom renderer shows `v` in `category`. */

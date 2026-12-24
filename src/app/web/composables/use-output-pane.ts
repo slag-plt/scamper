@@ -71,7 +71,7 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
       buffer.push({ attrs: ['source-caption'], source })
       scheduleFlush()
     },
-    SendCallback: (value) => {
+    SendCallback: (value, program) => {
       const section =
         sectionStack.length > 0 ? sectionStack[sectionStack.length - 1] : 'base'
       buffer.push({
@@ -79,6 +79,7 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
         // mark the object as raw to prevent deep reactivity proxying of complex ASTs
         value:
           typeof value === 'object' && value !== null ? markRaw(value) : value,
+        program,
       })
       scheduleFlush()
     },

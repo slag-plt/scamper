@@ -59,7 +59,8 @@ function render (rif: ReactiveImageFile, options: RenderOptions): HTMLElement {
         rif[L.runField].spawn(rif.callback, [imageToScene(img)], (r) => {
           outp.innerHTML = ''
           if (r !== null) {
-            outp.appendChild(HtmlRenderer.render(r, options))
+            const program = options.program?.forAnother()
+            outp.appendChild(HtmlRenderer.render(r, { ...options, program }))
           }
         })
       })
