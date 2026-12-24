@@ -93,7 +93,7 @@ The wrapper's Scheme body then runs only for a call that fails, to report it, so
 Any other predicate silently uses the wrapper on every call, which is correct but slow; `test/libs/contract-parity.test.ts` names each binding that does.
 A parameter must not share a name with a predicate in its own signature, or the native check is skipped.
 
-A predicate is looked up in the library whose signature names it, so a library binds every predicate its signatures use, even one that belongs to another library.
+A predicate is looked up in the library whose signature names it, so a library binds every predicate its parameters use, even one that belongs to another library.
 `src/lib/drawing.scm` binds `color?` with a plain `define`, which keeps it private; `src/lib/canvas.scm` exports its copies, since programs that import only `canvas` use them.
 A name that two libraries export must be the same native in both, or importing both is reported as a collision (#682).
 

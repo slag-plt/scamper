@@ -494,8 +494,8 @@ function isSameModule(prev: ImportSource, s: A.Import): boolean {
 /**
  * @returns whether the name `prev` introduced and the one `s` imports are one
  *   binding rather than two: both come from a builtin library, and both
- *   libraries export `name` as the same procedure (#682). A define (`null`) and
- *   a file import are always a second binding -- a file may even be named after
+ *   libraries export `name` as the same value (#682). A define (`null`) and a
+ *   file import are always a second binding -- a file may even be named after
  *   a library, and is still not that library.
  */
 function sharesBinding(
@@ -526,7 +526,7 @@ function sharesBinding(
  * that introduced it (`null` for a define), so re-importing the same module is
  * idempotent and a library import that merely re-binds a standard-library name
  * is not spuriously flagged. Two *different* libraries exporting one name are
- * likewise not flagged when both export the same procedure
+ * likewise not flagged when both export the same value
  * (SymbolDB.exportSameBinding): several of them re-export one shared native,
  * and whichever binding wins guards it (#682).
  */
@@ -578,7 +578,7 @@ async function collectTopLevelBindings(
         } else if (!isSameModule(prev, s)) {
           // Introduced by a define (null) or by another module -- a
           // collision, unless both are builtin libraries exporting the name as
-          // the same procedure. Several of them re-export one shared native
+          // the same value. Several of them re-export one shared native
           // (#682); the wrappers still shadow each other, but they are built
           // from the same signature, so which one wins cannot be observed.
           if (!sharesBinding(prev, s, name)) {

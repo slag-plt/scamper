@@ -88,7 +88,7 @@
 ;;;   either `"solid"` or `"outline"`
 ;;;  color : color?
 ;;; Renders a circle whose center is at `(x, y)` and radius `radius`. Note that
-;;; this is a radius, where `circle` in the image library takes a diameter: a
+;;; this is a radius, where `circle` in the drawing library takes a diameter: a
 ;;; canvas shape is placed by its center rather than fitted to a box.
 ;;; @category canvas, mutation, predicates, shapes, canvas-rectangle!, canvas-ellipse!
 (define-export canvas-circle! (js-var "canvas_canvasCircle"))
@@ -114,7 +114,7 @@
 ;;;  x : integer?
 ;;;  y : integer?
 ;;;  drawing : drawing?
-;;; Draws the given drawing (created via the `image` library) at the given coordinates.
+;;; Draws the given drawing (created via the `drawing` library) at the given coordinates.
 ;;; @category canvas, mutation, predicates, canvas-text!, canvas-path!
 (define-export canvas-drawing! (js-var "canvas_canvasDrawing"))
 
@@ -150,7 +150,7 @@
 ;;; @category image, pixel, drawing->pixels
 (define-export drawing->canvas (js-var "drawing_drawingToCanvas"))
 
-;;; (drawing->pixels d) -> vector?
+;;; (drawing->pixels d) -> pixels?
 ;;;  d : drawing?
 ;;; Returns a vector of rgb values corresponding to the pixels of the given drawing.
 ;;; @category image, pixel, drawing->canvas

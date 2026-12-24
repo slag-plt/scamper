@@ -190,9 +190,9 @@ export async function loadTransitiveImports(
  *   value, so the name they share denotes one binding rather than two --
  *   `canvas` and `drawing` both export `drawing?`, and deliberately, since a
  *   contract predicate must resolve in the module whose contracts name it
- *   (#682), and `image` exports all that both do (#845). Each library wraps its own exports in checks built from its own
- *   docstrings, so the two wrappers are never the same object; what they guard
- *   is (behindContracts).
+ *   (#682), and `image` exports all that both do (#845). Each library wraps its
+ *   own exports in checks built from its own docstrings, so the two wrappers are
+ *   never the same object; what they guard is (behindContracts).
  *
  *   Procedures and other objects only, such as the color `transparent`: two
  *   libraries binding a name to equal *numbers* are two bindings that happen to

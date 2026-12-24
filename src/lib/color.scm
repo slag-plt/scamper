@@ -264,7 +264,7 @@
 
 ;;; (color-hue v) -> number?
 ;;;  v : color?
-;;; Returns the hue component of `v`.
+;;; Returns the hue component of `v`. A gray that is not an `hsv` value has no hue, so its result is random, as it is for `rgb-hue`.
 ;;; @category color, hsv, image, color-func, color->hsv, color-saturation, color-value
 (define-export color-hue
   (lambda (v) (if (hsv? v) (hsv-hue v) (rgb-hue (color->rgb v)))))

@@ -13,10 +13,11 @@ import { MockFileSystem } from '../stubs/mock-file-system'
 //
 // Some names are exported by more than one builtin library: `canvas` exports
 // `color?`, `drawing?`, `fill-mode?` and `font?` beside the libraries they
-// belong to, and `image` exports all that both do (#845); `html` and `reactive` both export `button?`; `image`, `lab` and
-// `reactive` all export `html?`. Each is a deliberate re-export of one and the
-// same native, because a contract predicate has to resolve in the module whose
-// own contracts name it (see the N.B.s in src/lib/canvas.scm).
+// belong to, and `image` exports all that both do (#845); `html` and `reactive`
+// both export `button?`; `image`, `lab` and `reactive` all export `html?`. Each
+// is a deliberate re-export of one and the same native, because a contract
+// predicate has to resolve in the module whose own contracts name it (see the
+// N.B.s in src/lib/canvas.scm).
 //
 // Importing two of them therefore brought one name in from two modules, which
 // the scope checker reported as "Global variable 'canvas?' is already

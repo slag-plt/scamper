@@ -30,7 +30,7 @@ export function entryId(entry: LibEntry): string {
 
 /**
  * What `module` itself documents. A library that includes others also provides
- * theirs, but the docs list each of those once, under its own library.
+ * theirs, but the docs leave those out here and list them under their own.
  */
 export function moduleEntries(module: string): Map<string, FunctionDoc> {
   const included = (libraryIncludes.get(module) ?? []).map((m) => docRegistry().get(m))
