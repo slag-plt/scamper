@@ -326,7 +326,7 @@ export interface StmtExp extends Tagged, Node {
 }
 // A module-export declaration: (export name1 ... namek). A module exports only
 // the names its export statements list (the union across all of them). The
-// names are references to the module's own top-level bindings.
+// names are references to what the module defines or imports.
 export interface Export extends Tagged, Node {
   tag: 'export'
   names: Identifier[]

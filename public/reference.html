@@ -246,9 +246,11 @@ MODULE.NAME</pre>
       <h3>export</h3>
       <pre class="syntax">(export NAME ...)</pre>
       <p>
-        Names which of this file's definitions another file may
-        <code>import</code>. A file with no <code>export</code> statement
-        exports nothing, and several <code>export</code> statements add up.
+        Names what another file gets when it <code>import</code>s this one:
+        this file's own definitions, or names that it imported itself and
+        passes on. A file with no <code>export</code> statement exports
+        nothing, and several <code>export</code> statements add up. Exporting a
+        name that is not defined is an error when the file is imported.
       </p>
       <pre class="example">(define square (lambda (x) (* x x)))
 (define cube (lambda (x) (* x x x)))

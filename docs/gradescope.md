@@ -113,6 +113,9 @@ Scenes need a release of Scamper later than 4.11.0.
 + **A failing test is not an error.**
   `test-case` catches the exception a student's code throws and reports it as a failed test.
   An error *outside* a test — in the harness, or at the top level of a student's file — stops the run, and the student receives a zero with the error message.
++ **An `export` of a name that is not defined is such an error.**
+  If a starter file listed every exercise in one `export`, a student who skipped one would receive a zero.
+  Have students write `define-export` for each exercise instead.
 
 ## Versioning
 

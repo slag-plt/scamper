@@ -133,19 +133,19 @@ const ANCHORS: Record<string, string | undefined> = {
   // Numbers
   '`src/scheme/syntax.grammar:121-126`': 'Number {',
   // Pairs, lists and mutation
-  '`src/lpm/lang.ts:564-566`': "We follow Clojure's lead",
+  '`src/lpm/lang.ts:548-550`': "We follow Clojure's lead",
   // Exceptions
   '`src/scheme/raise.ts:299`': 'with-handler is now an ordinary procedure',
   // Recursion
   '`src/lpm/limits.ts:12-23`': 'frames live in an array',
   '`src/lpm/limits.ts:10`': 'DEFAULT_MAX_CALL_STACK_DEPTH = 10_000',
-  '`src/lpm/fiber.ts:309-317`': 'pushFrame',
+  '`src/lpm/fiber.ts:316-324`': 'pushFrame',
   '`src/lpm/limits.ts:23`': 'MAX_CALL_STACK_DEPTH = 200_000',
   // The module system
   '`src/scheme/syntax.grammar:98`': 'kw<"import">',
   '`src/scheme/scope.ts:513-524`': 'This matches Racket module semantics',
   // Summary table
-  '`lang.ts:564`': "We follow Clojure's lead",
+  '`lang.ts:548`': "We follow Clojure's lead",
   '`syntax.grammar:5-9`': 'is a map literal',
   // From Racket
   '`docs/formatting.md:3`': "DrRacket's rules",
@@ -159,7 +159,7 @@ const ANCHORS: Record<string, string | undefined> = {
   '`src/scheme/anon-tokens.ts:4`': 'Clojure-style anonymous function',
   // Scamper's own
   '`src/lib/index.ts:37-43`': 'js-var is the FFI root primitive',
-  '`:76`': "addExports(['js-var'])",
+  '`:76`': "addExports(['js-var']",
   '`src/lib/music.scm:1`': 'Euterpea',
 }
 

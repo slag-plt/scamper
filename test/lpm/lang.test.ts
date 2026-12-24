@@ -241,15 +241,12 @@ describe('Env.extendReplacingLocals', () => {
   })
 })
 
-describe('Env.getTopLevelAsModule', () => {
-  test('returns a Module of exactly the top-level bindings, excluding locals', () => {
-    const mod = Env.empty
+describe('Env.getTopLevel', () => {
+  test('returns exactly the top-level bindings, excluding locals', () => {
+    const env = Env.empty
       .extendWithTopLevel(['a', 1], ['b', 2])
       .extendWithLocals(['local', 3])
-      .getTopLevelAsModule()
-    expect(mod.bindings.get('a')).toBe(1)
-    expect(mod.bindings.get('b')).toBe(2)
-    expect(mod.bindings.has('local')).toBe(false)
+    expect(env.getTopLevel()).toEqual([['a', 1], ['b', 2]])
   })
 })
 

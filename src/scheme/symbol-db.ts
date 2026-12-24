@@ -10,13 +10,25 @@ import { parseProgramFromSource } from './lezer-bridge'
 // TODO: I'm pretty sure we need to store more information for each identifier
 // but I'll defer those design decisions till later. This is enough to support
 // scope checking and the scope tree for now.
-let modules: Map<string, A.Identifier[]> | undefined
+let modules: Map<string, Export[]> | undefined
 
-/** The files whose names are in `modules` but which do not parse. */
+/** A module, as an import names it. A file may have the name of a library. */
+export type Source = Pick<A.Import, 'module' | 'kind'>
+
+/** A name that a module exports. */
+export interface Export extends A.Identifier {
+  /** The module that it is from, if this one only passes it on. */
+  from?: Source
+}
+
+/**
+ * The files whose names are in `modules` but which cannot be imported: they do
+ * not parse, or export a name that is not defined.
+ */
 const broken = new Set<string>()
 
 /** @returns the module map, throwing if the DB has not been initialized */
-function table(): Map<string, A.Identifier[]> {
+function table(): Map<string, Export[]> {
   if (!modules) {
     throw new Error('SymbolDB used before initialize()')
   }
@@ -28,7 +40,7 @@ export function initialize(): void {
   if (modules) {
     return
   }
-  modules = new Map<string, A.Identifier[]>()
+  modules = new Map<string, Export[]>()
   builtinLibs.forEach((lib, name) => {
     addModule(name, lib)
   })
@@ -65,35 +77,46 @@ async function parseFile(filename: string): Promise<A.Prog> {
 }
 
 /**
- * @returns the identifiers a module exports: the names its `export` /
- *   `define-export` statements declare (the union), restricted to those it
- *   actually binds at top level. A module with no export statement exports
- *   nothing. Mirrors the runtime (Fiber.getModule / getTopLevelAsModule).
+ * @returns what a module exports: the names its `export` / `define-export`
+ *   statements declare (the union), and whether all of them are `defined`,
+ *   leaving out any that are not. A module with no export statement exports
+ *   nothing. Mirrors the runtime (Fiber.getModule). The files it imports must
+ *   be in the DB already.
  *
  *   They have no range: theirs are offsets into the module's file, and would be
  *   taken for offsets into the importing one.
  */
-function moduleIdentifiers(prog: A.Prog): A.Identifier[] {
-  // The names the module binds at top level, and which of them it exports.
-  const defined = new Set<string>()
+function moduleExports(prog: A.Prog): { exports: Export[]; defined: boolean } {
+  // Where each name the module can use is from: undefined for its own.
+  const sources = new Map<string, Source | undefined>()
   const exported = new Set<string>()
+  const define = (name: string) => { sources.set(name, undefined) }
+  const bring = ({ module, kind }: Source) => {
+    get(module)?.forEach((id) => sources.set(id.name, id.from ?? { module, kind }))
+  }
+  bring({ module: 'runtime', kind: 'builtin' })
+  bring({ module: 'prelude', kind: 'builtin' })
+  // Imports come first in a file, so its own definitions win over them.
   for (const stmt of prog) {
     switch (stmt.tag) {
+      case 'import':
+        if (stmt.alias === undefined) bring(stmt)
+        break
       case 'define':
-        defined.add(stmt.name.name)
+        define(stmt.name.name)
         break
       case 'defexport':
-        defined.add(stmt.name.name)
+        define(stmt.name.name)
         exported.add(stmt.name.name)
         break
       case 'struct':
         // A struct binds the constructor plus the synthesized `${name}?`
         // predicate and `${name}-${field}` accessors (see expansion.ts); any of
         // them may be named by an export statement.
-        defined.add(stmt.name.name)
-        defined.add(`${stmt.name.name}?`)
+        define(stmt.name.name)
+        define(`${stmt.name.name}?`)
         for (const field of stmt.fields) {
-          defined.add(`${stmt.name.name}-${field.name}`)
+          define(`${stmt.name.name}-${field.name}`)
         }
         break
       case 'export':
@@ -103,9 +126,13 @@ function moduleIdentifiers(prog: A.Prog): A.Identifier[] {
         break
     }
   }
-  // Export only names actually bound here (re-exporting an import is a no-op, as
-  // at runtime -- imports aren't top-level bindings of this module).
-  return [...exported].filter((name) => defined.has(name)).map((name) => A.mkId(name))
+  const names = [...exported]
+  return {
+    exports: names
+      .filter((name) => sources.has(name))
+      .map((name) => ({ ...A.mkId(name), from: sources.get(name) })),
+    defined: names.every((name) => sources.has(name)),
+  }
 }
 
 /** @returns the file-import statements in `prog`, in source order */
@@ -127,8 +154,8 @@ export interface ImportFailure {
 
 /**
  * Loads every file transitively imported by `prog` into the DB. A module that
- * is missing is skipped; one that fails to parse is `isBroken`, and offers the
- * symbols that could still be read.
+ * is missing is skipped; one that cannot be imported is `isBroken`, and offers
+ * the symbols that could still be read.
  *
  * The top-level program's own direct-import failures are reported separately by
  * scope checking (which detects them via the DB entry and the import's own
@@ -158,7 +185,7 @@ export async function loadTransitiveImports(
         continue
       }
       seen.add(filename)
-      // Below the top level, a missing or unparseable module is recorded: the
+      // Below the top level, a missing or broken module is recorded: the
       // diagnostic points at the top-level import that pulled it in (a location
       // in the program being checked) and names the broken file and its direct
       // importer.
@@ -174,11 +201,16 @@ export async function loadTransitiveImports(
         fail()
         continue
       }
+      // What it imports goes first, since it may pass that on.
+      await visit(imported, filename, origin ?? stmt)
+      const { exports, defined } = moduleExports(imported)
+      table().set(filename, exports)
+      if (!defined) {
+        broken.add(filename)
+      }
       if (isBroken(filename)) {
         fail()
       }
-      table().set(filename, moduleIdentifiers(imported))
-      await visit(imported, filename, origin ?? stmt)
     }
   }
   await visit(prog, undefined, undefined)
@@ -217,14 +249,14 @@ export function exportSameBinding(a: string, b: string, name: string): boolean {
 }
 
 /**
- * @returns whether the file `filename` does not parse, so that only the names
- *   that could still be read are in the DB
+ * @returns whether the file `filename` cannot be imported (see `broken`), so
+ *   that only the names that could still be read are in the DB
  */
 export function isBroken(filename: string): boolean {
   return broken.has(filename)
 }
 
-/** @returns the identifiers for the given module, or undefined if absent */
-export function get(name: string): A.Identifier[] | undefined {
+/** @returns what the given module exports, or undefined if it is absent */
+export function get(name: string): Export[] | undefined {
   return table().get(name)
 }
