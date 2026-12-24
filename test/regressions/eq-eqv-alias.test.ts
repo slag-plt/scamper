@@ -21,8 +21,8 @@ describe('eq? and eqv? are one procedure (#641)', () => {
     expect(typeof lookup('prelude_eqvQ')).toBe('function')
   })
 
-  // Sharing the native means sharing its `name` property: Module.registerValue
-  // stamps it as it binds each name, so the second binding overwrites the
+  // Sharing the native means sharing its `name` property: loading the library
+  // stamps it with each name in turn, so the second binding overwrites the
   // first's stamp and the function itself can only carry one of the two. What a
   // student ever names is the contract wrapper in front of it, which is what
   // keeps each binding reporting itself -- the same thing `list-tail` and

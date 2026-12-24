@@ -23,7 +23,7 @@ describe('Env.get lookup order', () => {
   })
 
   test('resolves a name bound only in an imported module', () => {
-    const env = Env.empty.extendWithImport('m', mkModule({ x: 1 }))
+    const env = Env.empty.extendWithImport(mkModule({ x: 1 }))
     expect(env.get('x')).toBe(1)
   })
 
@@ -45,14 +45,14 @@ describe('Env.get lookup order', () => {
 
   test('local scope shadows an imported binding of the same name', () => {
     const env = Env.empty
-      .extendWithImport('m', mkModule({ x: 'import' }))
+      .extendWithImport(mkModule({ x: 'import' }))
       .extendWithLocals(['x', 'local'])
     expect(env.get('x')).toBe('local')
   })
 
   test('top-level scope shadows an imported binding of the same name', () => {
     const env = Env.empty
-      .extendWithImport('m', mkModule({ x: 'import' }))
+      .extendWithImport(mkModule({ x: 'import' }))
       .extendWithTopLevel(['x', 'top-level'])
     expect(env.get('x')).toBe('top-level')
   })
@@ -60,30 +60,30 @@ describe('Env.get lookup order', () => {
   test('an import shadows a top-level binding made before it', () => {
     const env = Env.empty
       .extendWithTopLevel(['x', 'top-level'])
-      .extendWithImport('m', mkModule({ x: 'import' }))
+      .extendWithImport(mkModule({ x: 'import' }))
     expect(env.get('x')).toBe('import')
   })
 
   test('among colliding imports, the most recently imported module wins', () => {
     const env = Env.empty
-      .extendWithImport('first', mkModule({ x: 'first' }))
-      .extendWithImport('second', mkModule({ x: 'second' }))
-      .extendWithImport('third', mkModule({ x: 'third' }))
+      .extendWithImport(mkModule({ x: 'first' }))
+      .extendWithImport(mkModule({ x: 'second' }))
+      .extendWithImport(mkModule({ x: 'third' }))
     expect(env.get('x')).toBe('third')
   })
 
   test('a non-colliding name still resolves through an earlier import', () => {
     const env = Env.empty
-      .extendWithImport('first', mkModule({ x: 'first', onlyInFirst: 1 }))
-      .extendWithImport('second', mkModule({ x: 'second' }))
+      .extendWithImport(mkModule({ x: 'first', onlyInFirst: 1 }))
+      .extendWithImport(mkModule({ x: 'second' }))
     expect(env.get('onlyInFirst')).toBe(1)
     expect(env.get('x')).toBe('second')
   })
 
   test('full priority chain: local > top-level > most-recent import', () => {
     const env = Env.empty
-      .extendWithImport('first', mkModule({ a: 'first-a', b: 'first-b', c: 'first-c' }))
-      .extendWithImport('second', mkModule({ b: 'second-b', c: 'second-c' }))
+      .extendWithImport(mkModule({ a: 'first-a', b: 'first-b', c: 'first-c' }))
+      .extendWithImport(mkModule({ b: 'second-b', c: 'second-c' }))
       .extendWithTopLevel(['c', 'top-level-c'])
       .extendWithLocals(['c', 'local-c'])
 

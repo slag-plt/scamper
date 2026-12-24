@@ -53,8 +53,7 @@ export class Scope {
   constructor(
     readonly names: readonly string[],
     readonly values: (Value | typeof HOLE)[],
-    // Set once, when the scope is made, except by Env.rehomeExports.
-    public parent: Scope | undefined,
+    readonly parent: Scope | undefined,
   ) {}
 
   /**
@@ -66,45 +65,17 @@ export class Scope {
   }
 }
 
-// A closure test local to this module (util.ts's isClosure would be circular).
-// Used by extendWithQualifiedImport to pick out the closures to re-home.
-function isClosureValue(v: Value): v is Closure {
-  return (
-    v !== null &&
-    typeof v === 'object' &&
-    (v as Partial<TaggedObject>)[scamperTag] === 'closure'
-  )
-}
-
 export class Env {
-  /** A mapping of unqualified imported modules to their bound libraries */
-  private imports: Map<string, Module>
   /**
-   * A mapping of qualified imports: each module's alias to its library. Kept
-   * separate from `imports` because these are reachable *only* through a
-   * qualified name (`alias.member`, see lookup), never flattened into scope.
+   * What each name the module imported means: `x`, or `m.x` for one imported
+   * under the name `m`. Worked out when the import runs, so a lookup does not
+   * need to know where a name is from.
    */
-  private qualified: Map<string, Module>
-  /** A mapping of top-level (module-level) bindings */
-  private topLevel: Map<string, Value>
+  private readonly imported: ReadonlyMap<string, Value>
+  /** What the module defines, which hides anything it imports. */
+  private readonly own: ReadonlyMap<string, Value>
   /** The innermost local scope, or undefined outside every one. */
   readonly scope: Scope | undefined
-  /**
-   * The names `lookupFree` has already found, and their values. Shared by
-   * every Env with this one's top level and imports -- a new one per call and
-   * per `let` -- since neither changes in place; a define or an import starts
-   * a new one.
-   */
-  private readonly freeNames: Map<string, Value>
-  /**
-   * `imports`' values, newest first: what step 3 of lookup scans. Memoized
-   * because every name that resolves to a library -- which is most of them, the
-   * whole standard library included -- reaches that step, and rebuilding the
-   * list there made two arrays per variable reference (#730). Safe to hold
-   * because `imports` is never mutated in place: extendImports builds a new Map
-   * for a new Env.
-   */
-  private importsReversed?: Module[]
   /**
    * The renderers for the values of the program with this top level, those it set
    * and those it imported, in the order to try them: the newest first.
@@ -119,31 +90,21 @@ export class Env {
 
   /** Constructs a new environemnt from the given maps */
   constructor(
-    imports: Map<string, Module>,
-    topLevel: Map<string, Value>,
+    imported: ReadonlyMap<string, Value>,
+    own: ReadonlyMap<string, Value>,
     scope: Scope | undefined,
-    qualified = new Map<string, Module>(),
-    freeNames = new Map<string, Value>(),
     renderers: readonly ProgramRenderer[] = [],
     files: ReadonlyMap<string, Module> = new Map<string, Module>(),
   ) {
-    this.imports = imports
-    this.topLevel = topLevel
+    this.imported = imported
+    this.own = own
     this.scope = scope
-    this.qualified = qualified
-    this.freeNames = freeNames
     this.renderers = renderers
     this.files = files
   }
 
   /** The empty environment */
   static empty: Env = new Env(new Map(), new Map(), undefined)
-
-  /** `imports`' libraries, most recently imported first. Memoized; see the field. */
-  private importsNewestFirst(): Module[] {
-    this.importsReversed ??= [...this.imports.values()].reverse()
-    return this.importsReversed
-  }
 
   /**
    * @param name the (simple) name of the variable to look up
@@ -177,44 +138,14 @@ export class Env {
 
   /**
    * @returns the value of `name` in the top level or the imports, ignoring
-   *   the local scopes, or UNBOUND. Memoized; see `freeNames`.
+   *   the local scopes, or UNBOUND.
    */
   lookupFree(name: string): Value | typeof UNBOUND {
-    const known = this.freeNames.get(name)
     // N.B., `has` as well: `void` *is* undefined.
-    if (known !== undefined || this.freeNames.has(name)) {
-      return known
-    }
-    const v = this.findFree(name)
-    if (v !== UNBOUND) {
-      this.freeNames.set(name, v)
-    }
-    return v
-  }
-
-  /** `lookupFree` without the memo. */
-  private findFree(name: string): Value | typeof UNBOUND {
-    // 0. A qualified name (`alias.member`) resolves *only* through a qualified
-    // import's alias -- it is never a top-level binding or an unqualified
-    // import. The scheme grammar admits exactly one separator, so split on the
-    // first one.
-    const dot = name.indexOf('.')
-    if (dot >= 0) {
-      const module = this.qualified.get(name.slice(0, dot))
-      const member = name.slice(dot + 1)
-      return module?.bindings.has(member) ? module.bindings.get(member) : UNBOUND
-    }
-    // 2. Top-level scope
-    if (this.topLevel.has(name)) {
-      return this.topLevel.get(name)
-    }
-    // 3. Imported modules, most recent imports first
-    for (const library of this.importsNewestFirst()) {
-      if (library.bindings.has(name)) {
-        return library.bindings.get(name)
-      }
-    }
-    return UNBOUND
+    const own = this.own.get(name)
+    if (own !== undefined || this.own.has(name)) return own
+    const imported = this.imported.get(name)
+    return imported !== undefined || this.imported.has(name) ? imported : UNBOUND
   }
 
   /**
@@ -251,7 +182,7 @@ export class Env {
 
   /** @returns the top-level bindings of this environment, in the order made. */
   getTopLevel(): [string, Value][] {
-    return [...this.topLevel]
+    return [...this.own]
   }
 
   /**
@@ -262,31 +193,12 @@ export class Env {
    */
   getTopLevelAsModule(exports?: Set<string>): Module {
     const ret = new Module()
-    for (const [name, value] of this.topLevel) {
+    for (const [name, value] of this.own) {
       if (exports === undefined || exports.has(name)) {
         ret.registerValue(name, value)
       }
     }
     return ret
-  }
-
-  /**
-   * @return all in-scope local bindings flattened into one map (innermost
-   *         scope wins). Used to snapshot a closure's captured environment.
-   */
-  getLocals(): Map<string, Value> {
-    const scopes: Scope[] = []
-    for (let s = this.scope; s !== undefined; s = s.parent) {
-      scopes.push(s)
-    }
-    const flat = new Map<string, Value>()
-    for (const scope of scopes.reverse()) {
-      scope.names.forEach((name, i) => {
-        const slot = scope.values[i]
-        if (slot !== HOLE) flat.set(name, slot)
-      })
-    }
-    return flat
   }
 
   /**
@@ -334,28 +246,12 @@ export class Env {
    *   place of the one it has (a callee's, or a closure's, for raising it).
    */
   withScope(scope: Scope | undefined): Env {
-    return new Env(
-      this.imports,
-      this.topLevel,
-      scope,
-      this.qualified,
-      this.freeNames,
-      this.renderers,
-      this.files,
-    )
+    return new Env(this.imported, this.own, scope, this.renderers, this.files)
   }
 
   /** @returns this environment with `files` as the ones loaded. */
   withFiles(files: ReadonlyMap<string, Module>): Env {
-    return new Env(
-      this.imports,
-      this.topLevel,
-      this.scope,
-      this.qualified,
-      this.freeNames,
-      this.renderers,
-      files,
-    )
+    return new Env(this.imported, this.own, this.scope, this.renderers, files)
   }
 
   /**
@@ -366,178 +262,42 @@ export class Env {
     return this.lookup(name).found
   }
 
-  /**
-   * Import `lib`'s exports. The newest meaning of a name wins, so they replace
-   * definitions of the same names. Those can only be here already if an earlier
-   * program made them, such as the last entry of a REPL.
-   */
-  extendWithImport(name: string, lib: Module): Env {
-    // Always re-home: a module's closures must resolve their free names against
-    // the module's own scope, never the importer's. Re-homing used to be
-    // skipped when a module exported everything (every builtin library), on the
-    // reasoning that the injected exports already covered every sibling -- but
-    // lookup consults the importer's top level *before* its imports, so a user
-    // `(define car 5)` captured the prelude's own internal calls to `car`.
-    const rehomed = this.rehomeExports(lib, name)
-    return new Env(
-      this.extendImports(name, rehomed),
-      new Map([...this.topLevel].filter(([x]) => !rehomed.bindings.has(x))),
-      this.scope,
-      this.qualified,
-      undefined,
-      this.importRenderers(rehomed, this.imports.get(name)),
-      this.files,
-    )
+  /** Import `lib`: its exports become reachable by their own names. */
+  extendWithImport(lib: Module): Env {
+    return this.withImport(lib, lib.bindings)
   }
 
   /**
    * Import `lib` under the qualified name `alias`: its exports become reachable
-   * only as `alias.member` (see lookup), never injected unqualified into scope.
-   * Its closures are re-homed (rehomeExports) so their siblings and contract
-   * predicates still resolve even though the module's names aren't in scope.
+   * only as `alias.member`, never injected unqualified into scope.
    */
   extendWithQualifiedImport(alias: string, lib: Module): Env {
-    const rehomed = this.rehomeExports(lib, alias)
+    return this.withImport(lib,
+      [...lib.bindings].map(([x, v]): [string, Value] => [`${alias}.${x}`, v]))
+  }
+
+  /**
+   * @param names what `lib` exports, by the names it is to have here. The newest
+   *   meaning of a name wins, so they replace those that are here already.
+   */
+  private withImport(lib: Module, names: Iterable<[string, Value]>): Env {
+    const imported = new Map(names)
     return new Env(
-      this.imports,
-      this.topLevel,
+      new Map([...this.imported, ...imported]),
+      // A definition can only be the older one if an earlier program made it,
+      // such as the last entry of a REPL.
+      new Map([...this.own].filter(([x]) => !imported.has(x))),
       this.scope,
-      new Map([...this.qualified, [alias, rehomed]]),
-      undefined,
-      this.importRenderers(rehomed, this.qualified.get(alias)),
+      this.importRenderers(lib),
       this.files,
     )
   }
 
-  /**
-   * Re-homes `lib`'s closures so their free top-level names resolve against the
-   * module's FULL top-level bindings (private helpers included), layered over
-   * this base env (which carries the standard library) -- never the importer's
-   * own top-level scope. applyFn uses that `home` instead of the fiber env, so a
-   * module's exported function can still call its private helpers, while a user
-   * define can't shadow the module's internals.
-   *
-   * @return a Module exposing only `lib`'s exported subset (their re-homed
-   *   versions). `importKey` keys the home env's self-import (arbitrary).
-   */
-  private rehomeExports(lib: Module, importKey: string): Module {
-    // The module's full top-level bindings; falls back to the exported set for a
-    // Module carrying no separate full snapshot (then there are no privates).
-    const all = lib.allBindings ?? lib.bindings
-    // `home` imports the (about-to-be-filled) re-homed full module, so a sibling
-    // -- exported or private -- resolves to a re-homed closure too, keeping the
-    // resolution chain within the module. Its top-level map is empty so the
-    // importer's own defines can't shadow the module's internals.
-    const rehomedAll = new Module()
-    const home = new Env(
-      this.extendImports(importKey, rehomedAll),
-      new Map(),
-      this.scope,
-      this.qualified,
-    )
-    // Memo tables for the walk below, keyed on the original object: a scope
-    // shared between two closures stays shared afterwards (letrec relies on
-    // that -- see ClsHandler), and a closure reachable from its own captured
-    // locals terminates rather than recurring forever.
-    const rehomedClosures = new Map<Closure, Closure>()
-    const rehomedScopes = new Map<Scope, Scope>()
-
-    /**
-     * Re-homes every closure a scope holds, leaving other values alone.
-     *
-     * @returns a copy of `scope`, or the copy already made for it. HOLEs are
-     *   carried across as-is -- an unassigned binding has no closure to re-home
-     *   and must stay unassigned.
-     */
-    const rehomeScope = (scope: Scope | undefined): Scope | undefined => {
-      if (scope === undefined) {
-        return undefined
-      }
-      const seen = rehomedScopes.get(scope)
-      if (seen !== undefined) {
-        return seen
-      }
-      // Registered before its contents are filled in, so a scope that reaches
-      // itself -- through a closure it or its parent holds -- resolves to
-      // this copy instead of recurring.
-      const copy = new Scope(scope.names, [], undefined)
-      rehomedScopes.set(scope, copy)
-      copy.parent = rehomeScope(scope.parent)
-      for (const slot of scope.values) {
-        copy.values.push(slot === HOLE ? slot : rehomeValue(slot))
-      }
-      return copy
-    }
-
-    /**
-     * Gives `value` the module's `home` if it is a closure that has none, and
-     * does the same to every closure reachable through its captured scopes.
-     *
-     * That reach is the point: a closure the module never bound by name can
-     * still need the module's scope. A contract-wrapped export is a wrapper
-     * closing over the original function (see scheme/contract.ts), and it is
-     * the original -- reachable through the wrapper's scope and its
-     * contractTarget -- whose body holds the module's calls to its siblings and
-     * to the standard library. Without this, every documented library function
-     * resolved those against whatever env happened to be running instead.
-     *
-     * @returns `value` unchanged if it is not a closure, else a re-homed copy
-     *   (or the copy already made for it).
-     */
-    const rehomeValue = (value: Value): Value => {
-      if (!isClosureValue(value)) {
-        return value
-      }
-      const seen = rehomedClosures.get(value)
-      if (seen !== undefined) {
-        return seen
-      }
-      // `value.home ?? home`, not `home`: a closure that already carries one
-      // belongs to another module -- a module can capture a closure from a
-      // module it imported, and that closure must keep resolving against its
-      // own. Only a closure with no home yet is claimed, which is exactly the
-      // case this walk exists for (the contract wrapper's inner closure, born
-      // at library load with no home at all).
-      const copy: Closure = { ...value, home: value.home ?? home }
-      rehomedClosures.set(value, copy)
-      copy.scope = rehomeScope(value.scope)
-      // The wrapped original is reachable twice over: through the wrapper's
-      // scope (just re-homed) and, since #476, directly as contractTarget --
-      // which is the one a library-internal call applies. The memo above makes
-      // this the same copy rather than a second one.
-      if (copy.contractTarget !== undefined) {
-        copy.contractTarget = rehomeValue(copy.contractTarget)
-      }
-      return copy
-    }
-
-    for (const [name, value] of all) {
-      rehomedAll.registerValue(name, rehomeValue(value))
-    }
-    // Expose only the exported names (their re-homed versions) to the importer.
-    // N.B., keyed on `has`, not on a non-undefined value: `void` *is*
-    // undefined, so testing the value would silently drop it from the module.
-    const exported = new Module()
-    for (const name of lib.bindings.keys()) {
-      if (rehomedAll.bindings.has(name)) {
-        exported.registerValue(name, rehomedAll.bindings.get(name))
-      }
-    }
-    exported.renderers = lib.renderers.map((r) => ({
-      ...r,
-      accepts: rehomeValue(r.accepts),
-      render: rehomeValue(r.render),
-    }))
-    return exported
-  }
-
   extendWithTopLevel(...bindings: [string, Value][]): Env {
     return new Env(
-      this.imports,
-      this.extendBindings(this.topLevel, bindings),
+      this.imported,
+      new Map([...this.own, ...bindings]),
       this.scope,
-      this.qualified,
-      undefined,
       this.renderers,
       this.files,
     )
@@ -546,21 +306,27 @@ export class Env {
   /** @returns this environment with `renderer` ahead of the ones it has. */
   extendWithRenderer(renderer: ProgramRenderer): Env {
     return new Env(
-      this.imports,
-      this.topLevel,
+      this.imported,
+      this.own,
       this.scope,
-      this.qualified,
-      this.freeNames,
       [renderer, ...this.renderers],
       this.files,
     )
   }
 
-  /** @returns the renderers with those of `lib`, imported in place of `before`. */
-  private importRenderers(lib: Module, before?: Module): ProgramRenderer[] {
+  /**
+   * @returns the renderers with those of `lib` first, and not a second time if
+   *   they were here already. They are copies, told apart from those of every
+   *   other import: runs share the libraries, and a renderer that is too slow in
+   *   one is stopped there only (see `stopped` in program-renderers.ts).
+   */
+  private importRenderers(lib: Module): ProgramRenderer[] {
+    const isFromLib = (r: ProgramRenderer) =>
+      lib.renderers.some((s) =>
+        s.category === r.category && s.accepts === r.accepts && s.render === r.render)
     return [
-      ...lib.renderers,
-      ...this.renderers.filter((r) => !before?.renderers.includes(r)),
+      ...lib.renderers.map((r) => ({ ...r })),
+      ...this.renderers.filter((r) => !isFromLib(r)),
     ]
   }
 
@@ -583,24 +349,9 @@ export class Env {
     return this.withScope(this.scope?.parent)
   }
 
-  /** @returns the imports with `lib` as the newest, even if it was there before. */
-  private extendImports(name: string, lib: Module): Map<string, Module> {
-    return new Map([...[...this.imports].filter(([x]) => x !== name), [name, lib]])
-  }
-
-  extendBindings(old: Map<string, Value>, newBindings: [string, Value][]) {
-    return new Map([...old, ...newBindings])
-  }
-
   /** Replace all local scopes with a single scope holding `locals`. */
   extendReplacingLocals(...locals: [string, Value][]): Env {
     return this.withScope(undefined).pushScope(locals)
-  }
-
-  /** Collapse the local scopes into one, dropping the named bindings. */
-  withoutLocals(...names: string[]): Env {
-    const kept = [...this.getLocals()].filter(([x]) => !names.includes(x))
-    return this.withScope(undefined).pushScope(kept)
   }
 }
 
@@ -619,8 +370,7 @@ export class Module {
   bindings: Map<string, Value>
   /**
    * The module's FULL top-level bindings, including non-exported private
-   * helpers. Used only to re-home the module's closures so their internal
-   * references resolve (see Env.rehomeExports); the importer never sees these.
+   * helpers, for tests that check those too; the importer never sees these.
    * Undefined ⇒ treat as equal to `bindings` (the module has no privates).
    */
   allBindings?: Map<string, Value>
@@ -632,9 +382,6 @@ export class Module {
   }
 
   registerValue(name: string, v: Value) {
-    if (typeof v === 'function') {
-      Object.defineProperty(v, 'name', { value: name })
-    }
     this.bindings.set(name, v)
   }
 
@@ -720,15 +467,18 @@ export interface Closure extends TaggedObject {
   // `contract` resolved to a native check on first use, or null if it cannot
   // be (see src/lpm/native-contract.ts). Undefined until first use.
   nativeCheck?: NativeCheck | null
-  // The environment this closure resolves its free top-level names against,
-  // instead of the running fiber's env (applyFn). Set only for closures of a
-  // module imported under a qualified name (see extendWithQualifiedImport): that
-  // module's bindings are NOT injected into the importing scope, so its own
-  // functions -- and the contract predicates they reference -- must resolve
-  // their siblings here. Undefined for ordinary closures, which resolve
-  // dynamically against the fiber's top-level env so that top-level forward
-  // references / letrec keep working.
-  home?: Env
+  // The program of the module this closure was written in, when that is an
+  // imported file or a library. The closure resolves its free names against
+  // that program's top level, wherever it is called from (applyFn): it sees the
+  // module's private names and imports, and nothing its importer defines or
+  // imports can take their place. Undefined for a closure of the program being
+  // run, which resolves them against the running fiber's top level.
+  home?: Home
+}
+
+/** The program of a module (a Fiber): the top level its closures see. */
+export interface Home {
+  topLevelEnv: Env
 }
 
 /**
@@ -1021,7 +771,7 @@ export interface Import {
   kind: 'builtin' | 'file'
   range: Range
   // When set, the module is imported under this qualified name (alias): its
-  // bindings are reachable only as `alias.<name>` (via Env's qualified map),
+  // bindings are reachable only as `alias.<name>` (see Env.extendWithQualifiedImport),
   // not injected unqualified. Absent for the plain (import m) form.
   alias?: string
 }

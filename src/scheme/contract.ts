@@ -349,8 +349,8 @@ function mkOptBindings(
 /**
  * @returns `pred` as data for a native check, or undefined for a shape that
  *          check does not handle. `or/p` and `list-of` are taken to be
- *          prelude's, as the library means them, even where an importer's own
- *          module shadows them for the wrapper's body (see Env.rehomeExports).
+ *          prelude's, as the library means them, even where the
+ *          library's own module shadows them for the wrapper's body.
  */
 function predSpec(pred: Pred): PredSpec | undefined {
   if (pred.tag === 'id') { return pred.name }

@@ -20,9 +20,9 @@ export function runtime_report (value: L.Value): L.Value {
  * internal (rather than the prelude's `error`) so a user binding named `error`
  * cannot change what those forms do.
  *
- * A separate function object from prelude_error, not an alias: Module
- * .registerValue renames whatever it binds, so sharing one object would
- * rename the prelude's `error` too.
+ * A separate function object from prelude_error, not an alias: loading a
+ * library names each native after its binding (src/lib/index.ts), so sharing one
+ * object would rename the prelude's `error` too.
  *
  * @param blame the procedure whose promise was broken, reported in place of
  *        `error`. A contract check passes the name of the definition it guards,
@@ -119,8 +119,8 @@ export function runtime_voidQ (v: L.Value): boolean {
 
 /**
  * Each of the three functions a `struct` lowers to is named for its Scamper
- * spelling (`point`, `point?`, `point-x`), as every library native is by
- * Module.registerValue.
+ * spelling (`point`, `point?`, `point-x`), as every library native is
+ * when its library loads.
  *
  * The two that can fail also *report* themselves under that spelling, setting
  * the raised error's source rather than leaving applyFn to choose one. They

@@ -8,8 +8,8 @@ import { runProgram } from '../harness.js'
 
 // End-to-end coverage of qualified imports: `(import m alias)` makes m's exports
 // reachable only as `alias.member`, never injected unqualified. Scope checking
-// validates the alias/member pair; the runtime resolves it through Env's
-// qualified map. The symbol DB + builtin libs are initialized by test/setup.ts.
+// validates the alias/member pair; the runtime finds it in Env's one table of
+// imported names. The symbol DB + builtin libs are initialized by test/setup.ts.
 
 function parse(src: string) {
   const errs: ScamperDiagnostic[] = []
@@ -128,6 +128,16 @@ describe('qualified imports: runtime', () => {
     expect(
       await runProgram('(import image img)\n(img.rgb-red (img.rgb 10 20 30))'),
     ).toEqual(['10'])
+  })
+
+  test('two modules under one alias both keep their names', async () => {
+    // The checker warns about this one (see above).
+    expect(await runProgram(`
+      (import image m)
+      (import music m)
+      (m.image? 1)
+      (m.pitch? "A")
+    `)).toEqual(['#f', '#t'])
   })
 
   test('an unqualified reference after a qualified import fails at runtime', async () => {

@@ -40,7 +40,7 @@ export function isAnonymousClosure(v: LPM.Value): v is LPM.Closure {
  */
 export function composedFns(v: LPM.Closure): LPM.Value[] | undefined {
   if (v.origin !== 'builtin') return undefined
-  const compose = v.home?.lookupFree('compose')
+  const compose = v.home?.topLevelEnv.lookupFree('compose')
   if (compose === LPM.UNBOUND || !LPM.isClosure(compose)) return undefined
   const target = compose.contractTarget ?? compose
   const made = LPM.isClosure(target) ? target.code.at(0) : undefined
@@ -52,7 +52,8 @@ export function composedFns(v: LPM.Closure): LPM.Value[] | undefined {
 /**
  * Rebuilds an evaluated closure as the lambda it was written as, by raising its
  * body against the scopes it captured, or as the call to `compose` that made it.
- * @param env supplies the top-level names the body references; its locals are
+ * @param env supplies the top-level names the body references, unless the
+ *            closure has a module of its own to find them in; its locals are
  *            replaced by the closure's own.
  */
 export function closureToLam(
@@ -68,7 +69,7 @@ export function closureToLam(
     v.params.map((p) => A.mkId(p)),
     raiseFrame(
       [],
-      env.withScope(v.scope).declareScope(bound),
+      (v.home?.topLevelEnv ?? env).withScope(v.scope).declareScope(bound),
       v.code.toReversed(),
     ),
     undefined,

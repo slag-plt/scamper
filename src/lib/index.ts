@@ -6,12 +6,6 @@ import * as A from '../scheme/ast.js'
 import { tokenizeAndParse } from '../scheme/index.js'
 import { jsVar } from '../js/index.js'
 import {
-  runtime_contracted,
-  runtime_mkCtorFn,
-  runtime_mkGetFn,
-  runtime_mkPredFn,
-} from '../js/runtime/index.js'
-import {
   FunctionDoc,
   parseFunctionDocFromComments,
 } from '../scheme/docstring/docstring.js'
@@ -34,29 +28,18 @@ export const libraryIncludes: ReadonlyMap<string, readonly string[]> = new Map([
  * serialized form of docs/lpm-format.md (see compileLibrary), and snapshots
  * the resulting top-level bindings as a Module.
  */
-async function loadLibrary(name: string, text: string): Promise<L.Module> {
+async function loadLibrary(
+  name: string,
+  text: string,
+  env: L.Env,
+): Promise<L.Module> {
   const prog = L.deserializeProg(text)
   // js-var is the FFI root primitive -- it can't be bound via itself, so it's
   // injected directly into every library's load environment (and exported from
   // runtime below, since it carries no export statement).
-  //
-  // ##contracted## joins it because contract insertion calls it in a define's
-  // *value* position, which runs while this library loads -- and a library
-  // loads with only what is injected here (a wrapper's *body*, by contrast,
-  // resolves ##error##/##contractError## against the env of whatever fiber later
-  // calls it, where runtime.scm is imported). It is exported from runtime.scm
-  // too, for the same reason js-var is: so a user program compiled with
-  // contracts on can see it. So do the three that `struct` expands to, for a
-  // library that defines one.
   const fiber = new Fiber(
     prog,
-    L.Env.empty.extendWithTopLevel(
-      ['js-var', jsVar],
-      ['##contracted##', runtime_contracted],
-      ['##mkCtorFn##', runtime_mkCtorFn],
-      ['##mkPredFn##', runtime_mkPredFn],
-      ['##mkGetFn##', runtime_mkGetFn],
-    ),
+    env.extendWithTopLevel(['js-var', jsVar]),
     // Every closure this library defines is builtin code: a reduction trace
     // treats a call to it atomically, and the library functions it names in
     // turn are called without their contract checks (see CodeOrigin).
@@ -91,6 +74,10 @@ async function loadLibrary(name: string, text: string): Promise<L.Module> {
   // rightly reports (#663).
   if (name === 'runtime') {
     fiber.addExports(['js-var'])
+  }
+  // A native goes by the name that its library gives it, as in an error.
+  for (const [x, v] of fiber.topLevelEnv.getTopLevel()) {
+    if (L.isJsFunction(v)) L.nameFn(x, v)
   }
   return fiber.getModule()
 }
@@ -230,19 +217,31 @@ export async function initializeLibs(): Promise<void> {
   if (initialized) {
     return
   }
-  const loaded = new Map(
-    await Promise.all(
-      (await libraryPrograms()).map(
-        async ([name, text]): Promise<[string, L.Module]> => [
-          name,
-          await loadLibrary(name, text),
-        ],
-      ),
-    ),
-  )
-  for (const [name, mod] of loaded) {
-    const included = (libraryIncludes.get(name) ?? []).flatMap((n) => loaded.get(n) ?? [])
-    builtinLibs.set(name, included.length > 0 ? L.Module.fromLibs(...included, mod) : mod)
+  const programs = new Map(await libraryPrograms())
+  // Each library's functions see runtime, the prelude, and the libraries it
+  // includes, whatever the program that uses them imports. So those are loaded
+  // before it.
+  const loaded = new Map<string, L.Module>()
+  const load = async (names: string[]) => {
+    await Promise.all(names.map(async (name) => {
+      const text = programs.get(name)
+      if (text === undefined) throw new L.ICE('lib.initializeLibs', `No library "${name}"`)
+      const seen = ['runtime', 'prelude', ...(libraryIncludes.get(name) ?? [])]
+      const env = seen.reduce((env, lib) => {
+        const mod = loaded.get(lib)
+        return mod === undefined ? env : env.extendWithImport(mod)
+      }, L.Env.empty)
+      loaded.set(name, await loadLibrary(name, text, env))
+    }))
+  }
+  await load(['runtime'])
+  await load(['prelude'])
+  const others = [...programs.keys()].filter((name) => !loaded.has(name))
+  await load(others.filter((name) => !libraryIncludes.has(name)))
+  await load(others.filter((name) => libraryIncludes.has(name)))
+  for (const name of programs.keys()) {
+    const mods = [...(libraryIncludes.get(name) ?? []), name].flatMap((n) => loaded.get(n) ?? [])
+    builtinLibs.set(name, mods.length > 1 ? L.Module.fromLibs(...mods) : mods[0])
   }
   initialized = true
 }

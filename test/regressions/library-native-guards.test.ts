@@ -85,7 +85,7 @@ describe('#553: each live native re-narrows what its contract narrows', () => {
 
 describe("#787: the natives behind map's walk over several lists", () => {
   // Scheme helpers until #787. Undocumented, so they have no contract wrapper,
-  // and Module.registerValue names each native after its binding instead.
+  // and each native is named after its binding instead, as the library loads.
   test.for([
     ['prelude_listsCars', '5', '(lists-cars) expected a list of lists'],
     ['prelude_listsCars', '(list null)', '(lists-cars) expected only non-empty lists'],

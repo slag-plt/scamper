@@ -33,10 +33,6 @@ interface BaseSchedulerTask {
   // The run that this task works for, for a task that is not a run of its own:
   // a file being imported, or a callback. What it calls belongs to that run too.
   run?: SchedulerId
-  // The fiber of the file whose code this is, for a file being imported or a
-  // callback made by one. Such a callback looks names up there, rather than at
-  // the top level of the program.
-  file?: Fiber
   fiber: Fiber
   err: ErrorChannel
   onComplete?: () => void
@@ -214,7 +210,6 @@ export class Scheduler {
         // Tied to the importer, so that a stop reaches the module too (#578).
         parent: importer.id,
         run: importer.run ?? importer.id,
-        file: fiber,
         fiber,
         err: {
           report: (e) => {

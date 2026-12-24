@@ -101,6 +101,13 @@ async function showLast(
   return show(value, category, program)
 }
 
+/** @returns how many drawings `shown` is made of. */
+function drawings(shown: HTMLElement): number {
+  const host = document.createElement('div')
+  host.append(shown)
+  return host.querySelectorAll('canvas').length
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
   document.body.innerHTML = ''
@@ -319,6 +326,19 @@ describe('the time that renderers may take', () => {
     expect(list).toMatch(/^\(list Runtime error: a renderer took too long/)
     expect(after).toBe('(fraction 1 2)')
   })
+
+  test('is limited in one run, not in the next, for a library used by both', async () => {
+    const tree = '(import tree)\n(binary-tree 1 (leaf 2) (leaf 3))'
+    let now = 0
+    const [slow, slowProgram] = await lastOf(tree)
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 200))
+    expect(HtmlRenderer.render(slow, { program: slowProgram }).textContent)
+      .toContain('a renderer took too long')
+    vi.restoreAllMocks()
+
+    const [next, nextProgram] = await lastOf(tree)
+    expect(drawings(HtmlRenderer.render(next, { program: nextProgram }))).toBe(1)
+  })
 })
 
 describe('where renderers come from', () => {
@@ -367,10 +387,29 @@ describe('where renderers come from', () => {
     withFiles()
     FILES['double.scm'] = `(import renderer)
       (set-renderer! number? (lambda (n) (* n 2)) "text")`
-    for (const alias of ['', ' d']) {
-      const load = `(import "double.scm"${alias})`
-      expect((await runProgram(`${load}\n${load}\n5`))).toEqual(['10'])
+    for (const [a, b] of [['', ''], [' d', ' d'], ['', ' d']]) {
+      expect(await runProgram(`(import "double.scm"${a})\n(import "double.scm"${b})\n5`))
+        .toEqual(['10'])
     }
+  })
+
+  test('two files imported under one name both bring theirs', async () => {
+    withFiles()
+    FILES['plain.scm'] = '(define-export x 1)'
+    expect(await runProgram('(import "fractions.scm" m)\n(import "plain.scm" m)\nm.half'))
+      .toEqual(['1|2'])
+  })
+
+  test("a file whose name is used again leaves the program's own library alone", async () => {
+    withFiles()
+    FILES['trees.scm'] = '(import tree)'
+    FILES['plain.scm'] = '(define-export x 1)'
+    const [value, program] = await lastOf(`
+      (import tree)
+      (import "trees.scm" f)
+      (import "plain.scm" f)
+      (leaf 1)`)
+    expect(drawings(HtmlRenderer.render(value, { program }))).toBe(1)
   })
 
   test('another program has none of them', async () => {
