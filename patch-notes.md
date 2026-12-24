@@ -68,6 +68,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - More values print properly: a map or struct with fields named tag and range, a sound sample, which now shows its length, and a value that contains itself or is hundreds of levels deep; and with-file says so plainly when it cannot read a file.
 - Stepping through a call to map, filter, reduce, fold, andmap, ormap, vector-map, vector-filter, compose or |> now shows how it gets its result, instead of jumping straight to it.
 - A match or let pattern can now take apart a whole list with (list x y), or a vector with (vector x y).
+- The editor now warns about a pattern that can never match, such as (cosn x y) with its name misspelled or (cons x) with a part missing.
 - A trace no longer mixes up two variables with the same name, such as a parameter of a lambda and a definition at the top of your program.
 
 # 4.11.0

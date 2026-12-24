@@ -1,4 +1,5 @@
 import builtinLibs from '../lib'
+import type { Struct } from '../lib/structs'
 import * as A from './ast'
 import { Range, behindContracts, isFunction } from '../lpm'
 import { ScamperDiagnostic } from './diagnostic.js'
@@ -120,6 +121,21 @@ function moduleExports(prog: A.Prog): { exports: Export[]; defined: boolean } {
   }
 }
 
+/** @returns the structs that `prog` defines, whether or not it is expanded */
+function structsIn(prog: A.Prog): Struct[] {
+  return prog.flatMap((s) => {
+    if (s.tag === 'struct') return [{ name: s.name.name, fields: s.fields.length }]
+    // (define S (##mkCtorFn## S (f1 ... fk))), as in expansion.ts
+    if (s.tag !== 'define' || s.value.tag !== 'app') return []
+    const { head, args } = s.value
+    if (head.tag !== 'id' || head.name !== '##mkCtorFn##') return []
+    const fields = args[1]
+    return fields.tag === 'lit' && Array.isArray(fields.value)
+      ? [{ name: s.name.name, fields: fields.value.length }]
+      : []
+  })
+}
+
 /** @returns the file-import statements in `prog`, in source order */
 function fileImportStmts(prog: A.Prog): A.Import[] {
   return prog.filter(
@@ -148,12 +164,14 @@ export interface ImportFailure {
  * failures found *below* the top level -- inside an imported file -- which
  * nothing else surfaces, and returns them so the caller can report them.
  *
- * @returns the transitive (non-top-level) import failures encountered
+ * @returns the transitive (non-top-level) import failures encountered, and the
+ *   structs that `prog` and the files define, exported or not
  */
 export async function loadTransitiveImports(
   prog: A.Prog,
-): Promise<ImportFailure[]> {
+): Promise<{ failures: ImportFailure[]; structs: Struct[] }> {
   const failures: ImportFailure[] = []
+  const structs = structsIn(prog)
   const seen = new Set<string>()
   // `importer` is the file currently being visited (undefined for the top-level
   // program); `origin` is the top-level import statement whose subtree we're
@@ -192,13 +210,16 @@ export async function loadTransitiveImports(
       const broken = !file.parses || !defined
       // All at once, since another check may be reading it.
       files.set(filename, { exports, broken })
+      // Half a struct may lack fields.
+      structs.push(...structsIn(file.prog).map((s): Struct =>
+        file.parses ? s : { ...s, fields: 'any' }))
       if (broken) {
         fail()
       }
     }
   }
   await visit(prog, undefined, undefined)
-  return failures
+  return { failures, structs }
 }
 
 /**

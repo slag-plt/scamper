@@ -57,6 +57,7 @@ export function test_testResultOk(desc: string): Ok {
 ```
 
 Pairs and lists are structs of kind `'pair'` and `'cons'`; a list is `null` or a `Cons`.
+Add the kind of a new struct to `src/lib/structs.ts`, or the editor warns that a pattern with its name never matches; `test/libs/library-structs.test.ts` fails if one is missing.
 Functions are either a `Closure` (a Scamper function, compiled to opcodes) or a `JsFunction`.
 Any other object is a valid Scamper value, passed opaquely and operated on through the library's own API.
 

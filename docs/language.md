@@ -49,6 +49,8 @@ There is no `quote`, and no `'` shorthand.
 `else` is a reserved word, written only as the head of a `cond`'s last clause.
 A list is built with `list`, and a vector with the `[...]` literal.
 A constructor pattern names a struct, `list`, or `vector`: `(list x y)` matches a list of exactly two elements, and `(vector x y)` means `[x y]`.
+A pattern that names anything else, or that has more or fewer parts than its struct has fields, never matches.
+The editor and `--check` warn about both, though not about the number of parts for most structs of the libraries, whose fields are not listed in `src/lib/structs.ts`.
 
 Like Clojure, brackets are not interchangable and each have their own meaning.
 `(...)` is an application or special form, `[...]` is a vector—or, in a pattern, a vector pattern—except in the fixed `[pattern expression]` positions of `let`, `match`, and `cond`.
