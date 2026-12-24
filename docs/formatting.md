@@ -9,13 +9,16 @@ One rule table drives all of it.
 | Enter indents the next line | `src/app/web/codemirror/extensions/indentation.ts` |
 | Ctrl-I re-indents the buffer | same file, via `indentRange` over the document |
 | Ctrl-Shift-I reformats the buffer | `src/scheme/format.ts` |
-| Output and step panes | `src/scheme/pretty.ts`, `LayoutRenderer.vue` |
+| Traces in the output and step panes | `src/scheme/pretty.ts`, `LayoutRenderer.vue` |
+| Values in the REPL and the output pane | `src/scheme/value-layout.ts`, `FormattedValue.vue` |
 
 Typing a closing bracket snaps the line into place (`indentOnInput`), and Tab re-indents the selection rather than inserting an indent unit.
 
 Ctrl-I and Ctrl-Shift-I are different verbs.
 Ctrl-I re-indents: it changes leading whitespace only and leaves the author's line breaks alone, which is DrRacket's semantics.
 Ctrl-Shift-I reformats, choosing the line breaks itself.
+Both work at the REPL's prompt too.
+Ctrl-I also indents a form that is not finished, while Ctrl-Shift-I leaves code alone that does not parse.
 
 ## The style rules
 
@@ -109,6 +112,33 @@ An `if`'s branches therefore sit under its test rather than under the marker, an
 ```
 
 The web trace needs none of this: it draws from a plan rather than a string and gives each step its own container, which is also why it carries no marker.
+
+## Values
+
+A value that is too wide for the REPL or the output pane is broken over lines like the code that makes it (#457):
+
+```
+(list (student "Ada" 36 "Mathematics")
+      (student "Grace" 85 "Computer Science"))
+```
+
+`valueToLayout` turns a value into the same `Layout` that code has, and `FormattedValue.vue` draws it as text, with a component wherever something is drawn rather than written, such as a picture.
+A value has no special forms, so only the rule for applications applies, whatever a struct is called.
+Four things differ from code (`placeInValue` in `pretty.ts`):
+
++   A list or vector of simple values has as many on each line as fit.
++   A form is only broken if its arguments have at least a third of the line.
+    Without that, a linked list made of structs would run off to the right.
+    Nor is it broken if a line would then start with a word that does not fit, since a browser leaves an empty line above that.
+    What is left on one line is wrapped by the browser.
++   What is drawn, such as a picture, a button or an error, counts as one column, since its real width is not known.
+    A list of pictures is left to the browser to wrap.
++   The width is that of the window, up to 80 columns.
+    A `ColumnRuler.vue` in the window measures it again whenever the window or the font changes size.
+    The window keeps room for its scroll bar (`scrollbar-gutter`), so that one appearing cannot change the layout, which could make it disappear again.
+
+The REPL's Copy button lays values out for 80 columns.
+The console and a reading (`docs/embedding.md`) write each value on one line, as an autograder may read the first.
 
 ## The anti-drift invariant
 

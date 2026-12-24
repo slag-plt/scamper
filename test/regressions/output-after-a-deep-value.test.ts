@@ -29,12 +29,13 @@ afterEach(() => {
 
 /**
  * @param act something to do to the pane once the program has run.
- * @returns what the output pane shows for each value that `src` displays.
+ * @returns what the output pane shows for each value that `src` displays, as
+ *   if on one line.
  */
 async function shownInPane(
   src: string,
   act: (pane: HTMLElement) => Promise<void> = () => Promise.resolve(),
-): Promise<(string | null)[]> {
+): Promise<string[]> {
   const pane = mount(OutputPane, { attachTo: document.body })
   try {
     const { display } = pane.vm as unknown as {
@@ -50,7 +51,9 @@ async function shownInPane(
     await new Promise(requestAnimationFrame)
     await nextTick()
     await act(pane.element as HTMLElement)
-    return pane.findAll('.base-item').map((row) => row.element.textContent)
+    return pane
+      .findAll('.base-item')
+      .map((row) => row.element.textContent.replace(/\s+/g, ' '))
   } finally {
     pane.unmount()
   }

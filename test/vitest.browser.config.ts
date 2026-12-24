@@ -43,7 +43,11 @@ export default defineConfig({
     fileParallelism: false,
     browser: {
       enabled: true,
-      provider: playwright(),
+      // Playwright hides scroll bars unless told otherwise. On Windows and Linux
+      // they take room, which can change a layout (#457).
+      provider: playwright({
+        launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] },
+      }),
       headless: true,
       // A known viewport: some specs assert where something lands after being
       // clamped into the window, which is meaningless at an arbitrary size.

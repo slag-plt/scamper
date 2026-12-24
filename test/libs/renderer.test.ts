@@ -16,6 +16,7 @@ import { RenderOptionsKey } from '../../src/lpm/renderers/vue/render-options'
 import ValueRenderer from '../../src/lpm/renderers/vue/ValueRenderer.vue'
 import '../../src/app/web/renderers'
 import Scamper, { initialize } from '../../src/scamper'
+import FormattedValue from '../../src/scheme/ast-components/FormattedValue.vue'
 import { setTheme } from '../../src/theme'
 import { byId, query } from '../dom'
 import { runProgram } from './harness.js'
@@ -62,23 +63,31 @@ async function lastOf(src: string): Promise<[Value, ProgramRenderers | undefined
   return last
 }
 
-/** The two ways to put a value on a page, each time as another drawing of it. */
+/** The ways to put a value on a page, each time as another drawing of it. */
 const places: [string, (v: Value, category: Category, program?: ProgramRenderers) => HTMLElement][] = [
   ['in a reading', (v, category, program) => {
     const host = document.createElement('div')
     host.append(HtmlRenderer.render(v, { category, program: program?.restart() }))
     return host
   }],
-  ['in the IDE', (value, category, program) => {
+  ['in the IDE', mountIn(ValueRenderer)],
+  ['in the IDE, laid out as code is', mountIn(FormattedValue)],
+]
+
+/** @returns what puts a value on a page with `component`. */
+function mountIn(
+  component: typeof ValueRenderer,
+): (v: Value, category: Category, program?: ProgramRenderers) => HTMLElement {
+  return (value, category, program) => {
     const host = document.createElement('div')
     // From a render function, since mount makes its own props reactive.
-    mount(() => h(ValueRenderer, { value, program }), {
+    mount(() => h(component, { value, program }), {
       global: { provide: { [RenderOptionsKey as symbol]: ref({ category }) } },
       attachTo: host,
     })
     return host
-  }],
-]
+  }
+}
 
 /** Runs `body` after `FRACTION` and shows the last value it prints. */
 async function showLast(
@@ -411,6 +420,14 @@ describe.each(places)('%s', (_where, show) => {
     const text = await showLast(show, body, 'text')
     expect(text.querySelector('canvas')).toBeNull()
     expect(text.textContent).toBe('(list (fraction 1 2))')
+  })
+
+  test('a picture made from a picture is not made from that one again', async () => {
+    const shown = await showLast(show, `
+      (import image)
+      (set-renderer! image? (lambda (i) (beside i (solid-square 3 "blue"))))
+      (list (solid-square 10 "red") (solid-square 20 "red"))`)
+    expect([...shown.querySelectorAll('canvas')].map((c) => c.width)).toEqual([13, 23])
   })
 
   test('each category has its own', async () => {

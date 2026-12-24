@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useOutputPane } from '../composables/use-output-pane'
+import { provideColumns } from '../composables/use-columns'
 import { provideRenderOptions } from '../composables/use-render-options'
-import ValueRenderer from '../../../lpm/renderers/vue/ValueRenderer.vue'
+import ColumnRuler from '../../../scheme/ast-components/ColumnRuler.vue'
+import FormattedValue from '../../../scheme/ast-components/FormattedValue.vue'
 import SourceCaption from './SourceCaption.vue'
 import { showSourceWithOutput } from '../output-prefs'
 import { formatMode } from '../editor-prefs'
@@ -11,6 +13,7 @@ const scrollEl = ref<HTMLDivElement | null>(null)
 const { reset, blocks, virtualizer, display, scrollToBottom } =
   useOutputPane(scrollEl)
 provideRenderOptions()
+const setColumns = provideColumns()
 
 // Showing the captions changes the height of every row that has one, and the
 // virtualizer places rows from measurements it has already cached -- so without
@@ -23,6 +26,9 @@ provideRenderOptions()
 // Relaxed formatting does the same thing by a different route: it re-plans
 // every layout in the pane, so a cond clause that drew on one line now draws on
 // two. Same stale-measurement problem, same fix.
+//
+// A new width needs none of this. The virtualizer sees each row on screen change
+// size, and to forget the others would scroll the reader away from their place.
 watch(
   [showSourceWithOutput, formatMode],
   () => {
@@ -62,19 +68,23 @@ defineExpose({ display, reset, scrollToBottom })
           v-if="blocks[row.index].source !== undefined"
           :source="blocks[row.index].source!"
         />
-        <ValueRenderer
+        <FormattedValue
           v-else-if="'value' in blocks[row.index]"
           :value="blocks[row.index].value"
           :program="blocks[row.index].program"
         />
       </div>
     </div>
+    <ColumnRuler class="output-ruler" @columns="setColumns" />
   </div>
 </template>
 
 <style scoped>
 .output-scroll {
   overflow: auto;
+  /* Room for a scroll bar at all times. If one could take it from the values as
+     it appears, laying them out again could make it disappear, and so on. */
+  scrollbar-gutter: stable;
   height: 100%;
   white-space: pre-wrap;
   content-visibility: auto;
@@ -230,5 +240,10 @@ defineExpose({ display, reset, scrollToBottom })
 
 .base-item {
   padding: 0.25em;
+}
+
+/* As wide as a value. */
+.output-ruler {
+  margin: 0 0.25em;
 }
 </style>

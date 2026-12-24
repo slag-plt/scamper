@@ -57,7 +57,10 @@ test('the output already there changes to text and back, with no gap or overlap'
   await pickFromView('Values as Text')
   await waitFor(() => {
     expect(output().querySelectorAll('canvas')).toHaveLength(0)
-    expect(output().textContent).toContain('(ellipse 150 150 "solid"')
+    // On as many lines as the width of the pane calls for (#457).
+    expect(output().textContent.replace(/\s+/g, ' ')).toContain(
+      '(ellipse 150 150 "solid"',
+    )
     const [shape, sum] = rows()
     expect(shape.height).toBeLessThan(100)
     expect(sum.top).toBeGreaterThanOrEqual(shape.bottom - 1)

@@ -18,6 +18,7 @@ import { RenderOptionsKey } from '../../src/lpm/renderers/vue/render-options'
 import ValueRenderer from '../../src/lpm/renderers/vue/ValueRenderer.vue'
 import * as U from '../../src/lpm/util'
 import { initialize } from '../../src/scamper'
+import FormattedValue from '../../src/scheme/ast-components/FormattedValue.vue'
 import { query } from '../dom'
 import { runProgramValues } from '../harness'
 
@@ -43,10 +44,14 @@ function newKind() {
 }
 
 /** Mounts `value` as a panel showing `category` would. */
-function mountValue(value: Value, category: Category) {
+function mountValue(
+  value: Value,
+  category: Category,
+  component: typeof ValueRenderer = ValueRenderer,
+) {
   const options = ref<RenderOptions>({ category })
   const host = document.createElement('div')
-  mount(ValueRenderer, {
+  mount(component, {
     props: { value },
     global: { provide: { [RenderOptionsKey as symbol]: options } },
     attachTo: host,
@@ -133,6 +138,7 @@ describe('the text category', () => {
       return host
     }],
     ['in the IDE', (v) => mountValue(v, 'text').host],
+    ['laid out as code', (v) => mountValue(v, 'text', FormattedValue).host],
   ]
 
   test.each(both)('%s, a picture is written as its code', (_where, show) => {
@@ -201,6 +207,7 @@ describe('where a category is chosen', () => {
     VueRenderer.registerCustomRenderer(is, () => Marker)
     TextRenderer.registerCustomRenderer(is, () => 'words', 'text')
     expect(mountValue(value, 'text').host.textContent).toBe('words')
+    expect(mountValue(value, 'text', FormattedValue).host.textContent).toBe('words')
     expect(HtmlRenderer.render(value, { category: 'text' }).textContent).toBe(
       'words',
     )
