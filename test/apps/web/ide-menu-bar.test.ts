@@ -414,6 +414,9 @@ describe('IDE menu bar', () => {
     }
     try {
       expect(await ticked()).toEqual(['Values as Usual'])
+      await pick('View', 'Values as Boxes and Pointers')
+      expect(valueCategory.value).toBe('debug')
+      expect(await ticked()).toEqual(['Values as Boxes and Pointers'])
       await pick('View', 'Values as Text')
       expect(valueCategory.value).toBe('text')
       expect(await ticked()).toEqual(['Values as Text'])

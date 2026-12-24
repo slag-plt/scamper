@@ -17,6 +17,11 @@
   --box-step: 105px;
 }
 
+.box-row,
+.struct-fields {
+  font-family: var(--font-mono, monospace);
+}
+
 .list-cell {
   display: flex;
   width: 100%;

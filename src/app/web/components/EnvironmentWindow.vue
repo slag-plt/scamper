@@ -1,24 +1,22 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { provide, ref } from 'vue'
 import type { Value } from '../../../lpm/lang'
 import { drawEnvironment } from '../../../lpm/renderers/draw'
-import DOMElementRenderer from '../../../lpm/renderers/vue/components/DOMElementRenderer.vue'
+import BoxDrawing from '../../../lpm/renderers/vue/components/BoxDrawing.vue'
+import { RenderOptionsKey } from '../../../lpm/renderers/vue/render-options'
 
 /**
  * The Environment panel's contents: each binding the last run made, drawn as
  * its name pointing to a box-and-pointer drawing of its value.
  */
-const props = defineProps<{
+defineProps<{
   /** The last run's bindings, or null when nothing has run yet. */
   bindings: [string, Value][] | null
 }>()
 
-/** Drawn again only when a run brings new bindings. */
-const drawing = computed(() =>
-  props.bindings === null || props.bindings.length === 0
-    ? null
-    : drawEnvironment(props.bindings),
-)
+// Whatever the View menu says: showing what values are made of is what the
+// panel is for.
+provide(RenderOptionsKey, ref({ category: 'debug' }))
 </script>
 
 <template>
@@ -29,7 +27,7 @@ const drawing = computed(() =>
     <p v-else-if="bindings.length === 0" class="env-note">
       The last run defined nothing.
     </p>
-    <DOMElementRenderer v-else-if="drawing !== null" :value="drawing" />
+    <BoxDrawing v-else :draw="(render) => drawEnvironment(bindings ?? [], render)" />
   </div>
 </template>
 

@@ -9,10 +9,10 @@
  * holding a value and `next` for a list cell's pointer. The arrow keys move by
  * computing the id to go to (see keyHandler), so the two change together.
  *
- * A note for whoever picks this up: bringing the branch up to date with main
- * (November 2026) left out the experiments nothing called. They are for the
- * renderer that will let a student choose a visualization, and all are at
- * commit a99675e (`git show a99675e:<path>`):
+ * These are what the `debug` category draws (#779, see debug.ts), and what the
+ * Environment panel is made of. They come from the `draw` branch (summer 2026),
+ * whose experiments that nothing called were left behind at commit a99675e
+ * (`git show a99675e:<path>`):
  * + src/lpm/renderers/vue/components/ListDrawer.vue and DrawStrategy in
  *   src/lpm/renderers/vue.ts, a list drawn in text, `[ 1 ][ ―]―▶`;
  * + DrawStart in src/lpm/trace.ts, src/lpm/DrawStartRenderer.vue and
@@ -386,8 +386,13 @@ function kindOf(v: L.Value): string {
  * Ctrl+J and Ctrl+U jump to the next and previous of those stops, from
  * anywhere inside one, so a keyboard reader need not walk every box of a big
  * value to get past it.
+ *
+ * @param render as for {@link drawValue}.
  */
-export function drawEnvironment(bindings: [string, L.Value][]): HTMLDivElement {
+export function drawEnvironment(
+  bindings: [string, L.Value][],
+  render?: (v: L.Value) => HTMLElement,
+): HTMLDivElement {
   const mainDiv = document.createElement('div')
   if (bindings.length === 0) return mainDiv
 
@@ -408,7 +413,7 @@ export function drawEnvironment(bindings: [string, L.Value][]): HTMLDivElement {
     const row = mkDiv('binding')
     row.setAttribute('role', 'group')
     label(row, `${id} points to ${kindOf(value)}`)
-    const drawing = drawValue(value)
+    const drawing = drawValue(value, render)
     row.append(name, drawing)
     mainDiv.appendChild(row)
     return drawing

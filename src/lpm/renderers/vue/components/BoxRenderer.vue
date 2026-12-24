@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import type { PropType } from 'vue'
 import type { Value } from '../../../lang'
 import { drawValue } from '../../draw'
-import DOMElementRenderer from './DOMElementRenderer.vue'
+import BoxDrawing from './BoxDrawing.vue'
 
-/** Draws a value as boxes and pointers, which `draw.ts` makes as one element. */
-const props = defineProps<{ value: Value }>()
-const drawing = computed(() => drawValue(props.value))
+/** Draws a value as boxes and pointers. */
+defineProps({
+  // As in ValueRenderer.vue, so that Vue casts nothing (#444).
+  value: { type: null as unknown as PropType<Value>, required: true },
+})
 </script>
 
 <template>
-  <DOMElementRenderer :value="drawing" />
+  <BoxDrawing :draw="(render) => drawValue(value, render)" />
 </template>

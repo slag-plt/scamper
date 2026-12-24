@@ -38,6 +38,7 @@ Paths in the tree below are relative to `test/`.
     - `fiber.test.ts` — fiber execution
     - `renderer-categories.test.ts` (#779) — which renderer a category picks, in each of the places values are shown, and what `text` leaves alone
     - `native-contract.test.ts` — the native contract check (#734): arity, optionals, rest, `or/p`, `list-of`
+    - `debug-renderers.test.ts` (#779) — what the `debug` category draws as boxes and pointers, in the IDE and in a page
     - `draw.test.ts` — the box-and-pointer drawings: each box's id and label, the arrow keys that walk them, and the environment drawing's Ctrl+J/Ctrl+U jumps
 + `libs/` — one `.test.ts` per module of `src/js/`
     - `prelude`, `rex`, `data`, `runtime`, `test`, `scene`, `image`, `lab`, and `html` have real coverage
