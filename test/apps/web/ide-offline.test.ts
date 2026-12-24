@@ -273,6 +273,36 @@ describe('IDE offline behaviour', () => {
     }
   })
 
+  test('closing Scamper warns about edits that are only here, and no others', async () => {
+    await fs.saveFile('notes.txt', 'notes')
+    const wrapper = await mountIde()
+    /** @returns whether the browser would ask before closing. */
+    const asks = async () => {
+      const closing = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(closing)
+      const now = closing.defaultPrevented
+      await flushPromises()
+      expect(closing.defaultPrevented).toBe(now)
+      return now
+    }
+    try {
+      // Not a program, so its output is out of date from the first edit on.
+      getByRole(document.body, 'button', { name: 'Open notes.txt' }).click()
+      await flushPromises()
+      type('more notes')
+      expect(await asks()).toBe(false)
+      expect(await fs.loadFile('notes.txt')).toBe('more notes')
+      expect(await asks()).toBe(false)
+
+      Connectivity.reportUnreachable()
+      expect(await asks()).toBe(false)
+      type('even more notes')
+      expect(await asks()).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('nothing is written while offline, and the reconnect writes at once', async () => {
     const wrapper = await mountIde()
     try {
@@ -281,6 +311,7 @@ describe('IDE offline behaviour', () => {
 
       const saves = vi.spyOn(fs, 'saveFile')
       Connectivity.reportUnreachable()
+      type('(+ 1 2 3)')
       await flushPromises()
 
       // A lifecycle save -- the one that fires when the tab is hidden -- gets
@@ -302,12 +333,21 @@ describe('IDE offline behaviour', () => {
 
       // Coming back is the moment the editor and the server have drifted
       // furthest apart, so it saves then rather than at the next tick.
-      expect(saves).toHaveBeenCalledWith('hello.scm', expect.any(String))
+      expect(saves).toHaveBeenCalledWith('hello.scm', '(+ 1 2 3)', '(+ 1 2)')
     } finally {
       wrapper.unmount()
     }
   })
 })
+
+/** Replaces the text in the editor, as a student typing would. */
+function type(text: string): void {
+  const editor = getByRole<HTMLTextAreaElement>(document.body, 'textbox', {
+    name: 'Source code',
+  })
+  editor.value = text
+  editor.dispatchEvent(new Event('input'))
+}
 
 /** Hides the tab, which is what makes the IDE save outside of autosave. */
 function hideTab(): void {

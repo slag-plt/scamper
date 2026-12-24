@@ -1,4 +1,4 @@
-import { isBinaryName, isHiddenName, refuseBinary, Bytes, FS } from '../../src/fs/fs'
+import { FileChangedError, isBinaryName, isHiddenName, refuseBinary, Bytes, FS } from '../../src/fs/fs'
 
 export class MockFileSystem implements FS {
   // Bytes, like the real backends, so a test that writes an image and reads it
@@ -55,15 +55,17 @@ export class MockFileSystem implements FS {
     )
   }
 
-  saveFile(filename: string, contents: string) {
-    try {
-      refuseBinary(filename)
-    } catch (e) {
-      // `refuseBinary` throws an `Error`, which `catch` widens to `unknown`, and
-      // `prefer-promise-reject-errors` rejects a reason of that type.
-      return Promise.reject(e as Error)
+  /** Checks `expected` as the server does, for tests of what happens then. */
+  async saveFile(filename: string, contents: string, expected?: string) {
+    refuseBinary(filename)
+    if (
+      expected !== undefined &&
+      this.files.has(filename) &&
+      (await this.loadFile(filename)) !== expected
+    ) {
+      throw new FileChangedError()
     }
-    return this.saveBytes(filename, new TextEncoder().encode(contents))
+    await this.saveBytes(filename, new TextEncoder().encode(contents))
   }
 
   loadBytes(filename: string) {

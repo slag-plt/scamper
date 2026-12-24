@@ -91,12 +91,15 @@ export function createCodeMirrorEditorAdapter(
     },
 
     /**
-     * Replaces the document with `src` as an ordinary edit rather than a fresh
+     * Replaces the document with `text` as an ordinary edit rather than a fresh
      * state: a minimal change set derived from a diff, so the cursor keeps its
      * place, the change is undoable, and it marks the file dirty like any
-     * other. Used to restore a snapshot from the file's history.
+     * other. Used to restore a snapshot from the file's history, and to show a
+     * newer version from another computer.
      */
-    replaceDoc(src: string) {
+    replaceDoc(text: string) {
+      // With the editor's line breaks, or a file from Windows differs in each one.
+      const src = view.state.toText(text).toString()
       const current = view.state.doc.toString()
       if (current === src) return
       const changes = diff(current, src).map((c) => ({

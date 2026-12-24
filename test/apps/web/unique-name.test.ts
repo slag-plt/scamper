@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { uniqueName } from '../../../src/app/web/local-import'
+import { uniqueName } from '../../../src/app/web/unique-name'
 
 describe('naming a file carried in from the browser', () => {
   test('keeps the name when the account does not have it', () => {

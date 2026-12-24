@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
-import { route } from '../../server/src/api'
 import { MemoryFileStore } from '../../server/src/store'
 import { MemoryHistoryStore } from '../../server/src/history-store'
-
-const BASE_URL = 'https://files.example/api/v1'
+import { answer, BASE_URL, USER } from '../stubs/file-server'
 
 /** One request the client made, as the fake server saw it. */
 interface Seen {
@@ -17,49 +15,17 @@ interface Seen {
 let store: MemoryFileStore
 let history: MemoryHistoryStore
 
-/** The signed-in user the fake server attributes every request to. */
-const USER = 'user-1'
 let seen: Seen[]
 
-/**
- * Stands the real routing layer up behind `fetch`, so these tests exercise the
- * actual client/server contract -- URLs, methods, encodings, status codes --
- * rather than a hand-written mock that could drift from `server/src/api.ts`.
- */
+/** Puts the server's own routes behind `fetch`, noting each request. */
 function installFakeServer(): void {
   vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => {
-    const url = new URL(input.toString())
-    const method = init?.method ?? 'GET'
-    seen.push({ method, path: url.pathname, credentials: init?.credentials })
-
-    // A file's contents travel as bytes and everything else as JSON (#385),
-    // so the fake server has to carry both shapes the real one does.
-    const body =
-      typeof init?.body === 'string'
-        ? (JSON.parse(init.body) as unknown)
-        : ArrayBuffer.isView(init?.body)
-          ? init.body
-          : undefined
-    return route(
-      {
-        method,
-        path: url.pathname,
-        body,
-        now: new Date('2026-08-07T14:00:00.000Z'),
-        userId: USER,
-      },
-      { files: store, history },
-    ).then(
-      (reply) =>
-        ({
-          ok: reply.status >= 200 && reply.status < 300,
-          status: reply.status,
-          statusText: '',
-          json: () => Promise.resolve(reply.body),
-          arrayBuffer: () =>
-            Promise.resolve((reply.bytes ?? new Uint8Array()).slice().buffer),
-        }) as Response,
-    )
+    seen.push({
+      method: init?.method ?? 'GET',
+      path: new URL(input.toString()).pathname,
+      credentials: init?.credentials,
+    })
+    return answer({ files: store, history }, input, init)
   })
 }
 

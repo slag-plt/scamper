@@ -1,4 +1,11 @@
-import { refuseBinary, type Bytes, type FS, type FileEntry } from './fs'
+import {
+  FileChangedError,
+  fingerprint,
+  refuseBinary,
+  type Bytes,
+  type FS,
+  type FileEntry,
+} from './fs'
 import { NotSignedInError } from './session'
 import { fetchServer } from './unreachable'
 
@@ -47,11 +54,13 @@ export class ServerFileSystem implements FS {
    * @param path the path below the API root, e.g. `fs/files`
    * @param body a value to send as a request body, if any. Bytes are sent as
    *             they are; anything else is sent as JSON.
+   * @param expected the text the file at `path` has to hold for this to go ahead
    */
   private async request(
     method: string,
     path: string,
     body?: unknown,
+    expected?: string,
   ): Promise<Response> {
     // A file's contents travel as bytes and everything else as JSON. Text is
     // bytes that happen to be UTF-8, so the file routes need no second shape
@@ -68,14 +77,18 @@ export class ServerFileSystem implements FS {
       // part -- but omitting it would break the moment anything is proxied
       // differently, and the failure would look like "not signed in".
       credentials: 'include',
-      headers:
-        body === undefined
-          ? undefined
+      headers: {
+        ...(body === undefined
+          ? {}
           : {
               'Content-Type': isBytes
                 ? 'application/octet-stream'
                 : 'application/json',
-            },
+            }),
+        ...(expected === undefined
+          ? {}
+          : { 'If-Match': `"${fingerprint(expected)}"` }),
+      },
       body:
         body === undefined
           ? undefined
@@ -89,6 +102,9 @@ export class ServerFileSystem implements FS {
       // the sign-in prompt rather than an error.
       throw new NotSignedInError()
     }
+
+    // Not a fault either: the save was refused to keep someone else's (#884).
+    if (response.status === 412) throw new FileChangedError()
 
     if (!response.ok) {
       throw new Error(
@@ -140,9 +156,13 @@ export class ServerFileSystem implements FS {
   }
 
   /** Saves `contents` to the given file, creating it if it does not exist */
-  async saveFile(filename: string, contents: string): Promise<void> {
+  async saveFile(
+    filename: string,
+    contents: string,
+    expected?: string,
+  ): Promise<void> {
     refuseBinary(filename)
-    await this.saveBytes(filename, new TextEncoder().encode(contents))
+    await this.write(filename, new TextEncoder().encode(contents), expected)
   }
 
   /** @returns the bytes of the given file, assumed to exist */
@@ -153,7 +173,16 @@ export class ServerFileSystem implements FS {
 
   /** Saves `bytes` to the given file, creating it if it does not exist */
   async saveBytes(filename: string, bytes: Bytes): Promise<void> {
-    await this.request('PUT', `fs/files/${encode(filename)}`, bytes)
+    await this.write(filename, bytes)
+  }
+
+  /** Sends `bytes` as the whole of the given file. See `FS.saveFile`. */
+  private async write(
+    filename: string,
+    bytes: Bytes,
+    expected?: string,
+  ): Promise<void> {
+    await this.request('PUT', `fs/files/${encode(filename)}`, bytes, expected)
     // Keep the cache consistent with our own writes, so a program that creates
     // a file and immediately asks whether it exists gets the right answer.
     this.names?.add(filename)

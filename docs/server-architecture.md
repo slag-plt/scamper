@@ -50,6 +50,12 @@ Ship a breaking change as `/api/v2` beside `/api/v1`.
 The client settles the common case from its cached head without sending a request.
 When it cannot rule a save out, the server re-applies the same predicate — the same module, `src/history/policy.ts` — against what it holds, and its answer wins.
 
+**A save only replaces what its client last saw.**
+A student can have a file open on two computers, so the editor's saves say which text they expect to replace, and the server refuses one that would replace anything else (#884).
+The student then keeps both versions, with the editor's under a new name (`src/app/web/file-session.ts`).
+Releases from before this send no such header and still replace anything.
+`fingerprint` in `src/fs/fs.ts` may never change, since a released client and the server have to agree on it.
+
 **The server stamps snapshot times, not the client.**
 A history spans a student's machines, and a laptop running ten minutes fast would otherwise sort its snapshots above ones taken later elsewhere.
 

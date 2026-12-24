@@ -1,5 +1,5 @@
 import type { FileEntry } from '../../src/fs/fs'
-import { previewOf, type FileStore } from './stores'
+import { mayReplace, previewOf, type FileStore } from './stores'
 
 /**
  * Files in memory, per user.
@@ -29,9 +29,18 @@ export class MemoryFileStore implements FileStore {
     return Promise.resolve(this.users.get(userId)?.get(name))
   }
 
-  write(userId: string, name: string, bytes: Uint8Array): Promise<void> {
-    this.filesOf(userId).set(name, bytes)
-    return Promise.resolve()
+  write(
+    userId: string,
+    name: string,
+    bytes: Uint8Array,
+    expected?: string,
+  ): Promise<boolean> {
+    const files = this.filesOf(userId)
+    if (expected !== undefined && !mayReplace(files.get(name), expected)) {
+      return Promise.resolve(false)
+    }
+    files.set(name, bytes)
+    return Promise.resolve(true)
   }
 
   remove(userId: string, name: string): Promise<boolean> {

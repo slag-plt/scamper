@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ServerHistory } from '../../src/history/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { MERGE_WINDOW_MS, MAX_SNAPSHOTS } from '../../src/history/policy'
-import { route } from '../../server/src/api'
 import { MemoryFileStore } from '../../server/src/store'
 import { MemoryHistoryStore } from '../../server/src/history-store'
+import { answer, BASE_URL } from '../stubs/file-server'
 
 // The server-backed history, driven against the real routing layer through a
 // stubbed fetch, so these check the actual contract -- paths, encodings, status
@@ -14,7 +14,6 @@ import { MemoryHistoryStore } from '../../server/src/history-store'
 // of a file, and the reason it moved out of a flat blob is so that listing and
 // browsing it stop moving those copies around.
 
-const BASE_URL = 'https://files.example/api/v1'
 const START = new Date('2026-08-07T14:00:00.000Z')
 
 /** @returns `START` advanced by `ms`. */
@@ -24,34 +23,17 @@ function at(ms: number): Date {
 
 let stores: { files: MemoryFileStore; history: MemoryHistoryStore }
 
-/** The signed-in user the fake server attributes every request to. */
-const USER = 'user-1'
 let seen: { method: string; path: string }[]
 /** What the fake server's clock reads; the server stamps snapshots with it. */
 let serverNow: Date
 
 function installFakeServer(): void {
   vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => {
-    const url = new URL(input.toString())
-    const method = init?.method ?? 'GET'
-    seen.push({ method, path: url.pathname })
-
-    const body =
-      typeof init?.body === 'string'
-        ? (JSON.parse(init.body) as unknown)
-        : undefined
-    return route(
-      { method, path: url.pathname, body, now: serverNow, userId: USER },
-      stores,
-    ).then(
-      (reply) =>
-        ({
-          ok: reply.status >= 200 && reply.status < 300,
-          status: reply.status,
-          statusText: '',
-          json: () => Promise.resolve(reply.body),
-        }) as Response,
-    )
+    seen.push({
+      method: init?.method ?? 'GET',
+      path: new URL(input.toString()).pathname,
+    })
+    return answer(stores, input, init, serverNow)
   })
 }
 
