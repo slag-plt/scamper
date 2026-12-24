@@ -36,6 +36,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - A value too wide for the REPL or the output pane is now broken over several lines, as code is, and the editor's keys for indenting and reformatting code now work at the REPL's prompt too.
 - The new procedure (dark-mode?) returns #t when Scamper is in dark mode, so your program can choose colors that suit it.
 - Colors now appear as small squares, so a list of them fits on one line; rest the pointer on a square to see the color's components.
+- In a trace, pointing at or clicking the name of a function you wrote now shows its definition.
 - An rgb color now prints as a call to rgb, so you can paste it back into your program, and a struct of your own named hsv is no longer mistaken for a color.
 - The View menu can now show values as text, so a drawing in the output, the REPL or the Values panel is written as code instead of drawn; the output already there changes without running again.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.

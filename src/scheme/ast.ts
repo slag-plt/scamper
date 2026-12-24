@@ -118,6 +118,11 @@ export interface Comment {
 export interface Identifier extends Tagged, Node {
   tag: 'id'
   name: string
+  /**
+   * In a step of a trace: draws what the name stands for (see raise.ts). On
+   * demand, since the definition of a recursive function names it again.
+   */
+  definition?: () => Exp
 }
 
 /** The separator joining the two halves of a qualified name (`mod.member`). */
@@ -664,7 +669,8 @@ export type Layout = LayoutComments &
   (
     // A literal token: a keyword, an identifier, "&", "_". `hl` tags its
     // highlight role (see Highlight); absent = default, unhighlighted text.
-    | { kind: 'tok'; text: string; hl?: Highlight }
+    // `definition` is the identifier's (see Identifier), for the web alone.
+    | { kind: 'tok'; text: string; hl?: Highlight; definition?: () => Exp }
     // A runtime value (a lit/quote/plit payload) rendered by the value renderer
     // -- TextRenderer for text, ValueRenderer for the web (so images, lists,
     // etc. substituted into a trace render correctly). Highlighted by type.
@@ -838,7 +844,9 @@ function expLayout(e: Exp): Layout {
     case 'lit':
       return val(e.value)
     case 'id':
-      return tok(e.name)
+      return e.definition === undefined
+        ? tok(e.name)
+        : { kind: 'tok', text: e.name, definition: e.definition }
     case 'app':
       return parens([expToLayout(e.head), ...e.args.map(expToLayout)])
     case 'lam': {

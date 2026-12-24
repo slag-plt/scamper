@@ -1,8 +1,11 @@
-import { describe, expect, test } from 'vitest'
-import { expToString } from '../../src/scheme/ast.js'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import * as fs from '../../src/fs'
+import { expToLayout, expToString, type Exp, type Layout } from '../../src/scheme/ast.js'
 import { raiseFiber, raiseFrames, valuesToExps } from '../../src/scheme/raise.js'
 import * as LPM from '../../src/lpm/'
 import { Frame } from '../../src/lpm/frame.js'
+import { traceStepExp } from '../../src/scheme/trace.js'
+import { traceSteps } from '../harness.js'
 import { makeTestFiber } from '../util.js'
 
 // The raiser lifts a running fiber's frames back into Scheme AST for
@@ -664,6 +667,150 @@ describe('folding the value stack with the instruction stream', () => {
     expect(raiseState([LPM.mkLit(1), LPM.mkAp(1)], { values: [42] })).toBe(
       '(42 1)',
     )
+  })
+})
+
+// ---- What a name stands for (#874) ------------------------------------------
+
+describe('the definition of a name', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** The names of `l` that have a definition, each with its text. */
+  function definitionsIn(l: Layout): Record<string, string> {
+    if (l.kind === 'tok') {
+      return l.definition === undefined
+        ? {}
+        : { [l.text]: expToString(l.definition()) }
+    }
+    if (l.kind === 'val') return {}
+    const children = l.kind === 'hash' ? [l.child] : l.children
+    return Object.assign({}, ...children.map(definitionsIn)) as Record<
+      string,
+      string
+    >
+  }
+
+  /** The definitions in the step of `src` that reads `step`. */
+  async function definitions(
+    src: string,
+    step: string,
+  ): Promise<Record<string, string>> {
+    const steps = (await traceSteps(src))
+      .map(traceStepExp)
+      .filter((e): e is Exp => e !== undefined)
+    const found = steps.find((e) => expToString(e) === step)
+    if (found === undefined) {
+      throw new Error(`no step ${step} in:\n${steps.map(expToString).join('\n')}`)
+    }
+    return definitionsIn(expToLayout(found))
+  }
+
+  test('a function: its lambda, as it was written', async () => {
+    expect(
+      await definitions(
+        '(define f (lambda (n) (if (and (> n 0) #t) (f (- n 1)) 0)))\n(f 1)',
+        '(f 1)',
+      ),
+    ).toEqual({ f: '(lambda (n) (if (and (> n 0) #t) (f (- n 1)) 0))' })
+  })
+
+  test('a local function, after the let that named it', async () => {
+    expect(
+      await definitions('(let ([x (lambda (y) 4)]) (x 1))', '(x 1)'),
+    ).toEqual({ x: '(lambda (y) 4)' })
+  })
+
+  test('the variables a function uses show their values', async () => {
+    expect(
+      await definitions(
+        '(define add (lambda (x) (lambda (y) (+ x y))))\n(define add3 (add 3))\n(add3 4)',
+        '(add3 4)',
+      ),
+    ).toEqual({ add3: '(lambda (y) (+ 3 y))' })
+  })
+
+  test('a list with a lambda in it, which may name the list', async () => {
+    const fs = '(list car (list (lambda (x) (length fs))))'
+    expect(await definitions(`(define fs ${fs})\n(length fs)`, '(length fs)')).toEqual({
+      fs,
+    })
+  })
+
+  test('a function that a library function made: as it shows without a name', async () => {
+    expect(
+      await definitions('(define g (compose sqrt abs))\n(g -4)', '(g -4)'),
+    ).toEqual({ g: '(compose sqrt abs)' })
+    const g = '(lambda (y) (f 1 y))'
+    expect(await definitions('(define g (l-s + 1))\n(g 2)', '(g 2)')).toEqual({ g })
+    expect(await definitions('(let ([g (l-s + 1)]) (g 2))', '(g 2)')).toEqual({ g })
+  })
+
+  test('a function by another name', async () => {
+    const twice = '(define twice (lambda (f x) (f (f x))))\n'
+    expect(await definitions(`${twice}(twice sqrt 16)`, '(f (f 16))')).toEqual({
+      f: 'sqrt',
+    })
+    expect(
+      await definitions(
+        `${twice}(define inc (lambda (n) (+ n 1)))\n(twice inc 1)`,
+        '(f (f 1))',
+      ),
+    ).toEqual({ f: '(lambda (n) (+ n 1))' })
+  })
+
+  /** Has every import read a file of this text. */
+  function mockFile(text: string) {
+    vi.spyOn(fs, 'getFS').mockReturnValue({
+      fileExists: () => Promise.resolve(true),
+      loadFile: () => Promise.resolve(text),
+    } as unknown as ReturnType<typeof fs.getFS>)
+  }
+
+  test('a function from an imported file, with the names of that file', async () => {
+    mockFile('(define k 7)\n(define-export add-k (lambda (n) (+ n k)))')
+    const definition = '(lambda (n) (+ n 7))'
+    expect(
+      await definitions('(import "k.scm")\n(define k 1)\n(add-k k)', '(add-k 1)'),
+    ).toEqual({ 'add-k': definition })
+    expect(
+      await definitions('(import "k.scm" m)\n(m.add-k 2)', '(m.add-k 2)'),
+    ).toEqual({ 'm.add-k': definition })
+  })
+
+  test('a function that code from elsewhere holds, with the names of the program', async () => {
+    // From the library, which has a `pi` of its own.
+    expect(
+      await definitions(
+        `(define pi 3)
+         (define area (lambda (scale r) (* scale pi r r)))
+         ((lambda (f x) (f x)) (l-s area 2) 1)`,
+        '((lambda (f x) (f x)) (lambda (y) (f 2 y)) 1)',
+      ),
+    ).toEqual({ f: '(lambda (scale r) (* scale 3 r r))' })
+    // From an imported file, which has a `k` of its own.
+    mockFile(
+      '(define k 7)\n(define-export wrap (lambda (f) (lambda (x) (list (f x) k))))',
+    )
+    expect(
+      await definitions(
+        `(import "wrap.scm")
+         (define k 1)
+         (define add-k (lambda (n) (+ n k)))
+         (list (wrap add-k))`,
+        '(list (lambda (x) (list (f x) 7)))',
+      ),
+    ).toEqual({ f: '(lambda (n) (+ n 1))' })
+  })
+
+  test('none for a library function, a parameter, or a struct function', async () => {
+    expect(
+      await definitions(
+        '(struct point (x y))\n(define p (point 1 2))\n(list (map abs (list 1)) (lambda (n) (+ n 1)) (point-x p))',
+        '(list (list (abs 1)) (lambda (n) (+ n 1)) (point-x (point 1 2)))',
+      ),
+    ).toEqual({})
   })
 })
 
