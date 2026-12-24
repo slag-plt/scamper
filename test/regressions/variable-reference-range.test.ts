@@ -103,11 +103,10 @@ describe('a variable used before it is defined reports where it is (#753)', () =
 // of our own libraries reaches it. A library that names something unbound does
 // load, since `compileLibrary` (src/lib/precompile.ts) does not check scope.
 //
-// A student's program cannot cause it: `extendWithImport` (src/lpm/lang.ts)
-// always re-homes a builtin closure, so its free names resolve against the
-// module's own bindings over an env holding runtime and prelude with an empty
-// top level. That re-homing is there precisely because a user's
-// `(define car 5)` used to capture the prelude's internal calls to `car`.
+// A student's program cannot cause it: a builtin closure's free names resolve
+// against its own library's top level (`Closure.home` in src/lpm/lang.ts). That
+// is there precisely because a user's `(define car 5)` used to capture the
+// prelude's internal calls to `car`.
 //
 // The fallback stays, for two reasons rather than as dead defence. At library
 // load time a frame's `callRange` is `noRange`, whose `begin.idx` is -1, so

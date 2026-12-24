@@ -65,7 +65,7 @@ function envFor(b: DocumentedBinding): L.Env {
   return modules.reduce((env, m) => {
     const lib = builtinLibs.get(m)
     if (lib === undefined) throw new Error(`no library ${m}`)
-    return env.extendWithImport(m, lib)
+    return env.extendWithImport(lib)
   }, S.mkInitialEnv())
 }
 
@@ -190,7 +190,7 @@ test('every contracted binding is checked natively, or is on NOT_NATIVE', () => 
     return (
       w?.contract === undefined ||
       home === undefined ||
-      compileContract(w.contract, (name) => resolveNative(home, name)) === undefined
+      compileContract(w.contract, (name) => resolveNative(home.topLevelEnv, name)) === undefined
     )
   }).map(key)
   expect(

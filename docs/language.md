@@ -78,6 +78,7 @@ A one-argument `import` injects a module's exported names into the current scope
 A two-argument `import` binds the module under a qualified name instead: its exports are reachable only as `<alias>.<name>` and are not injected into scope.
 A module exports only the names its `export` statements list, taking their union; a module with no `export` statement exports nothing.
 The newest meaning of a name wins: a file's own definitions over its imports, and in a REPL, an import over an earlier entry's definition.
+A function looks its free names up in the module it was written in (`Closure.home`), so it sees what its own file defines and imports, and nothing of the program that calls it.
 
 ## Core forms
 
@@ -186,7 +187,7 @@ interface Closure {
   params: Id[], restParam?: Id, code: Blk, scope: Scope | undefined, name?: Id
   call: (...args: Value[]) => Value
   // where it came from
-  provenance?: Provenance, origin?: CodeOrigin, modName?: string, home?: Env
+  provenance?: Provenance, origin?: CodeOrigin, modName?: string, home?: Home
   // set on a contract wrapper only (src/scheme/contract.ts)
   contractTarget?: Value, contract?: ContractSpec, nativeCheck?: NativeCheck | null
 }
@@ -239,7 +240,7 @@ A call's scope holds its arguments; a closure keeps the scope it was made in.
 Because the names a scope holds are fixed by the code that makes it, where a local variable will be found is a fact about the program: so many scopes out, at such an index.
 `src/lpm/resolve.ts` works it out when a program is loaded, at the end of codegen and of `deserializeProg`, and writes it onto each `var` op as `depth` and `index`, so a local is read from its slot rather than searched for.
 The name stays on the op, for tracing and errors.
-A name no local scope binds is found in the top level and the imports, and remembered until a define or an import changes them (`Env.lookupFree`).
+A name no local scope binds is found in the top level, or else in the one table that holds every imported name (`Env.lookupFree`).
 Loading is the only time a program is written to: running it never is (#480).
 
 Every op, statement and pattern carries a `range`, its span in the source, for error locations.

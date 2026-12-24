@@ -59,11 +59,10 @@ export class Frame {
   // 'user' for the synthetic per-statement frame and the student's own
   // closures.
   origin: L.CodeOrigin
-  // The applied closure's `home` env, if any (see Closure.home). Propagated so
-  // that a lambda created while this frame runs inherits the same home -- a
-  // closure returned by a qualified-module function must still resolve the
-  // module's siblings. Undefined for ordinary frames (dynamic fiber resolution).
-  home?: L.Env
+  // The module this frame's code was written in, if any (see Closure.home): the
+  // applied closure's, or that of the statement's own program. A lambda made
+  // while this frame runs belongs to the same module.
+  home?: L.Home
   // A reduction trace must not surface this frame's steps. Normally that is
   // just "not the student's code", but a tail call *replaces* its caller's
   // frame, so a replacement inherits a hidden caller's shield (see
@@ -90,7 +89,7 @@ export class Frame {
     blk: L.Blk,
     callRange: Range = noRange,
     origin: L.CodeOrigin = 'user',
-    home?: L.Env,
+    home?: L.Home,
     modName?: string,
   ) {
     this.name = name

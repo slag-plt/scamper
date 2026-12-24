@@ -9,29 +9,6 @@ function mkModule(bindings: Record<string, unknown>): Module {
   return mod
 }
 
-describe('Env.withoutLocals', () => {
-  test('removes the named local while keeping other locals', () => {
-    const env = Env.empty.extendWithLocals(['x', 1], ['y', 2])
-    const trimmed = env.withoutLocals('x')
-    expect(trimmed.has('x')).toBe(false)
-    expect(trimmed.get('y')).toBe(2)
-  })
-
-  test('leaves locals untouched when no names are passed', () => {
-    const env = Env.empty.extendWithLocals(['x', 1])
-    const trimmed = env.withoutLocals()
-    expect(trimmed.get('x')).toBe(1)
-  })
-
-  test('still resolves a top-level binding of the same name once shadowing local is removed', () => {
-    const env = Env.empty
-      .extendWithTopLevel(['x', 'top-level'])
-      .extendWithLocals(['x', 'local'])
-    const trimmed = env.withoutLocals('x')
-    expect(trimmed.get('x')).toBe('top-level')
-  })
-})
-
 describe('Env scopes (pushScope / popScope)', () => {
   test('pushScope adds an innermost scope whose bindings resolve', () => {
     expect(Env.empty.pushScope([['x', 1]]).get('x')).toBe(1)
@@ -53,17 +30,6 @@ describe('Env scopes (pushScope / popScope)', () => {
       .pushScope([['x', 'local']])
     expect(env.get('x')).toBe('local')
     expect(env.popScope().get('x')).toBe('top')
-  })
-
-  test('getLocals flattens every scope with the innermost winning', () => {
-    const env = Env.empty
-      .pushScope([['x', 1], ['y', 2]])
-      .pushScope([['y', 20], ['z', 3]])
-    expect([...env.getLocals().entries()].sort()).toStrictEqual([
-      ['x', 1],
-      ['y', 20],
-      ['z', 3],
-    ])
   })
 
   test('popScope on an env with no local scopes is a no-op', () => {
@@ -116,12 +82,6 @@ describe('Env letrec scopes (declareScope / assign / holes)', () => {
   test('assigning an undeclared name is an ICE', () => {
     expect(() => { Env.empty.assign('nope', 1) }).toThrow(ICE)
   })
-
-  test('getLocals omits holes', () => {
-    const env = Env.empty.declareScope(['x', 'y'])
-    env.assign('x', 1)
-    expect([...env.getLocals().entries()]).toEqual([['x', 1]])
-  })
 })
 
 describe('Module.fromLibs', () => {
@@ -152,10 +112,11 @@ describe('Module.fromLibs', () => {
 })
 
 describe('Module.registerValue', () => {
-  test('assigns the registered name to a function value', () => {
+  test('leaves the name of a function alone, which other modules may share', () => {
     const mod = new Module()
-    mod.registerValue('my-fn', (x: number) => x)
-    expect((mod.bindings.get('my-fn') as JsFunction).name).toBe('my-fn')
+    const f = (x: number) => x
+    mod.registerValue('my-fn', f)
+    expect((mod.bindings.get('my-fn') as JsFunction).name).toBe('f')
   })
 
   test('stores non-function values unchanged', () => {
@@ -168,7 +129,7 @@ describe('Module.registerValue', () => {
 describe('Env.get resolution order', () => {
   test('a local binding shadows top-level and imported bindings', () => {
     const env = Env.empty
-      .extendWithImport('m', mkModule({ x: 'import' }))
+      .extendWithImport(mkModule({ x: 'import' }))
       .extendWithTopLevel(['x', 'top-level'])
       .extendWithLocals(['x', 'local'])
     expect(env.get('x')).toBe('local')
@@ -176,20 +137,20 @@ describe('Env.get resolution order', () => {
 
   test('a top-level binding shadows an imported binding', () => {
     const env = Env.empty
-      .extendWithImport('m', mkModule({ x: 'import' }))
+      .extendWithImport(mkModule({ x: 'import' }))
       .extendWithTopLevel(['x', 'top-level'])
     expect(env.get('x')).toBe('top-level')
   })
 
   test('resolves from imports when neither local nor top-level bind the name', () => {
-    const env = Env.empty.extendWithImport('m', mkModule({ x: 'import' }))
+    const env = Env.empty.extendWithImport(mkModule({ x: 'import' }))
     expect(env.get('x')).toBe('import')
   })
 
   test('the most recently imported module wins on colliding names', () => {
     const env = Env.empty
-      .extendWithImport('a', mkModule({ x: 'first' }))
-      .extendWithImport('b', mkModule({ x: 'second' }))
+      .extendWithImport(mkModule({ x: 'first' }))
+      .extendWithImport(mkModule({ x: 'second' }))
     expect(env.get('x')).toBe('second')
   })
 
@@ -227,7 +188,7 @@ describe('Env qualified imports (extendWithQualifiedImport)', () => {
   test('an unqualified import is not reachable through a qualified name', () => {
     // Alias-only qualified handles: (import image) injects flat but does not
     // create an `image.` qualifier.
-    const env = Env.empty.extendWithImport('image', mkModule({ x: 1 }))
+    const env = Env.empty.extendWithImport(mkModule({ x: 1 }))
     expect(env.has('image.x')).toBe(false)
     expect(env.get('x')).toBe(1)
   })
@@ -244,7 +205,7 @@ describe('Env qualified imports (extendWithQualifiedImport)', () => {
 describe('Env.has', () => {
   test('true for a local, top-level, or imported binding; false otherwise', () => {
     const env = Env.empty
-      .extendWithImport('m', mkModule({ imported: 1 }))
+      .extendWithImport(mkModule({ imported: 1 }))
       .extendWithTopLevel(['top', 2])
       .extendWithLocals(['loc', 3])
     expect(env.has('loc')).toBe(true)
@@ -289,14 +250,6 @@ describe('Env.getTopLevelAsModule', () => {
     expect(mod.bindings.get('a')).toBe(1)
     expect(mod.bindings.get('b')).toBe(2)
     expect(mod.bindings.has('local')).toBe(false)
-  })
-})
-
-describe('Env.getLocals', () => {
-  test('returns the map of local bindings', () => {
-    const locals = Env.empty.extendWithLocals(['x', 1], ['y', 2]).getLocals()
-    expect(locals.get('x')).toBe(1)
-    expect(locals.get('y')).toBe(2)
   })
 })
 

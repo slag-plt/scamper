@@ -106,8 +106,8 @@ export const ClsHandler: OpHandler<'cls'> = (op, currFrame) => {
       // `and`/`all-satisfy?` into it, and what lets `vector-map`'s inner loop
       // call `vector-ref` without its contract.
       currFrame.origin,
-      // Inherit the enclosing frame's home so a lambda returned by a
-      // qualified-module function still resolves the module's siblings.
+      // ...and to the same module, so that it finds the module's names wherever
+      // it is called (see Closure.home).
       currFrame.home,
       // ...and the file it is being written in, so an error inside it names
       // that file rather than whichever one the student calls it from (#557).
@@ -130,7 +130,7 @@ export const ClsHandler: OpHandler<'cls'> = (op, currFrame) => {
  * The test is load-bearing rather than defensive, with a reason of its own at
  * each of the two call sites below: codegen stamps every lambda with the
  * placeholder `##anonymous##`, which a define then replaces with the Scamper
- * spelling, and Module.registerValue renames each native to its Scamper
+ * spelling, and loading a library renames each native to its Scamper
  * binding -- so runtime.scm's internal primitives are `##...##`-named at
  * runtime (#683). A lambda the student never named has no name at all, which
  * is why `undefined` is a case here too.
@@ -145,18 +145,17 @@ const reportable = (name: string | undefined): string | undefined =>
  *          it), or `fn` is not a wrapper that can be checked natively.
  */
 function nativelyChecked(fn: Closure, args: Value[]): Value[] | undefined {
-  // Only a library wrapper as an importer sees it, re-homed: one built at
-  // library load has no home yet, and its re-homed copies are made by
-  // spreading it, so a memo written on it would be inherited by every copy.
+  // Only a library's wrapper: its predicates are looked up in its module.
   const home = fn.home
   if (fn.contract === undefined || home === undefined || fn.origin !== 'builtin') {
     return undefined
   }
-  // Memoised on the closure, a local effect that cannot go stale: a home's
-  // top level is empty and its imports never change (see Env.rehomeExports).
+  // Memoised on the closure, a local effect that cannot go stale: a library
+  // has finished loading before anything calls one of its wrappers, since
+  // library code calls what they wrap (see Closure.contractTarget).
   if (fn.nativeCheck === undefined) {
     fn.nativeCheck =
-      compileContract(fn.contract, (name) => resolveNative(home, name)) ?? null
+      compileContract(fn.contract, (name) => resolveNative(home.topLevelEnv, name)) ?? null
   }
   return fn.nativeCheck?.(args)
 }
@@ -364,10 +363,9 @@ function applyCall(
     }
     // The callee sees the closure's captured scopes (shared, so letrec fills
     // are visible) with the parameters as a fresh innermost scope on top. Its
-    // free top-level names resolve against the closure's `home` env when set (a
-    // qualified-module closure -- see Closure.home), else the running fiber's
-    // env (so top-level forward references / letrec keep working). The
-    // arguments are the scope's values: `args` is this call's own array.
+    // free top-level names resolve against its own module's top level if it has
+    // one (see Closure.home), else the running fiber's. The arguments are the
+    // scope's values: `args` is this call's own array.
     const paramScope = fn.restParam === undefined
       ? new Scope(fn.params, args, fn.scope)
       : new Scope(
@@ -377,7 +375,7 @@ function applyCall(
       )
     const newFrame = new Frame(
       fn.name ?? '##anonymous##',
-      (fn.home ?? fiber.topLevelEnv).withScope(paramScope),
+      (fn.home ?? fiber).topLevelEnv.withScope(paramScope),
       fn.code,
       // The call site rather than `range`, so a frame this call builds passes
       // the student's own call along to whatever it calls in turn -- and so an

@@ -41,7 +41,7 @@ async function runWithFiles(
 
 // A library's closures must resolve their free names against the *library's*
 // own scope. They used not to: Env.lookup consults the importer's top level
-// before its imports, and Env.extendWithImport re-homed a module only when it
+// before its imports, and an import kept a module to its own scope only when it
 // had private (non-exported) bindings -- which no builtin library does. So
 // every name the prelude used internally was capturable by a user define
 // (#336): `(define car 5)` broke `list-ref`, `(define cdr 5)` broke `length`.
@@ -96,16 +96,15 @@ describe('a user define cannot capture a library\'s internals', () => {
   })
 })
 
-describe('re-homing preserves a module\'s whole export set', () => {
+describe('importing a module brings its whole export set, and no more', () => {
   test('a binding whose value is undefined survives the import', () => {
-    // Regression: rehomeExports rebuilt the exported Module by testing
+    // Regression: an import used to rebuild the exported Module by testing
     // `bindings.get(name) !== undefined`, which silently dropped any binding
-    // whose *value* is undefined -- and Scamper's `void` is exactly that. It
-    // only surfaced once every import began re-homing.
+    // whose *value* is undefined -- and Scamper's `void` is exactly that.
     const mod = new Module()
     mod.registerValue('void', undefined)
     mod.registerValue('x', 1)
-    const env = Env.empty.extendWithImport('m', mod)
+    const env = Env.empty.extendWithImport(mod)
     expect(env.has('void')).toBe(true)
     expect(env.get('void')).toBe(undefined)
     expect(env.get('x')).toBe(1)
@@ -117,16 +116,14 @@ describe('re-homing preserves a module\'s whole export set', () => {
     expect(await runProgram('(void? void)')).toEqual(['#t'])
   })
 
-  test('an exported closure still reaches its private siblings', () => {
-    // The case re-homing was originally written for; it must keep working now
-    // that it runs unconditionally.
+  test('a private name is not imported', () => {
     const mod = new Module()
     mod.allBindings = new Map<string, Value>([
       ['helper', 1],
       ['exported', 2],
     ])
     mod.registerValue('exported', 2)
-    const env = Env.empty.extendWithImport('m', mod)
+    const env = Env.empty.extendWithImport(mod)
     expect(env.has('exported')).toBe(true)
     expect(env.has('helper')).toBe(false)
   })

@@ -14,19 +14,21 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// Regression tests for the re-homing hole found while adding the `gradescope`
-// library (#404). Its work is done in Scamper rather than in JS, so it is the
-// first builtin whose functions call names of their own module -- its private
-// helper, and the struct constructors its docstrings name as contracts.
+// Regression tests for a gap in how a library's functions found their names,
+// found while adding the `gradescope` library (#404). Its work is done in
+// Scamper rather than in JS, so it is the first builtin whose functions call
+// names of their own module -- its private helper, and the struct constructors
+// its docstrings name as contracts.
 //
-// Env.rehomeExports re-homes a module's bindings so their free names resolve
+// An import used to copy a module's functions so that their free names resolved
 // against the module rather than against whoever imported it. It only ever
-// walked the bindings themselves, and a documented library function is not its
+// copied the bindings themselves, and a documented library function is not its
 // own binding: contract insertion (scheme/contract.ts) replaces it with a
 // wrapper that closes over the original, and it is the original -- reachable
 // only through the wrapper's captured scopes -- that holds the calls. So every
 // contract-carrying library function resolved its calls against the running
-// program's scope instead. The fix walks captured scopes too.
+// program's scope instead. A function now has its module from the moment it is
+// made (#859), and nothing is copied.
 
 test('a library function is unaffected by a user redefining what it calls', async () => {
   // test-case (test.scm) calls prelude's `equal?` and `error` internally.
@@ -61,9 +63,8 @@ test('a library function reaches its own module through a qualified import', asy
   })
 })
 
-// The walk must not *steal* a closure that already has a home: a module can
-// capture a closure from a module it imported, and that closure has to keep
-// resolving against its own module, not the capturing one.
+// A module can capture a closure from a module it imported, and that closure has
+// to keep resolving against its own module, not the capturing one.
 test('a closure captured from another module keeps its own module', async () => {
   mockFS({
     'b.scm': [

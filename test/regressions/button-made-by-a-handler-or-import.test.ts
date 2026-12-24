@@ -52,6 +52,29 @@ test('a button made by a handler works', async () => {
   })
 })
 
+test("a button made by an imported file can call one of the program's functions", async () => {
+  const fs = new MockFileSystem()
+  FS.setBackend(FS.localBackend(fs))
+  await fs.saveFile(
+    'helper.scm',
+    `(import html)
+     (define-export action (ref null))
+     (define-export press (button "Press" (lambda () ((deref action)))))`,
+  )
+  const [press, pressed] = (await run(`
+    (import "helper.scm")
+    (define pressed (ref null))
+    (define answer 42)
+    (ref-set! action (lambda () (ref-set! pressed answer)))
+    press
+    pressed`)).filter((v) => v !== undefined) as [HTMLButtonElement, { value: Value }]
+
+  press.click()
+  await vi.waitFor(() => {
+    expect(pressed.value).toBe(42)
+  })
+})
+
 test('a button made by an imported file works, and finds names in that file', async () => {
   const fs = new MockFileSystem()
   FS.setBackend(FS.localBackend(fs))

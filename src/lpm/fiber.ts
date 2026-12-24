@@ -185,9 +185,8 @@ export class Fiber {
    */
   getModule(): Module {
     const mod = this.topLevelEnv.getTopLevelAsModule(this._exportedNames)
-    // Retain the full top-level bindings (private helpers included) so an
-    // importer can re-home the module's closures to reach them -- see
-    // Env.rehomeExports. The importer still only ever reads `mod.bindings`.
+    // The importer only ever reads `mod.bindings`: the module's functions reach
+    // its private names through their `home`.
     mod.allBindings = this.topLevelEnv.getTopLevelAsModule().bindings
     mod.renderers = this.topLevelEnv.renderers
     return mod
@@ -258,7 +257,8 @@ export class Fiber {
         // ClsHandler, which reads the frame's origin rather than the fiber's).
         undefined,
         this.closureOrigin,
-        undefined,
+        // A module's closures keep to its own top level (see Closure.home).
+        this.closureOrigin === 'user' ? undefined : this,
         this.modName,
       ),
     )
@@ -556,7 +556,7 @@ export class Fiber {
     this.topLevelEnv =
       alias !== undefined
         ? this.topLevelEnv.extendWithQualifiedImport(alias, mod)
-        : this.topLevelEnv.extendWithImport(name, mod)
+        : this.topLevelEnv.extendWithImport(mod)
     return traceStep
   }
 }

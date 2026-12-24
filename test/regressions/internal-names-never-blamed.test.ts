@@ -12,7 +12,7 @@ import { runProgram } from '../harness.js'
 //
 // The first arm was guarded against the internal `##...##` spellings; the
 // `fn.name` fallback was not -- and every internal primitive runtime.scm binds
-// *is* named that way, since Module.registerValue renames the Javascript
+// *is* named that way, since loading a library renames each Javascript
 // function to its Scamper binding. So whenever an internal native raises
 // without naming someone, its own reserved spelling is what the student reads:
 //

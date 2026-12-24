@@ -90,6 +90,17 @@ describe('each file loads once', () => {
     expect(read).toEqual(['counter.scm', 'inc.scm'])
   })
 
+  test('even if the program does not import that file itself', async () => {
+    const read = mockFS({
+      ...COUNTER,
+      'show.scm': `(import "counter.scm")
+        (define-export show (lambda () (deref count)))`,
+    })
+    expect(await runProgram('(import "inc.scm")\n(import "show.scm")\n(inc)\n(inc)\n(show)'))
+      .toEqual(['void', 'void', '2'])
+    expect(read).toEqual(['inc.scm', 'counter.scm', 'show.scm'])
+  })
+
   test('also under two names', async () => {
     const read = mockFS(COUNTER)
     expect(await runProgram(`(import "counter.scm" a)

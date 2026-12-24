@@ -103,11 +103,10 @@ describe('#476: a lambda a library function builds is library code too', () => {
 
 describe('#476: a qualified import resolves against its own module', () => {
   test('a builtin reached without its wrapper still resolves its siblings', async () => {
-    // A qualified import re-homes each export so the module's own calls
-    // resolve against the module, not against whatever the student happens to
-    // have defined (see Env.rehomeExports). The value behind a contract
-    // wrapper has to be re-homed too, now that a library-internal call reaches
-    // it directly -- `o` is defined in terms of `fold-right`, and this
+    // A module's own calls resolve against the module, not against whatever
+    // the student happens to have defined (see Closure.home). That holds for
+    // the value behind a contract wrapper too, which a library-internal call
+    // reaches directly -- `o` is defined in terms of `fold-right`, and this
     // shadowing of that name must not change what it does.
     expect(
       await runProgram(

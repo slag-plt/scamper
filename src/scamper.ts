@@ -185,9 +185,9 @@ export async function initialize(): Promise<void> {
   await renderersReady
   defaultEnv = Env.empty
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    .extendWithImport('runtime', builtinLibs.get('runtime')!)
+    .extendWithImport(builtinLibs.get('runtime')!)
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    .extendWithImport('prelude', builtinLibs.get('prelude')!)
+    .extendWithImport(builtinLibs.get('prelude')!)
   initialized = true
 }
 
@@ -270,12 +270,9 @@ export default class Scamper {
     if (id === undefined) return undefined
     const run = this.runs.get(id)
     if (run === undefined) return undefined
-    // Not read from `task` later, which would keep the task for as long as what
-    // it makes: a button, say.
-    const file = task?.file
     return {
       spawn: (fn, args, onComplete) => {
-        this.spawnClosure(run, file, fn, args, onComplete)
+        this.spawnClosure(run, fn, args, onComplete)
       },
       signal: run.controller.signal,
       debug: run.debug,
@@ -310,20 +307,19 @@ export default class Scamper {
 
   /**
    * Runs the closure `fn` applied to `args` as a fresh fiber in the top-level
-   * environment of the current program, or of `file` if an imported one made it
-   * (so it sees the user's definitions and imports). Used by event/callback library functions -- a DOM/timer callback
+   * environment of the current program (so it sees the user's definitions and
+   * imports). Used by event/callback library functions -- a DOM/timer callback
    * fires with no fiber running, so it must originate a new one.
    */
   private spawnClosure(
     run: RunContext,
-    file: Fiber | undefined,
     fn: Value,
     args: Value[],
     onComplete?: SpawnCallback,
   ): void {
     // The *evolving* top level, read now rather than captured when the
     // handler was registered, so a callback sees definitions made since.
-    const env = (file ?? run.fiber).topLevelEnv
+    const env = run.fiber.topLevelEnv
     const err = run.err
     const prog: Prog = [
       mkStmtExp([mkLit(fn), ...args.map((a) => mkLit(a)), mkAp(args.length)]),
@@ -341,7 +337,6 @@ export default class Scamper {
     this.scheduler.schedule({
       id,
       run: run.id,
-      file,
       fiber,
       err: {
         report: (e) => {

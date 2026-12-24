@@ -67,13 +67,15 @@ describe('a variable reference resolves its name once (#730)', () => {
   const vectorMap = vectorMapOf(40)
 
   test('no walk of the environment per variable reference', async () => {
+    // Before the counts, a run in which the wrappers it calls resolve their
+    // predicates, which they do once for the whole page.
+    countLookups(await compileOrThrow(vectorMap))
     const short = countLookups(await compileOrThrow(vectorMap))
     const long = countLookups(await compileOrThrow(vectorMapOf(80)))
-    // The only walks are a contract wrapper resolving its predicates' names,
-    // once, the first time it is called (#734), and the ops prelude builds by
-    // hand, which nothing resolves -- per wrapper and per call to `apply`,
-    // not per reference, so they must not grow with the loop. Anything that
-    // does means a resolved `var` has gone back to the environment by name.
+    // The only walks left are the ops prelude builds by hand, which nothing
+    // resolves -- per call to `apply`, not per reference, so they must not grow
+    // with the loop. Anything that does means a resolved `var` has gone back to
+    // the environment by name.
     expect(short.varOps).toBeGreaterThan(100)
     expect(long.varOps).toBeGreaterThan(short.varOps)
     expect(long.lookups).toBe(short.lookups)

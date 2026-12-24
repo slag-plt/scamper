@@ -174,7 +174,7 @@ export function countStatements(src: string): number | undefined {
 export function mkInitialEnv(): S.Env {
   return S.Env.empty.
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    extendWithImport('runtime', builtinLibs.get('runtime')!).
+    extendWithImport(builtinLibs.get('runtime')!).
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    extendWithImport('prelude', builtinLibs.get('prelude')!)
+    extendWithImport(builtinLibs.get('prelude')!)
 }

@@ -237,8 +237,7 @@ describe('a module exported function can call its private helpers (regression)',
   })
 
   test('so does one reached through an enclosing scope of the export', async () => {
-    // `g` lives in the scope *around* the one `pub` captured, so re-homing
-    // must follow a scope's parent as well as the scope itself.
+    // `g` lives in the scope *around* the one `pub` captured.
     const mod =
       '(define helper (lambda () 42))\n' +
       '(define-export pub (let ([g (lambda () (helper))]) (let ([z 1]) (lambda () (g)))))'

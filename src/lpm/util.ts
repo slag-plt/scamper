@@ -89,16 +89,13 @@ export const mkClosure = (
   name?: L.Id,
   restParam?: string,
   origin: L.CodeOrigin = 'user',
-  home?: L.Env,
+  home?: L.Home,
   modName?: string,
   provenance?: L.Provenance
   // Omit `home`, `modName` and `provenance` when unset so an ordinary closure
-  // keeps the exact shape it had before module-home resolution (only a
-  // qualified/private-module closure carries a home), before imported files
-  // were named in errors (only a closure from an imported file carries a
-  // modName), and before a traced closure was sugared (only a derived form
-  // carries a provenance); see Closure.home, Closure.modName and
-  // Closure.provenance.
+  // carries only what it needs: a home is for a closure of a library or an
+  // imported file, a modName for one of an imported file, and a provenance for
+  // one written as a derived form (see the fields of Closure).
 ): L.Closure => ({ [L.scamperTag]: 'closure', params, code, scope, call, name, restParam, origin, ...(home !== undefined ? { home } : {}), ...(modName !== undefined ? { modName } : {}), ...(provenance !== undefined ? { provenance } : {}) })
 /**
  * @param v the character's value: a string of exactly one code point.

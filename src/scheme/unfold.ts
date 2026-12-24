@@ -219,7 +219,7 @@ export function unfold(
   const exp = rule(
     {
       again: (...es) => A.mkApp(lit(fn), es),
-      lib: (name, ...es) => A.mkApp(lit(libraryFn(home, name)), es),
+      lib: (name, ...es) => A.mkApp(lit(libraryFn(home.topLevelEnv, name)), es),
     },
     ...(args as never[]),
   )
