@@ -58,6 +58,8 @@ describe('a cell editor', () => {
             key,
             shiftKey: shift,
             ctrlKey: ctrl,
+            // CodeMirror reads it to tell which key is held with a modifier.
+            // eslint-disable-next-line @typescript-eslint/no-deprecated
             keyCode: key.toUpperCase().charCodeAt(0),
             bubbles: true,
           }),

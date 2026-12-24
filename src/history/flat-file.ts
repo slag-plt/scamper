@@ -87,8 +87,7 @@ function isStoredHistory(value: unknown): value is StoredHistory {
   const h = value as Record<string, unknown> | null
   return (
     typeof h === 'object' &&
-    h !== null &&
-    h.version === HISTORY_VERSION &&
+    h?.version === HISTORY_VERSION &&
     Array.isArray(h.snapshots)
   )
 }

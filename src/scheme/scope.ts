@@ -521,7 +521,7 @@ type ImportSource = SymbolDB.Source | null
 
 /** @returns whether `prev` is the very module `s`, re-imported */
 function isSameModule(prev: ImportSource, s: SymbolDB.Source): boolean {
-  return prev !== null && prev.module === s.module && prev.kind === s.kind
+  return prev?.module === s.module && prev.kind === s.kind
 }
 
 /**
