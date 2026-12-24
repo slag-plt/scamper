@@ -130,9 +130,12 @@ describe('the trace dedup key decides trace content (#494)', () => {
     ])
     expect(
       (
-        await traceSteps('(map (lambda (x) (* x x)) (list 1 2 3))\n', '(map')
+        await traceSteps(
+          '(string-map (lambda (c) (char-upcase c)) "ab")\n',
+          '(string-map',
+        )
       ).map(expToString),
-    ).toEqual(['(map (lambda (x) (* x x)) (list 1 2 3))', '(list 1 4 9)'])
+    ).toEqual(['(string-map (lambda (c) (char-upcase c)) "ab")', '"AB"'])
   })
 
   test('a step that renders as the one before it is dropped', async () => {

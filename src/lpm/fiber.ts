@@ -28,6 +28,7 @@ import {
 } from './handlers/op-handlers'
 import { mkAp } from './util'
 import { builtinLibs } from './builtin-registry.js'
+import type { FiberTraceStepper } from './raiser.js'
 
 /**
  * A record of an installed exception handler (from a `with-handler` form). See
@@ -117,6 +118,8 @@ export class Fiber {
   // push-handler op, popped by pop-handler (normal completion) or handleError
   // (on a raised error).
   handlerStack: HandlerRecord[] = []
+  // What a call unfolds to, in a traced run alone (see FiberTraceStepper).
+  unfold?: FiberTraceStepper['unfold']
 
   private prog: Stmt[]
   private currStmtIdx = 0
@@ -278,6 +281,14 @@ export class Fiber {
   /* Stack frame helper functions */
   get currentFrame() {
     return this.frames.at(-1)
+  }
+
+  /**
+   * @returns true iff a trace must not show where this fiber is. A hidden frame
+   *   hides everything it calls, so one anywhere on the stack is enough.
+   */
+  isHidden(): boolean {
+    return this.frames.some((f) => f.hidden)
   }
 
   /** How many frames this fiber may stack before pushFrame errors. */

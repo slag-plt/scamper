@@ -164,6 +164,9 @@ export class Scheduler {
         'Scheduling invariant violated: scheduling completed fibers is disallowed!',
       )
     }
+    if (isDisplayTask(task) && task.isTracing) {
+      task.fiber.unfold = task.stepper?.unfold
+    }
     // Seed the step gate on the initial schedule of a step-mode run (not on the
     // re-schedules that wakeGate performs, which must preserve mode/dedup state).
     if (isDisplayTask(task) && task.stepping && !this.steppingGates.has(task.id)) {
@@ -647,7 +650,7 @@ export class Scheduler {
       stepResult.tag === 'display' ||
       (stepResult.tag === 'trace' && stepResult.stmtValue === true)
     let emittedVisible = false
-    if (endsStatement && task.isTracing && task.stepper && fiber.lastResult !== null) {
+    if (endsStatement && task.isTracing && task.stepper) {
       // The statement handler advanced the fiber before returning, so the
       // statement that produced this value is the one just behind the index.
       const v = task.stepper.final(fiber.lastResult, fiber.topLevelEnv)

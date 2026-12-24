@@ -636,7 +636,9 @@ export class Module {
  * Two things read it. It seeds a frame's `hidden` flag, so a reduction trace
  * steps *over* (not into) a call into anything that is not `user`: the call
  * reduces atomically, tail calls and all, and its internals stay hidden (see
- * Frame.hidden, which is what src/scheme/trace.ts actually tests). And only
+ * Fiber.isHidden, which is what src/scheme/trace.ts actually tests). The
+ * exceptions are the library functions that unfold into an expression, such as
+ * `map` (src/scheme/unfold.ts). And only
  * `builtin` code skips a contract check on the library functions it names (see
  * VarHandler): an imported file is stepped over just the same, but it is still
  * the student's own code, so its mistakes must still be caught.
@@ -943,11 +945,15 @@ export interface PopHandler {
   range: Range
 }
 
-/** Observes a run from outside the program. It must not change the run. */
+/**
+ * Observes a run from outside the program. It must not change the run, but may
+ * set whether a trace shows the frame (Frame.hidden).
+ */
 export type ProbeFn = (frame: Frame, fiber: Fiber) => void
 
 // N.B., tells something outside the program that a run has got this far, as the
-// Values panel needs (src/scheme/recorder.ts). An op rather than a call to a
+// Values panel needs (src/scheme/recorder.ts), and as a trace does to work out
+// part of an expression in one step (src/scheme/unfold.ts). An op rather than a call to a
 // native, so that nothing about the program's own calls, scopes or errors
 // changes for being watched. Never in a program that is written out.
 export interface Probe {

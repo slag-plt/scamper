@@ -461,7 +461,9 @@ export default class Scamper {
       err: collector,
       src,
       isTracing: true,
-      stepper: makeTraceStepper(),
+      // Every statement has a limit on its steps, so unfolding the calls of an
+      // earlier one could end the run before it reaches the target.
+      stepper: makeTraceStepper(() => fiber.stmtIndex === target),
       onComplete: () => {
         resolve()
       },

@@ -317,6 +317,21 @@ function applyCall(
     // tail call a Scheme target's frame would replace the wrapper's with. A
     // call that fails the checks falls through, and the wrapper reports it.
     const checked = nativelyChecked(fn, args)
+    // In a traced run, a call to a library function may become an expression
+    // equal to it, which this frame runs instead of calling the function, so
+    // that the trace shows its steps. Not if the call failed its contract,
+    // which the wrapper reports, nor where the trace shows nothing anyway.
+    if (
+      fiber.unfold !== undefined &&
+      (checked !== undefined || fn.contract === undefined) &&
+      !fiber.isHidden()
+    ) {
+      const unfolding = fiber.unfold(fn, checked ?? args, range)
+      if (unfolding !== undefined) {
+        currFrame.pushBlk(unfolding.blk)
+        return unfolding.shown ? traceStep : minorStep
+      }
+    }
     if (checked !== undefined) {
       const target = fn.contractTarget
       return isJsFunction(target)
@@ -640,6 +655,9 @@ export const PopHandlerHandler: OpHandler<'pop-handler'> = (_op, currFrame, fibe
 }
 
 export const ProbeHandler: OpHandler<'probe'> = (op, currFrame, fiber) => {
+  const wasHidden = currFrame.hidden
   op.fn(currFrame, fiber)
-  return minorStep
+  // A frame coming back into view has something new to show: the value of the
+  // part that was hidden (see `quietly` in src/scheme/unfold.ts).
+  return wasHidden && !currFrame.hidden ? traceStep : minorStep
 }

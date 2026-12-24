@@ -79,20 +79,20 @@ describe("#478: a tail call keeps the caller's trace shield", () => {
 
   test('a tail call *into* library code does not make it visible', async () => {
     // The other direction: a shield is only ever inherited toward hiding. A
-    // student's function tail-calling `map` still steps over it -- and still
-    // steps into itself.
+    // student's function tail-calling `string-map` still steps over it -- and
+    // still steps into itself.
     expect(
       await reductionTrace(
-        '(define double (lambda (x) (* x 2)))\n' +
-          '(define f (lambda (xs) (map double xs)))\n' +
-          '(f (list 1 2 3))',
+        '(define up (lambda (c) (char-upcase c)))\n' +
+          '(define f (lambda (s) (string-map up s)))\n' +
+          '(f "ab")',
       ),
     ).toEqual([
-      '(lambda (x) (* x 2))',
-      '(lambda (xs) (map double xs))',
-      '(f (list 1 2 3))',
-      '(map double (list 1 2 3))',
-      '(list 2 4 6)',
+      '(lambda (c) (char-upcase c))',
+      '(lambda (s) (string-map up s))',
+      '(f "ab")',
+      '(string-map up "ab")',
+      '"AB"',
     ])
   })
 })
