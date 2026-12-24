@@ -41,13 +41,12 @@ export function createAuth(
     // through Vite's dev proxy without editing configuration between them.
     trustedOrigins: [baseURL, ...extraOrigins],
     // Spelled out as a dialect rather than handed the pool directly. Passing a
-    // bare mysql2 pool is accepted but broken in better-auth 1.6: its adapter
-    // builds `new MysqlDialect(pool)` where Kysely wants
-    // `new MysqlDialect({ pool })`, so the driver ends up with no pool at all
-    // (the Postgres branch beside it does pass `{ pool: db }`). Naming the
-    // type here also skips its `instanceof` dialect detection, which is
-    // unreliable when a tool brings its own copy of Kysely -- as the migration
-    // CLI does.
+    // bare mysql2 pool is accepted but broken, still in better-auth 1.7: its
+    // adapter builds `new MysqlDialect(pool)` where Kysely wants `new
+    // MysqlDialect({ pool })`, so the driver ends up with no pool at all (the
+    // Postgres branch beside it does pass `{ pool: db }`). Naming the type here
+    // also skips its `instanceof` dialect detection, which is unreliable when a
+    // tool brings its own copy of Kysely -- as the migration CLI does.
     database: { dialect: new MysqlDialect({ pool }), type: 'mysql' },
     secret,
     baseURL,

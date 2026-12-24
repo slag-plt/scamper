@@ -8,11 +8,9 @@ investigation each time.
 +   **The build toolchain** — `vite`, `vitest`, `undici`, and the transitives
     underneath them. These are ordinary patch bumps and are simply taken; see
     *Taking a toolchain bump* below.
-+   **`better-auth` itself**, the running server's auth. Every advisory against
-    it so far needs a plugin or a database this deployment does not use, and
-    the pin on the 1.6 line means they cannot be upgraded away. Each one is
-    checked against its preconditions and dismissed; see *The `better-auth`
-    advisories*.
++   **`better-auth` itself**, the running server's auth. Patches are taken; every
+    advisory so far has also needed a plugin or a database this deployment does
+    not use. See *The `better-auth` advisories*.
 +   **The `@better-auth/cli` subtree**, a deploy-time tool. Described below.
 
 ## Check the scope first
@@ -76,64 +74,49 @@ alerts about code that never runs in production.
 If the CLI ever publishes a current stable release, taking it is the fix, and it
 should retire most of this page.
 
-## Why `better-auth` is held on the 1.6 line
+## Why `better-auth` is held to one minor version
 
 `better-auth` is pinned with `~` rather than `^`, in both `package.json` and
 `server/package.json`, so it takes patches and refuses the next minor.
-The pin is load-bearing: the server cannot move ahead of the CLI above.
+A minor version may change its tables, and `npm run db:migrate` cannot follow:
+it derives its migration from the copy of `better-auth` bundled inside
+`@better-auth/cli`, which is 1.4. Such a server would run against tables that
+its own migration tool cannot make.
 
-1.7 adds a required `issuer` column to the `account` table, with a unique index
-on `(issuer, accountId)`, and credential sign-in filters on
-`issuer = 'local:credential'` — as do `updatePassword` and
-`findCredentialAccount`, which `accounts.ts` reaches through `internalAdapter`.
-But `npm run db:migrate` derives its migration from the copy of `better-auth`
-bundled inside `@better-auth/cli`, which is 1.4 and has no `issuer` at all.
-A 1.7 server would therefore run against a schema its own migration tool cannot
-produce, and every account row written under 1.6 would carry no issuer, so
-every existing user would be locked out.
+This is not hypothetical. Early 1.7 releases added a required `issuer` column to
+the `account` table and signed in by it, which would have locked out every
+existing user. It was gone again by 1.7.16, which has the same tables as 1.6.30.
 
-Waiting is not free, and the claim that used to stand here -- that every
-`better-auth` advisory is fixed at 1.6.22 or below -- stopped being true. As of
-November 2026 there are twelve open alerts against the `better-auth` family
-whose first patched version is 1.7.0 or 1.7.7, three of them critical. What
-makes them safe to carry is the configuration, not the version; see below.
+So before taking a minor version:
 
-Taking 1.7 is its own piece of work, and needs all of:
++   Compare the tables. `getAuthTables({})` from `better-auth/db` lists every
+    column, so print it with both versions. If they differ, the change needs a
+    migration that the CLI will not write.
++   Rehearse it on one database: bring up the compose stack on the old version,
+    make accounts and save a file, bring it up on the new one, and sign in with
+    the same passwords. `server-smoke` starts from an empty database, so it
+    cannot show this. Go back to the old version as well, since that is what a
+    rollback (`SCAMPER_TAG`) does.
++   Read what changed in `internalAdapter`, which `server/src/accounts.ts` uses
+    and which is not a public interface.
 
-+   the `issuer` column and its unique index, added by something other than the
-    CLI;
-+   a backfill, `issuer = 'local:credential'` for every `providerId =
-    'credential'` row, run before the new server starts;
-+   `server/src/accounts.ts` updated for `createUser`'s second argument (the
-    provisioning source) and `createAccount`'s new `issuer` field.
-
-Note also that the front end imports `better-auth/client`
-(`src/app/web/auth-client.ts`), so the root `package.json` declares
-`better-auth` too. Keep the two ranges identical — they resolve to one hoisted
-copy, and letting them drift installs two.
+The front end imports `better-auth/client` (`src/app/web/auth-client.ts`), so the
+root `package.json` declares `better-auth` too. Keep the two ranges identical:
+they resolve to one hoisted copy, and letting them drift installs two.
 
 ## The `better-auth` advisories
 
-Every one so far is about a plugin or a database this deployment does not have.
-`server/src/auth.ts` configures `emailAndPassword` and nothing else: there is
-no `plugins` array and no `socialProviders`, and the database is MariaDB
-through Kysely's `MysqlDialect`. Each advisory's own "Am I affected?" lists
-conditions that must **all** hold, and the first one fails here:
+Take the patch when there is one. When there is not, read the advisory's own "Am
+I affected?" conditions, which must **all** hold. Every one so far has needed a
+plugin, a provider or a database that this deployment does not have:
+`server/src/auth.ts` configures `emailAndPassword` and nothing else, with no
+`plugins` and no `socialProviders`, the database is MariaDB, and rate limits are
+kept in memory. Such an alert is dismissed on its own, with the failing condition
+as the reason.
 
-| Advisory | Needs | Why not here |
-| --- | --- | --- |
-| `GHSA-965c-763c-88jm` (critical) — OAuth state usable as a Magic Link | the Magic Link plugin **and** a social or Generic OAuth provider | neither is installed; there is no `plugins` array and no `socialProviders` |
-| `GHSA-r4xp-prcw-77qf` (high) — OAuth Proxy sign-in as another user | the OAuth Proxy plugin, cookie-backed state, implicit linking | the plugin is not installed, and state defaults to `database` with a database configured |
-| `GHSA-q84f-53jg-9ppm` (high) — device approval hides the client | the opt-in `deviceAuthorization()` plugin | not installed; the advisory says outright that this is the whole condition |
-| `GHSA-44jh-23m7-hpcf` (low) — rate limits exceeded under concurrency | database-backed rate limiting on **PostgreSQL** | the database is MariaDB, and rate-limit records default to memory; `@better-auth/drizzle-adapter` is not a dependency at all |
-
-So these are dismissed individually, with the failing precondition as the
-reason, rather than upgraded. **What would change that:** adding any plugin,
-adding a social or Generic OAuth provider, moving to PostgreSQL, or enabling
-database-backed rate limiting. Any of those turns one of the rows above into a
-live vulnerability that the 1.6 pin cannot fix, and taking 1.7 — with the
-`issuer` work above — becomes urgent rather than optional. Re-read this table
-when `server/src/auth.ts` gains an option, not only when an alert arrives.
+Adding a plugin or a provider, or moving either of those stores, can turn a
+dismissed advisory into a live one. Go through the dismissed alerts again when
+`server/src/auth.ts` gains an option, not only when an alert arrives.
 
 ## Taking a toolchain bump
 

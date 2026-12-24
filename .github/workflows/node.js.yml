@@ -182,9 +182,9 @@ jobs:
         echo "::add-mask::${password}"
         echo "SMOKE_PASSWORD=${password}" >> "${GITHUB_ENV}"
 
-    # The half a schema change breaks silently: 1.7 filters credential sign-in
-    # on a column 1.6 never wrote, so this is green on either version alone and
-    # red on a half-applied upgrade.
+    # The half a schema change breaks silently, if BetterAuth comes to sign in by
+    # a column that its older migration CLI does not make. That existing accounts
+    # survive an upgrade is not covered here: see docs/dependencies.md.
     - name: Sign in
       run: |
         status="$(curl -sS -o /tmp/sign-in.json -w '%{http_code}' \

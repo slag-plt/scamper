@@ -102,11 +102,10 @@ export async function createAccount(
     throw new Error(`There is already an account for ${email}.`)
   }
 
-  const user = await ctx.internalAdapter.createUser({
-    email,
-    name,
-    emailVerified: true,
-  })
+  const user = await ctx.internalAdapter.createUser(
+    { email, name, emailVerified: true },
+    { method: 'admin' },
+  )
   await ctx.internalAdapter.createAccount({
     userId: user.id,
     providerId: CREDENTIAL_PROVIDER,
