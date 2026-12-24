@@ -90,7 +90,7 @@ describe('#591: an anonymous library lambda reports the student call', () => {
         '(define g (lambda (x) (vector-ref x 99)))\n(g (vector 1 2))',
       ),
     ).toEqual([
-      'Runtime error [1:23-1:39]: (vector-ref) vector-ref: index 99 out of bounds of vector',
+      'Runtime error [1:23-1:39]: (vector-ref) index 99 out of bounds of vector',
     ])
   })
 })

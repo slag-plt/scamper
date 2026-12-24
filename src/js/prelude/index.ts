@@ -768,6 +768,13 @@ export function prelude_listTail(l: L.Value, k: L.Value): L.List {
     cur = cur.tail
     n -= 1
   }
+  if (n !== 0) {
+    // N.B., names no procedure itself, since it may be either of the two.
+    throw new L.ScamperError(
+      'Runtime',
+      `index ${MessageRenderer.render(k)} out of bounds of list`,
+    )
+  }
   return cur
 }
 
@@ -789,6 +796,12 @@ export function prelude_listTake(l: L.Value, k: L.Value): L.List {
     elts.push(cur.head)
     cur = cur.tail
     n -= 1
+  }
+  if (n !== 0) {
+    throw new L.ScamperError(
+      'Runtime',
+      `list-take: index ${MessageRenderer.render(k)} out of bounds of list`,
+    )
   }
   let ret: L.List = null
   for (let i = elts.length - 1; i >= 0; i--) {
@@ -1648,8 +1661,7 @@ export function prelude_refSet(r: Ref, v: L.Value): void {
  * does; `(make-hash)` is the empty map.
  *
  * N.B., the errors come from the shared builder and do not name `make-hash`,
- * unlike `checkKey` below: the call site already prefixes `(make-hash) `, so
- * naming it here would say it twice (#685).
+ * unlike `checkKey` below, since a map literal raises them too.
  */
 export function prelude_makeHash(...args: L.Value[]): Record<string, L.Value> {
   return L.objFromArgs(args)

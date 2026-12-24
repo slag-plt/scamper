@@ -21,25 +21,25 @@ const stripRange = (msgs: string[]): string[] =>
 describe('vector-ref rejects out-of-bounds indices cleanly (#257)', () => {
   test('index == length', async () => {
     expect(stripRange(await runProgram('(vector-ref (vector 1 2 3) 3)'))).toEqual([
-      'Runtime error [..]: (vector-ref) vector-ref: index 3 out of bounds of vector',
+      'Runtime error [..]: (vector-ref) index 3 out of bounds of vector',
     ])
   })
 
   test('index > length', async () => {
     expect(stripRange(await runProgram('(vector-ref (vector 1 2 3) 5)'))).toEqual([
-      'Runtime error [..]: (vector-ref) vector-ref: index 5 out of bounds of vector',
+      'Runtime error [..]: (vector-ref) index 5 out of bounds of vector',
     ])
   })
 
   test('negative index', async () => {
     expect(stripRange(await runProgram('(vector-ref (vector 1 2 3) -1)'))).toEqual([
-      'Runtime error [..]: (vector-ref) vector-ref: index -1 out of bounds of vector',
+      'Runtime error [..]: (vector-ref) index -1 out of bounds of vector',
     ])
   })
 
   test('empty vector', async () => {
     expect(stripRange(await runProgram('(vector-ref (vector) 0)'))).toEqual([
-      'Runtime error [..]: (vector-ref) vector-ref: index 0 out of bounds of vector',
+      'Runtime error [..]: (vector-ref) index 0 out of bounds of vector',
     ])
   })
 
@@ -68,7 +68,7 @@ describe('vector-set! rejects out-of-bounds indices cleanly (#257)', () => {
     v
     (vector-length v)
     `))).toEqual([
-      'Runtime error [..]: (vector-set!) vector-set!: index 3 out of bounds of vector',
+      'Runtime error [..]: (vector-set!) index 3 out of bounds of vector',
       '(vector 1 2 3)',
       '3',
     ])
@@ -81,7 +81,7 @@ describe('vector-set! rejects out-of-bounds indices cleanly (#257)', () => {
     v
     (vector-length v)
     `))).toEqual([
-      'Runtime error [..]: (vector-set!) vector-set!: index 5 out of bounds of vector',
+      'Runtime error [..]: (vector-set!) index 5 out of bounds of vector',
       '(vector 1 2 3)',
       '3',
     ])
@@ -93,7 +93,7 @@ describe('vector-set! rejects out-of-bounds indices cleanly (#257)', () => {
     (vector-set! v -1 99)
     v
     `))).toEqual([
-      'Runtime error [..]: (vector-set!) vector-set!: index -1 out of bounds of vector',
+      'Runtime error [..]: (vector-set!) index -1 out of bounds of vector',
       '(vector 1 2 3)',
     ])
   })

@@ -23,37 +23,37 @@ const stripRange = (msgs: string[]): string[] =>
 describe('/ rejects a zero divisor cleanly (#258)', () => {
   test('two-argument division by zero', async () => {
     expect(stripRange(await runProgram('(/ 1 0)'))).toEqual([
-      'Runtime error [..]: (/) /: division by zero',
+      'Runtime error [..]: (/) division by zero',
     ])
   })
 
   test('0 / 0 errors instead of returning NaN', async () => {
     expect(stripRange(await runProgram('(/ 0 0)'))).toEqual([
-      'Runtime error [..]: (/) /: division by zero',
+      'Runtime error [..]: (/) division by zero',
     ])
   })
 
   test('negative dividend by zero errors instead of returning -Infinity', async () => {
     expect(stripRange(await runProgram('(/ -1 0)'))).toEqual([
-      'Runtime error [..]: (/) /: division by zero',
+      'Runtime error [..]: (/) division by zero',
     ])
   })
 
   test('a zero divisor mid-chain errors', async () => {
     expect(stripRange(await runProgram('(/ 5 0 2)'))).toEqual([
-      'Runtime error [..]: (/) /: division by zero',
+      'Runtime error [..]: (/) division by zero',
     ])
   })
 
   test('unary (/ 0) is 1/0 and errors', async () => {
     expect(stripRange(await runProgram('(/ 0)'))).toEqual([
-      'Runtime error [..]: (/) /: division by zero',
+      'Runtime error [..]: (/) division by zero',
     ])
   })
 
   test('a zero divisor written as 0.0 also errors', async () => {
     expect(stripRange(await runProgram('(/ 1 0.0)'))).toEqual([
-      'Runtime error [..]: (/) /: division by zero',
+      'Runtime error [..]: (/) division by zero',
     ])
   })
 })
@@ -61,19 +61,19 @@ describe('/ rejects a zero divisor cleanly (#258)', () => {
 describe('quotient/modulo/remainder reject a zero divisor cleanly (#258)', () => {
   test('quotient by zero errors instead of returning Infinity', async () => {
     expect(stripRange(await runProgram('(quotient 1 0)'))).toEqual([
-      'Runtime error [..]: (quotient) quotient: division by zero',
+      'Runtime error [..]: (quotient) division by zero',
     ])
   })
 
   test('modulo by zero errors instead of returning NaN', async () => {
     expect(stripRange(await runProgram('(modulo 1 0)'))).toEqual([
-      'Runtime error [..]: (modulo) modulo: division by zero',
+      'Runtime error [..]: (modulo) division by zero',
     ])
   })
 
   test('remainder by zero errors instead of returning NaN', async () => {
     expect(stripRange(await runProgram('(remainder 1 0)'))).toEqual([
-      'Runtime error [..]: (remainder) remainder: division by zero',
+      'Runtime error [..]: (remainder) division by zero',
     ])
   })
 })

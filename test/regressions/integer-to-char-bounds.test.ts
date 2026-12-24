@@ -20,13 +20,13 @@ const stripRange = (msgs: string[]): string[] =>
 describe('integer->char rejects code points outside Unicode (#644)', () => {
   test('a negative code point', async () => {
     expect(stripRange(await runProgram('(integer->char -1)'))).toEqual([
-      'Runtime error [..]: (integer->char) integer->char: code point -1 out of bounds of Unicode',
+      'Runtime error [..]: (integer->char) code point -1 out of bounds of Unicode',
     ])
   })
 
   test('one past the last code point', async () => {
     expect(stripRange(await runProgram('(integer->char 1114112)'))).toEqual([
-      'Runtime error [..]: (integer->char) integer->char: code point 1114112 out of bounds of Unicode',
+      'Runtime error [..]: (integer->char) code point 1114112 out of bounds of Unicode',
     ])
   })
 

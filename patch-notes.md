@@ -46,6 +46,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
 - equal? now gives an answer for values that contain themselves, and a map keeps the key "__proto__" whichever procedure puts it there.
 - rotate no longer adds empty space around a drawing, so rotated shapes sit closer to their neighbors and may move a little in pictures you already have.
+- list-take, list-drop and list-tail now report a count that is negative or more than the length of the list, instead of using what is there, so write (list-take l (min 10 (length l))) for at most ten elements.
 - Error messages now show values as Scamper code, ex. (pair 1 2) when you call a pair as a procedure, and cut long ones short.
 - The notebook view is gone; every file now opens as its source with the output beside it.
 - Preferences has a new Vim keys setting, off to begin with, which gives the editor the modes and commands of the Vim editor.

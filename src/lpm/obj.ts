@@ -9,9 +9,8 @@ import { setKey } from './util.js'
  * procedure cannot drift (#751), as the text renderer is for the printed
  * form.
  *
- * Raises rather than reporting a blame name: a caller reached through an
- * application already gets `(make-hash) ` from the call site, and naming
- * itself here would say it twice (#685).
+ * Its errors name no procedure, since a map literal calls none. The call site
+ * adds the name of `make-hash`.
  *
  * @param args alternating keys and values; each key must be a string
  */

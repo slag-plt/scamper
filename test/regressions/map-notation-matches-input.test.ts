@@ -139,8 +139,8 @@ describe('#751: make-hash builds a map without braces', () => {
   })
 
   // The literal's own two rules, which `make-hash` shares because it shares
-  // the implementation. The message is not self-named: the call-site prefix
-  // supplies `(make-hash)`, and adding a second one is #685's defect.
+  // the implementation. The message names no procedure, since the literal calls
+  // none: the call site adds `(make-hash)`.
   test('an odd argument count is an error', async () => {
     expect(await runProgram('(make-hash "a")', { stripRanges: true })).toEqual([
       'Runtime error: (make-hash) A map requires an even number of arguments (alternating keys and values), received 1',
