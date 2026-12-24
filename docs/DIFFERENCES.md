@@ -440,7 +440,7 @@ Runtime error [1:1-1:17]: (error) Arity mismatch in function call: expected 1 ar
 The one-argument contract is deliberate, and its docstring gives the reason: the message is all that is shown, "so accepting more would silently drop them" (`src/lib/prelude.scm`).
 
 Two comments in the tree used to describe `with-handler` as a reserved-word special form; #616 removed them.
-It is a library binding, as `src/scheme/raise.ts:273` notes and as the grammar confirms by having no rule for it.
+It is a library binding, as `src/scheme/raise.ts:283` notes and as the grammar confirms by having no rule for it.
 
 ### Recursion
 

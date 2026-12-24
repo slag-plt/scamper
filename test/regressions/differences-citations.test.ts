@@ -135,7 +135,7 @@ const ANCHORS: Record<string, string | undefined> = {
   // Pairs, lists and mutation
   '`src/lpm/lang.ts:814-816`': "We follow Clojure's lead",
   // Exceptions
-  '`src/scheme/raise.ts:273`': 'with-handler is now an ordinary procedure',
+  '`src/scheme/raise.ts:283`': 'with-handler is now an ordinary procedure',
   // Recursion
   '`src/lpm/limits.ts:12-23`': 'frames live in an array',
   '`src/lpm/limits.ts:10`': 'DEFAULT_MAX_CALL_STACK_DEPTH = 10_000',

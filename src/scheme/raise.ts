@@ -63,12 +63,12 @@ export function closureToLam(
   if (composed !== undefined) {
     return A.mkApp(A.mkId('compose'), valuesToExps(composed, env))
   }
-  const excluded = v.restParam ? [...v.params, v.restParam] : v.params
+  const bound = v.restParam ? [...v.params, v.restParam] : v.params
   return A.mkLam(
     v.params.map((p) => A.mkId(p)),
     raiseFrame(
       [],
-      env.withScope(v.scope).withoutLocals(...excluded),
+      env.withScope(v.scope).declareScope(bound),
       v.code.toReversed(),
     ),
     undefined,
@@ -154,11 +154,11 @@ export function raiseFrame(
           values.push(A.mkId(op.name))
           break
         }
-        const excluded = op.restParam ? [...op.params, op.restParam] : op.params
+        const bound = op.restParam ? [...op.params, op.restParam] : op.params
         values.push(
           A.mkLam(
             op.params.map((p) => A.mkId(p)),
-            raiseFrame([], env.withoutLocals(...excluded), op.body.toReversed()),
+            raiseFrame([], env.declareScope(bound), op.body.toReversed()),
             op.range,
             op.restParam ? A.mkId(op.restParam) : undefined,
             op.provenance,
@@ -180,12 +180,14 @@ export function raiseFrame(
         const matches = op.branches.map(([pat, body]) => {
           const bodyExp = raiseFrame(
             [],
-            env.withoutLocals(...LPM.patVars(pat)),
+            env.declareScope(LPM.patVars(pat)),
             body.toReversed(),
           )
           return { pat: raisePat(pat), body: bodyExp }
         })
         values.push(A.mkMatch(scrutinee, matches))
+        // The scope that the branch taken would add, for `pop-scope` to drop.
+        env = env.declareScope([])
         break
       }
 
@@ -194,39 +196,42 @@ export function raiseFrame(
         // already assigned are omitted (their values substitute into what
         // remains, via the env); the binding in flight shows its current value
         // (reconstructed on the stack); pending bindings show their original
-        // value expressions. Still-unassigned binders are excluded so they
-        // render as names rather than substituted values or holes.
+        // value expressions. Still-unassigned binders are declared without a
+        // value, so they render as names.
         if (op.idx === 0) {
-          const excl = env.withoutLocals(
-            ...op.bindings.flatMap((b) => LPM.patVars(b.pat)),
+          const inner = env.declareScope(
+            op.bindings.flatMap((b) => LPM.patVars(b.pat)),
           )
           const bindings = op.bindings.map((b) => ({
             pat: raisePat(b.pat),
-            value: raiseFrame([], excl, b.value.toReversed()),
+            value: raiseFrame([], inner, b.value.toReversed()),
           }))
           values.push(
             A.mkLet(
               bindings,
-              raiseFrame([], excl, op.body.toReversed()),
+              raiseFrame([], inner, op.body.toReversed()),
               op.range,
               op.provenance,
             ),
           )
+          // As when the `let` runs, its scope lasts until its `pop-scope`. One
+          // that is part-way, below, has entered its scope already.
+          env = inner
         } else {
           const currentValue = LPM.popRequired(values, 'the raise stack')
           const remaining = op.bindings.slice(op.idx - 1)
-          const excl = env.withoutLocals(
-            ...remaining.flatMap((b) => LPM.patVars(b.pat)),
+          const inner = env.declareScope(
+            remaining.flatMap((b) => LPM.patVars(b.pat)),
           )
           const bindings = remaining.map((b, i) => ({
             pat: raisePat(b.pat),
             value:
-              i === 0 ? currentValue : raiseFrame([], excl, b.value.toReversed()),
+              i === 0 ? currentValue : raiseFrame([], inner, b.value.toReversed()),
           }))
           values.push(
             A.mkLet(
               bindings,
-              raiseFrame([], excl, op.body.toReversed()),
+              raiseFrame([], inner, op.body.toReversed()),
               op.range,
               op.provenance,
             ),
@@ -251,7 +256,12 @@ export function raiseFrame(
         break
       }
 
-      case 'pop-scope':
+      case 'pop-scope': {
+        // The end of a `let` or `match`: what follows it is outside its scope.
+        env = env.popScope()
+        break
+      }
+
       case 'probe': {
         // Not part of what the student wrote; nothing to reconstruct.
         break
