@@ -12,7 +12,7 @@ function renderReactiveFileChooser (
 ): HTMLElement {
   const rf = v as ReactiveFileChooser
   // Taken from the value rather than resolved here. Rendering looks like it
-  // happens during a step, but the scheduler clears `steppingTaskId` before it
+  // happens during a step, but the scheduler clears `steppingTask` before it
   // emits output, so `currentRun()` here falls back to the foreground run --
   // and a reading page has none, so the callback was dropped (#397).
   const ret = document.createElement('div')

@@ -23,6 +23,7 @@ const LABELS: Record<PanelId, string> = {
   editor: 'Source',
   output: 'Output',
   values: 'Values',
+  debug: 'Debug Console',
   trace: 'Step',
   repl: 'REPL',
   ast: 'Syntax Tree',

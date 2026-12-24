@@ -36,7 +36,7 @@ HtmlRenderer.registerCustomRenderer(drawing_drawingQ, (v: L.Value) => drawing_re
 
 function render (rif: ReactiveImageFile, options: RenderOptions): HTMLElement {
   // The run comes from the value. Rendering looks like it happens during a
-  // step, but the scheduler clears `steppingTaskId` before emitting output, so
+  // step, but the scheduler clears `steppingTask` before emitting output, so
   // resolving one here finds the foreground run -- and a reading page has none
   // (#397).
   const ret = document.createElement('div')

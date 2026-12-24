@@ -244,6 +244,22 @@ describe('useScamperSession', () => {
     expect(report).toHaveBeenCalledOnce()
   })
 
+  test('nor is what one probes, which is passed on until then (#784)', async () => {
+    const onProbe = vi.fn()
+    const session = mountSession({ onProbe })
+    const execute = vi
+      .spyOn(Scamper.getInstance(), 'execute')
+      .mockImplementation(() =>
+        Promise.resolve(makeMockRun(crypto.randomUUID())),
+      )
+    await session.execute()
+    const debug = execute.mock.calls[0][0].debug
+    debug?.('in time')
+    session.resetOutput()
+    debug?.('late')
+    expect(onProbe).toHaveBeenCalledExactlyOnceWith('in time')
+  })
+
   test('execute sets currentRun from returned handle', async () => {
     const scamper = Scamper.getInstance()
     const session = mountSession()

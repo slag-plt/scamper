@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { EMBED_CLASS, readSpec, runEmbeds } from '../../../src/app/web/embed/embed'
 import { initialize } from '../../../src/scamper'
 import { byId, query } from '../../dom'
@@ -325,5 +325,21 @@ describe('interactivity survives across widgets', () => {
       await settle()
       expect(transcript(el).toLowerCase()).toContain('error')
     }
+  })
+})
+
+describe('probe in a reading (#784)', () => {
+  test("prints to the browser's console, not the transcript", async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const el = widget(
+      `<div class="${EMBED_CLASS}">
+         <script type="text/scamper-preamble">(define x (probe 2))</script>
+         <script type="text/scamper">(+ 1 (probe (* x 3)))</script>
+       </div>`,
+    )
+    await runEmbeds()
+    expect(log.mock.calls).toEqual([['2'], ['6']])
+    expect(transcript(el)).toContain('7')
+    log.mockRestore()
   })
 })

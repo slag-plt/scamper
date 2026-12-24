@@ -200,3 +200,7 @@ origin
 ; `display` is a statement rather than an expression: it shows a value in the
 ; output without that value being the result of anything.
 (display (fahrenheit->celsius 72))
+
+; `probe` returns the value it is given, and prints it to the Debug Console, which
+; the View menu opens. Wrap part of an expression in it to see that part's value.
+(+ 1 (probe (* 2 3)))

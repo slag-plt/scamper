@@ -1366,6 +1366,16 @@
 ;;; @category other
 (define-export ignore (js-var "prelude_ignore"))
 
+;;; (probe v) -> any
+;;;  v : any
+;;; Returns `v`, and prints it to the Debug Console, which the View menu opens
+;;; (or to standard error on the command line, and to the browser's own console
+;;; in a reading). Wrap any part of an expression in it to see the value of that
+;;; part: `(+ 1 (probe (* 2 3)))` prints `6` and is still `7`. It prints no more
+;;; than the first 2,000 characters.
+;;; @category other, ignore
+(define-export probe (js-var "prelude_probe"))
+
 ;;; (dark-mode?) -> boolean?
 ;;; Returns `#t` if and only if the page is in dark mode, so that a program can choose colors that suit it, ex. `(if (dark-mode?) "white" "black")`. The answer is for the moment of the call: after switching between light and dark, run the program again to see the difference. Always `#f` outside of a browser.
 ;;; @category other, color, predicates

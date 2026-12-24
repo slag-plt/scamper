@@ -56,6 +56,11 @@ describe('MessageRenderer', () => {
       .toBe(`"${'x'.repeat(298)}"`)
   })
 
+  test('shows the start of a long string exactly, with a lot to escape', () => {
+    const text = MessageRenderer.render(U.mkList('\n'.repeat(1e6), 1))
+    expect(text).toBe(`${`(list "${'\\n'.repeat(100)}`.slice(0, 200)}…`)
+  })
+
   test('copes with a value that contains itself, even twice', () => {
     const v: Value[] = []
     v.push(v, v)

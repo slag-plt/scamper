@@ -11,6 +11,7 @@ import {
   Prog,
   rangeContains,
   ScamperError,
+  type DebugOutput,
   setRunResolver,
   type RunHandle,
   type SpawnCallback,
@@ -41,6 +42,8 @@ interface DisplayExecutionConfig extends ExecutionConfig {
   // Start the run paused in step mode: it advances one user-visible reduction at
   // a time, driven by step()/resume(). Implies tracing.
   stepping?: boolean
+  /** Where `probe` prints; nowhere if omitted. */
+  debug?: DebugOutput
 }
 
 /**
@@ -51,6 +54,8 @@ export interface EmbeddedExecutionConfig extends ExecutionConfig {
   out: OutputChannel
   err: ErrorChannel
   env?: Env
+  /** As in {@link DisplayExecutionConfig}. */
+  debug?: DebugOutput
 }
 
 /**
@@ -198,16 +203,18 @@ function getDefaultEnv(): Env {
 }
 
 /**
- * One running program: its fiber, where its errors go, and the signal that
- * tears down what it left behind.
+ * One running program: its fiber, where its errors and probed values go, and
+ * the signal that tears down what it left behind.
  *
  * Kept per run rather than in one set of slots because a page can hold several
  * programs at once (#375). With slots, each new run aborted the one before it
  * and a callback resolved its environment from whichever ran last.
  */
 interface RunContext {
+  id: SchedulerId
   fiber: Fiber
   err: ErrorChannel
+  debug?: DebugOutput
   controller: AbortController
 }
 
@@ -258,21 +265,31 @@ export default class Scamper {
    * be captured at registration rather than called from inside a callback.
    */
   private resolveRun(): RunHandle | undefined {
-    const id = this.scheduler.currentTaskId() ?? this.mainRunId
+    const task = this.scheduler.currentTask()
+    const id = task?.run ?? task?.id ?? this.mainRunId
     if (id === undefined) return undefined
     const run = this.runs.get(id)
     if (run === undefined) return undefined
+    // Not read from `task` later, which would keep the task for as long as what
+    // it makes: a button, say.
+    const file = task?.file
     return {
       spawn: (fn, args, onComplete) => {
-        this.spawnClosure(run, fn, args, onComplete)
+        this.spawnClosure(run, file, fn, args, onComplete)
       },
       signal: run.controller.signal,
+      debug: run.debug,
     }
   }
 
   /** Registers a run and returns its context. */
-  private beginRun(id: SchedulerId, fiber: Fiber, err: ErrorChannel): RunContext {
-    const run = { fiber, err, controller: new AbortController() }
+  private beginRun(
+    id: SchedulerId,
+    fiber: Fiber,
+    err: ErrorChannel,
+    debug?: DebugOutput,
+  ): RunContext {
+    const run = { id, fiber, err, debug, controller: new AbortController() }
     this.runs.set(id, run)
     return run
   }
@@ -292,20 +309,21 @@ export default class Scamper {
   }
 
   /**
-   * Runs the closure `fn` applied to `args` as a fresh fiber in the current
-   * program's top-level environment (so it sees the user's definitions and
-   * imports). Used by event/callback library functions -- a DOM/timer callback
+   * Runs the closure `fn` applied to `args` as a fresh fiber in the top-level
+   * environment of the current program, or of `file` if an imported one made it
+   * (so it sees the user's definitions and imports). Used by event/callback library functions -- a DOM/timer callback
    * fires with no fiber running, so it must originate a new one.
    */
   private spawnClosure(
     run: RunContext,
+    file: Fiber | undefined,
     fn: Value,
     args: Value[],
     onComplete?: SpawnCallback,
   ): void {
-    // The run's *evolving* top level, read now rather than captured when the
+    // The *evolving* top level, read now rather than captured when the
     // handler was registered, so a callback sees definitions made since.
-    const env = run.fiber.topLevelEnv
+    const env = (file ?? run.fiber).topLevelEnv
     const err = run.err
     const prog: Prog = [
       mkStmtExp([mkLit(fn), ...args.map((a) => mkLit(a)), mkAp(args.length)]),
@@ -322,6 +340,8 @@ export default class Scamper {
     let failed = false
     this.scheduler.schedule({
       id,
+      run: run.id,
+      file,
       fiber,
       err: {
         report: (e) => {
@@ -518,6 +538,7 @@ export default class Scamper {
     err,
     isTracing,
     stepping,
+    debug,
   }: DisplayExecutionConfig): Promise<DisplayRequest | null> {
     // compile src to LPM ops
     const { prog, diagnostics } = await compile(src)
@@ -542,7 +563,7 @@ export default class Scamper {
     // should never be a problem but just noting for future
     const id = crypto.randomUUID()
     this.mainRunId = id
-    this.beginRun(id, fiber, err)
+    this.beginRun(id, fiber, err, debug)
     const isStepping = stepping ?? false
     // Stepping implies tracing (each step renders a reduction); a stepper is
     // needed by any traced run.
@@ -680,6 +701,7 @@ export default class Scamper {
     out,
     err,
     env,
+    debug,
   }: EmbeddedExecutionConfig): Promise<EmbeddedRequest | null> {
     const { prog, diagnostics } = await compile(src)
     diagnostics.forEach((d) => {
@@ -694,7 +716,7 @@ export default class Scamper {
     // a reading served over plain http:// still has to run. Same reasoning as
     // runFiberOnScheduler.
     const id = `embed-${(nextEmbedId++).toString()}`
-    this.beginRun(id, fiber, err)
+    this.beginRun(id, fiber, err, debug)
 
     // A program with no statements is born done, and `schedule` rejects a
     // completed fiber (#366). Its environment is still the one to hand on.
@@ -750,16 +772,30 @@ export default class Scamper {
   public startRepl({
     out,
     err,
+    debug,
   }: {
     out: OutputChannel
     err: ErrorChannel
+    debug?: DebugOutput
   }): ReplSession {
     const id = crypto.randomUUID()
     // An empty program: born done, so it never runs, and its only job is to
     // hold the environment until the first entry replaces it. Without it the
     // run would have no fiber, and a handler registered by a library call
     // during seeding would have no top level to resolve against.
-    const run = this.beginRun(id, new Fiber([], getDefaultEnv()), err)
+    const run = this.beginRun(id, new Fiber([], getDefaultEnv()), err, debug)
+    // The same run, but with nobody reading what it probes. The file is loaded
+    // as part of this one, and so is all that it starts, such as a timer: the
+    // file's own run prints those values, so they would show twice.
+    const silentRun: RunContext = {
+      ...run,
+      id: crypto.randomUUID(),
+      get fiber() {
+        return run.fiber
+      },
+      debug: undefined,
+    }
+    this.runs.set(silentRun.id, silentRun)
 
     // The entry in flight, so interrupting one can settle the promise its
     // caller is waiting on: a cancelled task never reaches `onComplete`.
@@ -780,6 +816,7 @@ export default class Scamper {
     const runProgram = async (
       prog: Prog,
       out: OutputChannel,
+      worksFor: RunContext,
     ): Promise<void> => {
       if (ended) return
       const fiber = new Fiber(prog, run.fiber.topLevelEnv)
@@ -802,6 +839,7 @@ export default class Scamper {
       settle = resolve
       this.scheduler.schedule({
         id,
+        run: worksFor.id,
         fiber,
         out,
         err,
@@ -849,7 +887,7 @@ export default class Scamper {
         // goes nowhere. Errors still land: a file that fails half way through
         // leaves a half-built environment, and saying so beats the definitions
         // after the failure quietly not being there.
-        await runProgram(prog, new DiscardOutput())
+        await runProgram(prog, new DiscardOutput(), silentRun)
         return true
       },
       evaluate: async (src: string) => {
@@ -880,7 +918,7 @@ export default class Scamper {
           err.report(diagnosticToError(d))
         })
         if (prog === undefined) return false
-        await runProgram(prog, out)
+        await runProgram(prog, out, run)
         return true
       },
       interrupt: () => {
@@ -894,6 +932,7 @@ export default class Scamper {
       end: () => {
         ended = true
         this.cancel(id)
+        this.runs.delete(silentRun.id)
         settle?.()
         settle = null
       },

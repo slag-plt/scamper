@@ -84,6 +84,24 @@ describe('run_autograder', { timeout: 40_000 }, () => {
     expect(results).toMatchObject({ tests: [{ name: 'double 4', score: 1 }] })
   })
 
+  // #784: what a submission probes goes to standard error, with its errors.
+  // The harness carries on after a file that fails, so the error can come first.
+  const PROBES = '(define noise (map (lambda (n) (probe (range 100))) (range 500)))'
+  test.each([
+    ['after', `${PROBES}\n(car null)`],
+    ['before', '(car null)'],
+  ])('shows an error that comes %s a lot of probing', (_when, src) => {
+    const { results, status } = runHarness({
+      harness: `(import "hw01.scm")\n${PROBES}\n${HARNESS}`,
+      submission: { 'hw01.scm': src },
+    })
+    expect(status).toBe(0)
+    const { output, score } = results as { output: string; score: number }
+    expect(score).toBe(0)
+    expect(output).toContain('car')
+    expect(output.length).toBeLessThan(11_000)
+  })
+
   // #846: a view returns a scene, which can be made and compared where there is
   // no browser to show it. The submission makes its shapes another way than the
   // harness does, and the scenes are equal all the same.

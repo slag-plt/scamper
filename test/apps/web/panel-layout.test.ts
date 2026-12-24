@@ -12,6 +12,7 @@ import {
   normalize,
   occupiedSlots,
   PANEL_IDS,
+  placeBehind,
   reveal,
   setGeometry,
   setSplitPercent,
@@ -26,11 +27,11 @@ import {
 
 const ALL = PANEL_IDS
 /**
- * Every panel but the values, which are docked beside the output even while
- * they are closed, as they usually are. The cases about where the code and the
+ * Every panel but the values and the debug console, which are docked beside the
+ * output even while they are closed, as they usually are. The cases about where the code and the
  * output end up are about the panels that are open.
  */
-const NO_VALUES = PANEL_IDS.filter((id) => id !== 'values')
+const NO_EXTRA_TABS = PANEL_IDS.filter((id) => id !== 'values' && id !== 'debug')
 /** Before anything is stepped, the trace does not exist. */
 const NO_TRACE: PanelId[] = ['editor', 'output']
 /** Nor does the REPL until it is opened, which is the usual case (#399). */
@@ -83,6 +84,7 @@ describe('normalize', () => {
       'ast',
       'repl',
       'trace',
+      'debug',
       'values',
       'editor',
     ])
@@ -122,8 +124,8 @@ describe('normalize', () => {
       },
     })
     checkInvariants(l)
-    expect(tabsIn(l, 'a', NO_VALUES)).toEqual(['output', 'trace'])
-    expect(tabsIn(l, 'b', NO_VALUES)).toEqual([])
+    expect(tabsIn(l, 'a', NO_EXTRA_TABS)).toEqual(['output', 'trace'])
+    expect(tabsIn(l, 'b', NO_EXTRA_TABS)).toEqual([])
   })
 })
 
@@ -152,36 +154,36 @@ describe('the verbs keep every panel in exactly one place', () => {
 describe('docking', () => {
   test('dock always targets the far side', () => {
     const l = dock(OUTPUT_FLOATING, 'output')
-    expect(tabsIn(l, 'a', NO_VALUES)).toEqual(['editor'])
-    expect(tabsIn(l, 'b', NO_VALUES)).toEqual(['output'])
+    expect(tabsIn(l, 'a', NO_EXTRA_TABS)).toEqual(['editor'])
+    expect(tabsIn(l, 'b', NO_EXTRA_TABS)).toEqual(['output'])
   })
 
   test('moveToOtherSlot turns a split into tabs', () => {
     const split = dock(OUTPUT_FLOATING, 'output')
     const tabbed = moveToOtherSlot(split, 'output')
-    expect(tabsIn(tabbed, 'a', NO_VALUES)).toEqual(['editor', 'output'])
-    expect(occupiedSlots(tabbed, NO_VALUES)).toEqual(['a'])
+    expect(tabsIn(tabbed, 'a', NO_EXTRA_TABS)).toEqual(['editor', 'output'])
+    expect(occupiedSlots(tabbed, NO_EXTRA_TABS)).toEqual(['a'])
   })
 
   test('moveToOtherSlot turns tabs back into a split', () => {
     const tabbed = moveToOtherSlot(dock(OUTPUT_FLOATING, 'output'), 'output')
     const split = moveToOtherSlot(tabbed, 'output')
-    expect(tabsIn(split, 'a', NO_VALUES)).toEqual(['editor'])
-    expect(tabsIn(split, 'b', NO_VALUES)).toEqual(['output'])
+    expect(tabsIn(split, 'a', NO_EXTRA_TABS)).toEqual(['editor'])
+    expect(tabsIn(split, 'b', NO_EXTRA_TABS)).toEqual(['output'])
   })
 
   test('moving the only docked panel is a no-op, not an empty dock', () => {
     // It would land in B, and normalize pulls it straight back to A: there is
     // nothing for it to sit beside.
     const moved = moveToOtherSlot(OUTPUT_FLOATING, 'editor')
-    expect(tabsIn(moved, 'a', NO_VALUES)).toEqual(['editor'])
-    expect(occupiedSlots(moved, NO_VALUES)).toEqual(['a'])
+    expect(tabsIn(moved, 'a', NO_EXTRA_TABS)).toEqual(['editor'])
+    expect(occupiedSlots(moved, NO_EXTRA_TABS)).toEqual(['a'])
   })
 
   test('floating the last docked panel leaves the dock empty, which is allowed', () => {
     const l = float(OUTPUT_FLOATING, 'editor')
     checkInvariants(l)
-    expect(occupiedSlots(l, NO_VALUES)).toEqual([])
+    expect(occupiedSlots(l, NO_EXTRA_TABS)).toEqual([])
   })
 
   test('docking and floating again returns the window to where it was', () => {
@@ -231,7 +233,7 @@ describe('recency', () => {
   })
 
   test('a slot with nothing present has no active tab', () => {
-    expect(activeIn(OUTPUT_FLOATING, 'b', NO_VALUES)).toBeNull()
+    expect(activeIn(OUTPUT_FLOATING, 'b', NO_EXTRA_TABS)).toBeNull()
   })
 
   test('floating panels stack by recency, based at 4', () => {
@@ -249,6 +251,7 @@ describe('presence', () => {
       'editor',
       'output',
       'values',
+      'debug',
       'trace',
       'repl',
       'ast',
@@ -265,9 +268,10 @@ describe('presence', () => {
 
 describe('the values', () => {
   test('open as a tab beside the output', () => {
+    const present: PanelId[] = ['editor', 'output', 'values']
     const l = reveal(DEFAULT_LAYOUT, 'values')
-    expect(tabsIn(l, 'b', ALL)).toEqual(['output', 'values'])
-    expect(activeIn(l, 'b', ALL)).toBe('values')
+    expect(tabsIn(l, 'b', present)).toEqual(['output', 'values'])
+    expect(activeIn(l, 'b', present)).toBe('values')
   })
 
   test('take that place in a layout saved before they existed', () => {
@@ -278,6 +282,33 @@ describe('the values', () => {
       recency: DEFAULT_LAYOUT.recency.filter((id) => id !== 'values'),
     }
     expect(normalize(saved).placement.values).toEqual({ kind: 'docked', slot: 'b' })
+  })
+})
+
+describe('the debug console', () => {
+  const present: PanelId[] = ['editor', 'output', 'debug']
+
+  test('opens as a tab beside the output, which stays in front', () => {
+    // Even if it was the last panel used.
+    const l = placeBehind(reveal(DEFAULT_LAYOUT, 'debug'), 'debug', 'output')
+    checkInvariants(l)
+    expect(tabsIn(l, 'b', present)).toEqual(['output', 'debug'])
+    expect(activeIn(l, 'b', present)).toBe('output')
+    expect(activeIn(compact(l), 'a', present)).toBe('output')
+  })
+
+  test.each<[string, PanelLayout, PanelId]>([
+    ['the output is a tab beside the code', moveToOtherSlot(DEFAULT_LAYOUT, 'output'), 'output'],
+    ['the output floats', float(DEFAULT_LAYOUT, 'output'), 'editor'],
+  ])('does not split the window when %s', (_what, before, front) => {
+    const l = placeBehind(before, 'debug', 'output')
+    expect(occupiedSlots(l, present)).toEqual(['a'])
+    expect(activeIn(l, 'a', present)).toBe(front)
+  })
+
+  test('stays a window if it was made one', () => {
+    const l = placeBehind(float(DEFAULT_LAYOUT, 'debug'), 'debug', 'output')
+    expect(l.placement.debug.kind).toBe('floating')
   })
 })
 

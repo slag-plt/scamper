@@ -27,6 +27,8 @@ export interface ScamperSessionOptions {
   onRunSettled?: (src: string, env?: Env) => void
   /** Called with each error that running `src` puts in the output. */
   onError?: (src: string, e: ScamperError) => void
+  /** Called with the text of each value that the program probes. */
+  onProbe?: (text: string) => void
   /** Called when the output, errors included, is taken away. */
   onReset?: () => void
 }
@@ -34,7 +36,7 @@ export interface ScamperSessionOptions {
 /** @param pane where a run's output goes; null until the pane has mounted. */
 function createScamperSession(
   pane: ShallowRef<ResultsPaneType | null>,
-  { editor, onRunScheduled, onRunSettled, onError, onReset }: ScamperSessionOptions,
+  { editor, onRunScheduled, onRunSettled, onError, onProbe, onReset }: ScamperSessionOptions,
 ) {
   const activeRun = ref<DisplayRequest | null>(null)
   const scamper = Scamper.getInstance()
@@ -88,6 +90,9 @@ function createScamperSession(
       },
       isTracing: tracing,
       stepping,
+      debug: (text) => {
+        if (resets === startedAt) onProbe?.(text)
+      },
     })
     if (!run) {
       activeRun.value = null
