@@ -85,15 +85,15 @@ describe('run_autograder', { timeout: 40_000 }, () => {
   })
 
   // #784: what a submission probes goes to standard error, with its errors.
-  // A file carries on after a statement that fails, so the error can come first.
+  // The rest of the imports load after one that fails, so the error can come first.
   const PROBES = '(define noise (map (lambda (n) (probe (range 100))) (range 500)))'
   test.each([
-    ['after', `${PROBES}\n(car null)`],
-    ['before', `(car null)\n${PROBES}`],
-  ])('shows an error that comes %s a lot of probing', (_when, src) => {
+    ['after', '(import "noise.scm")\n(import "hw01.scm")'],
+    ['before', '(import "hw01.scm")\n(import "noise.scm")'],
+  ])('shows an error that comes %s a lot of probing', (_when, imports) => {
     const { results, status } = runHarness({
-      harness: HARNESS,
-      submission: { 'hw01.scm': src },
+      harness: `${imports}\n${HARNESS}`,
+      submission: { 'hw01.scm': '(car null)', 'noise.scm': PROBES },
     })
     expect(status).toBe(0)
     const { output, score } = results as { output: string; score: number }

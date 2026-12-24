@@ -242,6 +242,7 @@ export function useRepl(debug?: DebugOutput): Repl {
       // Superseded while the file was running: everything below is about a
       // session that has already been closed and replaced.
       if (mine !== generation) return
+      if (!seeded) seedSource.value = ''
       banner.value =
         fileName === null
           ? 'Starting from the standard library.'

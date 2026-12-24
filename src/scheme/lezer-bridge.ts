@@ -957,7 +957,9 @@ function reportLateImports(diagnostics: ScamperDiagnostic[], prog: A.Prog): void
   if (body < 0) return
   for (const stmt of prog.slice(body)) {
     if (stmt.tag === 'import') {
-      diagnostics.push(mkDiagnostic('Parse', 'error',
+      // N.B., not a 'Parse' error, which would mean that what it brings is
+      // unknown, and silence every warning about an undefined name.
+      diagnostics.push(mkDiagnostic('Scope', 'error',
         'Imports must come before everything else in a file', stmt.range))
     }
   }

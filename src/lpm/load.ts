@@ -1,8 +1,10 @@
 // The load phase: before a program's first statement runs, every file that it
 // imports, itself or through another file, is read and run, each of them once.
 // Its import statements then only bind the names of modules that are ready.
+// A file is known by the name in the import.
 
 import { ErrorChannel, Module, ScamperError } from '.'
+import { builtinLibs } from './builtin-registry.js'
 import { Fiber } from './fiber.js'
 import * as S from '../scheme'
 import { diagnosticToError } from '../scheme/diagnostic'
@@ -21,9 +23,9 @@ type Files = Map<string, Module | 'loading' | 'failed'>
 
 /**
  * Loads the files that `fiber`'s program imports into its environment, but for
- * those already there, reporting each one that it cannot load.
+ * those already there, and reports each import that fails.
  * @param files the files of the whole program so far, which this updates
- * @returns whether all of them loaded, so that the program can run
+ * @returns whether every import worked, so that the program can run
  */
 export async function loadImports(
   fiber: Fiber,
@@ -31,12 +33,17 @@ export async function loadImports(
   files: Files = new Map(fiber.topLevelEnv.files),
 ): Promise<boolean> {
   let allLoaded = true
-  for (const { name, range } of fiber.fileImports()) {
-    if (files.get(name) === 'loading') {
-      ctx.err.report(new ScamperError('Runtime',
-        `Cannot import file "${name}" here: it is still being loaded, since it imports this file, or one that does`,
-        fiber.modName, range))
+  for (const { name, kind, range } of fiber.imports()) {
+    const fail = (message: string) => {
+      ctx.err.report(new ScamperError('Runtime', message, fiber.modName, range))
       allLoaded = false
+    }
+    if (kind === 'builtin') {
+      if (!builtinLibs.has(name)) fail(`No such built-in library: ${name}`)
+      continue
+    }
+    if (files.get(name) === 'loading') {
+      fail(`Cannot import file "${name}" here: it is still being loaded, since it imports this file, or one that does`)
       continue
     }
     if (!files.has(name)) {

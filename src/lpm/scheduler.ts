@@ -166,7 +166,7 @@ export class Scheduler {
   /**
    * Starts a program: loads the files that it imports, then schedules it. It is
    * suspended until they are in, so stopping it stops the load as well. If one
-   * of them cannot be loaded, the program ends without running.
+   * of its imports fails, the program ends without running.
    */
   schedule(task: SchedulerTask): void {
     if (isDisplayTask(task) && task.stepping) {
@@ -181,7 +181,7 @@ export class Scheduler {
         parked: false,
       })
     }
-    if (task.fiber.fileImports().length === 0) {
+    if (task.fiber.imports().length === 0) {
       this.enqueue(task)
       return
     }
@@ -199,7 +199,9 @@ export class Scheduler {
           task.onComplete?.()
         }
       },
-      (e: unknown) => { this.failTask(task, e) },
+      (e: unknown) => {
+        if (this.isSuspended(task)) this.failTask(task, e)
+      },
     )
   }
 
@@ -691,7 +693,7 @@ export class Scheduler {
   }
 
   /** Re-schedules a parked task (reviving the idle loop, exactly as block-on's
-   * `this.schedule(task)` does). No-op unless the task is genuinely parked. */
+   * `this.enqueue(task)` does). No-op unless the task is genuinely parked. */
   private wakeGate(id: SchedulerId): void {
     const gate = this.steppingGates.get(id)
     // Only wake a *parked* task. A running task, or one suspended mid-block-on
@@ -777,16 +779,15 @@ export class Scheduler {
         }
         const { task, stepResult } = pending
         try {
-          // A step that suspended the fiber (block-on) or parked
-          // it has already taken the task out of the run queue and owns
-          // re-scheduling it; settling its place here as well is not this
-          // iteration's to do. Since #515 a stray call is a no-op rather than
+          // A step that suspended the fiber or parked it has already taken the
+          // task out of the run queue and owns re-scheduling it; settling its
+          // place here as well is not this iteration's to do. Since #515 a stray call is a no-op rather than
           // a corruption -- it used to remove a second task, or trip the
           // empty-queue check (#315).
-          const settled = this.processStepResult(stepResult, task)
+          const taken = this.processStepResult(stepResult, task)
           // A cancel that the step asked for lands here (#515).
           await Promise.resolve()
-          if (!settled) {
+          if (!taken) {
             this.moveNextTask(task)
           }
         } catch (e) {
@@ -925,9 +926,10 @@ export class Scheduler {
    * left alone: it now names whatever was moved, which has yet to run.
    *
    * Located by identity rather than by `currTaskIdx`, because that index goes
-   * stale. `execute` awaits between stepping a task and settling its place, and a `cancelTask` landing in that window splices the
-   * queue out from under the index -- so removing by it removed, and completed,
-   * whichever task had shifted into the slot (#515). Which is #415's failure
+   * stale. `execute` awaits between stepping a task and settling its place, and a
+   * `cancelTask` landing in that window splices the queue out from under the
+   * index -- so removing by it removed, and completed, whichever task had
+   * shifted into the slot (#515). Which is #415's failure
    * again: a run signalling someone else's completion and never its own.
    *
    * @returns whether `task` was still queued. False when something else already

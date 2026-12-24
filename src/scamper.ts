@@ -126,9 +126,9 @@ export interface ReplSession {
    * -- a file pasted into the prompt is a mistake worth naming -- and so is
    * none at all, which would otherwise run an empty program and print nothing.
    *
-   * @returns whether it ran. False for an entry that was refused or did not
-   *          compile -- one that never became part of the program, and so must
-   *          not be treated as part of it.
+   * @returns whether it ran. False for an entry that was refused, did not
+   *          compile, or could not load what it imports -- one that never became
+   *          part of the program, and so must not be treated as part of it.
    */
   evaluate: (src: string) => Promise<boolean>
   /** Abandons the entry in flight, if any, leaving the session usable. */
@@ -458,7 +458,13 @@ export default class Scamper {
       id,
       fiber,
       out: collector,
-      err: collector,
+      err: {
+        report: (e) => {
+          // If an import fails, no statement runs, and that is all there is to see.
+          if (fiber.hasStarted) collector.report(e)
+          else collector.steps.push(e)
+        },
+      },
       src,
       isTracing: true,
       // Every statement has a limit on its steps, so unfolding the calls of an
@@ -890,7 +896,7 @@ export default class Scamper {
         // leaves a half-built environment, and saying so beats the definitions
         // after the failure quietly not being there.
         await runProgram(prog, new DiscardOutput(), silentRun)
-        return run.fiber.isDone() || run.fiber.stmtIndex > 0
+        return run.fiber.hasStarted
       },
       evaluate: async (src: string) => {
         if (ended) return false
@@ -921,7 +927,7 @@ export default class Scamper {
         })
         if (prog === undefined) return false
         await runProgram(prog, out, run)
-        return true
+        return run.fiber.hasStarted
       },
       interrupt: () => {
         this.scheduler.cancelTask(id)

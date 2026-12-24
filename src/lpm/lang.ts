@@ -583,8 +583,9 @@ export class Env {
     return this.withScope(this.scope?.parent)
   }
 
-  extendImports(name: string, lib: Module) {
-    return new Map([...this.imports, [name, lib]])
+  /** @returns the imports with `lib` as the newest, even if it was there before. */
+  private extendImports(name: string, lib: Module): Map<string, Module> {
+    return new Map([...[...this.imports].filter(([x]) => x !== name), [name, lib]])
   }
 
   extendBindings(old: Map<string, Value>, newBindings: [string, Value][]) {

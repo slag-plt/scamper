@@ -5,7 +5,8 @@ import { transcriptText } from '../../src/app/web/repl-transcript'
 import { EMBED_CLASS, runEmbeds } from '../../src/app/web/embed/embed'
 import { computeDiagnostics } from '../../src/app/web/codemirror/lsp/diagnostics'
 import { computeLineStarts } from '../../src/app/web/codemirror/lsp/positions'
-import { LoggingChannel } from '../../src/lpm'
+import { LoggingChannel, mkLoc } from '../../src/lpm'
+import TextRenderer from '../../src/lpm/renderers/text'
 import Scamper, { initialize } from '../../src/scamper'
 import { byId } from '../dom'
 import { runProgram } from '../harness.js'
@@ -72,6 +73,9 @@ describe('imports come first', () => {
       (await computeDiagnostics(src, computeLineStarts(src))).map((d) => d.message)
     expect(await messages('(define x 1)\n(import image)')).toEqual([LATE])
     expect(await messages('(import \n(import image)')).not.toContain(LATE)
+    // It is only in the wrong place, so what it brings is still known.
+    expect(await messages('(define x 1)\n(import image)\n(circle nope)'))
+      .toEqual([LATE, "Undefined variable 'nope'"])
   })
 })
 
@@ -128,6 +132,26 @@ describe('a program does not run if one of its imports fails', () => {
     ])
   })
 
+  test('because it names no library', async () => {
+    mockFS({ 'm.scm': '(import nope)' })
+    expect(await runProgram('(import nope)\n(import "m.scm")\n(display 1)')).toEqual([
+      'Runtime error [1:1-1:13]: No such built-in library: nope',
+      'Runtime error [m.scm 1:1-1:13]: No such built-in library: nope',
+    ])
+  })
+
+  test('and stepping one of its statements shows why', async () => {
+    mockFS({ 'm.scm': '(car 5)' })
+    const trace = await Scamper.getInstance().traceStatement({
+      src: '(import "m.scm")\n(+ 1 (* 2 3))',
+      cursorLoc: mkLoc(2, 1, 17),
+      err: new LoggingChannel(true),
+    })
+    expect(trace?.steps.map((s) => TextRenderer.render(s))).toEqual([
+      expect.stringContaining('[m.scm 1:1-1:7]: (car) expected pair'),
+    ])
+  })
+
   test('every failure is reported, and each of them once', async () => {
     const read = mockFS({
       'bad.scm': '(car 5)',
@@ -152,7 +176,11 @@ async function inRepl(src: string, entries: string[]) {
   await repl.open('main.scm', src)
   try {
     for (const entry of entries) await repl.submit(entry)
-    return { banner: repl.banner.value, text: transcriptText(repl.entries.value) }
+    return {
+      banner: repl.banner.value,
+      context: repl.context.value,
+      text: transcriptText(repl.entries.value),
+    }
   } finally {
     repl.close()
   }
@@ -183,6 +211,12 @@ x
 "newer"`)
   })
 
+  test('importing a file again makes its names the newest', async () => {
+    mockFS({ 'a.scm': '(define-export x "a")', 'b.scm': '(define-export x "b")' })
+    const { text } = await inRepl('(import "a.scm")', ['(import "b.scm")', '(import "a.scm")', 'x'])
+    expect(text).toMatch(/\nx\n"a"$/)
+  })
+
   test('a qualified import leaves a definition alone', async () => {
     mockFS({ 'm.scm': '(define-export x "imported")' })
     const { text } = await inRepl('(define x "mine")', ['(import "m.scm" m)', '(list x m.x)'])
@@ -191,14 +225,16 @@ x
 
   test('an entry whose import fails leaves the session as it was', async () => {
     mockFS({})
-    const { text } = await inRepl('(define x 1)', ['(import "missing.scm")', 'x'])
+    const { context, text } = await inRepl('(define x 1)', ['(import "missing.scm")', 'x'])
     expect(text).toMatch(/does not exist!\nx\n1$/)
+    expect(context).toBe('(define x 1)\nx')
   })
 
   test('the REPL says when the file did not run because of an import', async () => {
     mockFS({})
-    const { banner } = await inRepl('(import "missing.scm")\n(define x 1)', [])
+    const { banner, context } = await inRepl('(import "missing.scm")\n(define x 1)', [])
     expect(banner).toBe('main.scm did not run, so only the standard library is available here.')
+    expect(context).toBe('')
   })
 
   test('a reading shares the files of the one that it continues', async () => {

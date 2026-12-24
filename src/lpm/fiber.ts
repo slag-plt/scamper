@@ -524,9 +524,14 @@ export class Fiber {
     return isMajorStep
   }
 
-  /** @returns the imports of files in this fiber's program. */
-  fileImports() {
-    return this.prog.filter((s) => s.tag === 'import').filter((s) => s.kind === 'file')
+  /** @returns the imports in this fiber's program. */
+  imports() {
+    return this.prog.filter((s) => s.tag === 'import')
+  }
+
+  /** Whether any of the program ran: none does if one of its imports fails. */
+  get hasStarted(): boolean {
+    return this.isDone() || this.currStmtIdx > 0 || this.hasFramesRemaining()
   }
 
   /* Module importing helper functions */
