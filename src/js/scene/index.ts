@@ -16,6 +16,13 @@ export function scene_pixelsQ(v: L.Value): boolean {
   return L.isArray(v) && v.every(color_isRgb)
 }
 
+/** @returns a copy of `pixels` that nothing can change. */
+export function scene_frozenCopy(pixels: Rgb[]): Rgb[] {
+  const copy = pixels.slice()
+  Object.freeze(copy)
+  return copy
+}
+
 export function scene_sceneToPixels(scene: Scene): Rgb[] {
   return pixelsOf(scene)
 }

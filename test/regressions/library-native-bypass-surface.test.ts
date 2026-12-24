@@ -144,6 +144,7 @@ const KNOWN_SURFACE: Record<string, string> = {
   runtime_optArg: 'contract support: ##checkRest## reaches it only for what is left of a rest parameter',
   runtime_optRest: 'contract support: ##checkRest## reaches it only for what is left of a rest parameter',
   runtime_restError: 'contract support: its job is to raise',
+  scene_frozenCopy: 'reached only where a contract or `pixels?` has answered for the pixels',
   scene_pixelsQ: 'total: the argument is any -- it is the `pixels?` predicate itself',
   scene_sceneQ: 'total: the argument is any',
   scene_sceneToPixels: 'reached only where a contract or `scene?` has answered for the scene',

@@ -10,7 +10,7 @@
 (struct image-at/center (x y image))
 
 ; The pixels of a scene that is not made of drawings. It is a placement that
-; fills its scene, and `source` is a vector of rgb values that no program holds,
+; fills its scene, and `source` is a vector of rgb values that cannot be changed,
 ; or the picture that the browser read from a file.
 (struct bitmap (width height source))
 
@@ -98,6 +98,8 @@
 ;;; @category image, pixel, typecheck, predicates, scene->pixels, pixels->scene
 (define-export pixels? (js-var "scene_pixelsQ"))
 
+(define frozen-copy (js-var "scene_frozenCopy"))
+
 ;;; (pixels->scene pixels width height) -> scene?
 ;;;  pixels : pixels?
 ;;;  width : nonnegative-integer?
@@ -107,7 +109,7 @@
 (define-export pixels->scene
   (lambda (pixels width height)
     (if (= (vector-length pixels) (* width height))
-        (scene width height (list (bitmap width height (vector-copy pixels))))
+        (scene width height (list (bitmap width height (frozen-copy pixels))))
         (error (string-append "pixels->scene: expected " (number->string (* width height))
                               " pixels for a scene of this size, received "
                               (number->string (vector-length pixels)))))))

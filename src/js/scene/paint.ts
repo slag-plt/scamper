@@ -77,7 +77,7 @@ export function sceneToCanvas(scene: Scene): HTMLCanvasElement {
 /***** Pixels *****************************************************************/
 
 // Canvases that are painted once and kept for as long as the value they show.
-// Neither a scene nor a bitmap's vector ever changes, so they cannot go stale.
+// A bitmap's vector is frozen, and no library procedure changes a scene.
 const pictures = new WeakMap<Rgb[], HTMLCanvasElement>()
 const painted = new WeakMap<Scene, HTMLCanvasElement>()
 
@@ -153,6 +153,8 @@ export function pixelsOf(scene: Scene): Rgb[] {
 }
 
 export function pixelAt(scene: Scene, x: number, y: number): Rgb {
-  if (x < 0 || y < 0 || x >= scene.width || y >= scene.height) { return TRANSPARENT }
-  return knownPixels(scene)?.[y * scene.width + x] ?? readPixels(scene, x, y, 1, 1)[0]
+  const { width, height, placements } = scene
+  // `knownPixels` would make every pixel of an empty scene to find this one.
+  if (placements === null || x < 0 || y < 0 || x >= width || y >= height) { return TRANSPARENT }
+  return knownPixels(scene)?.[y * width + x] ?? readPixels(scene, x, y, 1, 1)[0]
 }

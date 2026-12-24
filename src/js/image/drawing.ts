@@ -573,6 +573,9 @@ let measuring: CanvasRenderingContext2D | undefined
 function measureText({ text, size, font }: DText): Size {
   requireBrowser()
   measuring ??= context2d(document.createElement('canvas'))
+  // A context that is given a font it cannot read keeps the one it had. Without
+  // the first line, that would be the font of the text measured before.
+  measuring.font = '10px sans-serif'
   measuring.font = font_fontToFontString(font, size)
   const met = measuring.measureText(text)
   return {

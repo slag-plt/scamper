@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import TextRenderer from '../../lpm/renderers/text.js'
 import { Rgb } from '../image/color.js'
 import { Drawing, drawing_drawingDescription, drawing_drawingQ } from '../image/drawing.js'
 
@@ -24,7 +25,7 @@ interface ImageAt extends L.Struct {
   image: Drawing | Scene
 }
 
-/** Pixels a program gave, as a copy of its vector, or a picture read from a file. */
+/** Pixels a program gave, as a frozen copy of its vector, or a picture read from a file. */
 export interface Bitmap extends L.Struct {
   [L.structKind]: 'bitmap',
   width: number,
@@ -37,10 +38,18 @@ export type Placement = ImageAt | Bitmap
 // A program may define a struct of its own called `scene`, so the fields are
 // checked too: a renderer must not take that one for this.
 export const isScene = (v: L.Value): v is Scene =>
-  L.isStructKind(v, 'scene') && 'width' in v && 'height' in v && 'placements' in v
+  L.isStructKind(v, 'scene') && 'width' in v && 'height' in v &&
+  'placements' in v && L.isList(v.placements)
 
 export const isBitmap = (v: L.Value): v is Bitmap =>
   L.isStructKind(v, 'bitmap') && 'source' in v
+
+// Its pixels can number in the hundreds of thousands, and a trace writes out
+// every value at every step. A message is cut short anyway, so it shows them.
+TextRenderer.registerCustomRenderer(isBitmap, (v) => {
+  const { width, height } = v as Bitmap
+  return `[Picture: ${width} by ${height}]`
+})
 
 export const isPlacement = (v: L.Value): v is Placement =>
   isBitmap(v) ||

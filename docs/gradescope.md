@@ -97,7 +97,7 @@ The `struct` is for the second test: `reactive` makes the messages that an updat
 + **The assignment must ask for the view and the update by name, in a file without the component.**
   A call to `reactive-scene` needs a browser, so at the top level of the graded file it stops the run, and the submission scores zero.
   Ask students to call it from a second file that imports the first.
-+ **Two scenes are equal if they place the same images at the same coordinates in the same order**, not if they look alike.
++ **Two scenes are equal if they have the same size and place the same images at the same coordinates in the same order**, not if they look alike.
   To accept more than one answer, compare what matters, such as `(length (scene-placements (ball-view 0)))`.
 + **Text can be placed in a scene, but its size needs a browser.**
   A view that calls `drawing-width` or `beside` on a `text` reports an error in the autograder.

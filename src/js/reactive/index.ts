@@ -219,15 +219,22 @@ class ReactiveContainer<T> implements ReactiveElement {
   // container. N.B., a virtual-DOM diff would be more efficient than the full
   // re-render here.
   private renderView(onDone?: () => void) {
-    this.run.spawn(this.viewFunc, [this.state as L.Value], (result) => {
-      const element = toElement(result)
-      if (element !== undefined) {
-        this.container.replaceChildren(element)
+    this.run.spawn(this.viewFunc, [this.state as L.Value], (result, viewFailed) => {
+      if (viewFailed) {
+        onDone?.()
+        return
       }
-      // A view error is reported to the output pane, and a result that is
-      // nothing to show leaves the current contents in place.
-      onDone?.()
+      // In a fiber as well, as in ReactiveScene: painting a scene can fail.
+      this.run.spawn((v: L.Value) => { this.show(v) }, [result], () => onDone?.())
     })
+  }
+
+  /** Shows what the view returned. Anything that cannot be shown changes nothing. */
+  private show(result: L.Value): void {
+    const element = toElement(result)
+    if (element !== undefined) {
+      this.container.replaceChildren(element)
+    }
   }
 
   draw () {

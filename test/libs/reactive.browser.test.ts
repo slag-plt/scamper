@@ -151,6 +151,29 @@ describe('scenes and drawings among HTML elements', () => {
     expect(elt.children[2].getAttribute('aria-label')).toBe('an empty scene with width 5 and height 5')
   })
 
+  test('a string among the children of tag keeps the ones before it', async () => {
+    const { element } = await run('(tag "p" "A " (solid-square 6 "red") " square" void)')
+    expect(element.children).toHaveLength(1)
+    expect(element.textContent).toBe('A  square')
+  })
+
+  // Painting happens after the view has returned, and a negative size fails there.
+  test('a reactive-container reports a scene it cannot paint, and goes on', async () => {
+    const { element, errors } = await run(`
+(reactive-container 1
+  (lambda (st) (scene 10 10 (list (image-at 0 0 (if (= st 2) (solid-circle -3 "red") (solid-square 6 (if (= st 1) "red" "blue")))))))
+  (lambda (msg st) (+ st 1))
+  (on-mouse-click))
+`)
+    const shown = () => pixel(element.querySelector('canvas') ?? document.createElement('canvas'), 1, 1)
+    await vi.waitFor(() => { expect(shown()).toEqual(RED) })
+    element.dispatchEvent(new MouseEvent('click'))
+    await vi.waitFor(() => { expect(errors).toHaveLength(1) })
+    expect(shown()).toEqual(RED)
+    element.dispatchEvent(new MouseEvent('click'))
+    await vi.waitFor(() => { expect(shown()).toEqual(BLUE) })
+  })
+
   test('the view of a reactive-container can return either', async () => {
     const { element } = await run(`
 (reactive-container (pair 0 0)

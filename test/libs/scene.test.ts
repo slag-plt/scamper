@@ -63,6 +63,11 @@ describe('making a scene', () => {
 (struct scene (title actors))
 (img.scene? (scene "Act 1" null))
 `)).toEqual(['#f'])
+    expect(await runProgram(`
+(import image img)
+(struct scene (width height placements))
+(img.scene? (scene 1 2 3))
+`)).toEqual(['#f'])
   })
 })
 
@@ -113,6 +118,29 @@ describe('pixels, without a browser', () => {
 (vector-set! (scene->pixels s) 0 (rgb 9 9 9))
 (scene->pixels s)
 `)).toEqual(['void', 'void', '(vector (rgb 1 2 3 255) (rgb 4 5 6 7))'])
+  })
+
+  // `match` finds any struct by its name, those of a library included.
+  test('nor can the vector inside one be changed', async () => {
+    const [error, pixels] = await run(`${PIXELS}
+(match (car (scene-placements s)) [(bitmap w h source) (vector-set! source 0 (rgb 9 9 9))])
+(scene->pixels s)
+`)
+    expect(error).toContain('Runtime error')
+    expect(pixels).toBe('(vector (rgb 1 2 3 255) (rgb 4 5 6 7))')
+  })
+
+  // A trace writes out every value at every step, and a photo has many pixels.
+  test('it prints without its pixels, which a message still shows', async () => {
+    expect(await run(`${PIXELS}\ns\n(rgb-red s)`)).toEqual([
+      '(scene 2 1 (list [Picture: 2 by 1]))',
+      'Runtime error: (rgb-red) expected an rgb as the first argument, received ' +
+        '(scene 2 1 (list (bitmap 2 1 (vector (rgb 1 2 3 255) (rgb 4 5 6 7)))))',
+    ])
+  })
+
+  test('one pixel of an empty scene is read without making the others', async () => {
+    expect(await run('(scene-get-pixel (scene 100000 100000 null) 1 1)')).toEqual(['(rgb 0 0 0 0)'])
   })
 
   test('pixel-map returns a scene of the same size', async () => {

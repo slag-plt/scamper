@@ -66,6 +66,16 @@ describe('placing', () => {
     expect(Math.abs(columns[0] - (100 - columns[columns.length - 1]))).toBeLessThanOrEqual(2)
   })
 
+  test('the size of a text does not depend on the text measured before it', async () => {
+    // The browser cannot read a font of this size, and uses one of its own.
+    const width = async (first: number) => (await runProgram(`
+(import image)
+(drawing-width (text "hello" ${first.toString()} "black"))
+(drawing-width (text "hello" -5 "black"))
+`))[1]
+    expect(await width(100)).toBe(await width(10))
+  })
+
   test('a position can be a fraction, or negative', async () => {
     const canvas = await show(`(scene 10 10 (list (image-at -2 1.5 ${square(4, 'red')})))`)
     expect(pixel(canvas, 1, 3)).toEqual(RED)

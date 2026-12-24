@@ -61,12 +61,7 @@ export function html_tag(name: string, ...children: L.Value[]): HTMLElement {
     children = children.slice(1)
   }
   for (const child of children) {
-    const element = toElement(child)
-    if (element !== undefined) {
-      elt.appendChild(element)
-    } else {
-      elt.textContent = child as string
-    }
+    elt.append(toElement(child) ?? (child as string | null | undefined) ?? '')
   }
   return elt
 }
