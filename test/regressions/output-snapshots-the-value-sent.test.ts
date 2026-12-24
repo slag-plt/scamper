@@ -124,35 +124,25 @@ describe('#750: a side effect does not change output already sent', () => {
   })
 })
 
-// The one place the snapshot deliberately does nothing. A canvas or an HTML tag
-// is a DOM element, and the element the output pane is showing is the element
-// the program holds -- so drawing on a canvas after displaying it still updates
-// what is on screen, as it always has. Data freezes; the DOM stays live.
-//
-// Drawing itself needs a real Canvas2D, which only the browser suite has (see
-// test/libs/canvas.browser.test.ts), so what is pinned here is the property
-// that makes drawing show up: the element is never copied. `tag-set-children!`
-// is the same exemption and does run under jsdom, so it carries the end-to-end
-// half of the case.
+// The one place the snapshot deliberately does nothing. An HTML tag is a DOM
+// element, and the element the output pane is showing is the element the
+// program holds -- so `tag-set-children!` after displaying it still updates what
+// is on screen, as it always has. Data freezes; the DOM stays live.
 describe('#750: a displayed DOM element stays live', () => {
-  test('a canvas is handed on by reference, not copied', () => {
-    const canvas = document.createElement('canvas')
-    expect(snapshot(canvas)).toBe(canvas)
+  test('an element is handed on by reference, not copied', () => {
+    const element = document.createElement('div')
+    expect(snapshot(element)).toBe(element)
     // For contrast: the aggregate beside it is copied, which is the fix.
     const vec: Value[] = [0, 0]
     expect(snapshot(vec)).not.toBe(vec)
   })
 
   test('a tag mutated after it is shown still shows the change', async () => {
-    const sent = await sentToOutputPane(`(import canvas)
-(import html)
-(define c (make-canvas 10 10))
-c
+    const sent = await sentToOutputPane(`(import html)
 (define elt (tag "div"))
 elt
 (tag-set-children! elt (tag "p" "hi"))`)
-    expect(sent[0]).toBeInstanceOf(HTMLCanvasElement)
-    expect((sent[1] as HTMLElement).outerHTML).toBe('<div><p>hi</p></div>')
+    expect((sent[0] as HTMLElement).outerHTML).toBe('<div><p>hi</p></div>')
   })
 })
 

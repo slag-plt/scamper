@@ -57,7 +57,7 @@ export const SAMPLES: Record<string, string> = {
   'hash?': '(list->hash (list (pair "a" 1)))',
   'ref?': '(ref 0)',
 
-  // image (and canvas, which imports it -- see HELPERS)
+  // color, drawing
   'color?': '"red"',
   'rgb?': '(rgb 0 0 0)',
   'rgb-component?': '0',
@@ -127,9 +127,6 @@ export const SAMPLES: Record<string, string> = {
  * same type differently.
  */
 export const MODULE_SAMPLES: Record<string, Record<string, string>> = {
-  canvas: {
-    'canvas?': '(make-canvas 10 10)',
-  },
   image: {
     'image?': '(solid-square 10 "red")',
   },
@@ -139,14 +136,12 @@ export const MODULE_SAMPLES: Record<string, Record<string, string>> = {
  * Modules imported *before* the module under test, so the module's own
  * bindings win the name race on anything both export.
  *
- * `canvas` re-exports `drawing?`/`color?`/`font?` as predicates only; the
- * constructors that build those values live in `drawing` and `color`, whose
- * values `scene` takes as well.
+ * `scene` takes drawings and colors, whose constructors live in `drawing` and
+ * `color`.
  * `reactive`'s `button?` likewise comes from `html`, and its components show
  * scenes. `gradescope` turns `test`'s results into its cases.
  */
 export const HELPERS: Record<string, string[]> = {
-  canvas: ['color', 'drawing'],
   gradescope: ['test'],
   scene: ['color', 'drawing'],
   html: ['color', 'drawing', 'scene'],
@@ -255,12 +250,6 @@ export const ARGS = new Map<string, string[]>([
   // scene: a function from a pixel to a pixel, and as many pixels as fit.
   ['scene:pixel-map', ['(lambda (c) c)', '(scene 2 2 null)']],
   ['scene:pixels->scene', ['(vector (rgb 0 0 0) (rgb 255 0 0))', '2', '1']],
-
-  // canvas: a path that is a list of points, like drawing's.
-  [
-    'canvas:canvas-path!',
-    ['(make-canvas 10 10)', '(list (pair 0 0) (pair 10 10))', '"solid"', '"red"'],
-  ],
 
   // data: a string that is actually delimited, and lists whose *elements* the
   // natives read -- numbers, pairs, or triples, which the generic `list?`

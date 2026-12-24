@@ -1,4 +1,4 @@
-;;; Functions for images of every kind: drawings, scenes, and vectors of pixels. Importing `image` also imports everything in `color`, `drawing`, `scene`, and `canvas`.
+;;; Functions for images of every kind: drawings, scenes, and vectors of pixels. Importing `image` also imports everything in `color`, `drawing`, and `scene`.
 
 ;;
 ;; N.B., the loader is what includes those three (see `libraryIncludes` in

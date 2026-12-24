@@ -188,9 +188,9 @@ export async function loadTransitiveImports(
 /**
  * @returns whether builtin libraries `a` and `b` both export `name` as the same
  *   value, so the name they share denotes one binding rather than two --
- *   `canvas` and `drawing` both export `drawing?`, and deliberately, since a
+ *   `html` and `reactive` both export `button?`, and deliberately, since a
  *   contract predicate must resolve in the module whose contracts name it
- *   (#682), and `image` exports all that both do (#845). Each library wraps its
+ *   (#682), and `image` exports all that the libraries it includes do (#845). Each library wraps its
  *   own exports in checks built from its own docstrings, so the two wrappers are
  *   never the same object; what they guard is (behindContracts).
  *

@@ -171,7 +171,7 @@ type Value = number | boolean | string
            | { [scamperTag]: 'struct', [structKind]: 'pair', fst: Value, snd: Value }  // pairs
            | { [scamperTag]: 'struct', [structKind]: 'cons', head: Value, tail: List } // cons cells
            | { [key: string]: Value }  // maps, built by a {...} literal
-           | object     // opaque host objects, such as a canvas
+           | object     // opaque host objects, such as an HTML element
 
 interface Closure {
   [scamperTag]: 'closure'

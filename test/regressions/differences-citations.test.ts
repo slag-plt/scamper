@@ -158,8 +158,8 @@ const ANCHORS: Record<string, string | undefined> = {
   '`src/scheme/ast.ts:261`': 'Clojure-style anonymous function',
   '`src/scheme/anon-tokens.ts:4`': 'Clojure-style anonymous function',
   // Scamper's own
-  '`src/lib/index.ts:42-52`': 'js-var is the FFI root primitive',
-  '`:96`': "addExports(['js-var'])",
+  '`src/lib/index.ts:39-49`': 'js-var is the FFI root primitive',
+  '`:93`': "addExports(['js-var'])",
   '`src/lib/music.scm:1`': 'Euterpea',
 }
 

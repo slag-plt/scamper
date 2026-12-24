@@ -1231,9 +1231,8 @@ function fillOrStroke (ctx: CanvasRenderingContext2D, drawing: Strokeable): void
 
 export function drawing_render (x: number, y: number, drawing: Drawing, canvas: HTMLCanvasElement) {
   const ctx = context2d(canvas)
-  // The canvas may be the user's own (`canvas-drawing!`), so the stroke
-  // settings a shape needs are put back before returning rather than left
-  // behind for whatever they draw next.
+  // A scene draws many images on one canvas, so the stroke settings a shape
+  // needs are put back before returning rather than left behind for the next.
   ctx.save()
   try {
     renderShape(x, y, drawing, canvas, ctx)
@@ -1338,7 +1337,7 @@ function renderShape (
  * Clears `canvas` to a solid background before a drawing is rendered onto it.
  * @param background the fill color (default 'white'). Callers rendering for
  *   *display* pass a themed color (see DrawingRenderer.vue); the default keeps
- *   off-screen/data uses (drawing->pixels, drawing->image) deterministic.
+ *   off-screen/data uses (drawing->pixels) deterministic.
  */
 export function drawing_clearDrawing (canvas: HTMLCanvasElement, background = 'white') {
   const ctx = context2d(canvas)

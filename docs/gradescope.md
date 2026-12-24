@@ -70,6 +70,40 @@ An older one, pinned as [Versioning](#versioning) describes, rejects the second 
 The fraction is points earned over points possible, so a case built by hand counts for its own maximum score.
 Students still see each test and whether it passed.
 
+### Grading a view
+
+The view of a `reactive-scene` returns a *scene*, a value that `equal?` can compare, so a harness can test it like any other procedure:
+
+```scheme
+(import test)
+(import gradescope)
+(import image)
+(import "ball.scm")
+
+(struct event-timer (time elapsed))
+
+(gradescope-test-suite
+  (list
+    (test-case "the ball starts at the left" equal?
+      (scene 200 60
+        (list (image-at 0 20 (solid-circle 20 "red"))))
+      (lambda () (ball-view 0)))
+    (test-case "the ball moves right" equal? 5
+      (lambda () (ball-update (event-timer 25 25) 0)))))
+```
+
+The `struct` is for the second test: `reactive` makes the messages that an update receives, but has no procedure to make one, so the harness defines the kind it needs, with the fields the documentation gives it.
+
++ **The assignment must ask for the view and the update by name, in a file without the component.**
+  A call to `reactive-scene` needs a browser, so at the top level of the graded file it stops the run, and the submission scores zero.
+  Ask students to call it from a second file that imports the first.
++ **Two scenes are equal if they place the same images at the same coordinates in the same order**, not if they look alike.
+  To accept more than one answer, compare what matters, such as `(length (scene-placements (ball-view 0)))`.
++ **Text can be placed in a scene, but its size needs a browser.**
+  A view that calls `drawing-width` or `beside` on a `text` reports an error in the autograder.
+
+Scenes need a release of Scamper later than 4.11.0.
+
 ### Constraints
 
 + **The program's output is the results file.**

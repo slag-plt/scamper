@@ -718,40 +718,16 @@ describe('color parameters accept every color representation', () => {
 })
 
 describe('drawing', () => {
-  describe('canvas?', () => {
-    test('is true for a value made by make-canvas', async () => {
-      expect(
-        await runProgram(`
-(import image)
-(import canvas)
-(canvas? (make-canvas 10 10))
-`),
-      ).toEqual(['#t'])
-    })
-
-    test('is false for non-canvas values', async () => {
-      expect(
-        await runProgram(`
-(import image)
-(canvas? (rectangle 10 10 "solid" "red"))
-(canvas? 5)
-(canvas? "canvas")
-`),
-      ).toEqual(['#f', '#f', '#f'])
-    })
-  })
-
   describe('html?', () => {
-    test('is true for a value made by tag, and for a canvas', async () => {
+    test('is true for a value made by tag, but not for a scene', async () => {
       expect(
         await runProgram(`
 (import image)
-(import canvas)
 (import html)
 (html? (tag "div"))
-(html? (make-canvas 10 10))
+(html? (scene 10 10 null))
 `),
-      ).toEqual(['#t', '#t'])
+      ).toEqual(['#t', '#f'])
     })
 
     test('is false for non-element values', async () => {
@@ -1505,17 +1481,16 @@ describe('drawing', () => {
       ).toEqual(['10', '15'])
     })
 
-    test('rejects a non-image value, including a canvas', async () => {
+    test('rejects a value that is not a drawing, including a scene', async () => {
       expect(
         await runProgram(`
 (import image)
-(import canvas)
 (drawing-width 5)
-(drawing-width (make-canvas 20 15))
+(drawing-width (scene 20 15 null))
 `),
       ).toEqual([
         'Runtime error: (drawing-width) expected a drawing as the first argument, received 5',
-        'Runtime error: (drawing-width) expected a drawing as the first argument, received [HTMLElement]',
+        'Runtime error: (drawing-width) expected a drawing as the first argument, received (scene 20 15 null)',
       ])
     })
   })
@@ -1531,17 +1506,16 @@ describe('drawing', () => {
       ).toEqual(['20', '15'])
     })
 
-    test('rejects a non-image value, including a canvas', async () => {
+    test('rejects a value that is not a drawing, including a scene', async () => {
       expect(
         await runProgram(`
 (import image)
-(import canvas)
 (drawing-height 5)
-(drawing-height (make-canvas 20 15))
+(drawing-height (scene 20 15 null))
 `),
       ).toEqual([
         'Runtime error: (drawing-height) expected a drawing as the first argument, received 5',
-        'Runtime error: (drawing-height) expected a drawing as the first argument, received [HTMLElement]',
+        'Runtime error: (drawing-height) expected a drawing as the first argument, received (scene 20 15 null)',
       ])
     })
   })

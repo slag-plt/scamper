@@ -17,8 +17,8 @@ import { runProgram } from '../harness.js'
 // The predicate lives in prelude and is *not* re-exported by music: a library
 // contract's check resolves against the importing program's environment, where
 // prelude is always present (see mkInitialEnv), so naming it here is enough.
-// That is unlike `fill-mode?`/`font?`, which canvas does re-export, because
-// their home module is one a student need not have imported.
+// That is unlike `button?`, which reactive does re-export, because its home
+// module is one a student need not have imported.
 
 describe('a negative count for music\'s repeat (#680)', () => {
   test('a negative count reports a contract violation', async () => {

@@ -60,12 +60,6 @@ const SKIP = new Map<string, string>([
   // Suspends on a fetch that never resolves under jsdom, so the call hangs
   // rather than failing -- measured, not assumed.
   ['image:with-image-from-url', 'suspends on a fetch jsdom never resolves'],
-  // Returns immediately, but schedules a requestAnimationFrame callback that
-  // fires after the program has finished and spawns a fiber into a run the
-  // test has moved on from (src/js/canvas/index.ts:144). Whether the loop then
-  // stops depends on what the sample callback happens to return, which is not a
-  // coupling worth having.
-  ['canvas:animate-with', 'schedules an animation frame that outlives the run'],
 ])
 
 /**

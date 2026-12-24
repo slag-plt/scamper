@@ -56,7 +56,6 @@ export const tagList = [
   'composition/placement',
   'path',
   'scene',
-  'canvas',
   'shapes',
 
   'music',
@@ -126,7 +125,6 @@ export const typeList = [
   'audio',
   'binary-tree',
   'boolean',
-  'canvas',
   'char',
   'color',
   'composition',

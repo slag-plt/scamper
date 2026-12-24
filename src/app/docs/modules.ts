@@ -8,7 +8,7 @@ import { functionDocName } from '../../scheme/docstring/render'
  * user-facing, so it is deliberately excluded.
  */
 export const moduleOrder = [
-  'prelude', 'image', 'color', 'drawing', 'scene', 'canvas', 'lab', 'music', 'test',
+  'prelude', 'image', 'color', 'drawing', 'scene', 'lab', 'music', 'test',
   'gradescope', 'audio', 'html', 'reactive', 'data', 'rex', 'file',
   'tree', 'section',
 ]

@@ -37,7 +37,7 @@ function browserTestFiles(): string[] {
 interface NamedImport {
   /** The name as exported by the target module (before any `as` alias). */
   binding: string
-  /** The import specifier as written, e.g. `../../src/js/canvas/index.js`. */
+  /** The import specifier as written, e.g. `../../src/js/scene/index.js`. */
   specifier: string
 }
 

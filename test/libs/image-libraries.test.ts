@@ -8,8 +8,9 @@ import { completionsFor } from '../../src/app/web/codemirror/lsp/completion'
 import { lookupFunctionDoc } from '../../src/app/web/codemirror/lsp/docs'
 import { runProgram } from './harness.js'
 
-// #845: the `image` library became `color`, `drawing`, `canvas` and `image`,
-// and importing `image` still provides all four.
+// #845: the `image` library was split up, and importing `image` still provides
+// every part: `color`, `drawing`, `scene` and `image`. Scenes replaced the
+// `canvas` library (#846).
 
 /** Everything `(import image)` provided before the split, written out so that no change to a library can change it. */
 const BEFORE = `
@@ -52,16 +53,16 @@ const RETIRED = [
   'image-description', 'describe-image',
 ]
 
-/** What the split added, beside what `canvas` already had. */
+/** What the split added. */
 const ADDED = [
   'image?', 'image->pixels', 'drawing-description', 'color->hsv', 'color-hue',
   'color-saturation', 'color-value', 'color-complement',
 ]
 
-/** What scenes replaced (#846). */
+/** What scenes replaced. */
 const RETIRED_CANVAS = [
   'drawing->canvas', 'canvas-get-pixel', 'canvas->pixels', 'pixels->canvas',
-  'canvas-set-pixels!',
+  'canvas-set-pixels!', 'canvas?', 'canvas-width', 'canvas-height',
 ]
 
 /** What scenes added. */
@@ -71,12 +72,6 @@ const SCENE = [
   'pixels->scene', 'scene->pixels', 'scene-get-pixel',
 ]
 
-const CANVAS_BEFORE = [
-  'canvas?', 'color?', 'drawing?', 'fill-mode?', 'font?', 'make-canvas',
-  'canvas-rectangle!', 'canvas-ellipse!', 'canvas-circle!', 'canvas-text!',
-  'canvas-drawing!', 'canvas-path!', 'animate-with', 'canvas-onclick!',
-]
-
 const exportsOf = (lib: string): string[] => [...(builtinLibs.get(lib)?.bindings.keys() ?? [])]
 
 describe('what each library provides', () => {
@@ -84,12 +79,8 @@ describe('what each library provides', () => {
     expect(BEFORE).toHaveLength(163)
     const kept = BEFORE.filter((name) => ![...RETIRED, ...RETIRED_CANVAS].includes(name))
     expect(exportsOf('image').sort()).toEqual(
-      [...new Set([...kept, ...ADDED, ...SCENE, ...CANVAS_BEFORE])].sort(),
+      [...kept, ...ADDED, ...SCENE].sort(),
     )
-  })
-
-  test('canvas still provides everything it did', () => {
-    expect(exportsOf('canvas')).toEqual(expect.arrayContaining(CANVAS_BEFORE))
   })
 
   test('color and drawing each stand alone', async () => {
@@ -107,6 +98,15 @@ describe('what each library provides', () => {
   test('a retired name is not found', async () => {
     for (const name of [...RETIRED, ...RETIRED_CANVAS]) {
       expect(await runProgram(`(import image)\n${name}`)).toEqual([
+        `Runtime error: Variable not found: ${name}`,
+      ])
+    }
+  })
+
+  test('neither is the canvas library, nor what used it', async () => {
+    expect(await runProgram('(import canvas)')).toEqual([expect.stringContaining('canvas')])
+    for (const name of ['reactive-canvas', 'animate-with', 'canvas-onclick!', 'make-canvas']) {
+      expect(await runProgram(`(import image)\n(import reactive)\n${name}`)).toEqual([
         `Runtime error: Variable not found: ${name}`,
       ])
     }
@@ -152,14 +152,13 @@ describe('the documentation', () => {
   test('image has the documentation of everything it provides', () => {
     const docs = docRegistry().get('image')
     expect(exportsOf('image').filter((name) => !docs?.has(name))).toEqual([])
-    // A predicate that canvas exports too is described as its own library does.
     expect(docs?.get('color?')).toBe(docRegistry().get('color')?.get('color?'))
   })
 
   test('a qualified import finds and completes included names', async () => {
     const src = '(import image img)\n(img.circ'
     const labels = (await completionsFor(src, src.length)).map((i) => i.label)
-    expect(labels).toEqual(expect.arrayContaining(['img.circle', 'img.rgb', 'img.make-canvas', 'img.image?']))
+    expect(labels).toEqual(expect.arrayContaining(['img.circle', 'img.rgb', 'img.image-at', 'img.image?']))
     expect(lookupFunctionDoc('(import image img)\nimg.circle', 'img.circle')?.doc).toBe(
       docRegistry().get('drawing')?.get('circle'),
     )

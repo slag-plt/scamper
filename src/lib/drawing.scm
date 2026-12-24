@@ -26,8 +26,8 @@
 
 ;;; (drawing? v) -> boolean?
 ;;;  v : any
-;;; Returns `#t` if and only if `v` is a drawing: the kind of value the shape constructors build. A canvas is not a drawing, and neither is a loaded image file.
-;;; @category image, predicates, typecheck, shapes, canvas?
+;;; Returns `#t` if and only if `v` is a drawing: the kind of value the shape constructors build. A scene is not a drawing, and neither is a loaded image file, which is a scene.
+;;; @category image, predicates, typecheck, shapes, scene?
 (define-export drawing? (js-var "drawing_drawingQ"))
 
 ;;; (fill-mode? v) -> boolean?
@@ -205,7 +205,7 @@
 ;;;   a list of numbers
 ;;;  d : drawing?
 ;;; Returns a new drawing formed by drawing `d` but with lines drawn according to `dash-spec`. `dash-spec` is a list of numbers where each successive pair of numbers describe the length of a dash and the length of the subsequent gap.
-;;; @category canvas, image, shapes, path-func
+;;; @category image, shapes, path-func
 (define-export with-dash (js-var "drawing_withDash"))
 
 ;;; (text str size color [font]) -> drawing?

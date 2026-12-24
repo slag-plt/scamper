@@ -57,7 +57,6 @@ describe('#516: browser-only functions where there is no DOM', () => {
   // error raised in the action is reported by the scheduler, which has no frame
   // to name it from.
   test.each([
-    ['make-canvas', '(import canvas)\n(make-canvas 100 100)'],
     ['tag', '(import html)\n(tag "div")'],
     ['audio-context', '(import audio)\n(audio-context 44100)'],
     ['drawing->pixels', '(import image)\n(drawing->pixels (circle 10 "solid" "red"))'],
@@ -74,7 +73,6 @@ describe('#516: browser-only functions where there is no DOM', () => {
   // instructor.
   test('none of them report a Javascript ReferenceError', async () => {
     const programs = [
-      '(import canvas)\n(animate-with (lambda (t) #f))',
       '(import html)\n(button "hi" (lambda () 1))',
       '(import image)\n(image-load "cat.png")',
       '(import reactive)\n(reactive-scene 0 (lambda (s) s) (lambda (m s) s))',

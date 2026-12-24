@@ -38,10 +38,10 @@ Paths in the tree below are relative to `test/`.
     - `fiber.test.ts` — fiber execution
     - `native-contract.test.ts` — the native contract check (#734): arity, optionals, rest, `or/p`, `list-of`
 + `libs/` — one `.test.ts` per module of `src/js/`
-    - `prelude`, `rex`, `data`, `runtime`, `test`, `canvas`, `image`, `lab`, and `html` have real coverage
-    - `audio.test.ts`, `music.test.ts`, and `reactive.test.ts` are `test.todo` stubs, pending a browser-API mocking strategy
-    - `canvas.test.ts` and `image.test.ts` each have a `.browser.test.ts` sibling for functions that need a real browser; see [Browser-mode tests](#browser-mode-tests)
-    - `image-libraries.test.ts` (#845) — `image` provides all of `color`, `drawing` and `canvas`, and the documentation lists what `image` includes under its own library
+    - `prelude`, `rex`, `data`, `runtime`, `test`, `scene`, `image`, `lab`, and `html` have real coverage
+    - `audio.test.ts`, `music.test.ts`, and most of `reactive.test.ts` are `test.todo` stubs, pending a browser-API mocking strategy
+    - `scene.test.ts`, `image.test.ts` and `reactive.test.ts` each have a `.browser.test.ts` sibling for functions that need a real browser; see [Browser-mode tests](#browser-mode-tests)
+    - `image-libraries.test.ts` (#845) — `image` provides all of `color`, `drawing` and `scene`, and the documentation lists what `image` includes under its own library
     - `generated-sources-freshness.test.ts` — the generated library sources match `src/lib/*.scm`
     - `precompiled-libs.test.ts` (#489) — every library survives the serialized form, and the text of the generated `programs.ts` reads back as every library, in order, as `compileLibrary` writes it
     - `docstring-arity.test.ts` — every documented binding's signature declares the arity its implementation actually has, since contract insertion makes the docstring the runtime arity (#496)
@@ -74,9 +74,9 @@ Paths in the tree below are relative to `test/`.
 A `*.browser.test.ts` file runs under real headless Chromium via Vitest's browser mode and Playwright (`test/vitest.browser.config.ts`).
 This is needed by five features utilized by Scamper:
 
-+ A real Canvas2D and font-metrics implementation — `test/libs/canvas.browser.test.ts` and `test/libs/image.browser.test.ts`, for pixel rendering, `getImageData` round-trips, and `measureText`.
++ A real Canvas2D and font-metrics implementation — `test/libs/scene.browser.test.ts` and `test/libs/image.browser.test.ts`, for pixel rendering, `getImageData` round-trips, and `measureText`.
 + Real layout, for a component's geometry.
-+ Real animation-frame timing against the real scheduler — `test/regressions/reactive-canvas-flicker.browser.test.ts`, which samples what a frame actually puts on screen.
++ Real animation-frame timing against the real scheduler — `test/regressions/reactive-scene-flicker.browser.test.ts`, which samples what a frame actually puts on screen.
   A mock cannot say when a spawned fiber runs relative to a composite, which is what #724 turned on.
 + Real OPFS — `test/fs/opfs.browser.test.ts`, and the #429 regression, which removes `createWritable` to exercise the fallback worker a Safari user gets.
   `test/apps/files/files.browser.test.ts` is the other half of that: it pins that the rescue page shows the `.crswap` file the IDE hides, which only Chromium produces.
