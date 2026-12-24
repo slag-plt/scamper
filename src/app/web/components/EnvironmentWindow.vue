@@ -6,17 +6,17 @@ import BoxDrawing from '../../../lpm/renderers/vue/components/BoxDrawing.vue'
 import { RenderOptionsKey } from '../../../lpm/renderers/vue/render-options'
 
 /**
- * The Environment panel's contents: each binding the last run made, drawn as
+ * The Environment panel's contents: each binding the last finished run made, drawn as
  * its name pointing to a box-and-pointer drawing of its value.
  */
 defineProps<{
-  /** The last run's bindings, or null when nothing has run yet. */
+  /** That run's bindings, or null when no run has finished yet. */
   bindings: [string, Value][] | null
 }>()
 
 // Whatever the View menu says: showing what values are made of is what the
-// panel is for.
-provide(RenderOptionsKey, ref({ category: 'debug' }))
+// panel is for. The elements are left in the output, where the program put them.
+provide(RenderOptionsKey, ref({ category: 'debug', leaveElements: true }))
 </script>
 
 <template>

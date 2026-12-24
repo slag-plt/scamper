@@ -38,9 +38,9 @@ afterEach(() => {
 describe('drawing a list', () => {
   test('each cell is a pair of boxes, the last pointing to null', () => {
     show(draw(U.mkList(1, 2, 3)))
-    expect(byId('7:0:0 val').className).toBe('list-box')
-    expect(byId('7:0:0 next').className).toBe('list-box')
-    expect(byId('7:0:2 next').className).toBe('null-box')
+    expect(byId('7:0:0 val').className).toBe('scamper-list-box')
+    expect(byId('7:0:0 next').className).toBe('scamper-list-box')
+    expect(byId('7:0:2 next').className).toBe('scamper-null-box')
     expect(byId('7:0:0 val').ariaLabel).toBe(
       'list pair 0, first element contains 1',
     )
@@ -70,7 +70,7 @@ describe('drawing a list', () => {
 describe('drawing a vector', () => {
   test('each slot is a box labelled with its index', () => {
     show(draw([1, 2]))
-    expect(byId('7:0:0 val').className).toBe('vector-box')
+    expect(byId('7:0:0 val').className).toBe('scamper-vector-box')
     expect(byId('7:0:1 val').ariaLabel).toBe('vector index 1 contains 2')
   })
 
@@ -227,10 +227,10 @@ describe('fixed since the draw branch', () => {
 describe('what a box points to', () => {
   /** The text each arrow of a drawing points to, in the order of its boxes. */
   const values = (el: HTMLElement) =>
-    [...el.querySelectorAll(':scope > .val-box')].map((v) => v.textContent)
+    [...el.querySelectorAll(':scope > .scamper-val-box')].map((v) => v.textContent)
 
   test('a value of every kind is shown, void and procedures too', () => {
-    const v = [U.mkChar('a'), undefined, (x: Value) => x, true, null, 'hi']
+    const v = [U.mkChar('a'), undefined, (x: Value) => x, true, null, 'hi', []]
     expect(values(draw(v))).toEqual([
       '#\\a',
       'void',
@@ -238,13 +238,30 @@ describe('what a box points to', () => {
       '#t',
       'null',
       '"hi"',
+      '(vector)',
     ])
+  })
+
+  test('an empty vector is written out, and said to be empty', () => {
+    expect(draw([]).textContent).toBe('(vector)')
+    show(draw([[]]))
+    expect(byId('7:0:0 val').ariaLabel).toBe(
+      'vector index 0 contains an empty vector')
+  })
+
+  test('what is over 100 values deep is written as code', () => {
+    // Around 700 nested boxes, a browser's tab crashes.
+    let v: Value = U.mkList(1, 2)
+    for (let i = 0; i < 2000; i++) v = i % 2 === 0 ? [v] : U.mkPair(0, v)
+    const drawing = draw(v)
+    expect(drawing.querySelectorAll('.scamper-box-row')).toHaveLength(99)
+    expect(drawing.textContent).toContain('(vector (pair 0 (vector')
   })
 
   test('an image is itself, and its struct is not taken apart', () => {
     const drawing = draw(U.mkList(drawing_circle(20, 'solid', 'red')))
     expect(drawing.querySelectorAll('canvas')).toHaveLength(1)
-    expect(drawing.querySelector('.struct-box')).toBeNull()
+    expect(drawing.querySelector('.scamper-struct-box')).toBeNull()
   })
 
   test('a value that contains itself is drawn once', () => {
@@ -257,7 +274,7 @@ describe('what a box points to', () => {
 describe('structs', () => {
   test('a struct says its name', () => {
     const drawing = draw(U.mkStruct('point', ['x'], [1]))
-    expect(query(drawing, '.struct-name').textContent).toBe('point')
+    expect(query(drawing, '.scamper-struct-name').textContent).toBe('point')
     expect(drawing.ariaLabel).toBe('object type struct point')
   })
 
@@ -279,7 +296,7 @@ describe('a long value', () => {
     ['vector', numbers, 'val'],
   ])('only the first 30 elements of a %s are drawn', (_kind, v, slot) => {
     const drawing = show(draw(v))
-    expect(drawing.querySelectorAll('.val-box')).toHaveLength(30)
+    expect(drawing.querySelectorAll('.scamper-val-box')).toHaveLength(30)
     expect(drawing.textContent).toContain('… 270 more')
     // The count is where the arrow keys would find the next element.
     byId(`7:0:29 ${slot}`).focus()
@@ -290,9 +307,11 @@ describe('a long value', () => {
     expect(focused()).toBe(`7:0:29 ${slot}`)
   })
 
-  test('30 elements are all drawn', () => {
+  test('30 elements are all drawn, and with 31 one is left out', () => {
     const drawing = draw(numbers.slice(0, 30))
-    expect(drawing.querySelector('.more-box')).toBeNull()
+    expect(drawing.querySelector('.scamper-more-box')).toBeNull()
+    show(draw(numbers.slice(0, 31)))
+    expect(byId('7:0:30 val').ariaLabel).toBe('1 more element, not drawn')
   })
 })
 
@@ -362,7 +381,7 @@ describe('drawing an environment', () => {
     expect(ctrl('j')).toBe(true)
     expect(document.activeElement).toBe(lst)
     // From a box deep in the list, the jump is still to the next binding.
-    query(lst, '.list-box').focus()
+    query(lst, '.scamper-list-box').focus()
     ctrl('j')
     expect(document.activeElement).toBe(x)
     ctrl('j')

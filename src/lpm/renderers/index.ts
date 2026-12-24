@@ -21,6 +21,11 @@ export const isCategory = (s: string): s is Category =>
 export interface RenderOptions {
   /** `default` if left out. */
   category?: Category
+  /**
+   * Whether to only write that a value is an HTML element. An element is in one
+   * place at a time, so showing it takes it from wherever it was.
+   */
+  leaveElements?: boolean
 }
 
 /**

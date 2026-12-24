@@ -32,6 +32,12 @@ import './draw.css'
 const MAX_DRAWN = 30
 
 /**
+ * How deep a value is drawn; the rest is written as code. The boxes are nested
+ * elements, and a page with some 700 of them crashes the browser's tab.
+ */
+const MAX_DEPTH = 100
+
+/**
  * @returns whether `v` is drawn as boxes. A struct with a renderer of its own,
  *   such as an image, is not: that shows it better.
  */
@@ -64,7 +70,7 @@ function describe(v: L.Value, within: Container): string {
   if (U.isNull(v)) return 'null'
   if (U.isList(v)) return kind('list')
   if (U.isPair(v)) return kind('pair')
-  if (U.isArray(v)) return kind('vector')
+  if (U.isArray(v)) return v.length === 0 ? 'an empty vector' : kind('vector')
   if (U.isString(v)) return `a string ${v}`
   if (U.isStruct(v) && isBoxed(v)) return kind('struct')
   // A constructor where its struct belongs: a leaf of a tree, in a student's
@@ -80,6 +86,9 @@ function mkDiv(className: string, ...children: (Node | string)[]): HTMLElement {
   div.append(...children)
   return div
 }
+
+/** Makes what an arrow points to that is not boxes but words. */
+const mkText = (text: string) => mkDiv('scamper-box-text', text)
 
 /** One drawing, while it is being made. */
 interface Drawing {
@@ -188,7 +197,7 @@ function keyHandler(
 
 /** The arrow to the right, from a list's cell to the next or a field to its value. */
 function mkArrow(): HTMLElement {
-  const arrow = mkDiv('list-arrow')
+  const arrow = mkDiv('scamper-list-arrow')
   arrow.setAttribute('aria-hidden', 'true')
   return arrow
 }
@@ -204,7 +213,7 @@ function drawRow(
   kind: 'list' | 'vector' | 'pair',
   boxes: { box: HTMLElement; value?: HTMLElement }[],
 ): HTMLElement {
-  const row = mkDiv(`box-row ${kind}-row`)
+  const row = mkDiv(`scamper-box-row scamper-${kind}-row`)
   row.tabIndex = 0
   label(row, `object type ${kind}`)
   // The last column has the width that the values need beyond the boxes'.
@@ -215,9 +224,9 @@ function drawRow(
     if (value === undefined) return
     // The boxes are in the first row, and every arrow is as long as the second.
     const stair = boxes.length - i + 2
-    const stem = mkDiv('arrow-stem')
+    const stem = mkDiv('scamper-arrow-stem')
     stem.style.gridArea = `2 / ${i + 1} / ${stair}`
-    const held = mkDiv('val-box', value)
+    const held = mkDiv('scamper-val-box', value)
     held.style.gridArea = `${stair} / ${i + 1} / auto / -1`
     row.append(stem, held)
   })
@@ -231,7 +240,8 @@ function drawRest(
   mode: 'vector' | 'list',
 ): { box: HTMLElement }[] {
   if (left <= 0) return []
-  const box = mkBox('more-box', id, mode, `${left} more elements, not drawn`)
+  const elements = left === 1 ? 'element' : 'elements'
+  const box = mkBox('scamper-more-box', id, mode, `${left} more ${elements}, not drawn`)
   box.textContent = `… ${left} more`
   return [{ box }]
 }
@@ -240,11 +250,11 @@ function drawRest(
 function drawVector(v: L.Vector, path: string, { id, draw }: Drawing): HTMLElement {
   const boxId = (i: number) => `${id}:${path}:${i} val`
   const boxes = v.slice(0, MAX_DRAWN).map((e: L.Value, i) => {
-    const index = mkDiv('index-box', String(i))
+    const index = mkDiv('scamper-index-box', String(i))
     index.setAttribute('aria-hidden', 'true')
     const said = `vector index ${i} contains ${describe(e, 'vector')}`
     return {
-      box: mkDiv('', index, mkBox('vector-box', boxId(i), 'vector', said)),
+      box: mkDiv('', index, mkBox('scamper-vector-box', boxId(i), 'vector', said)),
       value: draw(e, `${path}:${i}`),
     }
   })
@@ -257,7 +267,7 @@ function drawPair(v: L.Pair, path: string, { id, draw }: Drawing): HTMLElement {
   const boxes = [v.fst, v.snd].map((e, i) => {
     const said = `non-list pair element ${i + 1} contains ${describe(e, 'pair')}`
     return {
-      box: mkBox('vector-box', `${id}:${path}:${i} val`, 'vector', said),
+      box: mkBox('scamper-vector-box', `${id}:${path}:${i} val`, 'vector', said),
       value: draw(e, `${path}:${i}`),
     }
   })
@@ -273,12 +283,12 @@ function drawList(v: L.List, path: string, { id, draw }: Drawing): HTMLElement {
   const boxId = (i: number, slot: string) => `${id}:${path}:${i} ${slot}`
   const boxes = elements.slice(0, MAX_DRAWN).map((e, i) => {
     const isLast = i === elements.length - 1
-    const value = mkBox('list-box', boxId(i, 'val'), 'list',
+    const value = mkBox('scamper-list-box', boxId(i, 'val'), 'list',
       `list pair ${i}, first element contains ${describe(e, 'list')}`)
-    const next = mkBox(isLast ? 'null-box' : 'list-box', boxId(i, 'next'), 'list',
+    const next = mkBox(isLast ? 'scamper-null-box' : 'scamper-list-box', boxId(i, 'next'), 'list',
       `list pair ${i}, second element contains ${isLast ? 'null' : 'a list pair'}`)
     return {
-      box: mkDiv('list-cell', value, next, ...(isLast ? [] : [mkArrow()])),
+      box: mkDiv('scamper-list-cell', value, next, ...(isLast ? [] : [mkArrow()])),
       value: draw(e, `${path}:${i}`),
     }
   })
@@ -289,7 +299,7 @@ function drawList(v: L.List, path: string, { id, draw }: Drawing): HTMLElement {
 /** Draws a struct with nothing in it as one box saying so. */
 function drawEmpty(text: string, said: string, path: string, id: string): HTMLElement {
   // Inside the path, so that the arrow keys go to it as to a first field.
-  const box = mkBox('struct-box', `${id}:${path}:0 val`, 'struct', said)
+  const box = mkBox('scamper-struct-box scamper-empty-box', `${id}:${path}:0 val`, 'struct', said)
   box.textContent = text
   return box
 }
@@ -304,17 +314,17 @@ function drawStruct(v: L.Struct, path: string, { id, draw }: Drawing): HTMLEleme
   if (fields.length === 0) {
     return drawEmpty(name, `struct ${name}, which is empty`, path, id)
   }
-  const struct = mkDiv('struct-fields', mkDiv('struct-name', name))
+  const struct = mkDiv('scamper-struct-fields', mkDiv('scamper-struct-name', name))
   struct.tabIndex = 0
   label(struct, `object type struct ${name}`)
   fields.forEach((field, i) => {
     const said = `struct ${field} contains ${describe(v[field], 'struct')}`
-    const box = mkBox('struct-box', `${id}:${path}:${i} val`, 'struct', said)
+    const box = mkBox('scamper-struct-box', `${id}:${path}:${i} val`, 'struct', said)
     box.textContent = field
     struct.append(
-      mkDiv('struct-field', box),
+      mkDiv('scamper-struct-field', box),
       mkArrow(),
-      mkDiv('struct-value', draw(v[field], `${path}:${i}`)),
+      mkDiv('scamper-struct-value', draw(v[field], `${path}:${i}`)),
     )
   })
   return struct
@@ -335,27 +345,30 @@ export function drawValue(
   id = String(Math.random()),
 ): HTMLElement {
   const drawAt = (v: L.Value, path: string): HTMLElement => {
-    if (U.isNull(v)) return mkDiv('box-text', 'null')
+    if (U.isNull(v)) return mkText('null')
+    if (isBoxed(v) && path.split(':').length > MAX_DEPTH) {
+      return mkText(MessageRenderer.render(v))
+    }
     if (U.isList(v)) return drawList(v, path, drawing)
     if (U.isPair(v)) return drawPair(v, path, drawing)
-    if (U.isArray(v)) return drawVector(v, path, drawing)
+    if (U.isArray(v) && v.length > 0) return drawVector(v, path, drawing)
     if (U.isStruct(v) && isBoxed(v)) return drawStruct(v, path, drawing)
     if (U.structFnRoleOf(v) === 'constructor' && path !== '0') {
       return drawEmpty('empty struct', 'empty value', path, id)
     }
-    if (U.isFunction(v)) return mkDiv('box-text', 'PROCEDURE')
+    if (U.isFunction(v)) return mkText('PROCEDURE')
     // Text is not a stop for the Tab key: its box has already said it.
-    if (typeof v !== 'object' || U.isChar(v)) {
-      return mkDiv('box-text', TextRenderer.render(v))
+    if (typeof v !== 'object' || U.isChar(v) || U.isArray(v)) {
+      return mkText(TextRenderer.render(v))
     }
     return render(v)
   }
   const drawing: Drawing = {
     id,
-    draw: breakLoops(drawAt, () => mkDiv('box-text', CIRCULAR)),
+    draw: breakLoops(drawAt, () => mkText(CIRCULAR)),
   }
   if (U.isNull(value)) {
-    const box = mkDiv('null-box')
+    const box = mkDiv('scamper-null-box')
     box.tabIndex = 0
     label(box, 'null')
     return box
@@ -407,10 +420,10 @@ export function drawEnvironment(
 
   const begin = marker('Begin environment')
   const values = bindings.map(([id, value]) => {
-    const name = mkDiv('binding-name', `${id} → `)
+    const name = mkDiv('scamper-binding-name', `${id} → `)
 
     // A group, so that its label is read on landing anywhere inside it.
-    const row = mkDiv('binding')
+    const row = mkDiv('scamper-binding')
     row.setAttribute('role', 'group')
     label(row, `${id} points to ${kindOf(value)}`)
     const drawing = drawValue(value, render)

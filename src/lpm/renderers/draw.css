@@ -3,7 +3,7 @@
  * and a focused box is filled with it, so a drawing reads in either theme.
  */
 
-.box-row {
+.scamper-box-row {
   /* From the left of one box to the left of the next. */
   --box-step: 28px;
   display: grid;
@@ -13,23 +13,23 @@
   width: max-content;
 }
 
-.list-row {
+.scamper-list-row {
   --box-step: 105px;
 }
 
-.box-row,
-.struct-fields {
+.scamper-box-row,
+.scamper-struct-fields {
   font-family: var(--font-mono, monospace);
 }
 
-.list-cell {
+.scamper-list-cell {
   display: flex;
   width: 100%;
 }
 
-.vector-box,
-.list-box,
-.null-box {
+.scamper-vector-box,
+.scamper-list-box,
+.scamper-null-box {
   flex: none;
   width: 30px;
   height: 30px;
@@ -37,17 +37,17 @@
   box-sizing: border-box;
 }
 
-.list-cell > :nth-child(2) {
+.scamper-list-cell > :nth-child(2) {
   margin-left: -2px;
 }
 
-.vector-box:focus,
-.list-box:focus {
+.scamper-vector-box:focus,
+.scamper-list-box:focus {
   background: currentColor;
 }
 
 /* Crossed out from corner to corner, for a pointer to nothing. */
-.null-box {
+.scamper-null-box {
   background: linear-gradient(
     to bottom right,
     transparent calc(50% - 1px),
@@ -57,7 +57,7 @@
   );
 }
 
-.null-box:focus {
+.scamper-null-box:focus {
   background: linear-gradient(
       to bottom right,
       transparent calc(50% - 1px),
@@ -68,23 +68,23 @@
     currentColor;
 }
 
-.index-box {
+.scamper-index-box {
   height: 16px;
   font-size: 0.8em;
 }
 
 /* Down from a box to its value: a stem, and the head above the value. */
-.arrow-stem {
+.scamper-arrow-stem {
   width: 4px;
   margin-left: 13px;
   background: currentColor;
 }
 
-.val-box {
+.scamper-val-box {
   padding-bottom: 10px;
 }
 
-.val-box::before {
+.scamper-val-box::before {
   /* The second form keeps a screen reader from reading the arrow out. */
   content: '▼';
   content: '▼' / '';
@@ -96,69 +96,69 @@
 }
 
 /* A vector's arrows are hollow. */
-.vector-row > .arrow-stem {
+.scamper-vector-row > .scamper-arrow-stem {
   box-sizing: border-box;
   border: solid currentColor;
   border-width: 0 1px;
   background: none;
 }
 
-.vector-row > .val-box::before {
+.scamper-vector-row > .scamper-val-box::before {
   content: '▽';
   content: '▽' / '';
 }
 
-.box-text {
+.scamper-box-text {
   max-width: 40ch;
   overflow-wrap: anywhere;
 }
 
 /* Short text is centered under its arrow. */
-.val-box > .box-text {
+.scamper-val-box > .scamper-box-text {
   min-width: 30px;
   text-align: center;
 }
 
-.more-box {
+.scamper-more-box {
   align-self: end;
   padding-left: 8px;
   line-height: 30px;
   white-space: nowrap;
 }
 
-.list-arrow {
+.scamper-list-arrow {
   display: flex;
   flex: 1;
   align-items: center;
   height: 30px;
 }
 
-.list-arrow::before {
+.scamper-list-arrow::before {
   content: '';
   flex: 1;
   height: 4px;
   background: currentColor;
 }
 
-.list-arrow::after {
+.scamper-list-arrow::after {
   content: '▶';
   content: '▶' / '';
   margin-left: -3px;
 }
 
-.struct-fields {
+.scamper-struct-fields {
   display: grid;
   grid-template-columns: auto 45px auto;
   justify-items: start;
   width: max-content;
 }
 
-.struct-name {
+.scamper-struct-name {
   grid-column: 1 / -1;
   font-weight: bold;
 }
 
-.struct-field {
+.scamper-struct-field {
   justify-self: stretch;
   /* The struct's spine, which joins its fields. */
   border-left: 6px solid currentColor;
@@ -166,11 +166,11 @@
 }
 
 /* The last field closes the spine. */
-.struct-field:nth-last-child(3) {
+.scamper-struct-field:nth-last-child(3) {
   border-left: none;
 }
 
-.struct-box {
+.scamper-struct-box {
   box-sizing: border-box;
   min-width: 50px;
   min-height: 30px;
@@ -178,37 +178,41 @@
   border: 2px solid currentColor;
 }
 
-.struct-field:nth-last-child(3) > .struct-box {
+.scamper-empty-box {
+  width: max-content;
+}
+
+.scamper-struct-field:nth-last-child(3) > .scamper-struct-box {
   border-left-width: 6px;
 }
 
-.struct-field:not(:nth-last-child(3)) > .struct-box {
+.scamper-struct-field:not(:nth-last-child(3)) > .scamper-struct-box {
   border-left: none;
 }
 
-.struct-field + .list-arrow {
+.scamper-struct-field + .scamper-list-arrow {
   width: 100%;
 }
 
-.struct-value {
+.scamper-struct-value {
   padding: 0 0 14px 5px;
 }
 
-.struct-value > .box-text {
+.scamper-struct-value > .scamper-box-text {
   line-height: 30px;
 }
 
-.struct-box:focus {
+.scamper-struct-box:focus {
   border-color: var(--fg, CanvasText);
   background: var(--fg, CanvasText);
   color: var(--bg, Canvas);
 }
 
-.binding {
+.scamper-binding {
   display: flex;
   margin-bottom: 16px;
 }
 
-.binding-name {
+.scamper-binding-name {
   white-space: pre;
 }

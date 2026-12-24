@@ -146,10 +146,27 @@ describe('IDE environment window', () => {
       await run(() => {
         expect(rows()).toEqual(['m points to map', 'c points to struct'])
       })
-      expect(panel().querySelectorAll('.list-row')).toHaveLength(1)
+      expect(panel().querySelectorAll('.scamper-list-row')).toHaveLength(1)
       expect(panel().querySelectorAll('canvas')).toHaveLength(1)
     } finally {
       setValueCategory('default')
+      wrapper.unmount()
+    }
+  })
+
+  test('an element stays in the output, also when it is in a map', async () => {
+    const wrapper = await mountIde(
+      '(import html)\n(define b (tag "p" "PRESS"))\n(define m {"b" b})\nb',
+    )
+    try {
+      await showEnvironment()
+      await run(() => {
+        expect(rows()).toEqual(['b points to value', 'm points to map'])
+      })
+      expect(panel().querySelector('p')).toBeNull()
+      expect(panel().textContent).toContain('b → [HTMLElement]')
+      expect(panel().textContent).toContain('{"b" [HTMLElement]}')
+    } finally {
       wrapper.unmount()
     }
   })

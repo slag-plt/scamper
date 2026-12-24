@@ -36,17 +36,17 @@ describe.each([
   ['in a page', inPage],
 ])('debug, %s', (_where, show) => {
   test.each<[string, Value, string]>([
-    ['a list', U.mkList(1, 2), '.list-row'],
-    ['null', null, '.null-box'],
-    ['a pair', U.mkPair(1, 2), '.pair-row'],
-    ['a vector', [1, 2], '.vector-row'],
-    ['a struct', U.mkStruct('point', ['x'], [1]), '.struct-fields'],
+    ['a list', U.mkList(1, 2), '.scamper-list-row'],
+    ['null', null, '.scamper-null-box'],
+    ['a pair', U.mkPair(1, 2), '.scamper-pair-row'],
+    ['a vector', [1, 2], '.scamper-vector-row'],
+    ['a struct', U.mkStruct('point', ['x'], [1]), '.scamper-struct-fields'],
   ])('%s is drawn as boxes', (_what, value, selector) => {
     expect(show(value).querySelectorAll(selector)).toHaveLength(1)
   })
 
   test('a list in a map is drawn as boxes too', () => {
-    expect(show({ a: U.mkList(1) }).querySelector('.list-row')).not.toBeNull()
+    expect(show({ a: U.mkList(1) }).querySelector('.scamper-list-row')).not.toBeNull()
   })
 
   test('a map and a vector that hold each other end', () => {
@@ -58,20 +58,39 @@ describe.each([
   test('an image is still a picture', () => {
     const shown = show(drawing_circle(20, 'solid', 'red'))
     expect(shown.querySelectorAll('canvas')).toHaveLength(1)
-    expect(shown.querySelector('.struct-fields')).toBeNull()
+    expect(shown.querySelector('.scamper-struct-fields')).toBeNull()
   })
 
   test('what is in a box, and is not one, is shown as it always is', () => {
     const shown = show([drawing_circle(20, 'solid', 'red'), { a: U.mkList(1) }])
-    const [image, map] = shown.querySelectorAll('.vector-row > .val-box')
+    const [image, map] = shown.querySelectorAll('.scamper-vector-row > .scamper-val-box')
     expect(image.querySelectorAll('canvas')).toHaveLength(1)
     expect(map.textContent).toContain('"a"')
-    expect(map.querySelector('.list-row')).not.toBeNull()
+    expect(map.querySelector('.scamper-list-row')).not.toBeNull()
   })
 
   test('a number is as usual', () => {
     expect(show(5).textContent).toBe('5')
   })
+})
+
+test('in the IDE, a drawing follows its value and leaves nothing behind', async () => {
+  const host = document.createElement('div')
+  const wrapper = mount(ValueRenderer, {
+    props: { value: [drawing_circle(20, 'solid', 'red')] },
+    global: {
+      provide: { [RenderOptionsKey as symbol]: ref({ category: 'debug' }) },
+    },
+    attachTo: host,
+  })
+  expect(host.querySelectorAll('canvas')).toHaveLength(1)
+  await wrapper.setProps({ value: U.mkList(drawing_circle(20, 'solid', 'red'), 2) })
+  expect(host.querySelectorAll('canvas')).toHaveLength(1)
+  expect(host.querySelector('.scamper-vector-row')).toBeNull()
+  expect(host.querySelectorAll('.scamper-list-row')).toHaveLength(1)
+  wrapper.unmount()
+  expect(host.textContent).toBe('')
+  expect(host.querySelector('canvas')).toBeNull()
 })
 
 test('a value written as text is as usual', () => {

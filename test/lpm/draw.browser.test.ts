@@ -18,14 +18,14 @@ const rect = (el: Element) => el.getBoundingClientRect()
 
 /** The arrow from each box of `row` and the value it points to, in order. */
 function arrows(row: Element) {
-  const stems = [...row.querySelectorAll(':scope > .arrow-stem')]
+  const stems = [...row.querySelectorAll(':scope > .scamper-arrow-stem')]
   return stems.map((stem) => ({
     stem: rect(stem),
     value: rect(required(stem.nextElementSibling, 'a value')),
   }))
 }
 
-const rowOf = (id: string) => required(byId(id).closest('.box-row'), 'a row')
+const rowOf = (id: string) => required(byId(id).closest('.scamper-box-row'), 'a row')
 
 test.each<[string, Value, string[]]>([
   ['a list', U.mkList(1, U.mkList(2, 3), 'four'), ['0', '1', '2']],
@@ -58,6 +58,18 @@ test('the fields of a struct are apart, each beside its value', () => {
   expect(list.left).toBeGreaterThan(left.right)
   expect(list.top).toBeCloseTo(left.top, 0)
   expect(right.top).toBeGreaterThanOrEqual(list.bottom)
+})
+
+test('a struct with no fields is as wide as its name', () => {
+  show(U.mkStruct('leaf', [], []))
+  expect(rect(byId('7:0:0 val')).width).toBeLessThan(100)
+})
+
+test('a very deep value does not crash the page', () => {
+  let v: Value = null
+  for (let i = 0; i < 2000; i++) v = [v]
+  show(v)
+  expect(rect(document.body.children[0]).height).toBeGreaterThan(100)
 })
 
 test('a drawing takes up the room that it fills', () => {
