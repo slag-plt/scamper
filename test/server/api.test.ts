@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { API_ROOT, route, type ApiResponse, type Stores } from '../../server/src/api'
+import { fingerprint } from '../../src/fs/fs'
 import { MemoryFileStore } from '../../server/src/store'
 import { MemoryHistoryStore } from '../../server/src/history-store'
 
@@ -185,6 +186,36 @@ describe('file routes', () => {
     expect((await fs('GET', '/files')).body).toEqual({
       files: [{ name, preview: 'x', isDirectory: false }],
     })
+  })
+})
+
+describe('a save that expects some text', () => {
+  /** Saves `contents` to `a.scm`, sending `ifMatch` as the header. */
+  const save = (contents: string, ifMatch: string) =>
+    route(
+      {
+        method: 'PUT',
+        path: `${API_ROOT}/fs/files/a.scm`,
+        body: bytes(contents),
+        ifMatch,
+        now: new Date(),
+        userId: USER,
+      },
+      stores,
+    )
+
+  test('goes ahead over that text, and answers 412 over any other', async () => {
+    await fs('PUT', '/files/a.scm', bytes('one'))
+
+    expect((await save('two', `"${fingerprint('one')}"`)).status).toBe(204)
+    expect((await save('three', `"${fingerprint('one')}"`)).status).toBe(412)
+    expect(textOf(await fs('GET', '/files/a.scm'))).toBe('two')
+  })
+
+  // Clients drop a byte order mark when they decode, so it cannot count.
+  test('compares the text as a client reads it', async () => {
+    await fs('PUT', '/files/a.scm', new Uint8Array([0xef, 0xbb, 0xbf, 0x61]))
+    expect((await save('b', `"${fingerprint('a')}"`)).status).toBe(204)
   })
 })
 

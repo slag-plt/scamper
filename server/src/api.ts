@@ -44,6 +44,11 @@ export interface ApiRequest {
    */
   body?: unknown
   /**
+   * The `If-Match` header: the quoted fingerprint of the text that a save may
+   * replace (#884). A client from before that sends none, and replaces anything.
+   */
+  ifMatch?: string
+  /**
    * The server's clock, passed in rather than read here so routing stays a
    * pure function of its inputs and a test can pin the time.
    */
@@ -81,7 +86,7 @@ export async function route(
   request: ApiRequest,
   stores: Stores,
 ): Promise<ApiResponse> {
-  const { method, path, body, now, userId } = request
+  const { method, path, body, ifMatch, now, userId } = request
   const store = stores.files
 
   // Answered without a session: it says the server is up and which API this
@@ -144,7 +149,7 @@ export async function route(
     // A filename is one percent-encoded path segment, so it round-trips names
     // holding slashes, spaces, or anything else a student types.
     const name = decodeURIComponent(path.slice(`${FS_ROOT}/files/`.length))
-    return routeFile(method, name, body, userId, store)
+    return routeFile(method, name, body, ifMatch, userId, store)
   }
 
   return { status: 404, body: { error: `No such endpoint: ${path}` } }
@@ -155,6 +160,7 @@ async function routeFile(
   method: string,
   name: string,
   body: unknown,
+  ifMatch: string | undefined,
   userId: string,
   store: FileStore,
 ): Promise<ApiResponse> {
@@ -179,12 +185,15 @@ async function routeFile(
         return badRequest('save needs an application/octet-stream body')
       }
 
-      await store.write(
+      const saved = await store.write(
         userId,
         name,
         new Uint8Array(body.buffer, body.byteOffset, body.byteLength),
+        ifMatch?.replaceAll('"', ''),
       )
-      return { status: 204 }
+      return saved
+        ? { status: 204 }
+        : { status: 412, body: { error: `${name} has changed` } }
     }
 
     case 'DELETE':

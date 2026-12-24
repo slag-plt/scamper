@@ -1027,6 +1027,39 @@ async function saveCurrentFile() {
   await fileSession.save()
 }
 
+/**
+ * Brings the open file up to date with a version saved somewhere else, such as
+ * on another computer, unless there are edits here that are not saved (#884).
+ */
+async function takeNewerVersion() {
+  if (!fileSession || isLoadingFile) return
+  try {
+    const newer = await fileSession.takeNewer()
+    if (newer !== null) editor().replaceDoc(newer)
+  } catch (e) {
+    // Nobody asked for this, so a file that is gone or cannot be read is only
+    // worth an error once there is something to save.
+    if (isNotSignedIn(e) || isUnreachable(e)) reportError(e, (message) => message)
+  }
+}
+
+/**
+ * Follows the editor's text to `copy`, where it was saved because `filename`
+ * was changed somewhere else too (#884), and tells the student.
+ */
+async function handleKeptBoth(filename: string, copy: string) {
+  currentFile.value = copy
+  config.lastOpenedFilename = copy
+  noteRecentFile(copy)
+  await modalAlert({
+    title: 'Changed in two places',
+    message:
+      `${filename} was changed somewhere else, such as on another computer, ` +
+      'while you were changing it here.\n\nBoth versions are kept. The other ' +
+      `one is still ${filename}, and yours is now ${copy}.`,
+  })
+}
+
 // Keeps the reactive `currentFile` ref (read by the template) in sync with the
 // file session's notion of the open file (used by its race-safe save/delete).
 function setCurrentFile(filename: string | null) {
@@ -1868,12 +1901,11 @@ async function handlePageShow(e: PageTransitionEvent) {
   }
 }
 
-async function handleBeforeUnload(e: BeforeUnloadEvent) {
-  await saveCurrentFile()
+function handleBeforeUnload(e: BeforeUnloadEvent) {
+  // Asked before any await, since the browser only heeds an answer given at once.
+  if (fileSession?.hasStrandedEdits()) e.preventDefault()
+  void saveCurrentFile()
   saveConfig()
-  if (isDirty.value) {
-    e.preventDefault()
-  }
 }
 
 /**
@@ -1923,8 +1955,8 @@ const pageHideWrapper = () => {
 const pageShowWrapper = (e: PageTransitionEvent) => {
   void handlePageShow(e)
 }
-const beforeUnloadWrapper = (e: BeforeUnloadEvent) => {
-  void handleBeforeUnload(e)
+const focusWrapper = () => {
+  void takeNewerVersion()
 }
 
 // ---------- lifecycle ----------
@@ -1941,6 +1973,10 @@ onMounted(async () => {
       onSaveError: (error) => {
         reportError(error, (message) => message)
       },
+      onKeptBoth: (filename, copy) => {
+        void handleKeptBoth(filename, copy)
+        void populateFileDrawer()
+      },
       // Offline, autosave declines rather than stopping: the timer keeps
       // ticking and starts writing again by itself once the server answers.
       canSave: () => !filesOnServer || connection.value === 'online',
@@ -1952,7 +1988,7 @@ onMounted(async () => {
   stopWatchingConnection = Connectivity.onConnectionChange((state) => {
     if (state !== 'online') return
     offlineAnnounced = false
-    void saveCurrentFile()
+    void saveCurrentFile().then(takeNewerVersion)
   })
 
   const obtainedLock = await SingleInstance.acquireLock()
@@ -1966,7 +2002,10 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', visibilityChangeWrapper)
   window.addEventListener('pagehide', pageHideWrapper)
   window.addEventListener('pageshow', pageShowWrapper)
-  window.addEventListener('beforeunload', beforeUnloadWrapper)
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  // How a student who was at another computer usually comes back. If the window
+  // had the focus all along, what they type next goes to a copy instead.
+  window.addEventListener('focus', focusWrapper)
   window.addEventListener('keydown', handleGlobalKeydown, { capture: true })
 
   await loadConfig()
@@ -2033,7 +2072,8 @@ onUnmounted(() => {
   window.removeEventListener('pagehide', pageHideWrapper)
   window.removeEventListener('pageshow', pageShowWrapper)
   SingleInstance.releaseLock()
-  window.removeEventListener('beforeunload', beforeUnloadWrapper)
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+  window.removeEventListener('focus', focusWrapper)
   window.removeEventListener('keydown', handleGlobalKeydown, { capture: true })
 })
 </script>

@@ -14,39 +14,13 @@
 import type { FS } from '../../fs/fs'
 import { isUserFile } from '../../fs/fs'
 import OPFSFileSystem from '../../fs/opfs'
+import { uniqueName } from './unique-name'
 
 /** What an import did, for the message afterwards. */
 export interface ImportResult {
   copied: string[]
   /** Files that arrived under a new name because the account had that one. */
   renamed: { from: string; to: string }[]
-}
-
-/** The marker added to a name the account was already using. */
-const SUFFIX = 'from this browser'
-
-/**
- * @returns a name not in `taken`, derived from `name`
- *
- * A student who had `homework.scm` in the browser *and* in their account has
- * two different files with one name, and neither may be thrown away. The copy
- * says where it came from, which is the thing they need to know to tell them
- * apart.
- */
-export function uniqueName(name: string, taken: ReadonlySet<string>): string {
-  if (!taken.has(name)) return name
-
-  const dot = name.lastIndexOf('.')
-  const stem = dot <= 0 ? name : name.slice(0, dot)
-  const extension = dot <= 0 ? '' : name.slice(dot)
-
-  const first = `${stem} (${SUFFIX})${extension}`
-  if (!taken.has(first)) return first
-
-  for (let n = 2; ; n++) {
-    const candidate = `${stem} (${SUFFIX} ${n.toString()})${extension}`
-    if (!taken.has(candidate)) return candidate
-  }
 }
 
 /**

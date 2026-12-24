@@ -16,6 +16,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
+import { fingerprint } from '../../src/fs/fs'
 import { connect, widenFileContents } from '../../server/src/db'
 import {
   MariaDbFileStore,
@@ -96,6 +97,28 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
       await files.write(ADA, 'hello.scm', bytes('second'))
       expect(decode(await files.read(ADA, 'hello.scm'))).toBe('second')
       expect(await files.list(ADA)).toHaveLength(1)
+    })
+
+    test('saves over the text it expects, and nothing else', async () => {
+      await files.write(ADA, 'a.scm', bytes('one'))
+      expect(await files.write(ADA, 'a.scm', bytes('two'), fingerprint('one'))).toBe(true)
+      expect(await files.write(ADA, 'a.scm', bytes('three'), fingerprint('one'))).toBe(false)
+      expect(decode(await files.read(ADA, 'a.scm'))).toBe('two')
+    })
+
+    test('saves a file that is gone, whatever it expects', async () => {
+      expect(await files.write(ADA, 'a.scm', bytes('two'), fingerprint('one'))).toBe(true)
+      expect(decode(await files.read(ADA, 'a.scm'))).toBe('two')
+    })
+
+    test('lets one of several saves at the same moment through', async () => {
+      await files.write(ADA, 'a.scm', bytes('one'))
+      const saves = await Promise.all(
+        [0, 1, 2, 3, 4, 5, 6, 7].map((n) =>
+          files.write(ADA, 'a.scm', bytes(n.toString()), fingerprint('one'))),
+      )
+      expect(saves.filter((saved) => saved)).toHaveLength(1)
+      expect(decode(await files.read(ADA, 'a.scm'))).toBe(saves.indexOf(true).toString())
     })
 
     test('keeps one user out of another\'s files', async () => {

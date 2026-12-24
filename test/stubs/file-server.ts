@@ -1,0 +1,46 @@
+import { route, type Stores } from '../../server/src/api'
+
+/** The API root the client under test is created with. */
+export const BASE_URL = 'https://files.example/api/v1'
+
+/** The signed-in user that every request is from. */
+export const USER = 'user-1'
+
+/**
+ * Answers one `fetch` with the server's own routes, so that a test of the client
+ * covers the actual contract (paths, encodings, status codes) and not a mock
+ * that could drift from server/src/api.ts.
+ */
+export async function answer(
+  stores: Stores,
+  input: string | URL,
+  init: RequestInit = {},
+  now = new Date(),
+): Promise<Response> {
+  // Contents travel as bytes and everything else as JSON (#385).
+  const body =
+    typeof init.body === 'string'
+      ? (JSON.parse(init.body) as unknown)
+      : ArrayBuffer.isView(init.body)
+        ? init.body
+        : undefined
+  const reply = await route(
+    {
+      method: init.method ?? 'GET',
+      path: new URL(input.toString()).pathname,
+      body,
+      ifMatch: new Headers(init.headers).get('If-Match') ?? undefined,
+      now,
+      userId: USER,
+    },
+    stores,
+  )
+  return {
+    ok: reply.status >= 200 && reply.status < 300,
+    status: reply.status,
+    statusText: '',
+    json: () => Promise.resolve(reply.body),
+    arrayBuffer: () =>
+      Promise.resolve((reply.bytes ?? new Uint8Array()).slice().buffer),
+  } as Response
+}

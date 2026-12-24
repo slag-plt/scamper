@@ -150,8 +150,8 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | -------- | --------------------------------- | ------------------------------------------- |
 | `GET`    | `/api/v1/health`                  | liveness (**503** if the database is away)  |
 | `GET`    | `/api/v1/fs/files`                | `{ files: FileEntry[] }`, previews included |
-| `GET`    | `/api/v1/fs/files/{name}`         | `{ contents }`, or 404                      |
-| `PUT`    | `/api/v1/fs/files/{name}`         | save `{ contents }`, creating if needed     |
+| `GET`    | `/api/v1/fs/files/{name}`         | the file's bytes, or 404                    |
+| `PUT`    | `/api/v1/fs/files/{name}`         | save the bytes sent, creating if needed     |
 | `DELETE` | `/api/v1/fs/files/{name}`         | delete, or 404                              |
 | `POST`   | `/api/v1/fs/rename`               | `{ from, to }`, overwriting `to`            |
 | `GET`    | `/api/v1/history/files`           | files with a history, and deletion marks    |
@@ -163,6 +163,8 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
 
 The listing carries each file's preview.
+A `PUT` with an `If-Match` header is refused with a 412 if the file holds other text than the client expects.
+The header is the `fingerprint` (`src/fs/fs.ts`) of that text, and without one the save replaces anything.
 `rename` is one route rather than a copy-then-delete pair, so an interruption cannot leave a user with two copies or none.
 
 The history routes do **not** mirror the file routes.

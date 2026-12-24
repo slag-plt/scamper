@@ -71,6 +71,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - A match or let pattern can now take apart a whole list with (list x y), or a vector with (vector x y).
 - The editor now warns about a pattern that can never match, such as (cosn x y) with its name misspelled or (cons x) with a part missing.
 - A trace no longer mixes up two variables with the same name, such as a parameter of a lambda and a definition at the top of your program.
+- If you are signed in, a file left open on one computer no longer overwrites newer work from another: Scamper shows you the newer version, and if you changed the file in both places it keeps both.
 
 # 4.11.0
 

@@ -7,7 +7,12 @@
 // rule that must never be forgotten: a query that omits it returns somebody
 // else's work. Passing it explicitly means the type checker asks for it.
 
-import { isBinaryName, isHiddenName, type FileEntry } from '../../src/fs/fs'
+import {
+  fingerprint,
+  isBinaryName,
+  isHiddenName,
+  type FileEntry,
+} from '../../src/fs/fs'
 import type {
   HistoryFile,
   HistoryIndex,
@@ -51,6 +56,18 @@ export function previewOf(name: string, contents: Uint8Array): string | null {
     : decodeText(contents).split('\n').slice(0, PREVIEW_LINES).join('\n')
 }
 
+/**
+ * @returns true iff a save that expects a file with the fingerprint `expected`
+ *          may replace `stored`. It may always save a file that is gone.
+ */
+export function mayReplace(
+  stored: Uint8Array | undefined,
+  expected: string,
+): boolean {
+  // Decoded as the browser does it, so that both take it of the same text.
+  return stored === undefined || fingerprint(decodeText(stored)) === expected
+}
+
 /** What a record attempt did, mirroring the client's `RecordResult`. */
 export interface RecordOutcome {
   recorded: boolean
@@ -74,8 +91,18 @@ export interface FileStore {
    */
   read(userId: string, name: string): Promise<Uint8Array | undefined>
 
-  /** Saves `bytes` to `name`, creating it if it does not already exist. */
-  write(userId: string, name: string, bytes: Uint8Array): Promise<void>
+  /**
+   * Saves `bytes` to `name`, creating it if it does not already exist.
+   * @param expected the fingerprint of the text this may replace, or undefined
+   *        to replace anything. See {@link mayReplace}.
+   * @returns true iff it was saved
+   */
+  write(
+    userId: string,
+    name: string,
+    bytes: Uint8Array,
+    expected?: string,
+  ): Promise<boolean>
 
   /** @returns true iff `name` existed and was removed */
   remove(userId: string, name: string): Promise<boolean>

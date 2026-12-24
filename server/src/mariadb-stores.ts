@@ -6,7 +6,7 @@
 // version being shown. That is the whole reason this replaced a flat file.
 
 import type { RowDataPacket, ResultSetHeader } from 'mysql2'
-import type { Pool as SqlPool } from 'mysql2/promise'
+import type { Pool as SqlPool, PoolConnection } from 'mysql2/promise'
 
 import { isHiddenName, type FileEntry } from '../../src/fs/fs'
 import { addsNothing, MAX_SNAPSHOTS } from '../../src/history/policy'
@@ -16,7 +16,13 @@ import type {
   Snapshot,
   SnapshotRef,
 } from '../../src/history/history'
-import { previewOf, type FileStore, type HistoryStore, type RecordOutcome } from './stores'
+import {
+  mayReplace,
+  previewOf,
+  type FileStore,
+  type HistoryStore,
+  type RecordOutcome,
+} from './stores'
 
 /**
  * MariaDB stores DATETIME without a zone. Every time written is UTC and every
@@ -85,6 +91,28 @@ export async function ping(sql: SqlPool): Promise<boolean> {
   }
 }
 
+/**
+ * Runs `work` in a transaction, which stands only if it answers true.
+ * @returns what `work` answered
+ */
+async function transact(
+  sql: SqlPool,
+  work: (connection: PoolConnection) => Promise<boolean>,
+): Promise<boolean> {
+  const connection = await sql.getConnection()
+  try {
+    await connection.beginTransaction()
+    const done = await work(connection)
+    await (done ? connection.commit() : connection.rollback())
+    return done
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
 export class MariaDbFileStore implements FileStore {
   constructor(private readonly sql: SqlPool) {}
 
@@ -113,14 +141,31 @@ export class MariaDbFileStore implements FileStore {
     return rows.length === 0 ? undefined : toBytes(rows[0].contents)
   }
 
-  async write(userId: string, name: string, contents: Uint8Array): Promise<void> {
-    // One statement, so a save cannot half-happen: the unique key on
-    // (user_id, name) is what turns this into "create or replace".
-    await this.sql.query(
-      `INSERT INTO files (user_id, name, contents, updated_at) VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE contents = VALUES(contents), updated_at = VALUES(updated_at)`,
-      [userId, name, toBuffer(contents), toSql(new Date())],
-    )
+  async write(
+    userId: string,
+    name: string,
+    contents: Uint8Array,
+    expected?: string,
+  ): Promise<boolean> {
+    return transact(this.sql, async (connection) => {
+      if (expected !== undefined) {
+        // FOR UPDATE keeps the row as it is until the write below, so that of
+        // two saves that expect the same text, the second sees the first's.
+        const [rows] = await connection.query<RowDataPacket[]>(
+          'SELECT contents FROM files WHERE user_id = ? AND name = ? FOR UPDATE',
+          [userId, name],
+        )
+        const stored = rows.length === 0 ? undefined : toBytes(rows[0].contents)
+        if (!mayReplace(stored, expected)) return false
+      }
+      // The unique key on (user_id, name) makes this "create or replace".
+      await connection.query(
+        `INSERT INTO files (user_id, name, contents, updated_at) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE contents = VALUES(contents), updated_at = VALUES(updated_at)`,
+        [userId, name, toBuffer(contents), toSql(new Date())],
+      )
+      return true
+    })
   }
 
   async remove(userId: string, name: string): Promise<boolean> {
@@ -132,12 +177,10 @@ export class MariaDbFileStore implements FileStore {
   }
 
   async rename(userId: string, from: string, to: string): Promise<boolean> {
-    const connection = await this.sql.getConnection()
-    try {
-      // Delete-then-rename in one transaction: overwriting `to` and moving
-      // `from` onto it must not be separately observable, or an interruption
-      // leaves the user with two copies or none.
-      await connection.beginTransaction()
+    // Delete-then-rename in one transaction: overwriting `to` and moving
+    // `from` onto it must not be separately observable, or an interruption
+    // leaves the user with two copies or none.
+    return transact(this.sql, async (connection) => {
       await connection.query('DELETE FROM files WHERE user_id = ? AND name = ?', [
         userId,
         to,
@@ -146,21 +189,11 @@ export class MariaDbFileStore implements FileStore {
         'UPDATE files SET name = ? WHERE user_id = ? AND name = ?',
         [to, userId, from],
       )
-      if (result.affectedRows === 0) {
-        // There was no `from` to move, so the delete above must not stand --
-        // otherwise renaming a file that is already gone destroys whatever
-        // happened to be sitting at the destination.
-        await connection.rollback()
-        return false
-      }
-      await connection.commit()
-      return true
-    } catch (error) {
-      await connection.rollback()
-      throw error
-    } finally {
-      connection.release()
-    }
+      // If there was no `from` to move, the delete above must not stand --
+      // otherwise renaming a file that is already gone destroys whatever
+      // happened to be sitting at the destination.
+      return result.affectedRows > 0
+    })
   }
 }
 
@@ -272,9 +305,7 @@ export class MariaDbHistoryStore implements HistoryStore {
   async rename(userId: string, from: string, to: string): Promise<boolean> {
     if (isHiddenName(from) || isHiddenName(to)) return false
 
-    const connection = await this.sql.getConnection()
-    try {
-      await connection.beginTransaction()
+    return transact(this.sql, async (connection) => {
       await connection.query(
         'DELETE FROM histories WHERE user_id = ? AND filename = ?',
         [userId, to],
@@ -283,21 +314,11 @@ export class MariaDbHistoryStore implements HistoryStore {
         'UPDATE histories SET filename = ? WHERE user_id = ? AND filename = ?',
         [to, userId, from],
       )
-      if (result.affectedRows === 0) {
-        // Nothing to move, so keep `to`'s history: a file whose own history is
-        // still inside the merge window has none of its own yet, and renaming
-        // it would otherwise wipe out weeks of the destination's.
-        await connection.rollback()
-        return false
-      }
-      await connection.commit()
-      return true
-    } catch (error) {
-      await connection.rollback()
-      throw error
-    } finally {
-      connection.release()
-    }
+      // With nothing to move, keep `to`'s history: a file whose own history is
+      // still inside the merge window has none of its own yet, and renaming
+      // it would otherwise wipe out weeks of the destination's.
+      return result.affectedRows > 0
+    })
   }
 
   async markDeleted(userId: string, filename: string, now: Date): Promise<void> {

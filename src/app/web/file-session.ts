@@ -1,6 +1,8 @@
 import type * as FS from '../../fs'
-import { isHiddenName } from '../../fs/fs'
+import { FileChangedError, isHiddenName } from '../../fs/fs'
 import type { History, Snapshot } from '../../history'
+import { addsNothing } from '../../history/policy'
+import { uniqueName } from './unique-name'
 
 /**
  * The FileSession owns the IDE's file lifecycle: which file is currently open,
@@ -16,6 +18,10 @@ import type { History, Snapshot } from '../../history'
  * file, so removing it mid-save throws `NoModificationAllowedError` and the
  * delete silently fails. Serializing here fixes both file-system backends
  * uniformly (see issue #184).
+ *
+ * The other is that a save to the server only ever replaces what this session
+ * last saw in the file. If the file was changed on another computer, the editor's
+ * text goes to a file of its own, and both are kept (issue #884).
  *
  * The session depends only on an injected `FS.t`, its paired `History`, and
  * small editor callbacks, so it is framework-free and unit-testable without
@@ -36,6 +42,11 @@ export interface FileSessionOptions {
   /** Called when a save fails so the host can surface the error. */
   onSaveError?: (error: Error) => void
   /**
+   * Called when `filename` was changed somewhere else as well as in the editor,
+   * whose text is now saved as `copy`. That is the open file from then on.
+   */
+  onKeptBoth?: (filename: string, copy: string) => void
+  /**
    * Whether a save can reach its file system at all. Defaults to always.
    *
    * This is how the offline state pauses autosave (issue #357): the timer keeps
@@ -48,15 +59,31 @@ export interface FileSessionOptions {
 
 const DEFAULT_AUTOSAVE_INTERVAL_MS = 3000
 
+/** What a session knows about the file it has open. */
+interface Known {
+  filename: string
+  /** What the file held when it was last loaded or saved here. */
+  contents: string
+  /**
+   * What was sent since without an answer. Losing the connection can lose just
+   * the reply, so any of it may be in the file and must not pass for a change
+   * that someone else made.
+   */
+  sent: Set<string>
+}
+
 export class FileSession {
   private fs: FS.t
   private history: History
   private editor: EditorHooks
   private autosaveIntervalMs: number
   private onSaveError?: (error: Error) => void
+  private onKeptBoth?: (filename: string, copy: string) => void
   private canSave: () => boolean
 
   private currentFile: string | null = null
+  // Null, or about some other file, if the open one was not loaded through here.
+  private known: Known | null = null
   private autosaveId: ReturnType<typeof setInterval> | null = null
   // The promise of the save currently writing to disk, if any. Delete/rename
   // await this so the writable is closed before the file is removed.
@@ -79,6 +106,7 @@ export class FileSession {
     this.autosaveIntervalMs =
       options.autosaveIntervalMs ?? DEFAULT_AUTOSAVE_INTERVAL_MS
     this.onSaveError = options.onSaveError
+    this.onKeptBoth = options.onKeptBoth
     this.canSave = options.canSave ?? (() => true)
   }
 
@@ -119,10 +147,40 @@ export class FileSession {
 
   // ---------- saving ----------
 
+  /** Notes that `filename` holds `contents`, as it was just loaded or saved. */
+  private know(filename: string, contents: string): void {
+    this.known = { filename, contents, sent: new Set() }
+  }
+
+  /** @returns what is known about the open file, if it was loaded through here. */
+  private knownOpen(): Known | null {
+    return this.known?.filename === this.currentFile ? this.known : null
+  }
+
+  /** @returns whether the open file has the editor's text, as far as is known. */
+  private isSaved(): boolean {
+    const known = this.knownOpen()
+    // With a save unanswered, the file may have that text instead.
+    return known?.sent.size === 0 && known.contents === this.editor.getDoc()
+  }
+
   /**
-   * Saves the current file, coalescing with any in-flight save so at most one
-   * write is outstanding at a time. Resolves once the write has settled, or at
-   * once if `canSave` says there is nowhere to write to.
+   * @returns whether the editor has edits that cannot be saved for now, and that
+   *          closing Scamper would lose
+   */
+  hasStrandedEdits(): boolean {
+    return (
+      !this.canSave() &&
+      this.knownOpen() !== null &&
+      this.editor.isEditorLoaded() &&
+      !this.isSaved()
+    )
+  }
+
+  /**
+   * Saves the current file if it has changed, coalescing with any in-flight save
+   * so at most one write is outstanding at a time. Resolves once the write has
+   * settled, or at once if `canSave` says there is nowhere to write to.
    * @param options.force takes a history snapshot even inside the merge window
    *        (see src/history/). A save that coalesces with one already in
    *        flight cannot force, since that save is already past this point.
@@ -145,9 +203,11 @@ export class FileSession {
     if (isHiddenName(filename)) return
 
     const doc = this.editor.getDoc()
+    const unchanged = this.isSaved()
     this.inFlightSave = (async () => {
+      let savedAs: string
       try {
-        await this.fs.saveFile(filename, doc)
+        savedAs = unchanged ? filename : await this.write(filename, doc)
       } catch (e) {
         if (e instanceof Error) this.onSaveError?.(e)
         // A save that failed is not history.
@@ -156,7 +216,7 @@ export class FileSession {
       // Inside the in-flight promise on purpose: delete and rename await
       // settle(), so this puts the history write inside the same critical
       // section as the file's own, rather than racing it.
-      await this.recordHistory(filename, doc, options.force ?? false)
+      await this.recordHistory(savedAs, doc, options.force ?? false, unchanged)
     })()
     try {
       await this.inFlightSave
@@ -166,20 +226,95 @@ export class FileSession {
   }
 
   /**
+   * Writes `doc` to the open file `filename`, or to a copy if someone else has
+   * changed the file.
+   * @returns the name of the file that `doc` is in
+   */
+  private async write(filename: string, doc: string): Promise<string> {
+    const known = this.knownOpen()
+    known?.sent.add(doc)
+    if (await this.replace(filename, doc, known)) {
+      this.know(filename, doc)
+      return filename
+    }
+
+    const files = await this.fs.getFileList()
+    const copy = uniqueName(filename, new Set(files.map((file) => file.name)))
+    await this.fs.saveFile(copy, doc)
+    this.currentFile = copy
+    this.know(copy, doc)
+    this.historyHead = null
+    this.onKeptBoth?.(filename, copy)
+    return copy
+  }
+
+  /**
+   * Replaces the text of `filename` with `doc`, if that text is from here.
+   * @returns whether it was
+   */
+  private async replace(
+    filename: string,
+    doc: string,
+    known: Known | null,
+  ): Promise<boolean> {
+    try {
+      await this.fs.saveFile(filename, doc, known?.contents)
+      return true
+    } catch (e) {
+      if (known === null || !(e instanceof FileChangedError)) throw e
+    }
+    const contents = await this.fs.loadFile(filename)
+    return (
+      known.sent.has(contents) &&
+      this.replace(filename, doc, { ...known, contents })
+    )
+  }
+
+  /**
+   * Looks for a newer version of the open file, saved somewhere else. One is
+   * taken only if the editor has nothing unsaved.
+   * @returns the newer contents, which the caller puts in the editor, or null
+   */
+  async takeNewer(): Promise<string | null> {
+    if (!this.canSave()) return null
+    await this.settle()
+    const known = this.knownOpen()
+    if (known === null || !this.isSaved()) return null
+    const contents = await this.fs.loadFile(known.filename)
+    // The student may have started typing meanwhile, or opened another file.
+    if (known !== this.knownOpen() || !this.isSaved()) return null
+    if (contents === known.contents) return null
+    this.know(known.filename, contents)
+    this.historyHead = null
+    return contents
+  }
+
+  /**
    * Records the just-saved contents as a snapshot of `filename`. A history is
    * a convenience, so a failure here is swallowed: the file itself saved, and
    * taking over the screen with an error would cost more than a missing entry.
+   * @param unchanged whether the save had nothing to write. There can still be
+   *        something to record, since the last edits before a pause are often too
+   *        recent for a snapshot when they are saved.
    */
   private async recordHistory(
     filename: string,
     contents: string,
     force: boolean,
+    unchanged: boolean,
   ): Promise<void> {
     try {
-      const cached = this.historyHead
-      const { head } = await this.history.record(filename, contents, new Date(), {
+      const now = new Date()
+      const knownHead =
+        this.historyHead?.filename === filename ? this.historyHead.head : undefined
+      if (unchanged && knownHead) {
+        if (addsNothing(knownHead, contents, now, force)) return
+        // Someone else's newer version must not be followed by this one.
+        if ((await this.fs.loadFile(filename)) !== contents) return
+      }
+      const { head } = await this.history.record(filename, contents, now, {
         force,
-        ...(cached?.filename === filename ? { knownHead: cached.head } : {}),
+        ...(knownHead === undefined ? {} : { knownHead }),
       })
       this.historyHead = { filename, head }
     } catch {
@@ -211,6 +346,9 @@ export class FileSession {
    * be saved and have its history closed out.
    */
   async leaveCurrentFile(): Promise<void> {
+    // The save below would only wait for one in flight, which can be missing the
+    // latest edits, and that one must not end after the next file is loaded.
+    await this.settle()
     // Forced, so leaving a file always closes out its history with what is
     // actually on disk rather than leaving the last minute of edits unrecorded.
     if (this.currentFile !== null) await this.save({ force: true })
@@ -222,6 +360,7 @@ export class FileSession {
     await this.leaveCurrentFile()
     const src = await this.fs.loadFile(filename)
     this.currentFile = filename
+    this.know(filename, src)
     return src
   }
 
@@ -287,6 +426,7 @@ export class FileSession {
     this.historyHead = null
     await this.fs.renameFile(from, to)
     if (wasOpen) this.currentFile = to
+    if (this.known?.filename === from) this.known.filename = to
     try {
       await this.history.rename(from, to)
     } catch {

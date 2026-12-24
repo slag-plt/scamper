@@ -124,6 +124,42 @@ export function refuseBinary(filename: string): void {
   }
 }
 
+/** A save was refused, since the file has been changed by someone else. */
+export class FileChangedError extends Error {
+  constructor() {
+    super('The file was changed somewhere else')
+    this.name = 'FileChangedError'
+  }
+}
+
+/**
+ * @returns a short stand-in for `text`, the same for the same text and in
+ *          practice different for any other
+ *
+ * Tells the server which version of a file a save replaces (#884). It is cyrb53,
+ * and not a cryptographic hash, since the browser only has those as promises: a
+ * save made while the page closes has to send its request at once.
+ *
+ * It may never change: the browser and the server compare theirs, and a browser
+ * can be on a release from long ago.
+ */
+export function fingerprint(text: string): string {
+  // Without byte order marks, since decoding a file drops one. And of the bytes,
+  // since half a character is stored as a whole one.
+  const bytes = new TextEncoder().encode(text.replace(/^\uFEFF+/, ''))
+  let a = 0xdeadbeef
+  let b = 0x41c6ce57
+  for (const byte of bytes) {
+    a = Math.imul(a ^ byte, 2654435761)
+    b = Math.imul(b ^ byte, 1597334677)
+  }
+  const first = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  const second = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(first ^ (first >>> 13), 3266489909)
+  return [bytes.length, first >>> 0, second >>> 0]
+    .map((n) => n.toString(36))
+    .join('-')
+}
+
 /*
  * A instance of FS provides Scamper with access to the system's underlying file
  * system.
@@ -151,9 +187,15 @@ export interface FS {
    * already exist.
    * @param filename the name of the file to save
    * @param contents the contents to save to the file
+   * @param expected what the file should hold until now, for a save that must
+   *        not replace anything else (#884). A file that is gone is saved again.
+   *        Only the server checks, as the one place that several computers write
+   *        to. In a browser, reading the file first would take too long for a
+   *        save made while the page closes.
    * @throws Error if the file is a binary one -- see {@link refuseBinary}
+   * @throws FileChangedError if the server's file does not hold `expected`
    */
-  saveFile(filename: string, contents: string): Promise<void>
+  saveFile(filename: string, contents: string, expected?: string): Promise<void>
 
   /**
    * @returns a promise that resolves to the bytes of the given file, assumed to

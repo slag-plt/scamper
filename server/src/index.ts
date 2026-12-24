@@ -216,6 +216,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         method,
         path: url.pathname,
         body,
+        ifMatch: req.headers['if-match'],
         now: new Date(),
         userId,
       },
