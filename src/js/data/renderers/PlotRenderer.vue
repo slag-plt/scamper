@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { ChartConfiguration } from 'chart.js'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import Chart from 'chart.js/auto'
-import { Plot } from '../viz'
+import { type Plot, plotConfig } from '../viz'
 import { onThemeChange, readColorToken } from '../../../theme'
 
 const props = defineProps<{ value: Plot }>()
@@ -23,9 +22,7 @@ function renderChart() {
     if (chart) {
       chart.destroy()
     }
-    // As in the HTML renderer: built from Scamper options, checked by
-    // Chart.js rather than by us.
-    chart = new Chart(canvas.value, props.value.opts as unknown as ChartConfiguration)
+    chart = new Chart(canvas.value, plotConfig(props.value))
   }
 }
 

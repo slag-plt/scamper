@@ -4,7 +4,7 @@ import { useOutputPane } from '../composables/use-output-pane'
 import { provideRenderOptions } from '../composables/use-render-options'
 import ValueRenderer from '../../../lpm/renderers/vue/ValueRenderer.vue'
 import SourceCaption from './SourceCaption.vue'
-import { showSourceWithOutput, valueCategory } from '../output-prefs'
+import { showSourceWithOutput } from '../output-prefs'
 import { formatMode } from '../editor-prefs'
 
 const scrollEl = ref<HTMLDivElement | null>(null)
@@ -22,10 +22,9 @@ provideRenderOptions()
 // rather than the ones they are about to get, and cache the zeros right back.
 // Relaxed formatting does the same thing by a different route: it re-plans
 // every layout in the pane, so a cond clause that drew on one line now draws on
-// two. So does showing the values another way. Same stale-measurement problem,
-// same fix.
+// two. Same stale-measurement problem, same fix.
 watch(
-  [showSourceWithOutput, formatMode, valueCategory],
+  [showSourceWithOutput, formatMode],
   () => {
     virtualizer.value.measure()
   },

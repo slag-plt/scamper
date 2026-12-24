@@ -2,7 +2,8 @@
 import { Value } from '../../index'
 import { computed, inject, PropType, provide } from 'vue'
 import { hasLoop } from '../loops'
-import VueRenderer, { PlainTextRenderer } from '../vue'
+import VueRenderer from '../vue'
+import PlainTextRenderer from './components/PlainTextRenderer.vue'
 import { NestingKey } from './nesting'
 import { RenderOptionsKey } from './render-options'
 

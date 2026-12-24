@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { type Category, isCategory } from '../../lpm/renderers'
+import type { Category } from '../../lpm/renderers'
 
 /**
  * How the output pane is displayed.
@@ -70,8 +70,11 @@ export const CATEGORY_CHOICES: {
 export const valueCategory = ref<Category>(
   (() => {
     try {
-      const stored = localStorage.getItem(CATEGORY_KEY) ?? ''
-      return isCategory(stored) ? stored : 'default'
+      const stored = localStorage.getItem(CATEGORY_KEY)
+      return (
+        CATEGORY_CHOICES.find((c) => c.category === stored)?.category ??
+        'default'
+      )
     } catch {
       return 'default' // no storage
     }
