@@ -36,6 +36,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - A tree is now shown as a picture, and with set-renderer! from the new renderer library your program can say how its own values are shown, such as a struct as the text or image a procedure makes from it.
 - A value too wide for the REPL or the output pane is now broken over several lines, as code is, and the editor's keys for indenting and reformatting code now work at the REPL's prompt too.
 - The new procedure (dark-mode?) returns #t when Scamper is in dark mode, so your program can choose colors that suit it.
+- If you are signed in, Scamper now notices that a name is taken by a file you just made on another computer, and no longer replaces that file with a new one.
 - Colors now appear as small squares, so a list of them fits on one line; rest the pointer on a square to see the color's components.
 - In a trace, pointing at or clicking the name of a function you wrote now shows its definition.
 - An rgb color now prints as a call to rgb, so you can paste it back into your program, and a struct of your own named hsv is no longer mistaken for a color.
