@@ -60,7 +60,8 @@ describe('#366: a program with no statements', () => {
       err: ch,
     })
     if (req === null) throw new Error('program did not compile')
-    await expect(req.done).resolves.toBeUndefined()
+    // Settled with the top level it left, which is the one it started from.
+    await expect(req.done).resolves.toBeInstanceOf(LPM.Env)
   })
 
   // Tracing and stepping are where the returned shape carries the most: the

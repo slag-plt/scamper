@@ -2,7 +2,7 @@
 import { defineComponent, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { type ErrorChannel, LoggingChannel, ScamperError } from '../../../src/lpm'
+import { Env, type ErrorChannel, LoggingChannel, ScamperError } from '../../../src/lpm'
 import Scamper, { initialize, type DisplayRequest } from '../../../src/scamper'
 import type { EditorAccessor } from '../../../src/app/web/composables/editor-context'
 import IdeHeader from '../../../src/app/web/components/IdeHeader.vue'
@@ -21,21 +21,19 @@ interface MockRun extends DisplayRequest {
   resolve(): void
 }
 
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve!: () => void
-  const promise = new Promise<void>((r) => {
+function makeMockRun(id: string, tracing = false): MockRun {
+  let resolve!: (env: Env) => void
+  const done = new Promise<Env>((r) => {
     resolve = r
   })
-  return { promise, resolve }
-}
-
-function makeMockRun(id: string, tracing = false): MockRun {
-  const { promise, resolve } = deferred()
   return {
     id,
     tracing,
-    done: promise,
-    resolve,
+    done,
+    // A finished run leaves a top level; an empty one will do here.
+    resolve: () => {
+      resolve(Env.empty)
+    },
   }
 }
 

@@ -32,6 +32,7 @@ const LABELS: Record<PanelId, string> = {
   trace: 'Step',
   repl: 'REPL',
   ast: 'Syntax Tree',
+  env: 'Environment',
 }
 
 const DOCK_W = 900

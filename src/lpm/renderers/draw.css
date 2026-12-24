@@ -1,0 +1,174 @@
+/*
+ * Box-and-pointer drawings (see draw.ts). Lines are drawn in the text color
+ * and a focused box is filled with it, so a drawing reads in either theme.
+ */
+
+.vector-box {
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+  border: 2px solid var(--fg);
+  margin: 0px;
+  box-sizing: border-box;
+}
+
+.vector-box:focus {
+  background: var(--fg);
+}
+
+.list-box {
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+  border: 2px solid var(--fg);
+  margin: 0px;
+  box-sizing: border-box;
+  display: inline-block;
+}
+
+.list-box:focus-within {
+  background-color: var(--fg);
+}
+
+.null-box {
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+  background: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 1px),
+    var(--fg) calc(50% - 1px),
+    var(--fg) 50%,
+    transparent 50%
+  );
+  border: 2px solid var(--fg);
+  margin: 0px;
+  box-sizing: border-box;
+  display: inline-block;
+}
+
+.null-box:focus-within {
+  background: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 1px),
+    var(--bg) calc(50% - 1px),
+    var(--bg) 50%,
+    transparent 50%
+  );
+  background-color: var(--fg);
+}
+
+.val-box {
+  width: 30px;
+  height: 10px;
+  padding: 0px;
+  margin-left: 1px;
+  margin-bottom: 10px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.down-arrow-box {
+  width: 30px;
+  height: 10px;
+  padding: 0px;
+  margin-left: 1px;
+  margin-bottom: 10px;
+  box-sizing: border-box;
+}
+
+.arrow-box {
+  width: 15px;
+  height: 20px;
+  padding: 0px;
+  margin-top: 7px;
+  box-sizing: border-box;
+  display: inline-block;
+}
+
+.index-box {
+  width: 5px;
+  height: 15px;
+  margin-left: 0px;
+  margin-right: 15px;
+  padding: 0px;
+  margin-top: 0;
+  margin-bottom: 1px;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.vec-arrow {
+  width: 1px;
+  height: 30px;
+  border: 2px solid var(--fg);
+  margin-left: 12px;
+  margin-right: 13px;
+  padding: 1px;
+  margin-top: 0;
+  margin-bottom: 0;
+  box-sizing: border-box;
+}
+
+.list-arrow-down {
+  width: 1px;
+  height: 30px;
+  border: 2px solid var(--fg);
+  margin-left: 14px;
+  margin-right: 14px;
+  margin-top: 0;
+  margin-bottom: 0;
+  box-sizing: border-box;
+}
+
+.list-arrow {
+  width: 30px;
+  height: 2px;
+  border: 2px solid var(--fg);
+  margin-bottom: 0px;
+  margin-top: 14px;
+  box-sizing: border-box;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.list-style {
+  display: inline-flex;
+}
+
+.vector-style {
+  display: inline-flex;
+  /* Using column layout to stack child elements vertically within the struct-box */
+  flex-direction: column;
+  justify-content: flex-start;
+  overflow-wrap: unset;
+}
+
+.struct-box {
+  border: 2px solid var(--fg);
+  padding: 5px;
+  width: 50px;
+  height: 50px;
+  margin: 3px;
+  overflow-wrap: break-word;
+  overflow-y: scroll;
+}
+
+.struct-box:focus-within {
+  background-color: var(--fg);
+  color: var(--bg);
+}
+
+/* The last field closes the struct's spine, drawn by .struct-line. */
+.struct-box-last {
+  border-left: 6px solid var(--fg);
+}
+
+.struct-line {
+  border: 3px solid var(--fg);
+  width: 0px;
+  margin-right: -5px;
+  margin-top: 3px;
+  margin-bottom: -3px;
+  margin-left: 3px;
+}
