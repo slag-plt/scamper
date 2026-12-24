@@ -187,7 +187,7 @@ describe('the contract discriminator matches what the machine emits', () => {
     const errors = (await runProgram('(/ 1 0)')).filter((l) =>
       ERROR_LINE.test(l),
     )
-    expect(errors).toEqual(['Runtime error: (/) /: division by zero'])
+    expect(errors).toEqual(['Runtime error: (/) division by zero'])
     for (const pattern of [CONTRACT_VIOLATION, ARITY_VIOLATION]) {
       expect(errors[0]).not.toMatch(pattern)
     }

@@ -32,8 +32,8 @@ describe('list-ref rejects a negative index (#678)', () => {
 (list-ref (list 1 2 3) -1)
 (list-ref (list 1 2 3) -5)
 `))).toEqual([
-      'Runtime error [..]: (list-ref) list-ref: index -1 out of bounds of list',
-      'Runtime error [..]: (list-ref) list-ref: index -5 out of bounds of list',
+      'Runtime error [..]: (list-ref) index -1 out of bounds of list',
+      'Runtime error [..]: (list-ref) index -5 out of bounds of list',
     ])
   })
 
@@ -44,9 +44,9 @@ describe('list-ref rejects a negative index (#678)', () => {
 (list-ref (list 1 2 3) 10)
 (list-ref null 0)
 `))).toEqual([
-      'Runtime error [..]: (list-ref) list-ref: index 3 out of bounds of list',
-      'Runtime error [..]: (list-ref) list-ref: index 10 out of bounds of list',
-      'Runtime error [..]: (list-ref) list-ref: index 0 out of bounds of list',
+      'Runtime error [..]: (list-ref) index 3 out of bounds of list',
+      'Runtime error [..]: (list-ref) index 10 out of bounds of list',
+      'Runtime error [..]: (list-ref) index 0 out of bounds of list',
     ])
   })
 

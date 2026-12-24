@@ -221,7 +221,10 @@ const session = provideScamperSession(resultsRef, {
   onRunSettled: (src) => {
     void examples.runChecks(src)
   },
-  onError: (src, e) => { editor().addRuntimeError(src, e) },
+  onError: (src, e) => {
+    // Closing the IDE stops the program, which is an error too.
+    if (isEditorLoaded()) editor().addRuntimeError(src, e)
+  },
   onReset: () => { editor().clearRuntimeErrors() },
 })
 

@@ -258,11 +258,11 @@ R7RS-small permits `+inf.0` for the inexact case rather than requiring it; Scamp
 
 ~~~
 > (/ 1 0)
-Runtime error [1:1-1:7]: (/) /: division by zero
+Runtime error [1:1-1:7]: (/) division by zero
 > (/ 1.0 0.0)
-Runtime error [1:1-1:11]: (/) /: division by zero
+Runtime error [1:1-1:11]: (/) division by zero
 > (modulo 1 0)
-Runtime error [1:1-1:12]: (modulo) modulo: division by zero
+Runtime error [1:1-1:12]: (modulo) division by zero
 ~~~
 
 **There is no radix syntax, and only `string->number` takes a radix argument.**

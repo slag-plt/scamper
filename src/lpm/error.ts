@@ -42,7 +42,18 @@ export class ScamperError extends Error {
     // it, `m.scm` and `1:40-1:49` run together into `m.scm1:40-1:49`.
     const detail = [this.modName ?? '', loc].filter((p) => p.length > 0).join(' ')
     const src = this.source ? `(${this.source}) ` : ''
-    return `${this.phase} error${detail.length > 0 ? ' [' + detail + ']' : ''}: ${src}${this.message}`
+    return `${this.phase} error${detail.length > 0 ? ' [' + detail + ']' : ''}: ${src}${this.unnamedMessage()}`
+  }
+
+  /**
+   * @returns the message without the name of `source` at its start, where most
+   * natives put it (#685). What a student gives `error` is left as it is.
+   */
+  private unnamedMessage(): string {
+    const { message, source } = this
+    if (source === undefined || source === 'error') return message
+    const name = `${source}: `
+    return message.startsWith(name) ? message.slice(name.length) : message
   }
 
   /**

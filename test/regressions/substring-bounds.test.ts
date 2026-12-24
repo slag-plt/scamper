@@ -21,31 +21,31 @@ const stripRange = (msgs: string[]): string[] =>
 describe('substring follows R7RS bounds (#645)', () => {
   test('an end past the string is no longer clamped', async () => {
     expect(stripRange(await runProgram('(substring "hello" 2 99)'))).toEqual([
-      'Runtime error [..]: (substring) substring: end index 99 out of bounds of string',
+      'Runtime error [..]: (substring) end index 99 out of bounds of string',
     ])
   })
 
   test('a start past the string is no longer clamped', async () => {
     expect(stripRange(await runProgram('(substring "hello" 99 100)'))).toEqual([
-      'Runtime error [..]: (substring) substring: start index 99 out of bounds of string',
+      'Runtime error [..]: (substring) start index 99 out of bounds of string',
     ])
   })
 
   test('start after end no longer swaps the two', async () => {
     expect(stripRange(await runProgram('(substring "hello" 3 1)'))).toEqual([
-      'Runtime error [..]: (substring) substring: start index 3 is greater than end index 1',
+      'Runtime error [..]: (substring) start index 3 is greater than end index 1',
     ])
   })
 
   test('a negative index', async () => {
     expect(stripRange(await runProgram('(substring "hello" -1 2)'))).toEqual([
-      'Runtime error [..]: (substring) substring: start index -1 out of bounds of string',
+      'Runtime error [..]: (substring) start index -1 out of bounds of string',
     ])
   })
 
   test('a start past the string with no end given', async () => {
     expect(stripRange(await runProgram('(substring "hello" 6)'))).toEqual([
-      'Runtime error [..]: (substring) substring: start index 6 out of bounds of string',
+      'Runtime error [..]: (substring) start index 6 out of bounds of string',
     ])
   })
 

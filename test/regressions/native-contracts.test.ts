@@ -97,9 +97,9 @@ describe('a natively checked call behaves as the wrapper did (#734)', () => {
 (/ 1 0)
 (list-ref (list 1 2) 5)`
     expect(await runProgram(src)).toEqual([
-      'Runtime error [1:1-1:24]: (substring) substring: start index 9 out of bounds of string',
-      'Runtime error [2:1-2:7]: (/) /: division by zero',
-      'Runtime error [3:1-3:23]: (list-ref) list-ref: index 5 out of bounds of list',
+      'Runtime error [1:1-1:24]: (substring) start index 9 out of bounds of string',
+      'Runtime error [2:1-2:7]: (/) division by zero',
+      'Runtime error [3:1-3:23]: (list-ref) index 5 out of bounds of list',
     ])
   })
 })

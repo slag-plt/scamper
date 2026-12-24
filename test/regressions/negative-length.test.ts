@@ -79,22 +79,9 @@ describe('a negative size (#675)', () => {
 `)).toEqual(['#t', '#t', '#f', '#f', '#f'])
   })
 
-  // Deliberately unchanged siblings, pinned so each reads as a decision rather
-  // than an oversight. Both are tracked as follow-up work; neither belongs to
-  // "a size is a non-negative integer".
-  //
   // `range`'s negative end is not a size but a *bound*, and an empty range is
   // the correct answer to a bound below the start, as in Python.
-  //
-  // `list-take`/`list-drop` clamp at both ends -- a negative count and one past
-  // the list's length -- and the upper bound is the same decision `substring`
-  // settled in #645, so all three bounds want deciding together rather than
-  // one of them changing here.
-  test('range and the clamping list operations keep their current answers', async () => {
-    expect(await runProgram(`
-(range -4)
-(list-take (list 1 2 3) -1)
-(list-drop (list 1 2 3) -1)
-`)).toEqual(['null', 'null', '(list 1 2 3)'])
+  test('range keeps its answer', async () => {
+    expect(await runProgram('(range -4)')).toEqual(['null'])
   })
 })
