@@ -220,12 +220,71 @@ describe('a list of functions shows each one', () => {
     ])
   })
 
-  test('from a variable, and as the result', async () => {
+  test('from a variable, if each has a name', async () => {
+    expect(
+      await reductionTrace('((lambda (fs) (length fs)) (list sqrt abs))'),
+    ).toEqual([
+      '((lambda (fs) (length fs)) (list sqrt abs))',
+      '(length (list sqrt abs))',
+      '2',
+    ])
+  })
+
+  test('as the result, though a variable with a lambda in it shows its name', async () => {
     const f = '(lambda (x) x)'
     expect(await reductionTrace(`(define fs (list sqrt ${f}))\n(cdr fs)`)).toEqual([
       `(list sqrt ${f})`,
-      `(cdr (list sqrt ${f}))`,
+      '(cdr fs)',
       `(list ${f})`,
+    ])
+  })
+})
+
+describe('a function that names the list it is in', () => {
+  // Drawing the list drew the function, whose body drew the list again.
+  test('at top level', async () => {
+    const f = '(lambda (n) (if (= n 0) 0 ((car ops) (- n 1))))'
+    expect(
+      await reductionTrace(`(define ops (list ${f}))\n((car ops) 1)`),
+    ).toEqual([
+      `(list ${f})`,
+      '((car ops) 1)',
+      `(${f} 1)`,
+      '(if (= 1 0) 0 ((car ops) (- 1 1)))',
+      '(if #f 0 ((car ops) (- 1 1)))',
+      '((car ops) (- 1 1))',
+      `(${f} (- 1 1))`,
+      `(${f} 0)`,
+      '(if (= 0 0) 0 ((car ops) (- 0 1)))',
+      '(if #t 0 ((car ops) (- 0 1)))',
+      '0',
+    ])
+  })
+
+  test('in a let, and while the list is walked', async () => {
+    const src = '(let ([fs (list (lambda (x) (length fs)))]) (map (lambda (f) (f 0)) fs))'
+    const trace = await reductionTrace(src)
+    expect(trace[0]).toBe(src)
+    expect(trace.at(-1)).toBe('(list 1)')
+  })
+
+  test('in a list inside the list', async () => {
+    const fs = '(list car (list (lambda (x) (length fs))))'
+    expect(
+      await reductionTrace(`(define fs ${fs})\n(+ 1 (length fs))`),
+    ).toEqual([fs, '(+ 1 (length fs))', '(+ 1 2)', '3'])
+  })
+
+  test('through another variable, each in a list inside a list', async () => {
+    const trace = await reductionTrace(`
+      (define fs (list car (list (lambda (x) (length gs)))))
+      (define gs (list cdr (list (lambda (x) (length fs)))))
+      (+ (length fs) (length gs))`)
+    expect(trace.slice(-4)).toEqual([
+      '(+ (length fs) (length gs))',
+      '(+ 2 (length gs))',
+      '(+ 2 2)',
+      '4',
     ])
   })
 })

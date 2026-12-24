@@ -945,15 +945,15 @@ exports[`toplevel > its reduction trace 1`] = `
   "Runtime error [5:7-5:20]: Not a function or closure: 5",
   "--> 10",
   "--> (lambda (x)
-      (+ 10 1))",
+      (+ x 1))",
   "--> (f 1)",
   "--> (+ 1 1)",
   "--> 2",
   "--> (map (lambda (x)
-           (+ 10 1))
+           (+ x 1))
          (list 10))",
   "--> (list ((lambda (x)
-             (+ 10 1)) 10))",
+             (+ x 1)) 10))",
   "--> (list (+ 10 1))",
   "--> (list 11)",
   "--> (point 1 2)",
