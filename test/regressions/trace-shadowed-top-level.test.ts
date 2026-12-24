@@ -180,13 +180,15 @@ describe('a trace still draws a top-level variable as its value', () => {
   test('in a function from outside the form that binds its name', async () => {
     expect(
       await traceWithX(
-        '(define fs (list (lambda (y) (+ x y))))\n((lambda (x) (cons 0 fs)) 1)',
+        '(define mk (lambda () (lambda (y) (+ x y))))\n((lambda (x) ((mk) x)) 1)',
       ),
     ).toEqual([
-      '(list (lambda (y) (+ 10 y)))',
-      '((lambda (x) (cons 0 (list (lambda (y) (+ 10 y))))) 1)',
-      '(cons 0 (list (lambda (y) (+ 10 y))))',
-      '(list 0 (lambda (y) (+ 10 y)))',
+      '(lambda () (lambda (y) (+ 10 y)))',
+      '((lambda (x) ((mk) x)) 1)',
+      '((mk) 1)',
+      '((lambda (y) (+ 10 y)) 1)',
+      '(+ 10 1)',
+      '11',
     ])
   })
 })

@@ -97,18 +97,21 @@ export function valueToExp(v: LPM.Value, env: LPM.Env): A.Exp {
     return closureToLam(v, env)
   } else if (LPM.isFunction(v) && v.name) {
     return A.mkId(v.name)
-  } else if (holdsFunctions(v)) {
+  } else if (isListWith(v, LPM.isFunction)) {
     return A.mkApp(A.mkId('list'), valuesToExps(LPM.listToVector(v), env))
   } else {
     return A.mkLit(v)
   }
 }
 
-/** @returns true iff `v` is a list with a function as one of its elements. */
-function holdsFunctions(v: LPM.Value): v is LPM.Cons {
+/** @returns true iff `v` is a list with an element that satisfies `accepts`. */
+function isListWith(
+  v: LPM.Value,
+  accepts: (element: LPM.Value) => boolean,
+): v is LPM.Cons {
   if (!LPM.isList(v)) return false
   for (let l: LPM.List = v; l !== null; l = l.tail) {
-    if (LPM.isFunction(l.head)) return true
+    if (accepts(l.head)) return true
   }
   return false
 }
@@ -124,7 +127,7 @@ export function raiseFrame(
       case 'lit': {
         // Only an unfolded call has literals that hold functions (unfold.ts).
         values.push(
-          LPM.isFunction(op.value) || holdsFunctions(op.value)
+          LPM.isFunction(op.value) || isListWith(op.value, LPM.isFunction)
             ? valueToExp(op.value, env)
             : A.mkLit(op.value, op.range, op.provenance),
         )
@@ -133,13 +136,20 @@ export function raiseFrame(
 
       case 'var': {
         const r = env.lookup(op.name)
-        if (r.found && r.slot !== LPM.HOLE && !LPM.isFunction(r.slot)) {
-          // A bound non-function value: substitute it (shows the value in
-          // traces, e.g. a let binder that has already been filled).
-          values.push(valueToExp(r.slot, env))
-        } else {
-          // Unbound, a still-unassigned hole, or a function: show the name.
+        if (
+          !r.found ||
+          r.slot === LPM.HOLE ||
+          LPM.isFunction(r.slot) ||
+          isListWith(r.slot, isAnonymousClosure)
+        ) {
+          // Unbound, a still-unassigned hole, a function, or a list with a
+          // lambda in it: show the name. The lambda may name the list that it is
+          // in, so drawing it here might never end.
           values.push(A.mkId(op.name))
+        } else {
+          // Any other value: substitute it (shows the value in traces, e.g. a
+          // let binder that has already been filled).
+          values.push(valueToExp(r.slot, env))
         }
         break
       }
