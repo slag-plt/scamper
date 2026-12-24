@@ -95,9 +95,9 @@ ${own}
     expect(await runProgram(`
 (import image)
 (struct rgb (r g b))
-(pixels->canvas (vector (rgb 1 2 3)) 1 1)
+(pixels->scene (vector (rgb 1 2 3)) 1 1)
 `)).toEqual([
-      'Runtime error [3:1-3:41]: (pixels->canvas) expected a pixels as the first argument, received (vector (rgb 1 2 3))',
+      'Runtime error [3:1-3:40]: (pixels->scene) expected a pixels as the first argument, received (vector (rgb 1 2 3))',
     ])
   })
 })

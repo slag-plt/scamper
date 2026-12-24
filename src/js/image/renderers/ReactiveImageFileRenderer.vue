@@ -2,7 +2,7 @@
 import { ref, shallowRef } from 'vue'
 import * as L from '../../../lpm'
 import { ReactiveImageFile } from '../image'
-import { imageToCanvas, loadImage } from '../decode'
+import { imageToScene, loadImage } from '../decode'
 import ValueRenderer from '../../../lpm/renderers/vue/ValueRenderer.vue'
 
 const props = defineProps<{ value: ReactiveImageFile }>()
@@ -31,7 +31,7 @@ function onFileChange(event: Event) {
       // As in ReactiveFileChooserRenderer: through the run the value carries,
       // because this fires long after the step that made it (#397).
       props.value[L.runField].spawn(
-        props.value.callback, [imageToCanvas(img)], (r) => {
+        props.value.callback, [imageToScene(img)], (r) => {
           result.value = r
           isLoading.value = false
         },

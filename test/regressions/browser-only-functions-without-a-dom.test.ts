@@ -51,8 +51,8 @@ describe('#516: browser-only functions where there is no DOM', () => {
   // ScamperError with the function the student called -- which is why the
   // guard takes no argument.
   //
-  // N.B., the last two check *before* throwing their SuspendSignal, and that is
-  // what these two rows pin. Move either guard inside the action and the
+  // N.B., the last three check *before* throwing their SuspendSignal, and that is
+  // what these three rows pin. Move either guard inside the action and the
   // message and range are unchanged, but the `(image-load)` label is gone: an
   // error raised in the action is reported by the scheduler, which has no frame
   // to name it from.
@@ -60,7 +60,8 @@ describe('#516: browser-only functions where there is no DOM', () => {
     ['make-canvas', '(import canvas)\n(make-canvas 100 100)'],
     ['tag', '(import html)\n(tag "div")'],
     ['audio-context', '(import audio)\n(audio-context 44100)'],
-    ['drawing->canvas', '(import image)\n(drawing->canvas (circle 10 "solid" "red"))'],
+    ['drawing->pixels', '(import image)\n(drawing->pixels (circle 10 "solid" "red"))'],
+    ['image-save!', '(import image)\n(image-save! (scene 5 5 null) "a.png")'],
     ['title', '(import lab)\n(title "A Lab")'],
     ['image-load', '(import image)\n(image-load "cat.png")'],
     ['with-image-from-url',

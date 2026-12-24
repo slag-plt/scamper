@@ -58,10 +58,17 @@ const ADDED = [
   'color-saturation', 'color-value', 'color-complement',
 ]
 
-/** The scene library (#846). */
+/** What scenes replaced (#846). */
+const RETIRED_CANVAS = [
+  'drawing->canvas', 'canvas-get-pixel', 'canvas->pixels', 'pixels->canvas',
+  'canvas-set-pixels!',
+]
+
+/** What scenes added. */
 const SCENE = [
   'scene?', 'placement?', 'scene', 'image-at', 'image-at/center',
-  'scene-width', 'scene-height', 'scene-placements',
+  'scene-width', 'scene-height', 'scene-placements', 'drawing->scene',
+  'pixels->scene', 'scene->pixels', 'scene-get-pixel',
 ]
 
 const CANVAS_BEFORE = [
@@ -75,7 +82,7 @@ const exportsOf = (lib: string): string[] => [...(builtinLibs.get(lib)?.bindings
 describe('what each library provides', () => {
   test('image provides what it did, less the retired names and plus the new ones', () => {
     expect(BEFORE).toHaveLength(163)
-    const kept = BEFORE.filter((name) => !RETIRED.includes(name))
+    const kept = BEFORE.filter((name) => ![...RETIRED, ...RETIRED_CANVAS].includes(name))
     expect(exportsOf('image').sort()).toEqual(
       [...new Set([...kept, ...ADDED, ...SCENE, ...CANVAS_BEFORE])].sort(),
     )
@@ -98,7 +105,7 @@ describe('what each library provides', () => {
   })
 
   test('a retired name is not found', async () => {
-    for (const name of RETIRED) {
+    for (const name of [...RETIRED, ...RETIRED_CANVAS]) {
       expect(await runProgram(`(import image)\n${name}`)).toEqual([
         `Runtime error: Variable not found: ${name}`,
       ])
@@ -136,8 +143,8 @@ describe('the documentation', () => {
       allEntries().filter((e) => functionDocName(e.doc) === name).map((e) => e.module)
     expect(modulesOf('circle')).toEqual(['drawing'])
     expect(modulesOf('rgb')).toEqual(['color'])
-    expect(modulesOf('pixel-map')).toEqual(['canvas'])
-    expect(modulesOf('drawing->canvas')).toEqual(['canvas'])
+    expect(modulesOf('pixel-map')).toEqual(['scene'])
+    expect(modulesOf('drawing->scene')).toEqual(['scene'])
     expect(modulesOf('image?')).toEqual(['image'])
     expect(searchByName('solid-square').matches.map((e) => e.module)).toEqual(['drawing'])
   })
@@ -160,24 +167,23 @@ describe('the documentation', () => {
 })
 
 describe('image procedures take every kind of image', () => {
-  test('image? is a drawing, a canvas or a vector of pixels', async () => {
+  test('image? is a drawing, a scene or a vector of pixels', async () => {
     expect(await runProgram(`
 (import image)
 (image? (circle 10 "solid" "red"))
 (image? (beside (circle 10 "solid" "red") (circle 10 "solid" "red")))
-(image? (make-canvas 2 2))
+(image? (scene 2 2 null))
 (image? (vector (rgb 1 2 3)))
 (map image? (list 5 "red" #t null void (rgb 1 2 3) (list (rgb 1 2 3)) (vector 1 2)))
 `)).toEqual(['#t', '#t', '#t', '#t', '(list #f #f #f #f #f #f #f #f)'])
   })
 
-  // The colors themselves are checked against a real canvas, in
-  // image.browser.test.ts.
+  // A drawing's colors are checked in image.browser.test.ts.
   test('image->pixels accepts each of them', async () => {
     expect(await runProgram(`
 (import image)
 (vector-length (image->pixels (solid-square 3 "red")))
-(vector-length (image->pixels (make-canvas 2 5)))
+(vector-length (image->pixels (scene 2 5 null)))
 (image->pixels (vector (rgb 1 2 3)))
 (image->pixels "red")
 `)).toEqual([

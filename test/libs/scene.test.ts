@@ -88,6 +88,67 @@ describe('arguments that are not right', () => {
   })
 })
 
+describe('pixels, without a browser', () => {
+  const PIXELS = '(define v (vector (rgb 1 2 3) (rgb 4 5 6 7)))\n(define s (pixels->scene v 2 1))'
+
+  test('what goes in comes out, and equal pixels make equal scenes', async () => {
+    expect(await run(`${PIXELS}
+(scene->pixels s)
+(equal? s (pixels->scene (vector (rgb 1 2 3) (rgb 4 5 6 7)) 2 1))
+(equal? s (pixels->scene (vector (rgb 1 2 3) (rgb 4 5 6 7)) 1 2))
+(map (lambda (x) (scene-get-pixel s x 0)) (list -1 0 1 2))
+(scene-get-pixel s 0 1)
+`)).toEqual([
+      '(vector (rgb 1 2 3 255) (rgb 4 5 6 7))',
+      '#t',
+      '#f',
+      '(list (rgb 0 0 0 0) (rgb 1 2 3 255) (rgb 4 5 6 7) (rgb 0 0 0 0))',
+      '(rgb 0 0 0 0)',
+    ])
+  })
+
+  test('no vector that a program holds can change a scene', async () => {
+    expect(await run(`${PIXELS}
+(vector-set! v 0 (rgb 9 9 9))
+(vector-set! (scene->pixels s) 0 (rgb 9 9 9))
+(scene->pixels s)
+`)).toEqual(['void', 'void', '(vector (rgb 1 2 3 255) (rgb 4 5 6 7))'])
+  })
+
+  test('pixel-map returns a scene of the same size', async () => {
+    expect(await run(`${PIXELS}
+(define t (pixel-map (lambda (p) (rgb (rgb-blue p) 0 0)) s))
+(list (scene-width t) (scene-height t))
+(image->pixels t)
+`)).toEqual(['(list 2 1)', '(vector (rgb 3 0 0 255) (rgb 6 0 0 255))'])
+  })
+
+  test('an empty scene is transparent, and one of no size has no pixels', async () => {
+    expect(await run('(scene->pixels (scene 2 1 null))\n(scene->pixels (pixels->scene (vector) 0 5))'))
+      .toEqual(['(vector (rgb 0 0 0 0) (rgb 0 0 0 0))', '(vector)'])
+  })
+
+  test('the pixels have to fit the size', async () => {
+    expect(await run(`${PIXELS} (pixels->scene v 2 2)`)).toEqual([
+      'Runtime error: (error) pixels->scene: expected 4 pixels for a scene of this size, received 2',
+    ])
+  })
+
+  test('a scene made of drawings says why it has no pixels here', async () => {
+    const missing = 'Only a browser can paint the drawings in a scene, so this works on the command line only for a scene made from pixels'
+    expect(await run(`
+(define s (drawing->scene (solid-square 5 "red")))
+s
+(scene->pixels s)
+(scene-get-pixel s 0 0)
+`)).toEqual([
+      '(scene 5 5 (list (image-at 0 0 (rectangle 5 5 "solid" (rgb 255 255 255 255))) (image-at 0 0 (rectangle 5 5 "solid" (rgb 255 0 0 255)))))',
+      `Runtime error: (scene->pixels) ${missing}`,
+      `Runtime error: (scene-get-pixel) ${missing}`,
+    ])
+  })
+})
+
 // A text's size takes a browser to measure, so it waits until it is wanted.
 describe('text in a scene, without a browser', () => {
   const TEXT = '(text "Score: 5" 20 "black")'

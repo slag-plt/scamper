@@ -1,11 +1,14 @@
 // What a scene looks like, under real headless Chromium: the canvas mock the
 // other tests run on paints nothing. Colors keep to 0 and 255, which survive
 // the browser's own rounding.
-import { beforeAll, describe, expect, test } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { localBackend, setBackend } from '../../src/fs'
 import { initializeLibs } from '../../src/lib'
 import HtmlRenderer from '../../src/lpm/renderers/html.js'
 import '../../src/js/scene/renderers/html.js'
 import { runProgramValues } from '../harness.js'
+import { MockFileSystem } from '../stubs/mock-file-system'
+import { runProgram } from './harness.js'
 
 beforeAll(async () => {
   await initializeLibs()
@@ -108,5 +111,114 @@ describe('on a page', () => {
   test('a scene with no size at all is shown too', async () => {
     const canvas = await show(`(scene 0 0 (list (image-at 0 0 ${square(6, 'red')})))`)
     expect([canvas.width, canvas.height]).toEqual([0, 0])
+  })
+})
+
+describe('pixels', () => {
+  // One color per cell, so that a mistake in the order shows. The colors stay
+  // exact because the browser only paints them, and never gives them back.
+  const PIXELS = '(vector (rgb 255 0 0) (rgb 0 255 0 128) (rgb 0 0 255 64) (rgb 10 20 30))'
+
+  test('pixels->scene shows each pixel in its place', async () => {
+    const canvas = await show(`(pixels->scene ${PIXELS} 2 2)`)
+    expect(pixel(canvas, 0, 0)).toEqual(RED)
+    expect(pixel(canvas, 1, 0)).toEqual([0, 255, 0, 128])
+    expect(pixel(canvas, 0, 1)).toEqual([0, 0, 255, 64])
+    expect(pixel(canvas, 1, 1)).toEqual([10, 20, 30, 255])
+  })
+
+  test('changing the vector does not change a scene that has been shown', async () => {
+    // Shown before and after, so that what the first one kept is used again.
+    const values = await runProgramValues(`
+(import image)
+(define v ${PIXELS})
+(define s (pixels->scene v 2 2))
+s
+(vector-set! v 0 (rgb 0 0 255))
+(vector-set! (scene->pixels s) 0 (rgb 0 0 255))
+s
+`)
+    const shown = values.filter((v) => v !== undefined)
+    expect(shown).toHaveLength(2)
+    for (const value of shown) {
+      expect(pixel(HtmlRenderer.render(value) as HTMLCanvasElement, 0, 0)).toEqual(RED)
+    }
+  })
+
+  test('drawing->scene has the pixels of the drawing on white, edges included', async () => {
+    const [same, corner, size] = await runProgram(`
+(import image)
+(define d (beside (solid-circle 9.5 "red") (rotate 30 (solid-square 7 "blue")) (text "hi" 14 "black")))
+(equal? (scene->pixels (drawing->scene d)) (drawing->pixels d))
+(scene-get-pixel (drawing->scene d) 0 0)
+(= (scene-width (drawing->scene d)) (ceiling (drawing-width d)))
+`)
+    expect([same, corner, size]).toEqual(['#t', '(rgb 255 255 255 255)', '#t'])
+  })
+
+  test('a scene that has to be painted is read the same way', async () => {
+    expect(await runProgram(`
+(import image)
+(define s (scene 3 1 (list (image-at 1 0 (solid-square 1 "red")))))
+(scene->pixels s)
+(map (lambda (x) (scene-get-pixel s x 0)) (list -1 0 1 2 3))
+(scene->pixels (pixel-map (lambda (p) (if (= (rgb-alpha p) 0) (rgb 0 0 255) p)) s))
+`)).toEqual([
+      '(vector (rgb 0 0 0 0) (rgb 255 0 0 255) (rgb 0 0 0 0))',
+      '(list (rgb 0 0 0 0) (rgb 0 0 0 0) (rgb 255 0 0 255) (rgb 0 0 0 0) (rgb 0 0 0 0))',
+      '(vector (rgb 0 0 255 255) (rgb 255 0 0 255) (rgb 0 0 255 255))',
+    ])
+  })
+})
+
+describe('image files', () => {
+  beforeEach(async () => {
+    setBackend(localBackend(await MockFileSystem.create()))
+  })
+
+  const SAVED = '(image-save! (drawing->scene (solid-square 4 "red")) "photo.png")'
+
+  test('a loaded photo is a scene, and can be a background or a sprite', async () => {
+    const out = await runProgramValues(`
+(import image)
+${SAVED}
+(define photo (image-load "photo.png"))
+(scene 12 6 (list (image-at 0 0 photo) (image-at 1 1 (solid-square 1 "blue")) (image-at/center 9 3 photo)))
+`)
+    const canvas = HtmlRenderer.render(out[1]) as HTMLCanvasElement
+    expect(pixel(canvas, 0, 0)).toEqual(RED)
+    expect(pixel(canvas, 1, 1)).toEqual(BLUE)
+    expect(pixel(canvas, 5, 0)).toEqual(EMPTY)
+    expect(pixel(canvas, 7, 1)).toEqual(RED)
+    expect(pixel(canvas, 10, 4)).toEqual(RED)
+    expect(pixel(canvas, 11, 4)).toEqual(EMPTY)
+    expect(canvas.getAttribute('aria-label')).toContain('(a scene with width 4 and height 4 (a picture), ')
+  })
+
+  test('a loaded photo is equal to itself, wherever it is placed', async () => {
+    expect(await runProgram(`
+(import image)
+${SAVED}
+(define photo (image-load "photo.png"))
+(define view (lambda (x) (scene 9 9 (list (image-at x 0 photo)))))
+(equal? (view 1) (view 1))
+(equal? (view 1) (view 2))
+(scene-get-pixel photo 3 3)
+(scene->pixels (pixel-map rgb-complement (image-load "photo.png")))
+`)).toEqual([
+      'void', '#t', '#f', '(rgb 255 0 0 255)',
+      `(vector ${Array(16).fill('(rgb 0 255 255 255)').join(' ')})`,
+    ])
+  })
+
+  test('a scene made of drawings can be saved', async () => {
+    expect(await runProgram(`
+(import image)
+(image-save! (scene 3 2 (list (image-at 1 0 (solid-square 1 "red")))) "made.png")
+(scene->pixels (image-load "made.png"))
+`)).toEqual([
+      'void',
+      '(vector (rgb 0 0 0 0) (rgb 255 0 0 255) (rgb 0 0 0 0) (rgb 0 0 0 0) (rgb 0 0 0 0) (rgb 0 0 0 0))',
+    ])
   })
 })

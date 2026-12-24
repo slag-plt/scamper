@@ -144,53 +144,6 @@
 ;;; @category canvas, mutation, predicates, animate-with-proc
 (define-export canvas-onclick! (js-var "canvas_canvasOnclick"))
 
-;;; (drawing->canvas drawing) -> canvas?
-;;;  drawing : drawing?
-;;; Renders `drawing` onto a new canvas and returns it.
-;;; @category image, pixel, drawing->pixels
-(define-export drawing->canvas (js-var "drawing_drawingToCanvas"))
-
-;;; (drawing->pixels d) -> pixels?
-;;;  d : drawing?
-;;; Returns a vector of rgb values corresponding to the pixels of the given drawing.
-;;; @category image, pixel, drawing->canvas
-(define-export drawing->pixels (js-var "drawing_drawingToPixels"))
-
-;;; (pixels? v) -> boolean?
-;;;  v : any
-;;; Returns `#t` if and only if `v` is a vector of `rgb` values, the representation `canvas->pixels` produces and `pixels->canvas` consumes.
-;;; @category image, pixel, typecheck, predicates, canvas->pixels, pixels->canvas
-(define-export pixels? (js-var "canvas_pixelsQ"))
-
-;;; (canvas->pixels canvas) -> pixels?
-;;;  canvas : canvas?
-;;; Returns the pixels of `canvas` as a vector of `rgb` values, read left-to-right and top-to-bottom. The result is a snapshot: changing it does not change `canvas`. Use `canvas-set-pixels!` to write pixels back.
-;;; @category image, pixel-map, canvas-get-pixel, pixels->canvas, canvas-set-pixels! 
-(define-export canvas->pixels (js-var "canvas_canvasToPixels"))
-
-;;; (pixels->canvas pixels width height) -> canvas?
-;;;  pixels : pixels?
-;;;  width : integer?
-;;;  height : integer?
-;;; Returns a new canvas with the given `pixels` and dimensions `width × height`.
-;;; @category image, pixel, pixel-map, canvas-get-pixel, canvas->pixels, canvas-set-pixels! 
-(define-export pixels->canvas (js-var "canvas_pixelsToCanvas"))
-
-;;; (canvas-get-pixel canvas x y) -> rgb?
-;;;  canvas : canvas?
-;;;  x : integer?
-;;;  y : integer?
-;;; Returns the rgb value of the pixel at position `(x, y)` of `canvas`.
-;;; @category color, image, pixel, rgb, pixel-map, canvas->pixels, pixels->canvas, canvas-set-pixels! 
-(define-export canvas-get-pixel (js-var "canvas_canvasGetPixel"))
-
-;;; (canvas-set-pixels! canvas pixels) -> void?
-;;;  canvas : canvas?
-;;;  pixels : pixels?
-;;; Sets the pixels of `canvas` to `pixels`, mutating it in place.
-;;; @category canvas, image, mutation, pixel, predicates, pixel-map, canvas-get-pixel, canvas->pixels, pixels->canvas
-(define-export canvas-set-pixels! (js-var "canvas_canvasSetPixels"))
-
 ;;; (canvas-width canvas) -> integer?
 ;;;  canvas : canvas?
 ;;; Returns the width of the canvas in pixels.
@@ -202,21 +155,3 @@
 ;;; Returns the height of the canvas in pixels.
 ;;; @category canvas, image
 (define-export canvas-height (js-var "canvas_canvasHeight"))
-
-;;; (pixel-map fn canvas) -> canvas?
-;;;  fn : procedure?
-;;;  canvas : canvas?
-;;; Returns a new canvas that is the result of applying `fn` to each pixel (an rgb value) of `canvas`. `fn` must return an rgb value for each pixel it is given. `canvas` itself is unchanged.
-;;; @category image, pixel, canvas-get-pixel, canvas->pixels, pixels->canvas, canvas-set-pixels!
-(define-export pixel-map
-  (lambda (fn canvas)
-    ;; N.B., the contract constrains `fn` to a procedure but says nothing about
-    ;; what it returns, and `pixels->canvas`'s own `pixels?` contract does not
-    ;; run on this call -- library code reaches the native behind the wrapper
-    ;; (#553). Without this check `(pixel-map (lambda (p) 5) c)` silently
-    ;; produced an all-black, fully transparent canvas. The check is here, not
-    ;; at `pixels->canvas`, so the error names the argument the student wrote.
-    (let ([pixels (vector-map fn (canvas->pixels canvas))])
-      (if (pixels? pixels)
-          (pixels->canvas pixels (canvas-width canvas) (canvas-height canvas))
-          (error "pixel-map: expected fn to return an rgb value for each pixel")))))

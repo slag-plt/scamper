@@ -1,4 +1,5 @@
 import * as L from '../../lpm'
+import { Rgb } from '../image/color.js'
 import { Drawing, drawing_drawingDescription, drawing_drawingQ } from '../image/drawing.js'
 
 /**
@@ -23,18 +24,48 @@ interface ImageAt extends L.Struct {
   image: Drawing | Scene
 }
 
-export type Placement = ImageAt
+/** Pixels a program gave, as a copy of its vector, or a picture read from a file. */
+export interface Bitmap extends L.Struct {
+  [L.structKind]: 'bitmap',
+  width: number,
+  height: number,
+  source: Rgb[] | HTMLCanvasElement
+}
+
+export type Placement = ImageAt | Bitmap
 
 // A program may define a struct of its own called `scene`, so the fields are
 // checked too: a renderer must not take that one for this.
 export const isScene = (v: L.Value): v is Scene =>
   L.isStructKind(v, 'scene') && 'width' in v && 'height' in v && 'placements' in v
 
+export const isBitmap = (v: L.Value): v is Bitmap =>
+  L.isStructKind(v, 'bitmap') && 'source' in v
+
 export const isPlacement = (v: L.Value): v is Placement =>
+  isBitmap(v) ||
   (L.isStructKind(v, 'image-at') || L.isStructKind(v, 'image-at/center')) && 'image' in v
 
 export const placementsOf = (scene: Scene): Placement[] =>
   L.listToVector(scene.placements) as Placement[]
+
+/** @returns the bitmap that is all there is to `scene`, if there is one. */
+export function onlyBitmapOf(scene: Scene): Bitmap | undefined {
+  const [first, ...rest] = placementsOf(scene)
+  return rest.length === 0 && isBitmap(first) &&
+    first.width === scene.width && first.height === scene.height
+    ? first
+    : undefined
+}
+
+/** @returns a scene of `picture`'s size that shows it. */
+export function pictureToScene(picture: HTMLCanvasElement): Scene {
+  const { width, height } = picture
+  const bitmap = L.mkStruct('bitmap', ['width', 'height', 'source'], [width, height, picture])
+  return L.mkStruct(
+    'scene', ['width', 'height', 'placements'], [width, height, L.mkList(bitmap)]
+  ) as Scene
+}
 
 /***** Descriptions ***********************************************************/
 
@@ -55,7 +86,9 @@ export function describeScene(scene: Scene, depth = 0): string {
   return `a scene ${size} (${described}${remaining > 0 ? `, and ${remaining} more` : ''})`
 }
 
-function describePlacement({ image }: Placement, depth: number): string {
+function describePlacement(p: Placement, depth: number): string {
+  if (isBitmap(p)) { return 'a picture' }
+  const { image } = p
   return isScene(image)
     ? describeScene(image, depth + 1)
     : drawing_drawingQ(image) ? drawing_drawingDescription(image) : 'an image'

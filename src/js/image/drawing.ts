@@ -1044,7 +1044,7 @@ function recolorPrim(drawing: Drawing, color: L.Value): Drawing {
 
 export function drawing_drawingToPixels(drawing: Drawing): Rgb[] {
   requireBrowser()
-  const canvas = drawing_renderer(drawing) as HTMLCanvasElement
+  const canvas = drawing_renderer(drawing)
   const ctx = context2d(canvas)
   const src = ctx.getImageData(0, 0, canvas.width, canvas.height).data
   const ret = []
@@ -1052,11 +1052,6 @@ export function drawing_drawingToPixels(drawing: Drawing): Rgb[] {
     ret.push(color_rgb(src[i], src[i + 1], src[i + 2], src[i + 3]))
   }
   return ret
-}
-
-export function drawing_drawingToCanvas(drawing: Drawing): HTMLCanvasElement {
-  requireBrowser()
-  return drawing_renderer(drawing) as HTMLCanvasElement
 }
 
 /***** Layout *****************************************************************/
@@ -1360,7 +1355,8 @@ export function drawing_clearDrawing (canvas: HTMLCanvasElement, background = 'w
  */
 export const drawing_canvasClass = 'scamper-canvas'
 
-export function drawing_renderer (drawing: Drawing): HTMLElement {
+/** @returns a new canvas showing `drawing` on a white background. */
+export function drawing_renderer (drawing: Drawing): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.classList.add(drawing_canvasClass)
   canvas.setAttribute('aria-label', drawing_drawingDescription(drawing))

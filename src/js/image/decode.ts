@@ -1,8 +1,9 @@
 import * as L from '../../lpm'
+import { pictureToScene, Scene } from '../scene/scene.js'
 import { context2d } from './context.js'
 
 /**
- * Turning an image the browser can fetch into the canvas Scamper hands a
+ * Turning an image the browser can fetch into the scene Scamper hands a
  * program. Three places need this -- `image-load`, `with-image-from-url`, and
  * the file chooser `with-image-file` renders -- so it lives here rather than
  * being written out a third time.
@@ -29,7 +30,12 @@ export function loadImage(
   })
 }
 
-/** Draws `img` onto a new canvas of its own size, the value Scamper hands back. */
+/** @returns `img` as a scene of its own size. */
+export function imageToScene(img: HTMLImageElement): Scene {
+  return pictureToScene(imageToCanvas(img))
+}
+
+/** Draws `img` onto a new canvas of its own size. */
 export function imageToCanvas(img: HTMLImageElement): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = img.width

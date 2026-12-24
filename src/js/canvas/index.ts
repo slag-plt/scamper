@@ -1,7 +1,7 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
 import { Drawing, drawing_render } from '../image/drawing.js'
-import { Rgb, color_colorToRgb, color_isRgb, color_rgb, color_rgbToCss } from '../image/color.js'
+import { color_colorToRgb, color_rgbToCss } from '../image/color.js'
 import { Font, font_font, font_fontToFontString } from '../image/font.js'
 import { context2d } from '../image/context.js'
 import { requireBrowser } from '../browser.js'
@@ -169,102 +169,3 @@ export function canvas_canvasOnclick(canvas: HTMLCanvasElement, fn: L.ScamperFn)
     { signal: run.signal },
   )
 }
-
-/***** Per-pixel manipulation *************************************************/
-
-// N.B., pixel-map is defined in canvas.scm (Scheme) on top of canvas->pixels,
-// vector-map, and pixels->canvas -- a JS implementation can no longer call the
-// per-pixel Scamper function (callScamperFn is disabled).
-
-export function canvas_canvasGetPixel(canvas: HTMLCanvasElement, x: number, y: number): L.Struct {
-  const ctx = context2d(canvas)
-  const img = ctx.getImageData(x, y, 1, 1)
-  const data = img.data
-  return color_rgb(data[0], data[1], data[2], data[3])
-}
-
-/***** Pixels ****************************************************************/
-
-/**
- * Pixels: a vector of rgb values, what canvas->pixels produces and
- * pixels->canvas consumes. There is no distinct runtime type -- this is the
- * contract the pixel operations were previously declared `any` for.
- */
-export function canvas_pixelsQ(v: L.Value): v is Rgb[] {
-  return L.isArray(v) && v.every(color_isRgb)
-}
-
-export function canvas_canvasToPixels(canvas: L.Value): L.Struct[] {
-  // As canvas-width: `pixel-map` reaches this one without its `canvas?`
-  // contract (#553).
-  if (!canvas_canvasQ(canvas)) {
-    throw new L.ScamperError('Runtime', 'canvas->pixels: expected a canvas')
-  }
-  const ctx = context2d(canvas)
-  const src = ctx.getImageData(0, 0, canvas.width, canvas.height).data
-  const ret = []
-  for (let i = 0; i < src.length; i += 4) {
-    ret.push(color_rgb(src[i], src[i + 1], src[i + 2], src[i + 3]))
-  }
-  return ret
-}
-
-export function canvas_pixelsToCanvas(pixels: L.Value, width: L.Value, height: L.Value): HTMLCanvasElement {
-  requireBrowser()
-  // The contract is `pixels?`, `integer?`, `integer?`. `pixel-map` names this
-  // at top level and so skips it (#553): a non-rgb element read `undefined`
-  // for each channel, and assigning undefined into a Uint8ClampedArray stores
-  // 0 -- an all-black, fully transparent canvas, with no error at all.
-  if (!canvas_pixelsQ(pixels)) {
-    throw new L.ScamperError('Runtime', 'pixels->canvas: expected a vector of rgb values')
-  }
-  if (!L.isNumber(width) || !Number.isInteger(width) ||
-      !L.isNumber(height) || !Number.isInteger(height)) {
-    throw new L.ScamperError('Runtime', 'pixels->canvas: expected an integer width and height')
-  }
-  const ret = document.createElement('canvas')
-  ret.width = width
-  ret.height = height
-  const ctx = context2d(ret)
-  const outImg = ctx.createImageData(width, height)
-  const data = outImg.data
-  for (let i = 0; i < pixels.length; i++) {
-    const c = pixels[i]
-    data[i*4] = c.red
-    data[i*4 + 1] = c.green
-    data[i*4 + 2] = c.blue
-    data[i*4 + 3] = c.alpha
-  }
-  ctx.putImageData(outImg, 0, 0)
-  return ret
-}
-
-export function canvas_canvasSetPixels(canvas: HTMLCanvasElement, pixels: L.Value): void {
-  // The same guard pixels->canvas carries, and for the same reason: a non-rgb
-  // element reads `undefined` for each channel, and assigning undefined into a
-  // Uint8ClampedArray stores 0 -- a silently black, fully transparent canvas
-  // rather than an error (#553, via pixel-map). No library definition calls
-  // this today, so its contract always runs and the guard is unreachable; it
-  // is here so the two do not disagree if one ever is called.
-  if (!canvas_pixelsQ(pixels)) {
-    throw new L.ScamperError('Runtime', 'canvas-set-pixels!: expected a vector of rgb values')
-  }
-  const ctx = context2d(canvas)
-  const outImg = ctx.createImageData(canvas.width, canvas.height)
-  const data = outImg.data
-  const px = pixels as L.Struct[]
-  for (let i = 0; i < px.length; i++) {
-    const c = px[i] as Rgb
-    data[i*4] = c.red
-    data[i*4 + 1] = c.green
-    data[i*4 + 2] = c.blue
-    data[i*4 + 3] = c.alpha
-  }
-  ctx.putImageData(outImg, 0, 0)
-}
-
-/***** Exports ****************************************************************/
-
-// Image loading
-
-// Per-pixel manipulation

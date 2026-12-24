@@ -1900,25 +1900,6 @@ describe('colour edge cases', () => {
   })
 })
 
-// N.B., pixel-map is a Scheme function (canvas.scm) composing canvas->pixels,
-// vector-map, and pixels->canvas. jsdom's canvas mock doesn't round-trip pixel
-// data (getImageData returns zeros), so the per-pixel color transform is covered
-// by the real-canvas browser tests; here we verify the composition runs
-// end-to-end, returns a canvas, and preserves the pixel grid.
-describe('pixel-map', () => {
-  test('maps over a canvas, returning a same-size canvas of rgb pixels', async () => {
-    expect(await runProgram(`
-(import image)
-(define c (drawing->canvas (solid-square 2 "blue")))
-(canvas-width c)
-(canvas-height c)
-(canvas? (pixel-map (lambda (p) p) c))
-(vector-length (canvas->pixels (pixel-map (lambda (p) p) c)))
-(rgb? (vector-ref (canvas->pixels (pixel-map (lambda (p) (rgb-greyscale p)) c)) 0))
-`)).toEqual(['2', '2', '#t', '4', '#t'])
-  })
-})
-
 // image-load / image-save! (issue #452) suspend the fiber on an async
 // filesystem action, the same shape as the `file` library's primitives, so they
 // are run through runProgram against an in-memory MockFileSystem exactly as
@@ -1952,20 +1933,20 @@ describe('image-load, image-save!', () => {
 `)).toEqual(['"caught"'])
   })
 
-  test('image-save! refuses a format a canvas cannot be encoded into', async () => {
+  test('image-save! refuses a format an image cannot be saved as', async () => {
     expect(await runProgram(`
 (import image)
-(image-save! (drawing->canvas (solid-square 2 "blue")) "out.gif")
+(image-save! (drawing->scene (solid-square 2 "blue")) "out.gif")
 `)).toEqual([
       'Runtime error: Cannot save "out.gif": an image can be saved as .png, .jpg, .jpeg, .webp',
     ])
   })
 
-  test('image-save! requires a canvas', async () => {
+  test('image-save! requires a scene', async () => {
     expect(await runProgram(`
 (import image)
-(image-save! "not-a-canvas" "out.png")
-`)).toEqual(['Runtime error: (image-save!) expected a canvas as the first argument, received "not-a-canvas"'])
+(image-save! "not-a-scene" "out.png")
+`)).toEqual(['Runtime error: (image-save!) expected a scene as the first argument, received "not-a-scene"'])
   })
 })
 

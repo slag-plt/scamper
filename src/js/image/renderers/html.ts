@@ -5,7 +5,7 @@ import { Rgb, Hsv, color_isRgb, color_isHsv } from '../color.js'
 import { swatchStyle } from './swatch.js'
 import { Drawing, drawing_drawingQ, drawing_renderer } from '../drawing.js'
 import { ReactiveImageFile, image_isReactiveImageFile } from '../image.js'
-import { imageToCanvas, loadImage } from '../decode.js'
+import { imageToScene, loadImage } from '../decode.js'
 
 /***** Colors ******************************************************************/
 
@@ -55,7 +55,7 @@ function render (rif: ReactiveImageFile): HTMLElement {
       .then((img) => {
         // Run the callback as a fiber (JS can no longer call the closure) and
         // render its result; a callback error surfaces in the output pane.
-        rif[L.runField].spawn(rif.callback, [imageToCanvas(img)], (r) => {
+        rif[L.runField].spawn(rif.callback, [imageToScene(img)], (r) => {
           outp.innerHTML = ''
           if (r !== null) {
             outp.appendChild(HtmlRenderer.render(r))

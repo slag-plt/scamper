@@ -2,7 +2,9 @@ import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
 import { extensionOf } from '../../fs/fs.js'
 import { context2d } from './context.js'
-import { imageToCanvas, loadImage } from './decode.js'
+import { canvasOf } from '../scene/paint.js'
+import { pictureToScene, Scene } from '../scene/scene.js'
+import { imageToCanvas, imageToScene, loadImage } from './decode.js'
 import { requireBrowser } from '../browser.js'
 
 /***** Image loading **********************************************************/
@@ -48,7 +50,7 @@ const IMAGE_MIME_TYPES = new Map<string, string>([
   ['svg', 'image/svg+xml'],
 ])
 
-/** The subset of the above a canvas can be encoded back into (`toBlob`). */
+/** The subset of the above an image can be saved as (`toBlob`). */
 const SAVEABLE_MIME_TYPES = new Map(
   [...IMAGE_MIME_TYPES].filter(([extension]) =>
     ['png', 'jpg', 'jpeg', 'webp'].includes(extension),
@@ -80,7 +82,7 @@ function imageMimeTypeOf(filename: string): string {
 
 /**
  * @returns the type `filename`'s extension names it as
- * @throws ScamperError if it is not one a canvas can be encoded into. Checked
+ * @throws ScamperError if it is not one an image can be saved as. Checked
  *         rather than left to `toBlob`, which quietly falls back to PNG for a
  *         type it cannot write -- and PNG bytes under the name `out.gif` is a
  *         file nothing will open.
@@ -96,8 +98,8 @@ function savedImageMimeTypeOf(filename: string): string {
   return type
 }
 
-// N.B., suspends the current fiber to load `url` into a canvas asynchronously
-// and resumes with that canvas (see SuspendSignal / Scheduler `block-on`). Used
+// N.B., suspends the current fiber to load `url` asynchronously and resumes
+// with it as a scene (see SuspendSignal / Scheduler `block-on`). Used
 // by the Scheme `with-image-from-url` wrapper -- a JS function can no longer call
 // the user's callback. A failed load (or a cross-origin taint) rejects,
 // surfacing as a runtime error catchable by with-handler.
@@ -122,12 +124,12 @@ export function image_blockOnFetchImage(url: string): L.Value {
         throw e
       }
     }
-    return canvas
+    return pictureToScene(canvas)
   })
 }
 
 /**
- * Reads the image stored in `filename` and resumes with it as a canvas (#452).
+ * Reads the image stored in `filename` and resumes with it as a scene (#452).
  * The `image` counterpart to `file->string`: a blocking whole-file read, so a
  * student writes `(image-load "cat.png")` rather than a callback.
  *
@@ -163,7 +165,7 @@ export function image_imageLoad(filename: string): L.Value {
     // type, and an empty one leaves the decoder to guess.
     const url = URL.createObjectURL(new Blob([bytes], { type }))
     try {
-      return imageToCanvas(
+      return imageToScene(
         await loadImage(url, `Could not read ${MessageRenderer.render(filename)} as an image`),
       )
     } finally {
@@ -174,14 +176,15 @@ export function image_imageLoad(filename: string): L.Value {
   })
 }
 
-/** Writes `canvas` to `filename`, encoded as its name says. See image_imageLoad. */
+/** Writes `scene` to `filename`, encoded as its name says. See image_imageLoad. */
 export function image_imageSave(
-  canvas: HTMLCanvasElement, filename: string,
+  scene: Scene, filename: string,
 ): L.Value {
+  requireBrowser()
   throw new L.SuspendSignal(async () => {
     const type = savedImageMimeTypeOf(filename)
     const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob(resolve, type)
+      canvasOf(scene).toBlob(resolve, type)
     })
     if (blob === null) {
       throw new L.ScamperError(

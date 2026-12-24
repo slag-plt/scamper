@@ -8,7 +8,7 @@ import { stepFiberWith } from '../util.js'
 
 // https://github.com/slag-plt/scamper/issues/730
 //
-// `pixel-map` was slow enough to be unusable on a photo-sized canvas. The cause
+// `pixel-map` was slow enough to be unusable on a photo. The cause
 // was not the algorithm -- `vector-map` already fills a result vector directly
 // (#453) -- but the cost of a single variable reference, the most common op a
 // program runs.

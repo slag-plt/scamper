@@ -6,7 +6,7 @@
 import { expect, test } from 'vitest'
 import {
   drawing_circle,
-  drawing_drawingToCanvas,
+  drawing_renderer,
   drawing_rectangle,
 } from '../../src/js/image/drawing.js'
 
@@ -30,7 +30,7 @@ function inked(canvas: HTMLCanvasElement, x: number, y: number): boolean {
 test('a wide circle outline reaches its box and is not cut off (#431)', () => {
   // Diameter 30 stroked 10 wide: the ring runs from 25 across to 35 across, so
   // the box is 40x40 and the stroke touches every edge of it.
-  const canvas = drawing_drawingToCanvas(drawing_circle(30, 'outline', 'red', 10))
+  const canvas = drawing_renderer(drawing_circle(30, 'outline', 'red', 10))
   expect(canvas.width).toBe(40)
   expect(canvas.height).toBe(40)
   // The outermost pixel of a curve is only partly covered, so it is checked
@@ -46,7 +46,7 @@ test('a wide circle outline reaches its box and is not cut off (#431)', () => {
 test('a wide rectangle outline keeps its square corners (#431)', () => {
   // A right angle's miter reaches exactly the corner of the box, so the corner
   // pixel is inked; a round join would have left it blank.
-  const canvas = drawing_drawingToCanvas(drawing_rectangle(40, 40, 'outline', 'red', 10))
+  const canvas = drawing_renderer(drawing_rectangle(40, 40, 'outline', 'red', 10))
   expect(canvas.width).toBe(50)
   expect(canvas.height).toBe(50)
   expect(pixel(canvas, 0, 0)).toEqual(red)
