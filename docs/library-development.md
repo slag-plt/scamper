@@ -172,7 +172,7 @@ A name that two libraries export must be the same native in both, or importing b
 ## A library that includes others
 
 `(import image)` also provides everything in `color`, `drawing` and `scene` (#845).
-A library cannot say so itself, because it exports only what it defines, so `libraryIncludes` in `src/lib/index.ts` lists what each library includes and the loader merges them.
+Rather than list every one of those names in an `export`, `libraryIncludes` in `src/lib/index.ts` lists the libraries that each library includes, and the loader merges them.
 The included names are in scope in the library's own definitions and signatures, so `src/lib/image.scm` binds no predicates of its own for them.
 The documentation page lists each procedure under the library that defines it, not under the one that includes it.
 

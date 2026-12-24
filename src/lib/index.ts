@@ -16,8 +16,8 @@ import { compileLibrary } from './precompile.js'
 
 /**
  * The libraries a library includes, so that importing `image` alone also
- * provides colors, drawings and scenes (#845). It is written here because a
- * library cannot export what it imports.
+ * provides colors, drawings and scenes (#845). It is written here because an
+ * `export` lists each name, and `image` passes on all of them.
  */
 export const libraryIncludes: ReadonlyMap<string, readonly string[]> = new Map([
   ['image', ['scene', 'drawing', 'color']],
@@ -73,7 +73,7 @@ async function loadLibrary(
   // it -- one name arriving from two modules is a collision the scope checker
   // rightly reports (#663).
   if (name === 'runtime') {
-    fiber.addExports(['js-var'])
+    fiber.addExports(['js-var'], L.noRange)
   }
   // A native goes by the name that its library gives it, as in an error.
   for (const [x, v] of fiber.topLevelEnv.getTopLevel()) {

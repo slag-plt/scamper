@@ -172,10 +172,8 @@ describe('scope checking (strict exports)', () => {
     expect(await scopeErrors('(define foo 1)\n(export foo)')).toEqual([])
   })
 
-  test('cannot export a name that was imported, not defined here', async () => {
-    expect(await scopeErrors('(import image)\n(export rgb)')).toEqual([
-      "Cannot export 'rgb': it is not defined in this module",
-    ])
+  test('exporting a name that was imported is fine', async () => {
+    expect(await scopeErrors('(import image)\n(export rgb)')).toEqual([])
   })
 })
 
@@ -194,8 +192,9 @@ describe('runtime module snapshot', () => {
     )
   })
 
-  test('exporting a name the program does not bind exports nothing for it', async () => {
-    expect(await moduleExports('(define a 1)\n(export a missing)')).toEqual(['a'])
+  test('exporting a name that is not defined is an error', async () => {
+    await expect(moduleExports('(define a 1)\n(export a missing)'))
+      .rejects.toThrow('Cannot export "missing": it is not defined')
   })
 })
 

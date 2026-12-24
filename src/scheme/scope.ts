@@ -423,7 +423,7 @@ function scopeCheckFunctionDoc(
 async function resolveImport(
   diagnostics: ScamperDiagnostic[],
   s: A.Import,
-): Promise<A.Identifier[] | undefined> {
+): Promise<SymbolDB.Export[] | undefined> {
   if (s.kind === 'builtin') {
     const mod = SymbolDB.get(s.module)
     if (mod === undefined) {
@@ -467,7 +467,7 @@ async function resolveImport(
     return undefined
   }
   // Imported files' symbols were loaded into the DB before scope checking (see
-  // SymbolDB.loadTransitiveImports). One that failed to parse is reported, but
+  // SymbolDB.loadTransitiveImports). One that is broken is reported, but
   // still offers the names that could be read.
   const mod = SymbolDB.get(s.module)
   if (mod === undefined || SymbolDB.isBroken(s.module)) {
@@ -479,28 +479,28 @@ async function resolveImport(
 }
 
 /**
- * What introduced a top-level name: `null` for a define, else the import that
- * brought it in. The `kind` is part of the identity, not decoration: a builtin
+ * What introduced a top-level name: `null` for a define, else the module that
+ * an imported name is from, however many files passed it on. The `kind` is part of the identity, not decoration: a builtin
  * library and a file can carry the same name (a file called `image` beside the
  * `image` library), and they are two different modules.
  */
-type ImportSource = { module: string; kind: A.Import['kind'] } | null
+type ImportSource = SymbolDB.Source | null
 
-/** @returns whether `prev` is the very module `s` imports, re-imported */
-function isSameModule(prev: ImportSource, s: A.Import): boolean {
+/** @returns whether `prev` is the very module `s`, re-imported */
+function isSameModule(prev: ImportSource, s: SymbolDB.Source): boolean {
   return prev !== null && prev.module === s.module && prev.kind === s.kind
 }
 
 /**
  * @returns whether the name `prev` introduced and the one `s` imports are one
  *   binding rather than two: both come from a builtin library, and both
- *   libraries export `name` as the same value (#682). A define (`null`) and a
- *   file import are always a second binding -- a file may even be named after
- *   a library, and is still not that library.
+ *   libraries export `name` as the same value (#682). A define (`null`) and
+ *   what a file defines are always a second binding -- a file may even be named
+ *   after a library, and is still not that library.
  */
 function sharesBinding(
   prev: ImportSource,
-  s: A.Import,
+  s: SymbolDB.Source,
   name: string,
 ): boolean {
   return (
@@ -522,8 +522,8 @@ function sharesBinding(
  * and flags name collisions. A collision between two *user-introduced* names --
  * define/define, define/import, or import/import -- is reported symmetrically,
  * regardless of order (Racket: "an identifier can be either imported or defined
- * ... but not both"). `sources` maps each user-introduced name to the import
- * that introduced it (`null` for a define), so re-importing the same module is
+ * ... but not both"). `sources` maps each user-introduced name to the module
+ * that it is from (`null` for a define), so re-importing the same module is
  * idempotent and a library import that merely re-binds a standard-library name
  * is not spuriously flagged. Two *different* libraries exporting one name are
  * likewise not flagged when both export the same value
@@ -568,20 +568,20 @@ async function collectTopLevelBindings(
         }
         return
       }
-      for (const { name } of ids) {
+      for (const { name, from = s } of ids) {
         const prev = sources.get(name)
         if (prev === undefined) {
           if (!globals.includes(name)) {
             globals.push(name)
           }
-          sources.set(name, { module: s.module, kind: s.kind })
-        } else if (!isSameModule(prev, s)) {
+          sources.set(name, from)
+        } else if (!isSameModule(prev, from)) {
           // Introduced by a define (null) or by another module -- a
           // collision, unless both are builtin libraries exporting the name as
           // the same value. Several of them re-export one shared native
           // (#682); the wrappers still shadow each other, but they are built
           // from the same signature, so which one wins cannot be observed.
-          if (!sharesBinding(prev, s, name)) {
+          if (!sharesBinding(prev, from, name)) {
             diagnostics.push(
               mkDiagnostic(
                 'Scope',
@@ -592,7 +592,8 @@ async function collectTopLevelBindings(
             )
           }
         }
-        // Otherwise the same module re-imported: idempotent, skip.
+        // Otherwise the same module's name again, whether that module is
+        // re-imported or a file passes the name on: idempotent, skip.
       }
       return
     }
@@ -697,7 +698,6 @@ function scopeCheckStmtBodies(
   diagnostics: ScamperDiagnostic[],
   globals: Names,
   qualified: QualifiedModules,
-  sources: Map<string, ImportSource>,
   shapes: ShapeEnv,
   s: A.Stmt,
 ): void {
@@ -706,24 +706,12 @@ function scopeCheckStmtBodies(
       return
 
     case 'export': {
-      // A module can only export names it defines itself (`sources` records a
-      // define as null; an import records its module name). Re-exporting an
-      // imported or standard-library name is a no-op at runtime, and exporting
-      // an unbound name is a typo.
-      for (const name of s.names) {
-        if (sources.get(name.name) === null) {
-          continue
+      for (const { name, range } of s.names) {
+        if (!globals.includes(name)) {
+          diagnostics.push(
+            mkDiagnostic('Scope', 'warning', `Exporting undefined variable '${name}'`, range),
+          )
         }
-        diagnostics.push(
-          mkDiagnostic(
-            'Scope',
-            'warning',
-            globals.includes(name.name)
-              ? `Cannot export '${name.name}': it is not defined in this module`
-              : `Exporting undefined variable '${name.name}'`,
-            name.range,
-          ),
-        )
       }
       return
     }
@@ -812,6 +800,6 @@ export async function scopeCheckProgram(
     includes: (name) => globals.includes(name) || mentioned.includes(name),
   }
   for (const s of prog) {
-    scopeCheckStmtBodies(diagnostics, names, qualified, sources, shapes, s)
+    scopeCheckStmtBodies(diagnostics, names, qualified, shapes, s)
   }
 }

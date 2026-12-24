@@ -1,5 +1,5 @@
 import type { Call } from './calls'
-import { Blk, CodeOrigin, Env, Module, Prog, Stmt, Value } from './lang'
+import { Blk, CodeOrigin, Env, Module, Prog, Stmt, UNBOUND, Value } from './lang'
 import {
   DefineHandler,
   DispHandler,
@@ -113,9 +113,10 @@ export class Fiber {
   private _maxCallStackDepth = defaultMaxCallStackDepth()
   private _ownCallStackDepth = false
   // The names this fiber's program has declared for export (the union across its
-  // export statements). Consulted only when the fiber's top level is snapshotted
-  // as a module (getModule); a program run for its own sake never exports.
-  private _exportedNames = new Set<string>()
+  // export statements), each with the range of its statement. Consulted only
+  // when the fiber's top level is snapshotted as a module (getModule); a
+  // program run for its own sake never exports.
+  private exports = new Map<string, Range>()
   // The origin this fiber's code has (see CodeOrigin): 'builtin' for the
   // fibers that load a builtin library (src/lib/index.ts), 'import' for one
   // that loads a user's imported file (Scheduler), and 'user' -- the default
@@ -172,22 +173,28 @@ export class Fiber {
   }
 
   /** Records the names of an export statement (see ExportHandler). */
-  addExports(names: string[]) {
-    for (const name of names) {
-      this._exportedNames.add(name)
-    }
+  addExports(names: string[], range: Range) {
+    names.forEach((name) => this.exports.set(name, range))
   }
 
   /**
-   * @return this fiber's top-level bindings, restricted to the names it declared
-   *   for export, as a Module. This is what an `import` of the fiber's program
-   *   sees. A program with no export statements exports nothing.
+   * @return the names this fiber's program declared for export, as a Module.
+   *   This is what an `import` of the program sees. It may pass on a name that
+   *   it imported. A program with no export statements exports nothing.
+   * @throws ScamperError if it exports a name that is not defined
    */
   getModule(): Module {
-    const mod = this.topLevelEnv.getTopLevelAsModule(this._exportedNames)
+    const mod = new Module()
+    for (const [name, range] of this.exports) {
+      const v = this.topLevelEnv.lookupFree(name)
+      if (v === UNBOUND) {
+        throw new ScamperError('Runtime', `Cannot export "${name}": it is not defined`, this.modName, range)
+      }
+      mod.registerValue(name, v)
+    }
     // The importer only ever reads `mod.bindings`: the module's functions reach
     // its private names through their `home`.
-    mod.allBindings = this.topLevelEnv.getTopLevelAsModule().bindings
+    mod.allBindings = new Map(this.topLevelEnv.getTopLevel())
     mod.renderers = this.topLevelEnv.renderers
     return mod
   }

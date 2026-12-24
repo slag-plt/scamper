@@ -77,6 +77,7 @@ An environment holds the files loaded so far (`Env.files`), so a REPL entry, or 
 A one-argument `import` injects a module's exported names into the current scope.
 A two-argument `import` binds the module under a qualified name instead: its exports are reachable only as `<alias>.<name>` and are not injected into scope.
 A module exports only the names its `export` statements list, taking their union; a module with no `export` statement exports nothing.
+It may export a name that it imported, which passes it on; one that is not defined is an error when the module is imported.
 The newest meaning of a name wins: a file's own definitions over its imports, and in a REPL, an import over an earlier entry's definition.
 A function looks its free names up in the module it was written in (`Closure.home`), so it sees what its own file defines and imports, and nothing of the program that calls it.
 

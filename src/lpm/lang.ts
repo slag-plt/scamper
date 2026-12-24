@@ -186,22 +186,6 @@ export class Env {
   }
 
   /**
-   * @param exports when given, only these top-level names are included (a
-   *   module exports only what it declares -- see Fiber.getModule); when
-   *   omitted, every top-level binding is included.
-   * @return the top-level bindings of this environment as a Module
-   */
-  getTopLevelAsModule(exports?: Set<string>): Module {
-    const ret = new Module()
-    for (const [name, value] of this.own) {
-      if (exports === undefined || exports.has(name)) {
-        ret.registerValue(name, value)
-      }
-    }
-    return ret
-  }
-
-  /**
    * Push a fresh innermost scope declaring each of `names` as a HOLE (in scope
    * but unassigned). `assign` later fills the holes. Used by `let`.
    */
