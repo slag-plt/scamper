@@ -111,10 +111,10 @@ function qualifiedMemberCompletions(
   // Through the caller's mapper: where an edit lands is a fact about the
   // document, which is not always the source being analysed.
   const range = toRange(offset - token.length, offset)
-  const docs = docRegistry().get(imp.module)
+  const docs = imp.kind === 'builtin' ? docRegistry().get(imp.module) : undefined
   const items: CompletionItem[] = []
   const seen = new Set<string>()
-  for (const { name: member } of SymbolDB.get(imp.module) ?? []) {
+  for (const { name: member } of SymbolDB.get(imp) ?? []) {
     if (member.includes('##') || seen.has(member)) {
       continue
     }

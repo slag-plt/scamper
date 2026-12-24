@@ -91,7 +91,7 @@ function scopeCheckPat(
  * namespace, distinct from value bindings -- `img` names the module for
  * `img.member` references and never collides with a `(define img ...)`.
  */
-type QualifiedModules = Map<string, { module: string; exports: Set<string> }>
+type QualifiedModules = Map<string, { source: SymbolDB.Source; exports: Set<string> }>
 
 /** The names that are, or for all that can be told may be, bound at top level. */
 interface Names {
@@ -134,7 +134,7 @@ function scopeCheckExp(
             mkDiagnostic(
               'Scope',
               'warning',
-              `Module '${qualifier}' (${mod.module}) has no exported binding '${member}'`,
+              `Module '${qualifier}' (${mod.source.module}) has no exported binding '${member}'`,
               e.range,
             ),
           )
@@ -425,7 +425,7 @@ async function resolveImport(
   s: A.Import,
 ): Promise<SymbolDB.Export[] | undefined> {
   if (s.kind === 'builtin') {
-    const mod = SymbolDB.get(s.module)
+    const mod = SymbolDB.get(s)
     if (mod === undefined) {
       diagnostics.push(
         mkDiagnostic(
@@ -469,7 +469,7 @@ async function resolveImport(
   // Imported files' symbols were loaded into the DB before scope checking (see
   // SymbolDB.loadTransitiveImports). One that is broken is reported, but
   // still offers the names that could be read.
-  const mod = SymbolDB.get(s.module)
+  const mod = SymbolDB.get(s)
   if (mod === undefined || SymbolDB.isBroken(s.module)) {
     diagnostics.push(
       mkDiagnostic('Scope', 'warning', `Could not load module '${s.module}'`, s.range),
@@ -551,18 +551,18 @@ async function collectTopLevelBindings(
         // under the same alias is idempotent; a different module under an
         // in-use alias is a collision.
         const prev = qualified.get(s.alias)
-        if (prev !== undefined && prev.module !== s.module) {
+        if (prev !== undefined && !isSameModule(prev.source, s)) {
           diagnostics.push(
             mkDiagnostic(
               'Scope',
               'warning',
-              `Qualified name '${s.alias}' is already bound to module '${prev.module}'`,
+              `Qualified name '${s.alias}' is already bound to module '${prev.source.module}'`,
               s.range,
             ),
           )
         } else if (prev === undefined) {
           qualified.set(s.alias, {
-            module: s.module,
+            source: s,
             exports: new Set(ids.map((id) => id.name)),
           })
         }
@@ -773,15 +773,8 @@ export async function scopeCheckProgram(
       ),
     )
   }
-  const globals: string[] = []
-  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  for (const id of SymbolDB.get('runtime')!) {
-    globals.push(id.name)
-  }
-  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  for (const id of SymbolDB.get('prelude')!) {
-    globals.push(id.name)
-  }
+  const globals = SymbolDB.alwaysImported.flatMap((s) =>
+    (SymbolDB.get(s) ?? []).map((id) => id.name))
   // Two passes so that top-level definitions are mutually recursive: collect
   // every top-level binding first (also resolving imports, registering qualified
   // module aliases, and flagging name collisions), then check each statement's

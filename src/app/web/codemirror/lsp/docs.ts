@@ -68,7 +68,7 @@ export function lookupFunctionDoc(
 function lookupQualifiedDoc(src: string, name: string): DocLookup | undefined {
   const { qualifier, member } = A.splitQualifiedName(name)
   const imp = A.qualifiedImportMap(parseProgramFromSource([], src)).get(qualifier)
-  if (imp === undefined) {
+  if (imp?.kind !== 'builtin') {
     return undefined
   }
   const doc = docRegistry().get(imp.module)?.get(member)
@@ -109,6 +109,7 @@ export function lookupModuleDoc(
   for (const stmt of parseProgramFromSource([], src)) {
     if (
       stmt.tag !== 'import' ||
+      stmt.kind !== 'builtin' ||
       offset < stmt.range.begin.idx ||
       offset > stmt.range.end.idx
     ) {
