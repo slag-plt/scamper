@@ -34,6 +34,17 @@ test('a traced expression shows its reduction, ending at the value', async () =>
   expect(await runProgramTraced('(+ 1 2)')).toEqual(['(+ 1 2)', '--> 3'])
 })
 
+// `null` is a value like any other, though the scheduler once took it for "no
+// result" and printed it a second time, with no marker.
+test('a trace that ends at null ends as any other does', async () => {
+  expect(await runProgramTraced('(cdr (list 2))\n(cdr (list 1))')).toEqual([
+    '(cdr (list 2))',
+    '--> null',
+    '--> (cdr (list 1))',
+    '--> null',
+  ])
+})
+
 test('a traced program renders every statement as reductions', async () => {
   // In trace mode the output *is* the reduction trace: each statement's steps
   // (and its value), rather than raw output plus annotations. Only the opening

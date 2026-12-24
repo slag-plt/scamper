@@ -18,7 +18,8 @@ function lowerPat(p: A.Pat): L.Pat {
   }
 }
 
-function lowerExpr(e: A.Exp): L.Blk {
+/** Lowers a core expression to the ops that evaluate it. */
+export function lowerExpr(e: A.Exp): L.Blk {
   const blk = lowerForm(e)
   if (e.probes === undefined) return blk
   const { before, after } = e.probes

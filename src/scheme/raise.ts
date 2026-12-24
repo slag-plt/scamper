@@ -34,8 +34,24 @@ export function isAnonymousClosure(v: LPM.Value): v is LPM.Closure {
 }
 
 /**
+ * @returns the functions that `v` composes, if `compose` or `o` made it. Every
+ *          function that `compose` returns runs the same block of its code,
+ *          which is how one is known.
+ */
+export function composedFns(v: LPM.Closure): LPM.Value[] | undefined {
+  if (v.origin !== 'builtin') return undefined
+  const compose = v.home?.lookupFree('compose')
+  if (compose === LPM.UNBOUND || !LPM.isClosure(compose)) return undefined
+  const target = compose.contractTarget ?? compose
+  const made = LPM.isClosure(target) ? target.code.at(0) : undefined
+  if (made?.tag !== 'cls' || made.body !== v.code) return undefined
+  const fs = v.scope?.values[v.scope.indexOf('fs')]
+  return fs !== LPM.HOLE && LPM.isList(fs) ? LPM.listToVector(fs) : undefined
+}
+
+/**
  * Rebuilds an evaluated closure as the lambda it was written as, by raising its
- * body against the scopes it captured.
+ * body against the scopes it captured, or as the call to `compose` that made it.
  * @param env supplies the top-level names the body references; its locals are
  *            replaced by the closure's own.
  */
@@ -43,6 +59,10 @@ export function closureToLam(
   v: LPM.Closure,
   env: LPM.Env = LPM.Env.empty,
 ): A.Exp {
+  const composed = composedFns(v)
+  if (composed !== undefined) {
+    return A.mkApp(A.mkId('compose'), valuesToExps(composed, env))
+  }
   const excluded = v.restParam ? [...v.params, v.restParam] : v.params
   return A.mkLam(
     v.params.map((p) => A.mkId(p)),
@@ -65,15 +85,32 @@ export function valuesToExps(
   values: LPM.Value[],
   env: LPM.Env = LPM.Env.empty,
 ): A.Exp[] {
-  return values.map((v) => {
-    if (isAnonymousClosure(v)) {
-      return closureToLam(v, env)
-    } else if (LPM.isFunction(v) && v.name) {
-      return A.mkId(v.name)
-    } else {
-      return A.mkLit(v)
-    }
-  })
+  return values.map((v) => valueToExp(v, env))
+}
+
+/**
+ * As {@link valuesToExps}, for one value. A list that holds functions becomes a
+ * call to `list`, since as a value it would print each as `[Function: ...]`.
+ */
+export function valueToExp(v: LPM.Value, env: LPM.Env): A.Exp {
+  if (isAnonymousClosure(v)) {
+    return closureToLam(v, env)
+  } else if (LPM.isFunction(v) && v.name) {
+    return A.mkId(v.name)
+  } else if (holdsFunctions(v)) {
+    return A.mkApp(A.mkId('list'), valuesToExps(LPM.listToVector(v), env))
+  } else {
+    return A.mkLit(v)
+  }
+}
+
+/** @returns true iff `v` is a list with a function as one of its elements. */
+function holdsFunctions(v: LPM.Value): v is LPM.Cons {
+  if (!LPM.isList(v)) return false
+  for (let l: LPM.List = v; l !== null; l = l.tail) {
+    if (LPM.isFunction(l.head)) return true
+  }
+  return false
 }
 
 export function raiseFrame(
@@ -85,7 +122,12 @@ export function raiseFrame(
     const op = ops[i]
     switch (op.tag) {
       case 'lit': {
-        values.push(A.mkLit(op.value, op.range, op.provenance))
+        // Only an unfolded call has literals that hold functions (unfold.ts).
+        values.push(
+          LPM.isFunction(op.value) || holdsFunctions(op.value)
+            ? valueToExp(op.value, env)
+            : A.mkLit(op.value, op.range, op.provenance),
+        )
         break
       }
 
@@ -94,7 +136,7 @@ export function raiseFrame(
         if (r.found && r.slot !== LPM.HOLE && !LPM.isFunction(r.slot)) {
           // A bound non-function value: substitute it (shows the value in
           // traces, e.g. a let binder that has already been filled).
-          values.push(A.mkLit(r.slot))
+          values.push(valueToExp(r.slot, env))
         } else {
           // Unbound, a still-unassigned hole, or a function: show the name.
           values.push(A.mkId(op.name))

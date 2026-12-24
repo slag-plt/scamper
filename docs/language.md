@@ -213,7 +213,7 @@ op ::= lit(value)                          [0/1]
      | pop-scope                           [0/0]
      | push-handler                        [0/0]    ; reads the handler and thunk on top
      | pop-handler                         [2/1]    ; drops the handler under the result
-     | probe(fn)                           [0/0]    ; observes the run, when recording values
+     | probe(fn)                           [0/0]    ; observes the run, or hides part of it from a trace
 
 stmt ::= define(name, expr) | disp(expr) | stmtexp(expr)
        | import(name, kind, alias)                  ; kind is builtin or file
@@ -240,6 +240,7 @@ Every op, statement and pattern carries a `range`, its span in the source, for e
 
 A closure records its `origin`: `user` for the program itself, `import` for a file it imported, `builtin` for the standard library.
 Origin decides which frames a trace hides and which calls skip a contract check; see `CodeOrigin` in `src/lpm/lang.ts`.
+In a traced run, a call to one of a few library functions, such as `map`, runs an expression equal to it instead, so that the trace can show its steps (`src/scheme/unfold.ts`).
 A frame also keeps the call it is running and the one that led to it, with their arguments, for an error to show (`src/lpm/calls.ts`).
 
 `HOLE` in `src/lpm/lang.ts` is the value of a `let` binder not yet assigned.

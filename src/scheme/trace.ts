@@ -1,5 +1,6 @@
 import { Fiber } from '../lpm/fiber.js'
 import { Env, Value } from '../lpm/lang.js'
+import type { FiberTraceStepper } from '../lpm/raiser.js'
 import TextRenderer from '../lpm/renderers/text.js'
 import {
   isTraceOutput,
@@ -9,21 +10,23 @@ import {
   type TraceStart,
 } from '../lpm/trace/index.js'
 import { DEFAULT_FORMAT_MODE, PRINT_WIDTH } from './style.js'
-import { Exp, expToLayout, expToString, layoutToString, mkLit } from './ast.js'
+import { Exp, expToLayout, expToString, layoutToString } from './ast.js'
 import { sugarExpr } from './sugar.js'
-import { closureToLam, isAnonymousClosure, raiseFiber } from './raise.js'
+import { raiseFiber, valueToExp } from './raise.js'
+import { unfold } from './unfold.js'
 
 // The fiber's current state as a user-visible reduction expression (with its
 // rendering), or undefined to skip. A step is hidden while any hidden frame is
 // on the stack -- a call into a library/import function reduces atomically, so
-// its internals (and any user callback it drives) never surface -- while the
+// its internals (and any user callback it drives) never surface, unless it
+// unfolds into an expression instead (see unfold.ts) -- while the
 // user's own module/local functions, including recursive calls, are stepped
 // into. The shield covers the call's whole dynamic extent, tail calls included:
 // a replacement frame inherits it (see Frame.hidden). Internal `##...##` states
 // are never surfaced either.
 function visibleReduction(fiber: Fiber): { exp: Exp; str: string } | undefined {
   // No frames means we're at a statement boundary with nothing to raise.
-  if (fiber.frames.length === 0 || fiber.frames.some((f) => f.hidden)) {
+  if (fiber.frames.length === 0 || fiber.isHidden()) {
     return undefined
   }
   const exp = sugarExpr(raiseFiber(fiber))
@@ -39,10 +42,13 @@ function visibleReduction(fiber: Fiber): { exp: Exp; str: string } | undefined {
  * `FiberTraceStepper` (see src/lpm/raiser.ts), so the scheduler can drive this
  * policy -- for a batch trace (`scamper --trace`) or the IDE's step mode --
  * without importing src/scheme.
+ *
+ * @param unfolds says whether library calls unfold at this point of the run
  */
-export function makeTraceStepper(): {
+export function makeTraceStepper(unfolds: () => boolean = () => true): {
   render: (fiber: Fiber) => Exp | undefined
   final: (value: Value, env: Env) => Exp | undefined
+  unfold: NonNullable<FiberTraceStepper['unfold']>
 } {
   let last: string | undefined
   return {
@@ -56,15 +62,15 @@ export function makeTraceStepper(): {
       // An anonymous closure has no name to report, and `[Function:
       // ##anonymous##]` is not one (#569): show the lambda it was written as,
       // sugared exactly as a reduction step is -- and raised against the same
-      // environment, so it does not spell itself differently here.
-      const exp = isAnonymousClosure(value)
-        ? sugarExpr(closureToLam(value, env))
-        : mkLit(value)
+      // environment, so no value spells itself differently here.
+      const exp = sugarExpr(valueToExp(value, env))
       const str = expToString(exp)
       if (str === last) return undefined
       last = str
       return exp
     },
+    unfold: (fn, args, range) =>
+      unfolds() ? unfold(fn, args, range) : undefined,
   }
 }
 

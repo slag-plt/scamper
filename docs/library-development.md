@@ -76,6 +76,39 @@ A procedure that needs to apply a caller-supplied function belongs in the `.scm`
 A library function is one step of a student's reduction trace, and that holds for the whole call: a closure the library builds is library code too (it takes the origin of the frame that built it), and a tail call hands the shield to the frame that replaces it, so a callback never surfaces on its own.
 Nothing has to arrange this by hand, but it is the property `Frame.hidden`, `Fiber.replaceFrame`, and `src/scheme/trace.ts` exist to preserve (#478).
 
+### Showing the steps of a library function
+
+A function whose steps a student should see, as with `map`, can **unfold** instead (#434).
+In a traced run, the machine replaces the call with an expression equal to it, and the trace goes on from there:
+
+```
+    (map sqrt (list 4 9))
+--> (list (sqrt 4) (sqrt 9))
+--> (list 2 (sqrt 9))
+--> (list 2 3)
+```
+
+The expression comes from a rule in `src/scheme/unfold.ts`, a function from the call's arguments to a new expression:
+
+```typescript
+// (fold f v (list x xs ...)) ~> (fold f (f v x) (list xs ...))
+fold: ({ again }, f: L.Value, v: L.Value, l: L.List) =>
+  l === null ? lit(v) : again(lit(f), call(f, v, l.head), lit(l.tail)),
+```
+
++   The arguments are values that have passed the function's contract, so a rule declares the types that the docstring promises.
++   The expression really runs, in place of the function.
+    It must give the same value, from the same calls in the same order.
+    `test/scheme/unfold.test.ts` checks that; add the new rule's calls to its lists.
++   `again` calls the same function, whose rule then applies to what is left.
+    `lib` calls another library function.
++   Return undefined to leave a call as one step, as for one that is about to fail: the function then reports its own error.
++   Wrap part of the expression in `quietly` to work it out within the same step.
+    `|>` does so for each stage, so a trace of it shows only the values that pass from one to the next.
++   A function that walks a list goes in `walks`, which leaves a list of more than 100 elements as one step.
+
+Only a call that the trace shows unfolds, so nothing changes inside library code or in an ordinary run.
+
 ## Renderers
 
 A library that wants its values drawn, and not written as code, registers a renderer for them in `src/js/foo/renderers/`.

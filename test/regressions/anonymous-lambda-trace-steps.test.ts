@@ -35,7 +35,15 @@ describe('a lambda takes visible trace steps (#569)', () => {
   test('a lambda passed to a library function gives the trace its opening', async () => {
     expect(
       await reductionTrace('(define n 3)\n(map (lambda (x) (+ x n)) (list 1 2))'),
-    ).toEqual(['3', '(map (lambda (x) (+ x 3)) (list 1 2))', '(list 4 5)'])
+    ).toEqual([
+      '3',
+      '(map (lambda (x) (+ x 3)) (list 1 2))',
+      '(list ((lambda (x) (+ x 3)) 1) ((lambda (x) (+ x 3)) 2))',
+      '(list (+ 1 3) ((lambda (x) (+ x 3)) 2))',
+      '(list 4 ((lambda (x) (+ x 3)) 2))',
+      '(list 4 (+ 2 3))',
+      '(list 4 5)',
+    ])
   })
 
   test('a returned closure shows as its lambda, not as [Function: ...]', async () => {

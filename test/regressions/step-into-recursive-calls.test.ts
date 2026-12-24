@@ -36,35 +36,35 @@ describe('recursive calls to user functions are stepped into (#319)', () => {
 
 describe('imported-library calls stay atomic in traces (#319)', () => {
   test('a library higher-order function reduces in a single step', async () => {
-    // `map`/`fold` are defined in prelude.scm (Scheme closures), yet a trace
-    // steps *over* them: no internal reduction (nor the user callback they
-    // drive) is surfaced.
+    // `string-map`/`tally` are defined in prelude.scm (Scheme closures), yet a
+    // trace steps *over* them: no internal reduction (nor the user callback
+    // they drive) is surfaced. `map` and `fold` have a rule to unfold instead
+    // (src/scheme/unfold.ts).
     expect(
       await reductionTrace(
-        '(define double (lambda (x) (* x 2)))\n(map double (list 1 2 3))',
+        '(define up (lambda (c) (char-upcase c)))\n(string-map up "ab")',
       ),
-    ).toEqual([
-      '(lambda (x) (* x 2))',
-      '(map double (list 1 2 3))',
-      '(list 2 4 6)',
-    ])
+    ).toEqual(['(lambda (c) (char-upcase c))', '(string-map up "ab")', '"AB"'])
 
-    expect(await reductionTrace('(fold + 0 (list 1 2 3))')).toEqual([
-      '(fold + 0 (list 1 2 3))',
-      '6',
+    expect(await reductionTrace('(tally (list 1 2 3) odd?)')).toEqual([
+      '(tally (list 1 2 3) odd?)',
+      '2',
     ])
   })
 
   test('a user function is stepped into, but the library call inside it is not', async () => {
     const trace = await reductionTrace(
-      '(define sum-doubled\n' +
-        '  (lambda (xs) (fold + 0 (map (lambda (x) (* x 2)) xs))))\n' +
-        '(sum-doubled (list 1 2 3))',
+      '(define shout\n' +
+        '  (lambda (s) (string-append (string-map (lambda (c) (char-upcase c)) s) "!")))\n' +
+        '(shout "ab")',
     )
-    // We enter sum-doubled (its body shows), but map has already reduced
-    // atomically to a concrete list -- its internals never appear.
-    expect(trace).toContain('(fold + 0 (list 2 4 6))')
-    expect(trace.some((s) => s.includes('cond'))).toBe(false)
-    expect(trace.at(-1)).toBe('12')
+    // We enter shout (its body shows), but string-map reduces atomically to a
+    // string -- its internals, the `map` it calls among them, never appear.
+    expect(trace.slice(1)).toEqual([
+      '(shout "ab")',
+      '(string-append (string-map (lambda (c) (char-upcase c)) "ab") "!")',
+      '(string-append "AB" "!")',
+      '"AB!"',
+    ])
   })
 })

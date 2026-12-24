@@ -1,5 +1,6 @@
 import { Fiber } from './fiber.js'
-import { Env, Value } from './lang.js'
+import { Blk, Closure, Env, Value } from './lang.js'
+import { Range } from './range.js'
 
 /**
  * Language services bundle together related functions that allow LPM to work
@@ -11,6 +12,14 @@ export interface FiberRaiser<Exp> {
   raise: (fiber: Fiber) => Exp
   /** Compares two expressions for equality */
   equals: (a: Exp, b: Exp) => boolean
+}
+
+/** What a call becomes in a traced run, in place of calling the function. */
+export interface Unfolding {
+  /** The ops to run instead of the call. */
+  blk: Blk
+  /** Whether the trace shows the new expression before any of it has run. */
+  shown: boolean
 }
 
 /**
@@ -25,8 +34,12 @@ export interface FiberRaiser<Exp> {
  * value that is a function carries code, and that code's free names must
  * resolve the same way they did in the step before it, or one state renders
  * two different ways.
+ *
+ * `unfold` says what the call `(fn ...args)`, written at `range`, becomes, or
+ * undefined if it is one step (see src/scheme/unfold.ts).
  */
 export interface FiberTraceStepper {
   render: (fiber: Fiber) => Value | undefined
   final: (value: Value, env: Env) => Value | undefined
+  unfold?: (fn: Closure, args: Value[], range: Range) => Unfolding | undefined
 }
