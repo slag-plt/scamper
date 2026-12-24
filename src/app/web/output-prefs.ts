@@ -55,6 +55,11 @@ export const CATEGORY_CHOICES: {
   label: string
 }[] = [
   { category: 'default', menuLabel: 'Values as Usual', label: 'As usual' },
+  {
+    category: 'debug',
+    menuLabel: 'Values as Boxes and Pointers',
+    label: 'As boxes and pointers',
+  },
   { category: 'text', menuLabel: 'Values as Text', label: 'As text' },
 ]
 

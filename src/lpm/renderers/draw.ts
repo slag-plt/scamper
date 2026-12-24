@@ -22,21 +22,26 @@
  */
 import * as L from '../lang'
 import * as U from '../util'
+import HtmlRenderer from './html'
+import { breakLoops, CIRCULAR } from './loops'
+import MessageRenderer from './message'
 import TextRenderer from './text'
 import './draw.css'
 
-/** A value drawn as text in its box rather than as boxes of its own. */
-type Atom = string | number | boolean
+/** How many elements of a list or vector are drawn; the rest are counted. */
+const MAX_DRAWN = 30
 
-function isAtom(v: L.Value): v is Atom {
+/**
+ * @returns whether `v` is drawn as boxes. A struct with a renderer of its own,
+ *   such as an image, is not: that shows it better.
+ */
+export function isBoxed(v: L.Value): boolean {
   return (
-    typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+    U.isList(v) ||
+    U.isPair(v) ||
+    U.isArray(v) ||
+    (U.isStruct(v) && !HtmlRenderer.hasCustomRendererFor(v))
   )
-}
-
-/** How an atom or null is written in a drawing: a string in quotes, the rest as is. */
-function atomText(v: Atom | null): string {
-  return typeof v === 'string' ? `"${v}"` : String(v)
 }
 
 /** Gives `el` its screen reader text, as both its label and its description. */
@@ -61,157 +66,44 @@ function describe(v: L.Value, within: Container): string {
   if (U.isPair(v)) return kind('pair')
   if (U.isArray(v)) return kind('vector')
   if (U.isString(v)) return `a string ${v}`
-  if (U.isStruct(v)) return kind('struct')
-  if (U.isVoid(v)) return 'void'
+  if (U.isStruct(v) && isBoxed(v)) return kind('struct')
   // A constructor where its struct belongs: a leaf of a tree, in a student's
-  // eyes, so it is drawn as one (see drawStructHTML).
+  // eyes, so it is drawn as one (see drawAt).
   if (U.structFnRoleOf(v) === 'constructor') return 'an empty struct'
   if (U.isFunction(v)) return 'a procedure'
-  return isAtom(v) ? String(v) : TextRenderer.render(v)
+  return MessageRenderer.render(v)
 }
 
-/**
- * Draws `v` if it holds other values, which every container draws the same
- * way; an atom, null or anything else is left to the container to show.
- */
-function drawNested(
-  v: L.Value,
-  ancestor: string,
-  imgID: number,
-): HTMLDivElement | undefined {
-  if (U.isNull(v)) return undefined
-  if (U.isList(v)) return drawListHTML(v, ancestor, imgID)
-  if (U.isPair(v)) return drawPairHTML(v, ancestor, imgID)
-  if (U.isArray(v)) return drawVectorHTML(v, ancestor, imgID)
-  if (U.isStruct(v)) return drawStructHTML(v, ancestor, imgID)
-  return undefined
-}
-
-function vectorHeight(vec: L.Vector, index = 0): number {
-  let height = 1
-  for (let i = index; i < vec.length; i++) {
-    const e = vec[i]
-    if (isAtom(e)) {
-      height = height + 1
-    } else if (U.isList(e)) {
-      height = height + listHeight(e) + 1
-    } else if (U.isPair(e)) {
-      height = height + pairHeight(e)
-    } else if (U.isArray(e)) {
-      height = height + vectorHeight(e, 0)
-    } else if (U.isStruct(e)) {
-      height = height + structHeight(e) + 2
-    }
-  }
-  return height + 3
-}
-
-/**
- * Draws a vector as a row of numbered boxes, each with an arrow down to the
- * value it holds.
- *
- * @param ancestor the path to this vector, and `imgID` the drawing it is part
- *        of; both are for the recursion, so a caller drawing a value of its
- *        own leaves them out.
- */
-export function drawVectorHTML(
-  vector: L.Vector,
-  ancestor = '0',
-  imgID: number = Math.random(),
-): HTMLDivElement {
-  // Container for html elements
+function mkDiv(className: string, ...children: (Node | string)[]): HTMLElement {
   const div = document.createElement('div')
-  div.ariaLabel = 'object type vector'
-  div.tabIndex = 0
-  div.style.position = 'relative'
-
-  // loops through the vector, making the visualization pieces for each element
-  vector.forEach((e: L.Value, i: number) => {
-    // container for all the html elements for one vector element
-    const col = document.createElement('div')
-    col.className = 'vector-style'
-    if (i > 0) {
-      col.style.marginLeft = '-3px'
-      col.style.position = 'absolute'
-    }
-    col.style.left = `${30 * i}px`
-
-    // creates the box elements of the vector
-    const box = document.createElement('div')
-    const index = document.createElement('div')
-    index.className = 'index-box'
-    index.textContent = String(i)
-    index.setAttribute('aria-hidden', 'true')
-    col.appendChild(index)
-    box.className = 'vector-box'
-    box.tabIndex = 0
-    box.id = `${imgID}:${ancestor}:${i} val`
-    box.addEventListener('keydown', (event) => {
-      if (keyHandler(event.key, box, 'vector')) event.preventDefault()
-    })
-    label(box, `vector index ${i} contains ${describe(e, 'vector')}`)
-    col.appendChild(box)
-
-    // creates the arrow element for the vector
-    for (let j = 0; j < vectorHeight(vector, i + 1) - 3; j++) {
-      const arrow = document.createElement('div')
-      arrow.className = 'vec-arrow'
-      col.appendChild(arrow)
-    }
-    const val = document.createElement('div')
-    val.className = 'down-arrow-box'
-    val.textContent = '  ▽'
-    val.setAttribute('aria-hidden', 'true')
-    col.appendChild(val)
-
-    // creates the box containing the value in the element
-    if (U.isNull(e) || isAtom(e)) {
-      const val2 = document.createElement('div')
-      val2.className = 'val-box'
-      val2.textContent = atomText(e)
-      col.appendChild(val2)
-    } else {
-      const nested = drawNested(e, `${ancestor}:${i}`, imgID)
-      if (nested) col.appendChild(nested)
-    }
-
-    div.appendChild(col)
-  })
+  div.className = className
+  div.append(...children)
   return div
 }
 
-function listHeight(list: L.List): number {
-  if (list === null) {
-    return 1
-  }
-  let height = 0
-  const head = list.head
-  if (list.tail === null) {
-    if (isAtom(head)) {
-      height = height + 2
-    } else if (U.isList(head)) {
-      height = height + listHeight(head) + 1
-    } else if (U.isPair(head)) {
-      height = height + pairHeight(head)
-    } else if (U.isArray(head)) {
-      height = height + vectorHeight(head)
-    } else if (U.isStruct(head)) {
-      height = height + structHeight(head) + 3
-    }
-  } else {
-    if (isAtom(head)) {
-      height = height + listHeight(list.tail) + 1
-    } else if (U.isList(head)) {
-      height = height + listHeight(head) + listHeight(list.tail)
-    } else if (U.isPair(head)) {
-      height = height + pairHeight(head) + listHeight(list.tail)
-    } else if (U.isArray(head)) {
-      height = height + vectorHeight(head) - 1 + listHeight(list.tail)
-    } else if (U.isStruct(head)) {
-      height = height + structHeight(head) + listHeight(list.tail) + 3
-    }
-  }
-  return height + 1
+/** One drawing, while it is being made. */
+interface Drawing {
+  /** Begins the id of each of its boxes, so no other drawing has them. */
+  id: string
+  /** Draws the value found at `path`, whatever it is. */
+  draw: (v: L.Value, path: string) => HTMLElement
+}
+
+/** Makes a box that a reader can land on and leave with the arrow keys. */
+function mkBox(
+  className: string,
+  id: string,
+  mode: 'vector' | 'list' | 'struct',
+  said: string,
+): HTMLElement {
+  const box = mkDiv(className)
+  box.id = id
+  box.tabIndex = 0
+  label(box, said)
+  box.addEventListener('keydown', (event) => {
+    if (keyHandler(event.key, box, mode)) event.preventDefault()
+  })
+  return box
 }
 
 /**
@@ -294,385 +186,197 @@ function keyHandler(
   return moved
 }
 
+/** The arrow to the right, from a list's cell to the next or a field to its value. */
+function mkArrow(): HTMLElement {
+  const arrow = mkDiv('list-arrow')
+  arrow.setAttribute('aria-hidden', 'true')
+  return arrow
+}
+
+/**
+ * Lays boxes out in a row, each with an arrow down to its value. The values are
+ * stairs going up to the right, so none is in the way of another's arrow.
+ *
+ * @param boxes the boxes, with nothing to point to for one that only says how
+ *        many elements were left out.
+ */
+function drawRow(
+  kind: 'list' | 'vector' | 'pair',
+  boxes: { box: HTMLElement; value?: HTMLElement }[],
+): HTMLElement {
+  const row = mkDiv(`box-row ${kind}-row`)
+  row.tabIndex = 0
+  label(row, `object type ${kind}`)
+  // The last column has the width that the values need beyond the boxes'.
+  row.style.gridTemplateColumns = `repeat(${boxes.length}, var(--box-step)) auto`
+  boxes.forEach(({ box, value }, i) => {
+    box.style.gridArea = `1 / ${i + 1}`
+    row.append(box)
+    if (value === undefined) return
+    // The boxes are in the first row, and every arrow is as long as the second.
+    const stair = boxes.length - i + 2
+    const stem = mkDiv('arrow-stem')
+    stem.style.gridArea = `2 / ${i + 1} / ${stair}`
+    const held = mkDiv('val-box', value)
+    held.style.gridArea = `${stair} / ${i + 1} / auto / -1`
+    row.append(stem, held)
+  })
+  return row
+}
+
+/** Says how many elements were left out, where the next one would be. */
+function drawRest(
+  left: number,
+  id: string,
+  mode: 'vector' | 'list',
+): { box: HTMLElement }[] {
+  if (left <= 0) return []
+  const box = mkBox('more-box', id, mode, `${left} more elements, not drawn`)
+  box.textContent = `… ${left} more`
+  return [{ box }]
+}
+
+/** Draws a vector as a row of numbered boxes. */
+function drawVector(v: L.Vector, path: string, { id, draw }: Drawing): HTMLElement {
+  const boxId = (i: number) => `${id}:${path}:${i} val`
+  const boxes = v.slice(0, MAX_DRAWN).map((e: L.Value, i) => {
+    const index = mkDiv('index-box', String(i))
+    index.setAttribute('aria-hidden', 'true')
+    const said = `vector index ${i} contains ${describe(e, 'vector')}`
+    return {
+      box: mkDiv('', index, mkBox('vector-box', boxId(i), 'vector', said)),
+      value: draw(e, `${path}:${i}`),
+    }
+  })
+  const rest = drawRest(v.length - MAX_DRAWN, boxId(MAX_DRAWN), 'vector')
+  return drawRow('vector', [...boxes, ...rest])
+}
+
+/** Draws a pair that is not a list as two boxes side by side. */
+function drawPair(v: L.Pair, path: string, { id, draw }: Drawing): HTMLElement {
+  const boxes = [v.fst, v.snd].map((e, i) => {
+    const said = `non-list pair element ${i + 1} contains ${describe(e, 'pair')}`
+    return {
+      box: mkBox('vector-box', `${id}:${path}:${i} val`, 'vector', said),
+      value: draw(e, `${path}:${i}`),
+    }
+  })
+  return drawRow('pair', boxes)
+}
+
 /**
  * Draws a list as a chain of cells, each a box for its element and a box
  * pointing to the next cell, the last pointing to null.
- *
- * @param ancestor the path to this list, and `imgID` the drawing it is part
- *        of; both are for the recursion, so a caller drawing a value of its
- *        own leaves them out.
  */
-export function drawListHTML(
-  list: L.List,
-  ancestor = '0',
-  imgID: number = Math.random(),
-): HTMLDivElement {
-  // declares overall html object to be appended to page
-  const div = document.createElement('div')
-  div.ariaDescription = 'object type list'
-  div.tabIndex = 0
-  div.style.position = 'relative'
-
-  // loops through the list creating pairs and arrows for each element
-  for (let cell = list, i = 0; cell !== null; cell = cell.tail, i++) {
-    const isLast = cell.tail === null
-    // creates the container for the individual list element and the sub
-    // element that contains the list pair
-    const col = document.createElement('div')
-    col.className = 'vector-style'
-    if (i > 0) col.style.position = 'absolute'
-    col.style.left = `${105 * i}px`
-    const top = document.createElement('div')
-    top.className = 'list-style'
-
-    // creates the list pair elements
-    for (let j = 0; j < 2; j++) {
-      const box = document.createElement('div')
-      box.tabIndex = 0
-      box.addEventListener('keydown', (event) => {
-        if (keyHandler(event.key, box, 'list')) event.preventDefault()
-      })
-      if (j === 0) {
-        box.id = `${imgID}:${ancestor}:${i} val`
-        label(
-          box,
-          `list pair ${i}, first element contains ${describe(cell.head, 'list')}`,
-        )
-      } else {
-        box.id = `${imgID}:${ancestor}:${i} next`
-        box.style.marginLeft = '-2px'
-        label(box, `list pair ${i}, second element contains a list pair`)
-      }
-      if (isLast && j === 1) {
-        box.className = 'null-box'
-        box.style.marginLeft = '-2px'
-        label(box, `list pair ${i}, second element contains null`)
-      } else {
-        box.className = 'list-box'
-      }
-      top.appendChild(box)
+function drawList(v: L.List, path: string, { id, draw }: Drawing): HTMLElement {
+  const elements = U.listToVector(v)
+  const boxId = (i: number, slot: string) => `${id}:${path}:${i} ${slot}`
+  const boxes = elements.slice(0, MAX_DRAWN).map((e, i) => {
+    const isLast = i === elements.length - 1
+    const value = mkBox('list-box', boxId(i, 'val'), 'list',
+      `list pair ${i}, first element contains ${describe(e, 'list')}`)
+    const next = mkBox(isLast ? 'null-box' : 'list-box', boxId(i, 'next'), 'list',
+      `list pair ${i}, second element contains ${isLast ? 'null' : 'a list pair'}`)
+    return {
+      box: mkDiv('list-cell', value, next, ...(isLast ? [] : [mkArrow()])),
+      value: draw(e, `${path}:${i}`),
     }
-
-    // creates the arrow pointing to the next list element, if there is one
-    if (!isLast) {
-      const nextArrow = document.createElement('div')
-      nextArrow.className = 'list-arrow'
-      const arrowHead = document.createElement('div')
-      arrowHead.className = 'arrow-box'
-      arrowHead.textContent = '▶'
-      top.appendChild(nextArrow)
-      top.appendChild(arrowHead)
-    }
-    col.appendChild(top)
-
-    // creates the arrow pointing to the contained element
-    const arrows = isLast ? 1 : listHeight(cell.tail)
-    for (let j = 0; j < arrows; j++) {
-      const arrow = document.createElement('div')
-      arrow.className = 'list-arrow-down'
-      col.appendChild(arrow)
-    }
-
-    // creates the container for the value contained in the first element of a
-    // list pair
-    const el = cell.head
-    const val = document.createElement('div')
-    val.className = 'val-box'
-    val.textContent = '▼'
-    col.appendChild(val)
-    const val2 = document.createElement('div')
-    val2.className = 'val-box'
-    if (U.isNull(el) || isAtom(el)) {
-      val2.textContent = atomText(el)
-      col.appendChild(val2)
-    } else {
-      const nested = drawNested(el, `${ancestor}:${i}`, imgID)
-      if (nested) col.appendChild(nested)
-    }
-
-    div.appendChild(col)
-  }
-  return div
-}
-
-function pairHeight(pair: L.Pair) {
-  let height = 3
-  const fst = pair.fst
-  const snd = pair.snd
-
-  // height of pair.snd
-  if (isAtom(snd)) {
-    height = height + 1
-  } else if (U.isList(snd)) {
-    height = height + listHeight(snd) + 1
-  } else if (U.isPair(snd)) {
-    height = height + pairHeight(snd)
-  } else if (U.isArray(snd)) {
-    height = height + vectorHeight(snd)
-  } else if (U.isStruct(snd)) {
-    height = height + structHeight(snd)
-  }
-
-  // height of pair.fst
-  if (isAtom(fst)) {
-    height = height + 1
-  } else if (U.isList(fst)) {
-    height = height + listHeight(fst) + 1
-  } else if (U.isPair(fst)) {
-    height = height + pairHeight(fst)
-  } else if (U.isArray(fst)) {
-    height = height + vectorHeight(fst)
-  } else if (U.isStruct(fst)) {
-    height = height + structHeight(fst)
-  }
-
-  return height
-}
-
-/**
- * Draws a pair that is not a list as two boxes side by side, each with an
- * arrow down to its half.
- *
- * @param ancestor the path to this pair, and `imgID` the drawing it is part
- *        of; both are for the recursion, so a caller drawing a value of its
- *        own leaves them out.
- */
-export function drawPairHTML(
-  pair: L.Pair,
-  ancestor = '0',
-  imgID: number = Math.random(),
-): HTMLDivElement {
-  // Container for html elements
-  const div = document.createElement('div')
-  div.ariaLabel = 'object type pair'
-  div.tabIndex = 0
-  div.style.position = 'relative'
-
-  // loops through the pair, making the visualization pieces for each element
-  for (let k = 0; k < 2; k++) {
-    const e = k === 0 ? pair.fst : pair.snd
-    // container for all the html elements for one pair element
-    const col = document.createElement('div')
-    col.className = 'vector-style'
-    if (k > 0) col.style.position = 'absolute'
-    col.style.left = `${30 * k}px`
-
-    // creates the elements for the box elements of the pair
-    const box = document.createElement('div')
-    box.className = 'vector-box'
-    box.id = `${imgID}:${ancestor}:${k} val`
-    box.tabIndex = 0
-    box.addEventListener('keydown', (event) => {
-      if (keyHandler(event.key, box, 'vector')) event.preventDefault()
-    })
-    label(box, `non-list pair element ${k + 1} contains ${describe(e, 'pair')}`)
-    col.appendChild(box)
-
-    // the first half's arrow runs past the second half's drawing
-    const snd = pair.snd
-    let height = 1
-    if (k === 0) {
-      if (isAtom(snd)) {
-        height = height + 1
-      } else if (U.isList(snd)) {
-        height = height + listHeight(snd) + 1
-      } else if (U.isPair(snd)) {
-        height = height + pairHeight(snd)
-      } else if (U.isArray(snd)) {
-        height = height + vectorHeight(snd)
-      } else if (U.isStruct(snd)) {
-        height = height + structHeight(snd)
-      } else {
-        height = height + 1
-      }
-    }
-
-    // creates the arrow element for the pair
-    for (let j = 0; j < height; j++) {
-      const arrow = document.createElement('div')
-      arrow.className = 'list-arrow-down'
-      col.appendChild(arrow)
-    }
-
-    const val = document.createElement('div')
-    val.className = 'val-box'
-    val.textContent = '▼\n'
-    if (k === 1) {
-      col.style.marginLeft = '-2px'
-    }
-    col.appendChild(val)
-    const val2 = document.createElement('div')
-    val2.className = 'val-box'
-    // creates the box containing the value in the element
-    if (U.isNull(e) || isAtom(e)) {
-      val2.textContent = atomText(e)
-      col.appendChild(val2)
-    } else {
-      const nested = drawNested(e, `${ancestor}:${k}`, imgID)
-      if (nested) col.appendChild(nested)
-    }
-    div.appendChild(col)
-  }
-  return div
-}
-
-function structHeight(struct: L.Struct): number {
-  let height = 1
-  for (const field of U.getFieldsOfStruct(struct)) {
-    const v = struct[field]
-    if (isAtom(v)) {
-      height = height + 4
-    } else if (U.isList(v)) {
-      height = height + listHeight(v)
-    } else if (U.isPair(v)) {
-      height = height + pairHeight(v)
-    } else if (U.isArray(v)) {
-      height = height + vectorHeight(v)
-    } else if (U.isStruct(v)) {
-      height = height + structHeight(v)
-    } else {
-      height = height + 3
-    }
-  }
-  return height
-}
-
-/**
- * Draws a struct as a column of boxes named for its fields, each with an
- * arrow right to the value it holds.
- *
- * @param ancestor the path to this struct, and `imgID` the drawing it is part
- *        of; both are for the recursion, so a caller drawing a value of its
- *        own leaves them out.
- */
-export function drawStructHTML(
-  struct: L.Struct,
-  ancestor = '0',
-  imgID: number = Math.random(),
-): HTMLDivElement {
-  const div = document.createElement('div')
-  div.tabIndex = 0
-  const col = document.createElement('div')
-
-  const fields = U.getFieldsOfStruct(struct)
-  fields.forEach((field, i) => {
-    const isLast = i === fields.length - 1
-    const row = document.createElement('div')
-    row.style.left = '30px'
-    row.style.display = 'flex'
-    row.style.flexDirection = 'row'
-
-    if (!isLast) {
-      const line = document.createElement('div')
-      line.className = 'struct-line'
-      row.appendChild(line)
-    }
-
-    const t = struct[field]
-    const box = document.createElement('div')
-    box.id = `${imgID}:${ancestor}:${i} val`
-    box.className = isLast ? 'struct-box struct-box-last' : 'struct-box'
-    box.tabIndex = 0
-    label(box, `struct ${field} contains ${describe(t, 'struct')}`)
-    box.textContent = field
-    row.appendChild(box)
-
-    const nextArrow = document.createElement('div')
-    nextArrow.className = 'list-arrow'
-    const arrowHead = document.createElement('div')
-    arrowHead.className = 'arrow-box'
-    arrowHead.textContent = '▶'
-    const miniDiv = document.createElement('div')
-    miniDiv.className = 'list-style'
-    miniDiv.appendChild(nextArrow)
-    miniDiv.appendChild(arrowHead)
-    row.appendChild(miniDiv)
-
-    let HTMLVal = document.createElement('div') // div to hold element to be drawn
-    let tHeight = 0
-    if (U.isNull(t) || isAtom(t)) {
-      const val2 = document.createElement('div')
-      val2.className = 'val-box'
-      val2.textContent = atomText(t)
-      val2.style.paddingTop = '5px'
-      val2.style.whiteSpace = 'noWrap'
-      HTMLVal = val2
-      tHeight = 50
-    } else if (U.isList(t)) {
-      HTMLVal = drawListHTML(t, `${ancestor}:${i}`, imgID)
-      tHeight = listHeight(t) + 50
-    } else if (U.isPair(t)) {
-      HTMLVal = drawPairHTML(t, `${ancestor}:${i}`, imgID)
-      tHeight = pairHeight(t) + 50
-    } else if (U.isArray(t)) {
-      HTMLVal = drawVectorHTML(t, `${ancestor}:${i}`, imgID)
-      tHeight = vectorHeight(t) + 50
-    } else if (U.isStruct(t)) {
-      HTMLVal = drawStructHTML(t, `${ancestor}:${i}`, imgID)
-      tHeight = structHeight(t) + 50
-    } else if (U.structFnRoleOf(t) === 'constructor') {
-      // leaf node, a child of the field so that right and left reach it
-      const leaf = document.createElement('div')
-      leaf.className = 'struct-box'
-      leaf.tabIndex = 0
-      label(leaf, 'empty value')
-      leaf.id = `${imgID}:${ancestor}:${i}:0 val`
-      leaf.textContent = 'empty struct'
-      leaf.addEventListener('keydown', (event) => {
-        if (keyHandler(event.key, leaf, 'struct')) event.preventDefault()
-      })
-      HTMLVal = leaf
-      tHeight = 50
-    }
-    box.style.marginBottom = `${tHeight}px`
-    box.addEventListener('keydown', (event) => {
-      if (keyHandler(event.key, box, 'struct')) event.preventDefault()
-    })
-
-    row.appendChild(HTMLVal)
-    col.appendChild(row)
   })
+  const rest = drawRest(elements.length - MAX_DRAWN, boxId(MAX_DRAWN, 'val'), 'list')
+  return drawRow('list', [...boxes, ...rest])
+}
 
-  div.appendChild(col)
-  return div
+/** Draws a struct with nothing in it as one box saying so. */
+function drawEmpty(text: string, said: string, path: string, id: string): HTMLElement {
+  // Inside the path, so that the arrow keys go to it as to a first field.
+  const box = mkBox('struct-box', `${id}:${path}:0 val`, 'struct', said)
+  box.textContent = text
+  return box
+}
+
+/**
+ * Draws a struct as its name above a column of boxes, one for each field, each
+ * with an arrow right to the value it holds.
+ */
+function drawStruct(v: L.Struct, path: string, { id, draw }: Drawing): HTMLElement {
+  const name = v[L.structKind]
+  const fields = U.getFieldsOfStruct(v)
+  if (fields.length === 0) {
+    return drawEmpty(name, `struct ${name}, which is empty`, path, id)
+  }
+  const struct = mkDiv('struct-fields', mkDiv('struct-name', name))
+  struct.tabIndex = 0
+  label(struct, `object type struct ${name}`)
+  fields.forEach((field, i) => {
+    const said = `struct ${field} contains ${describe(v[field], 'struct')}`
+    const box = mkBox('struct-box', `${id}:${path}:${i} val`, 'struct', said)
+    box.textContent = field
+    struct.append(
+      mkDiv('struct-field', box),
+      mkArrow(),
+      mkDiv('struct-value', draw(v[field], `${path}:${i}`)),
+    )
+  })
+  return struct
+}
+
+/**
+ * Draws any value: a list, pair, vector or struct as boxes and pointers, and
+ * anything else as what is shown for it.
+ *
+ * @param render shows a value that is not boxes, but may not be text either,
+ *        such as an image.
+ * @param id begins the id of every box in the drawing.
+ */
+export function drawValue(
+  value: L.Value,
+  render: (v: L.Value) => HTMLElement = (v) =>
+    HtmlRenderer.render(v, { category: 'debug' }),
+  id = String(Math.random()),
+): HTMLElement {
+  const drawAt = (v: L.Value, path: string): HTMLElement => {
+    if (U.isNull(v)) return mkDiv('box-text', 'null')
+    if (U.isList(v)) return drawList(v, path, drawing)
+    if (U.isPair(v)) return drawPair(v, path, drawing)
+    if (U.isArray(v)) return drawVector(v, path, drawing)
+    if (U.isStruct(v) && isBoxed(v)) return drawStruct(v, path, drawing)
+    if (U.structFnRoleOf(v) === 'constructor' && path !== '0') {
+      return drawEmpty('empty struct', 'empty value', path, id)
+    }
+    if (U.isFunction(v)) return mkDiv('box-text', 'PROCEDURE')
+    // Text is not a stop for the Tab key: its box has already said it.
+    if (typeof v !== 'object' || U.isChar(v)) {
+      return mkDiv('box-text', TextRenderer.render(v))
+    }
+    return render(v)
+  }
+  const drawing: Drawing = {
+    id,
+    draw: breakLoops(drawAt, () => mkDiv('box-text', CIRCULAR)),
+  }
+  if (U.isNull(value)) {
+    const box = mkDiv('null-box')
+    box.tabIndex = 0
+    label(box, 'null')
+    return box
+  }
+  const whole = drawing.draw(value, '0')
+  whole.tabIndex = 0
+  return whole
 }
 
 /** The kind of value `v` is, as an environment row names it. */
 function kindOf(v: L.Value): string {
   if (U.isNull(v)) return 'null'
-  if (isAtom(v)) return typeof v
+  if (U.isVoid(v)) return 'void'
+  if (U.isChar(v)) return 'character'
   if (U.isArray(v)) return 'vector'
   if (U.isList(v)) return 'list'
   if (U.isPair(v)) return 'pair'
   if (U.isFunction(v)) return 'procedure'
   if (U.isStruct(v)) return 'struct'
-  return U.isVoid(v) ? 'void' : U.isChar(v) ? 'character' : U.isObj(v) ? 'map' : 'value'
-}
-
-/**
- * Draws any value: a list, pair, vector or struct as boxes and pointers, null
- * as a crossed-out box, and anything else as its text. What a caller with a
- * value of its own wants, the Environment panel among them.
- */
-export function drawValueHTML(value: L.Value): HTMLElement {
-  if (U.isNull(value)) {
-    const box = document.createElement('div')
-    box.className = 'null-box'
-    box.style.marginBottom = '5px'
-    box.tabIndex = 0
-    label(box, 'null')
-    return box
-  }
-  const drawing = drawNested(value, '0', Math.random())
-  if (drawing) return drawing
-  const text = document.createElement('div')
-  text.tabIndex = 0
-  text.textContent = isAtom(value)
-    ? atomText(value)
-    : U.isFunction(value)
-      ? 'PROCEDURE'
-      : TextRenderer.render(value)
-  return text
+  if (U.isObj(v)) return 'map'
+  return typeof v === 'object' ? 'value' : typeof v
 }
 
 /**
@@ -698,20 +402,14 @@ export function drawEnvironment(bindings: [string, L.Value][]): HTMLDivElement {
 
   const begin = marker('Begin environment')
   const values = bindings.map(([id, value]) => {
-    // make mini div for name and arrow
-    const miniDiv = document.createElement('div')
-    miniDiv.textContent = `${id} → `
-    miniDiv.style.whiteSpace = 'nowrap'
+    const name = mkDiv('binding-name', `${id} → `)
 
     // A group, so that its label is read on landing anywhere inside it.
-    const row = document.createElement('div')
+    const row = mkDiv('binding')
     row.setAttribute('role', 'group')
     label(row, `${id} points to ${kindOf(value)}`)
-    row.style.display = 'flex'
-    // make more space in between entries
-    row.style.marginBottom = '16px'
-    const drawing = drawValueHTML(value)
-    row.append(miniDiv, drawing)
+    const drawing = drawValue(value)
+    row.append(name, drawing)
     mainDiv.appendChild(row)
     return drawing
   })

@@ -1,0 +1,71 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, test } from 'vitest'
+import { ref } from 'vue'
+import '../../src/app/web/renderers'
+import { drawing_circle } from '../../src/js/image/drawing'
+import type { Value } from '../../src/lpm'
+import HtmlRenderer from '../../src/lpm/renderers/html'
+import TextRenderer from '../../src/lpm/renderers/text'
+import { RenderOptionsKey } from '../../src/lpm/renderers/vue/render-options'
+import ValueRenderer from '../../src/lpm/renderers/vue/ValueRenderer.vue'
+import * as U from '../../src/lpm/util'
+
+// The `debug` category (#779): lists, pairs, vectors and structs as boxes and
+// pointers. How a drawing itself looks and is read is in draw.test.ts.
+
+function inIde(value: Value): Element {
+  const host = document.createElement('div')
+  mount(ValueRenderer, {
+    props: { value },
+    global: {
+      provide: { [RenderOptionsKey as symbol]: ref({ category: 'debug' }) },
+    },
+    attachTo: host,
+  })
+  return host
+}
+
+function inPage(value: Value): Element {
+  const host = document.createElement('div')
+  host.append(HtmlRenderer.render(value, { category: 'debug' }))
+  return host
+}
+
+describe.each([
+  ['in the IDE', inIde],
+  ['in a page', inPage],
+])('debug, %s', (_where, show) => {
+  test.each<[string, Value, string]>([
+    ['a list', U.mkList(1, 2), '.list-row'],
+    ['null', null, '.null-box'],
+    ['a pair', U.mkPair(1, 2), '.pair-row'],
+    ['a vector', [1, 2], '.vector-row'],
+    ['a struct', U.mkStruct('point', ['x'], [1]), '.struct-fields'],
+  ])('%s is drawn as boxes', (_what, value, selector) => {
+    expect(show(value).querySelectorAll(selector)).toHaveLength(1)
+  })
+
+  test('a list in a map is drawn as boxes too', () => {
+    expect(show({ a: U.mkList(1) }).querySelector('.list-row')).not.toBeNull()
+  })
+
+  test('a map and a vector that hold each other end', () => {
+    const map: Record<string, Value> = {}
+    map.a = [map]
+    expect(show(map).textContent).toContain('[circular]')
+  })
+
+  test('an image is still a picture', () => {
+    const shown = show(drawing_circle(20, 'solid', 'red'))
+    expect(shown.querySelectorAll('canvas')).toHaveLength(1)
+    expect(shown.querySelector('.struct-fields')).toBeNull()
+  })
+
+  test('a number is as usual', () => {
+    expect(show(5).textContent).toBe('5')
+  })
+})
+
+test('a value written as text is as usual', () => {
+  expect(TextRenderer.render([1, 2], { category: 'debug' })).toBe('(vector 1 2)')
+})

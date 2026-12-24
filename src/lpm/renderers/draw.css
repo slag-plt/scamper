@@ -3,172 +3,207 @@
  * and a focused box is filled with it, so a drawing reads in either theme.
  */
 
-.vector-box {
-  width: 30px;
-  height: 30px;
-  padding: 5px;
-  border: 2px solid var(--fg);
-  margin: 0px;
-  box-sizing: border-box;
+.box-row {
+  /* From the left of one box to the left of the next. */
+  --box-step: 28px;
+  display: grid;
+  /* The boxes, and the shortest arrow; the values make rows of their own. */
+  grid-template-rows: auto 20px;
+  justify-items: start;
+  width: max-content;
 }
 
-.vector-box:focus {
-  background: var(--fg);
+.list-row {
+  --box-step: 105px;
 }
 
-.list-box {
-  width: 30px;
-  height: 30px;
-  padding: 5px;
-  border: 2px solid var(--fg);
-  margin: 0px;
-  box-sizing: border-box;
-  display: inline-block;
+.list-cell {
+  display: flex;
+  width: 100%;
 }
 
-.list-box:focus-within {
-  background-color: var(--fg);
-}
-
+.vector-box,
+.list-box,
 .null-box {
+  flex: none;
   width: 30px;
   height: 30px;
-  padding: 5px;
+  border: 2px solid currentColor;
+  box-sizing: border-box;
+}
+
+.list-cell > :nth-child(2) {
+  margin-left: -2px;
+}
+
+.vector-box:focus,
+.list-box:focus {
+  background: currentColor;
+}
+
+/* Crossed out from corner to corner, for a pointer to nothing. */
+.null-box {
   background: linear-gradient(
     to bottom right,
     transparent calc(50% - 1px),
-    var(--fg) calc(50% - 1px),
-    var(--fg) 50%,
+    currentColor calc(50% - 1px),
+    currentColor 50%,
     transparent 50%
   );
-  border: 2px solid var(--fg);
-  margin: 0px;
-  box-sizing: border-box;
-  display: inline-block;
 }
 
-.null-box:focus-within {
+.null-box:focus {
   background: linear-gradient(
-    to bottom right,
-    transparent calc(50% - 1px),
-    var(--bg) calc(50% - 1px),
-    var(--bg) 50%,
-    transparent 50%
-  );
-  background-color: var(--fg);
-}
-
-.val-box {
-  width: 30px;
-  height: 10px;
-  padding: 0px;
-  margin-left: 1px;
-  margin-bottom: 10px;
-  box-sizing: border-box;
-  text-align: center;
-}
-
-.down-arrow-box {
-  width: 30px;
-  height: 10px;
-  padding: 0px;
-  margin-left: 1px;
-  margin-bottom: 10px;
-  box-sizing: border-box;
-}
-
-.arrow-box {
-  width: 15px;
-  height: 20px;
-  padding: 0px;
-  margin-top: 7px;
-  box-sizing: border-box;
-  display: inline-block;
+      to bottom right,
+      transparent calc(50% - 1px),
+      var(--bg, Canvas) calc(50% - 1px),
+      var(--bg, Canvas) 50%,
+      transparent 50%
+    )
+    currentColor;
 }
 
 .index-box {
-  width: 5px;
-  height: 15px;
-  margin-left: 0px;
-  margin-right: 15px;
-  padding: 0px;
-  margin-top: 0;
-  margin-bottom: 1px;
-  box-sizing: border-box;
-  text-align: left;
+  height: 16px;
+  font-size: 0.8em;
 }
 
-.vec-arrow {
-  width: 1px;
-  height: 30px;
-  border: 2px solid var(--fg);
-  margin-left: 12px;
-  margin-right: 13px;
-  padding: 1px;
-  margin-top: 0;
-  margin-bottom: 0;
-  box-sizing: border-box;
+/* Down from a box to its value: a stem, and the head above the value. */
+.arrow-stem {
+  width: 4px;
+  margin-left: 13px;
+  background: currentColor;
 }
 
-.list-arrow-down {
-  width: 1px;
-  height: 30px;
-  border: 2px solid var(--fg);
-  margin-left: 14px;
-  margin-right: 14px;
-  margin-top: 0;
-  margin-bottom: 0;
+.val-box {
+  padding-bottom: 10px;
+}
+
+.val-box::before {
+  /* The second form keeps a screen reader from reading the arrow out. */
+  content: '▼';
+  content: '▼' / '';
+  display: block;
+  width: 30px;
+  height: 14px;
+  line-height: 10px;
+  text-align: center;
+}
+
+/* A vector's arrows are hollow. */
+.vector-row > .arrow-stem {
   box-sizing: border-box;
+  border: solid currentColor;
+  border-width: 0 1px;
+  background: none;
+}
+
+.vector-row > .val-box::before {
+  content: '▽';
+  content: '▽' / '';
+}
+
+.box-text {
+  max-width: 40ch;
+  overflow-wrap: anywhere;
+}
+
+/* Short text is centered under its arrow. */
+.val-box > .box-text {
+  min-width: 30px;
+  text-align: center;
+}
+
+.more-box {
+  align-self: end;
+  padding-left: 8px;
+  line-height: 30px;
+  white-space: nowrap;
 }
 
 .list-arrow {
-  width: 30px;
-  height: 2px;
-  border: 2px solid var(--fg);
-  margin-bottom: 0px;
-  margin-top: 14px;
-  box-sizing: border-box;
-  display: inline-block;
-  vertical-align: middle;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 30px;
 }
 
-.list-style {
-  display: inline-flex;
+.list-arrow::before {
+  content: '';
+  flex: 1;
+  height: 4px;
+  background: currentColor;
 }
 
-.vector-style {
-  display: inline-flex;
-  /* Using column layout to stack child elements vertically within the struct-box */
-  flex-direction: column;
-  justify-content: flex-start;
-  overflow-wrap: unset;
+.list-arrow::after {
+  content: '▶';
+  content: '▶' / '';
+  margin-left: -3px;
+}
+
+.struct-fields {
+  display: grid;
+  grid-template-columns: auto 45px auto;
+  justify-items: start;
+  width: max-content;
+}
+
+.struct-name {
+  grid-column: 1 / -1;
+  font-weight: bold;
+}
+
+.struct-field {
+  justify-self: stretch;
+  /* The struct's spine, which joins its fields. */
+  border-left: 6px solid currentColor;
+  padding-bottom: 14px;
+}
+
+/* The last field closes the spine. */
+.struct-field:nth-last-child(3) {
+  border-left: none;
 }
 
 .struct-box {
-  border: 2px solid var(--fg);
-  padding: 5px;
-  width: 50px;
-  height: 50px;
-  margin: 3px;
-  overflow-wrap: break-word;
-  overflow-y: scroll;
+  box-sizing: border-box;
+  min-width: 50px;
+  min-height: 30px;
+  padding: 3px 5px;
+  border: 2px solid currentColor;
 }
 
-.struct-box:focus-within {
-  background-color: var(--fg);
-  color: var(--bg);
+.struct-field:nth-last-child(3) > .struct-box {
+  border-left-width: 6px;
 }
 
-/* The last field closes the struct's spine, drawn by .struct-line. */
-.struct-box-last {
-  border-left: 6px solid var(--fg);
+.struct-field:not(:nth-last-child(3)) > .struct-box {
+  border-left: none;
 }
 
-.struct-line {
-  border: 3px solid var(--fg);
-  width: 0px;
-  margin-right: -5px;
-  margin-top: 3px;
-  margin-bottom: -3px;
-  margin-left: 3px;
+.struct-field + .list-arrow {
+  width: 100%;
+}
+
+.struct-value {
+  padding: 0 0 14px 5px;
+}
+
+.struct-value > .box-text {
+  line-height: 30px;
+}
+
+.struct-box:focus {
+  border-color: var(--fg, CanvasText);
+  background: var(--fg, CanvasText);
+  color: var(--bg, Canvas);
+}
+
+.binding {
+  display: flex;
+  margin-bottom: 16px;
+}
+
+.binding-name {
+  white-space: pre;
 }

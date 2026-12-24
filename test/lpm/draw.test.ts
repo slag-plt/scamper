@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest'
-import {
-  drawEnvironment,
-  drawListHTML,
-  drawPairHTML,
-  drawStructHTML,
-  drawVectorHTML,
-} from '../../src/lpm/renderers/draw'
+import { drawEnvironment, drawValue } from '../../src/lpm/renderers/draw'
+import '../../src/app/web/renderers'
+import { drawing_circle } from '../../src/js/image/drawing'
 import { runtime_mkCtorFn } from '../../src/js/runtime'
 import type { Value } from '../../src/lpm/lang'
 import * as U from '../../src/lpm/util'
@@ -15,8 +11,8 @@ import { byId, query, required } from '../dom'
 // can land on has an id of the form `<drawing>:<path> <slot>`, which is what
 // the arrow keys walk; these pin that walk down.
 
-/** The id the drawings get here, in place of their random one. */
-const IMG = 7
+/** Draws `v` with 7 as the drawing's id, in place of a random one. */
+const draw = (v: Value) => drawValue(v, undefined, '7')
 
 /** Shows `el` so that focus and getElementById reach it. */
 function show(el: HTMLElement): HTMLElement {
@@ -41,7 +37,7 @@ afterEach(() => {
 
 describe('drawing a list', () => {
   test('each cell is a pair of boxes, the last pointing to null', () => {
-    show(drawListHTML(U.mkList(1, 2, 3), '0', IMG))
+    show(draw(U.mkList(1, 2, 3)))
     expect(byId('7:0:0 val').className).toBe('list-box')
     expect(byId('7:0:0 next').className).toBe('list-box')
     expect(byId('7:0:2 next').className).toBe('null-box')
@@ -54,7 +50,7 @@ describe('drawing a list', () => {
   })
 
   test('the arrow keys walk along the cells and down into an element', () => {
-    show(drawListHTML(U.mkList(U.mkList(1), 2), '0', IMG))
+    show(draw(U.mkList(U.mkList(1), 2)))
     byId('7:0:0 val').focus()
     press('ArrowRight')
     expect(focused()).toBe('7:0:0 next')
@@ -73,13 +69,13 @@ describe('drawing a list', () => {
 
 describe('drawing a vector', () => {
   test('each slot is a box labelled with its index', () => {
-    show(drawVectorHTML([1, 2], '0', IMG))
+    show(draw([1, 2]))
     expect(byId('7:0:0 val').className).toBe('vector-box')
     expect(byId('7:0:1 val').ariaLabel).toBe('vector index 1 contains 2')
   })
 
   test('the arrow keys move between slots and into a nested vector', () => {
-    show(drawVectorHTML([1, [2, 3]], '0', IMG))
+    show(draw([1, [2, 3]]))
     byId('7:0:0 val').focus()
     press('ArrowRight')
     expect(focused()).toBe('7:0:1 val')
@@ -94,7 +90,7 @@ describe('drawing a vector', () => {
 
 describe('drawing a pair', () => {
   test('its two halves are boxes a reader can move between', () => {
-    show(drawPairHTML(U.mkPair(1, 2), '0', IMG))
+    show(draw(U.mkPair(1, 2)))
     expect(byId('7:0:0 val').ariaLabel).toBe(
       'non-list pair element 1 contains 1',
     )
@@ -108,14 +104,14 @@ describe('drawing a struct', () => {
   const point = (x: Value, y: Value) => U.mkStruct('point', ['x', 'y'], [x, y])
 
   test('each field is a box named for it', () => {
-    show(drawStructHTML(point(1, 2), '0', IMG))
+    show(draw(point(1, 2)))
     expect(byId('7:0:0 val').textContent.trim()).toBe('x')
     expect(byId('7:0:1 val').textContent.trim()).toBe('y')
     expect(byId('7:0:1 val').ariaLabel).toBe('struct y contains 2')
   })
 
   test('down and up move between fields; right enters a field, left leaves', () => {
-    show(drawStructHTML(point(U.mkList(1), 2), '0', IMG))
+    show(draw(point(U.mkList(1), 2)))
     byId('7:0:0 val').focus()
     press('ArrowDown')
     expect(focused()).toBe('7:0:1 val')
@@ -130,7 +126,7 @@ describe('drawing a struct', () => {
 
 describe('labels', () => {
   test('a box names the kind of value it holds, "another" for its own', () => {
-    show(drawVectorHTML([[1], U.mkList(1), 'hi', U.mkPair(1, 2)], '0', IMG))
+    show(draw([[1], U.mkList(1), 'hi', U.mkPair(1, 2)]))
     expect(byId('7:0:0 val').ariaLabel).toBe(
       'vector index 0 contains another vector',
     )
@@ -146,11 +142,8 @@ describe('labels', () => {
   test('a struct constructor is an empty struct, any other function a procedure', () => {
     const leaf = runtime_mkCtorFn('leaf', [])
     show(
-      drawListHTML(
-        U.mkList(leaf, (x: Value) => x),
-        '0',
-        IMG,
-      ),
+      draw(
+        U.mkList(leaf, (x: Value) => x)),
     )
     expect(byId('7:0:0 val').ariaLabel).toBe(
       'list pair 0, first element contains an empty struct',
@@ -163,7 +156,7 @@ describe('labels', () => {
   test('a struct field holding a constructor is drawn as a leaf', () => {
     const leaf = runtime_mkCtorFn('leaf', [])
     const drawing = show(
-      drawStructHTML(U.mkStruct('node', ['left'], [leaf]), '0', IMG),
+      draw(U.mkStruct('node', ['left'], [leaf])),
     )
     expect(byId('7:0:0 val').ariaLabel).toBe(
       'struct left contains an empty struct',
@@ -174,7 +167,7 @@ describe('labels', () => {
 
 describe('fixed since the draw branch', () => {
   test('a pair with a null half draws both halves', () => {
-    const drawing = show(drawPairHTML(U.mkPair(null, 1), '0', IMG))
+    const drawing = show(draw(U.mkPair(null, 1)))
     expect(byId('7:0:0 val').ariaLabel).toBe(
       'non-list pair element 1 contains null',
     )
@@ -185,13 +178,13 @@ describe('fixed since the draw branch', () => {
   })
 
   test('a vector slot holding null says so', () => {
-    const drawing = show(drawVectorHTML([null], '0', IMG))
+    const drawing = show(draw([null]))
     expect(drawing.textContent).toContain('null')
   })
 
   test("a struct's strings are shown as text, not read as markup", () => {
     const drawing = show(
-      drawStructHTML(U.mkStruct('note', ['body'], ['<b>hi</b>']), '0', IMG),
+      draw(U.mkStruct('memo', ['body'], ['<b>hi</b>'])),
     )
     expect(drawing.querySelector('b')).toBeNull()
     expect(drawing.textContent).toContain('"<b>hi</b>"')
@@ -199,7 +192,7 @@ describe('fixed since the draw branch', () => {
 
   test('the arrow keys reach a leaf drawn for a constructor', () => {
     const leaf = runtime_mkCtorFn('leaf', [])
-    show(drawStructHTML(U.mkStruct('node', ['left'], [leaf]), '0', IMG))
+    show(draw(U.mkStruct('node', ['left'], [leaf])))
     byId('7:0:0 val').focus()
     press('ArrowRight')
     expect(focused()).toBe('7:0:0:0 val')
@@ -210,7 +203,7 @@ describe('fixed since the draw branch', () => {
   // Otherwise a panel holding the drawing scrolls as well, which on top of
   // focus moving reads as a jump.
   test('an arrow key that moves focus is not also left to scroll', () => {
-    show(drawListHTML(U.mkList(1, 2), '0', IMG))
+    show(draw(U.mkList(1, 2)))
     const box = byId('7:0:0 val')
     box.focus()
     const right = new KeyboardEvent('keydown', {
@@ -228,6 +221,78 @@ describe('fixed since the draw branch', () => {
     })
     byId('7:0:0 next').dispatchEvent(up)
     expect(up.defaultPrevented).toBe(false)
+  })
+})
+
+describe('what a box points to', () => {
+  /** The text each arrow of a drawing points to, in the order of its boxes. */
+  const values = (el: HTMLElement) =>
+    [...el.querySelectorAll(':scope > .val-box')].map((v) => v.textContent)
+
+  test('a value of every kind is shown, void and procedures too', () => {
+    const v = [U.mkChar('a'), undefined, (x: Value) => x, true, null, 'hi']
+    expect(values(draw(v))).toEqual([
+      '#\\a',
+      'void',
+      'PROCEDURE',
+      '#t',
+      'null',
+      '"hi"',
+    ])
+  })
+
+  test('an image is itself, and its struct is not taken apart', () => {
+    const drawing = draw(U.mkList(drawing_circle(20, 'solid', 'red')))
+    expect(drawing.querySelectorAll('canvas')).toHaveLength(1)
+    expect(drawing.querySelector('.struct-box')).toBeNull()
+  })
+
+  test('a value that contains itself is drawn once', () => {
+    const v: Value[] = [1]
+    v.push(U.mkList(v))
+    expect(draw(v).textContent).toContain('[circular]')
+  })
+})
+
+describe('structs', () => {
+  test('a struct says its name', () => {
+    const drawing = draw(U.mkStruct('point', ['x'], [1]))
+    expect(query(drawing, '.struct-name').textContent).toBe('point')
+    expect(drawing.ariaLabel).toBe('object type struct point')
+  })
+
+  test('one with no fields is a box of its name, which the arrow keys reach', () => {
+    show(draw(U.mkStruct('node', ['left'], [U.mkStruct('leaf', [], [])])))
+    byId('7:0:0 val').focus()
+    press('ArrowRight')
+    expect(focused()).toBe('7:0:0:0 val')
+    expect(byId('7:0:0:0 val').textContent).toBe('leaf')
+    expect(byId('7:0:0:0 val').ariaLabel).toBe('struct leaf, which is empty')
+  })
+})
+
+describe('a long value', () => {
+  const numbers = Array.from({ length: 300 }, (_, i) => i)
+
+  test.each([
+    ['list', U.mkList(...numbers), 'next'],
+    ['vector', numbers, 'val'],
+  ])('only the first 30 elements of a %s are drawn', (_kind, v, slot) => {
+    const drawing = show(draw(v))
+    expect(drawing.querySelectorAll('.val-box')).toHaveLength(30)
+    expect(drawing.textContent).toContain('… 270 more')
+    // The count is where the arrow keys would find the next element.
+    byId(`7:0:29 ${slot}`).focus()
+    press('ArrowRight')
+    expect(focused()).toBe('7:0:30 val')
+    expect(byId(focused()).ariaLabel).toBe('270 more elements, not drawn')
+    press('ArrowLeft')
+    expect(focused()).toBe(`7:0:29 ${slot}`)
+  })
+
+  test('30 elements are all drawn', () => {
+    const drawing = draw(numbers.slice(0, 30))
+    expect(drawing.querySelector('.more-box')).toBeNull()
   })
 })
 
