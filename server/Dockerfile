@@ -21,9 +21,9 @@ COPY server/package.json ./server/
 # library sources for the *front end* using devDependencies this image does not
 # have. Nothing the server runs needs them.
 #
-# This image is larger than it looks like it should be: ~209 MB of node_modules,
-# including Playwright, Vite, and Prisma. They arrive because better-auth
-# declares nineteen optional peerDependencies (pg, better-sqlite3, drizzle,
+# This image is larger than it looks like it should be: ~173 MB of node_modules,
+# including Playwright and Vite. They arrive because better-auth
+# declares eighteen optional peerDependencies (pg, mongodb, drizzle-orm,
 # vitest, and so on, for the databases and frameworks it can integrate with),
 # npm installs optional peers by default, and the lockfile therefore marks those
 # packages `devOptional` -- reachable as a dev dependency *and* as an optional
@@ -68,9 +68,9 @@ CMD ["node_modules/.bin/tsx", "server/src/index.ts"]
 #
 # BetterAuth owns the user/session/account/verification tables and its CLI
 # creates them; ours reference `user`, so this has to run first. It is a
-# separate stage because that CLI drags in Prisma, Drizzle, and a native SQLite
-# binding for the databases we do not use -- worth carrying for a container that
-# runs for two seconds at deploy time, not for the one serving requests.
+# separate stage because that CLI drags in Babel, Prettier and more -- worth
+# carrying for a container that runs for two seconds at deploy time, not for the
+# one serving requests.
 #
 # docker-compose.yml runs this to completion before starting the server, so
 # `docker compose up -d` is the whole deployment.
@@ -79,8 +79,7 @@ FROM node:22-alpine AS migrate
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json ./server/
-# --ignore-scripts leaves better-sqlite3 uncompiled, which is fine: the CLI only
-# reaches for a driver the configured database needs, and ours is MariaDB.
+# --ignore-scripts for the same reason as above.
 RUN npm ci --ignore-scripts --workspace @scamper/server
 
 COPY server/ ./server/
@@ -90,4 +89,4 @@ COPY src/history/ ./src/history/
 # `-y` because there is no one to confirm at deploy time. The migration is
 # additive and skips what already exists, so running it on every start is a
 # no-op after the first.
-CMD ["node_modules/.bin/better-auth", "migrate", "--config", "server/src/auth-config.ts", "-y"]
+CMD ["node_modules/.bin/auth", "migrate", "--config", "server/src/auth-config.ts", "-y"]

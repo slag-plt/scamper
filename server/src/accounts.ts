@@ -102,11 +102,10 @@ export async function createAccount(
     throw new Error(`There is already an account for ${email}.`)
   }
 
-  const user = await ctx.internalAdapter.createUser({
-    email,
-    name,
-    emailVerified: true,
-  })
+  const user = await ctx.internalAdapter.createUser(
+    { email, name, emailVerified: true },
+    { method: 'admin' },
+  )
   await ctx.internalAdapter.createAccount({
     userId: user.id,
     providerId: CREDENTIAL_PROVIDER,
@@ -220,7 +219,9 @@ export async function describeAccount(
 /** @returns every account, oldest first */
 export async function listAccounts(auth: Auth): Promise<AccountSummary[]> {
   const ctx = await auth.$context
-  const users = await ctx.internalAdapter.listUsers()
+  // Without a limit, BetterAuth stops at 100.
+  const total = await ctx.internalAdapter.countTotalUsers()
+  const users = await ctx.internalAdapter.listUsers(total)
 
   return users
     .map((user) => ({
