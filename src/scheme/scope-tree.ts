@@ -175,12 +175,8 @@ export async function makeScopeTreeFromProgram(
 ): Promise<ScopeTree> {
   // Ensure every imported file's symbols are in the DB before we build the tree.
   await SymbolDB.loadTransitiveImports(prog)
-  const identifiers: A.Identifier[] = [
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    ...SymbolDB.get('runtime')!,
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    ...SymbolDB.get('prelude')!,
-  ]
+  const identifiers: A.Identifier[] =
+    SymbolDB.alwaysImported.flatMap((s) => SymbolDB.get(s) ?? [])
   const children: ScopeTree[] = []
 
   for (const stmt of prog) {
@@ -212,7 +208,7 @@ export async function makeScopeTreeFromProgram(
         // which live outside the flat scope, so its exports are not surfaced
         // here. An unqualified import injects the module's names into scope.
         if (stmt.alias === undefined) {
-          SymbolDB.get(stmt.module)?.forEach((id) => identifiers.push(id))
+          SymbolDB.get(stmt)?.forEach((id) => identifiers.push(id))
         }
         break
       case 'display':

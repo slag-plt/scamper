@@ -1,16 +1,17 @@
 import builtinLibs from '../lib'
 import * as A from './ast'
-import * as L from '../lpm/lang'
 import { Range, behindContracts, isFunction } from '../lpm'
 import { ScamperDiagnostic } from './diagnostic.js'
 import { parseProgramFromSource } from './lezer-bridge'
 
-// A global collection of external symbols from importable modules.
+// A global collection of external symbols from importable modules. Libraries
+// and files are kept apart, since a file may have the name of a library.
 //
 // TODO: I'm pretty sure we need to store more information for each identifier
 // but I'll defer those design decisions till later. This is enough to support
 // scope checking and the scope tree for now.
-let modules: Map<string, Export[]> | undefined
+let libraries: Map<string, Export[]> | undefined
+const files = new Map<string, FileExports>()
 
 /** A module, as an import names it. A file may have the name of a library. */
 export type Source = Pick<A.Import, 'module' | 'kind'>
@@ -21,45 +22,35 @@ export interface Export extends A.Identifier {
   from?: Source
 }
 
-/**
- * The files whose names are in `modules` but which cannot be imported: they do
- * not parse, or export a name that is not defined.
- */
-const broken = new Set<string>()
-
-/** @returns the module map, throwing if the DB has not been initialized */
-function table(): Map<string, Export[]> {
-  if (!modules) {
-    throw new Error('SymbolDB used before initialize()')
-  }
-  return modules
+/** What a file exports, as far as it could be read. */
+interface FileExports {
+  exports: Export[]
+  /** Whether it cannot be imported: it does not parse, or exports a name that is not defined. */
+  broken: boolean
 }
+
+/** The modules whose names every program has without importing them. */
+export const alwaysImported: readonly Source[] = [
+  { module: 'runtime', kind: 'builtin' },
+  { module: 'prelude', kind: 'builtin' },
+]
 
 /** Initializes the symbol DB from the loaded builtin libraries (idempotent). */
 export function initialize(): void {
-  if (modules) {
-    return
+  if (builtinLibs.size === 0) {
+    throw new Error('SymbolDB initialized before the libraries')
   }
-  modules = new Map<string, Export[]>()
-  builtinLibs.forEach((lib, name) => {
-    addModule(name, lib)
-  })
-}
-
-/** Adds `mod`'s binding names to the DB under the given module name. */
-export function addModule(name: string, mod: L.Module): void {
-  const ids: A.Identifier[] = []
-  mod.bindings.forEach((_v, bindingName) => {
-    ids.push(A.mkId(bindingName))
-  })
-  table().set(name, ids)
+  libraries ??= new Map(
+    [...builtinLibs].map(([name, lib]) =>
+      [name, [...lib.bindings.keys()].map((x) => A.mkId(x))]),
+  )
 }
 
 /**
  * Reads and parses a file-system module to its AST, or as much of one as there
- * is if it does not parse, which is what makes it `broken`.
+ * is if it does not parse.
  */
-async function parseFile(filename: string): Promise<A.Prog> {
+async function parseFile(filename: string): Promise<{ prog: A.Prog; parses: boolean }> {
   // N.B., load the file system lazily: importing '../fs' statically would pull
   // the OPFS implementation into this module's graph, and since the test
   // harness's global setup imports this module (for initialize()), that would
@@ -68,12 +59,7 @@ async function parseFile(filename: string): Promise<A.Prog> {
   const src = await getFS().loadFile(filename)
   const diagnostics: ScamperDiagnostic[] = []
   const prog = parseProgramFromSource(diagnostics, src)
-  if (diagnostics.length > 0) {
-    broken.add(filename)
-  } else {
-    broken.delete(filename)
-  }
-  return prog
+  return { prog, parses: diagnostics.length === 0 }
 }
 
 /**
@@ -91,11 +77,10 @@ function moduleExports(prog: A.Prog): { exports: Export[]; defined: boolean } {
   const sources = new Map<string, Source | undefined>()
   const exported = new Set<string>()
   const define = (name: string) => { sources.set(name, undefined) }
-  const bring = ({ module, kind }: Source) => {
-    get(module)?.forEach((id) => sources.set(id.name, id.from ?? { module, kind }))
+  const bring = (source: Source) => {
+    get(source)?.forEach((id) => sources.set(id.name, id.from ?? source))
   }
-  bring({ module: 'runtime', kind: 'builtin' })
-  bring({ module: 'prelude', kind: 'builtin' })
+  alwaysImported.forEach(bring)
   // Imports come first in a file, so its own definitions win over them.
   for (const stmt of prog) {
     switch (stmt.tag) {
@@ -194,21 +179,20 @@ export async function loadTransitiveImports(
           failures.push({ filename, importer, range: origin.range })
         }
       }
-      let imported: A.Prog
+      let file: Awaited<ReturnType<typeof parseFile>>
       try {
-        imported = await parseFile(filename)
+        file = await parseFile(filename)
       } catch {
         fail()
         continue
       }
       // What it imports goes first, since it may pass that on.
-      await visit(imported, filename, origin ?? stmt)
-      const { exports, defined } = moduleExports(imported)
-      table().set(filename, exports)
-      if (!defined) {
-        broken.add(filename)
-      }
-      if (isBroken(filename)) {
+      await visit(file.prog, filename, origin ?? stmt)
+      const { exports, defined } = moduleExports(file.prog)
+      const broken = !file.parses || !defined
+      // All at once, since another check may be reading it.
+      files.set(filename, { exports, broken })
+      if (broken) {
         fail()
       }
     }
@@ -249,14 +233,17 @@ export function exportSameBinding(a: string, b: string, name: string): boolean {
 }
 
 /**
- * @returns whether the file `filename` cannot be imported (see `broken`), so
- *   that only the names that could still be read are in the DB
+ * @returns whether the file `filename` cannot be imported (see `FileExports`),
+ *   so that only the names that could still be read are in the DB
  */
 export function isBroken(filename: string): boolean {
-  return broken.has(filename)
+  return files.get(filename)?.broken ?? false
 }
 
 /** @returns what the given module exports, or undefined if it is absent */
-export function get(name: string): Export[] | undefined {
-  return table().get(name)
+export function get({ module, kind }: Source): Export[] | undefined {
+  if (!libraries) {
+    throw new Error('SymbolDB used before initialize()')
+  }
+  return kind === 'file' ? files.get(module)?.exports : libraries.get(module)
 }

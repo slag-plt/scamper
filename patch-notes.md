@@ -61,6 +61,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - The notebook view is gone; every file now opens as its source with the output beside it.
 - A function from a file you import now uses the libraries and files that its own file imports, rather than the ones your program does, so each file must import everything it uses.
 - A file can now export a name that it imported, so one file can pass on what several others define, and exporting a name that is not defined is now an error when the file is imported.
+- A file with the same name as a library, such as image, no longer makes the editor say that the names of that library are undefined.
 - Preferences has a new Vim keys setting, off to begin with, which gives the editor the modes and commands of the Vim editor.
 - A new Debug Console in the View menu shows what your program passes to probe, a new function that prints a value and returns it, so you can wrap it around any part of an expression; and a button now works when it is made by another button, or by a file that you import.
 - Suggestions, warnings, documentation, jumping to a definition, and the syntax tree now keep working while your code has a syntax error, and a missing bracket or quote is marked where it was left open.
