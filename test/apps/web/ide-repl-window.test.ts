@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { EditorView } from '@codemirror/view'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../../src/fs'
+import { setLiveEvaluation } from '../../../src/app/web/run-prefs'
 import { MockFileSystem } from '../../stubs/mock-file-system'
 import { initialize } from '../../../src/scamper'
 import '../../../src/app/web/renderers'
@@ -95,6 +96,23 @@ describe('IDE REPL window', () => {
       expect(replWindow()?.textContent).toContain('a.scm')
       expect(replWindow()?.textContent).toContain('Nothing you type changes')
     } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('what an entry probes goes to the debug console (#784)', async () => {
+    // The file opens it too, by running: here only the entry is of interest.
+    setLiveEvaluation(false)
+    const wrapper = await mountIde('(define x (probe 1))')
+    try {
+      await openRepl()
+      await enter('(probe (+ x 1))')
+      await vi.waitFor(() => {
+        const entries = [...document.querySelectorAll('.debug-entry')]
+        expect(entries.map((el) => el.textContent)).toEqual(['2'])
+      })
+    } finally {
+      setLiveEvaluation(true)
       wrapper.unmount()
     }
   })

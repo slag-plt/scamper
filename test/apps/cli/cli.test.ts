@@ -35,6 +35,13 @@ describe('scamper CLI', { timeout: 30_000 }, () => {
     expect(result.status).toBe(1)
   })
 
+  test('probe prints to standard error, apart from the output (#784)', () => {
+    const result = runCli([fixture('probe.scm')])
+    expect(result.stdout).toBe('7\n')
+    expect(result.stderr).toBe('6\n')
+    expect(result.status).toBe(0)
+  })
+
   test('--renderer takes a category, and refuses anything else (#779)', () => {
     const shown = runCli(['--renderer', 'text', fixture('success.scm')])
     expect(shown.stdout).toBe('3\n')

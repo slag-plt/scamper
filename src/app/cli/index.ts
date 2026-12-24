@@ -12,6 +12,11 @@ import Scamper, { initialize } from '../../scamper'
 
 ////////////////////////////////////////////////////////////////////////////////
 
+/** Prints what a program probes, apart from its output. */
+const debug = (text: string) => {
+  console.error(text)
+}
+
 const { values, positionals } = parseArgs({
   options: {
     help: {
@@ -104,6 +109,7 @@ if (values.trace) {
     out: traceOut,
     err: traceOut,
     isTracing: true,
+    debug,
   })
   if (traceReq === null) {
     process.exit(1)
@@ -115,7 +121,7 @@ if (values.trace) {
 const out = new ConsoleOutput(renderOptions)
 
 const request = await Scamper.getInstance().execute({
-  src, out, err: out
+  src, out, err: out, debug
 })
 
 if (request === null) {

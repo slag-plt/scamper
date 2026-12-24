@@ -28,6 +28,7 @@ import TraceWindow from './TraceWindow.vue'
 import ReplWindow from './ReplWindow.vue'
 import AstWindow from './AstWindow.vue'
 import ValuesWindow from './ValuesWindow.vue'
+import DebugConsole from './DebugConsole.vue'
 import EnvironmentWindow from './EnvironmentWindow.vue'
 import IdeHeader from './IdeHeader.vue'
 import ResultsPane from './ResultsPane.vue'
@@ -45,6 +46,7 @@ import { useExampleChecks } from '../composables/use-example-checks'
 import { canStepEntry, useRepl, type ReplEntry } from '../composables/use-repl'
 import { useSyntaxTree } from '../composables/use-syntax-tree'
 import { useValues } from '../composables/use-values'
+import { useDebugConsole } from '../composables/use-debug-console'
 import { useEnvironment } from '../composables/use-environment'
 import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
 import { providePanels } from '../composables/use-panels'
@@ -197,12 +199,16 @@ const resultsRef = shallowRef<ResultsPaneType | null>(null)
 
 const examples = useExampleChecks()
 
+// The Debug Console: what the program and the REPL probe (#784). When that
+// opens it, the output stays in front.
+const debugConsole = useDebugConsole(() => { panels.placeBehind('debug', 'output') })
+
 // ---------- the REPL (#399) ----------
 
 // Scratch work beside the file: seeded from it once, its own program after
 // that. Declared here, above the panels, because whether the REPL panel exists
 // at all is whether a session is open.
-const repl = useRepl()
+const repl = useRepl(debugConsole.print)
 
 // The syntax tree panel: a snapshot of the file's AST, taken when asked for.
 // Like the REPL, the panel exists only while there is a snapshot to show.
@@ -234,7 +240,11 @@ const session = provideScamperSession(resultsRef, {
     // Closing the IDE stops the program, which is an error too.
     if (isEditorLoaded()) editor().addRuntimeError(src, e)
   },
-  onReset: () => { editor().clearRuntimeErrors() },
+  onProbe: debugConsole.print,
+  onReset: () => {
+    editor().clearRuntimeErrors()
+    debugConsole.clear()
+  },
 })
 
 // The marks are drawn from whatever the last sweep found; an empty list is how
@@ -341,6 +351,7 @@ const panelLabels: Record<PanelId, string> = {
   editor: 'Source',
   output: 'Output',
   values: 'Values',
+  debug: 'Debug Console',
   trace: 'Step',
   repl: 'REPL',
   ast: 'Syntax Tree',
@@ -348,13 +359,14 @@ const panelLabels: Record<PanelId, string> = {
 }
 
 /**
- * Neither the values, the trace, the REPL nor the syntax tree exists until it
- * has been asked for.
+ * Beyond the code and the output, a panel exists only once it has been asked
+ * for, or in the debug console's case, printed to.
  */
 const presentPanels = computed<PanelId[]>(() => [
   'editor',
   'output',
   ...(values.snapshot.value === null ? [] : (['values'] as const)),
+  ...(debugConsole.isOpen.value ? (['debug'] as const) : []),
   ...(trace.value === null ? [] : (['trace'] as const)),
   ...(repl.session.value === null ? [] : (['repl'] as const)),
   ...(syntaxTree.snapshot.value === null ? [] : (['ast'] as const)),
@@ -571,13 +583,14 @@ function handleReplClose() {
   panels.focusPanel('editor')
 }
 
-/** The dock's tab strip closes by id, since four of the panels can be closed. */
+/** The dock's tab strip closes by id, since most of the panels can be closed. */
 function handlePanelClose(id: PanelId) {
   if (id === 'values') handleValuesClose()
   if (id === 'trace') handleTraceClose()
   if (id === 'repl') handleReplClose()
   if (id === 'ast') handleAstClose()
   if (id === 'env') handleEnvironmentClose()
+  if (id === 'debug') handleDebugConsoleClose()
 }
 
 function handleTraceClose() {
@@ -674,6 +687,22 @@ function handleShowEnvironment() {
 
 function handleEnvironmentClose() {
   environment.close()
+  // As with the trace: the control that was clicked goes away with the panel.
+  panels.focusPanel('editor')
+}
+
+// ---------- the debug console ----------
+
+/** Opens the debug console, or brings it forward if it is already open. */
+function handleShowDebugConsole() {
+  if (!isRunnableFile.value) return
+  debugConsole.open()
+  panels.reveal('debug')
+  panels.focusPanel('debug')
+}
+
+function handleDebugConsoleClose() {
+  debugConsole.close()
   // As with the trace: the control that was clicked goes away with the panel.
   panels.focusPanel('editor')
 }
@@ -1103,6 +1132,7 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
   session.resetOutput()
   // The last run was of the file that has gone, as its output was.
   environment.forget()
+  debugConsole.forget()
   config.lastOpenedFilename = currentFile.value
   if (currentFile.value !== null) noteRecentFile(currentFile.value)
   await populateFileDrawer()
@@ -1445,6 +1475,7 @@ function closeOpenFile() {
   syntaxTree.close()
   values.close()
   environment.forget()
+  debugConsole.forget()
   isDirty.value = false
 }
 
@@ -2069,6 +2100,7 @@ onUnmounted(() => {
         :show-ast="handleShowAst"
         :show-values="handleShowValues"
         :show-environment="handleShowEnvironment"
+        :show-debug-console="handleShowDebugConsole"
         :preferences="handlePreferences"
         :about="handleAbout"
         :whats-new="handleWhatsNew"
@@ -2086,15 +2118,15 @@ onUnmounted(() => {
         @show-values="handleShowValues"
         @show-environment="handleShowEnvironment"
       />
-      <!-- Editor, output, values, trace, REPL, syntax tree and environment are
-           all panels: the editor and the output are docked side by side by
-           default with the others floating over them, and any of them can be
-           docked, tabbed or floated from there. Too narrow to float anything
-           and the dock tabs them all together instead. -->
+      <!-- Editor, output, values, debug console, trace, REPL, syntax tree and
+           environment are all panels: the editor and the output are docked
+           side by side by default with the others floating over them, and any
+           of them can be docked, tabbed or floated from there. Too narrow to
+           float anything and the dock tabs them all together instead. -->
       <div ref="contentAreaRef" class="content-area">
         <PanelDock
           :labels="panelLabels"
-          :closeable="['values', 'trace', 'repl', 'ast', 'env']"
+          :closeable="['values', 'debug', 'trace', 'repl', 'ast', 'env']"
           @close="handlePanelClose"
         >
           <PanelFrame id="editor" title="Source">
@@ -2125,6 +2157,15 @@ onUnmounted(() => {
               :is-stale="values.isStale.value"
               @choose-example="(example: number) => void values.chooseExample(example)"
             />
+          </PanelFrame>
+          <PanelFrame
+            v-if="debugConsole.isOpen.value"
+            id="debug"
+            title="Debug Console"
+            closeable
+            @close="handleDebugConsoleClose"
+          >
+            <DebugConsole :entries="debugConsole.entries.value" />
           </PanelFrame>
           <PanelFrame
             v-if="trace !== null"

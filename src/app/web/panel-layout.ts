@@ -1,8 +1,8 @@
 /**
  * Where the IDE's panels are.
  *
- * The editor, the output, the values, the step trace, the REPL, the syntax tree
- * and the environment are the same kind of thing: a panel, which is either
+ * The editor, the output, the values, the debug console, the step trace, the
+ * REPL, the syntax tree and the environment are the same kind of thing: a panel, which is either
  * floating over the pane or docked into one of two slots. "Tabbed" is not a
  * third case -- a panel is tabbed when it shares a slot with another, which is
  * a fact about the slot. Making it its own case would let the two disagree.
@@ -13,11 +13,12 @@
  * jsdom -- a place with no layout at all.
  */
 
-/** The surfaces the IDE can show. Closed on purpose: there are these seven. */
+/** The surfaces the IDE can show. Closed on purpose: there are these eight. */
 export type PanelId =
   | 'editor'
   | 'output'
   | 'values'
+  | 'debug'
   | 'trace'
   | 'repl'
   | 'ast'
@@ -28,6 +29,7 @@ export const PANEL_IDS = [
   'editor',
   'output',
   'values',
+  'debug',
   'trace',
   'repl',
   'ast',
@@ -99,10 +101,11 @@ const MAX_SPLIT = 85
  * something the person just asked for, and taking a third of the dock
  * permanently for any would not pay.
  *
- * The values do not float: they are read against the code they came from, so
- * they open as a tab beside the output rather than over the code.
+ * The values and the debug console do not float: they are read against the code
+ * they came from, so they open as a tab beside the output rather than over the
+ * code.
  *
- * The recency order is env, ast, repl, trace, values, output, editor -- the
+ * The recency order is env, ast, repl, trace, debug, values, output, editor -- the
  * reverse of the canonical one. Nothing has been fronted yet at startup, so this is the
  * tie-break, and it is chosen to reproduce the precedence the IDE has always
  * used on a narrow pane: the panel most recently asked for, down to the code.
@@ -112,6 +115,7 @@ export const DEFAULT_LAYOUT: PanelLayout = {
     editor: { kind: 'docked', slot: 'a' },
     output: { kind: 'docked', slot: 'b' },
     values: { kind: 'docked', slot: 'b' },
+    debug: { kind: 'docked', slot: 'b' },
     trace: { kind: 'floating', minimized: false },
     repl: { kind: 'floating', minimized: false },
     ast: { kind: 'floating', minimized: false },
@@ -121,12 +125,13 @@ export const DEFAULT_LAYOUT: PanelLayout = {
     editor: null,
     output: null,
     values: null,
+    debug: null,
     trace: null,
     repl: null,
     ast: null,
     env: null,
   },
-  recency: ['env', 'ast', 'repl', 'trace', 'values', 'output', 'editor'],
+  recency: ['env', 'ast', 'repl', 'trace', 'debug', 'values', 'output', 'editor'],
   axis: 'row',
   splitPercent: DEFAULT_SPLIT,
 }
@@ -267,6 +272,24 @@ export function reveal(l: PanelLayout, id: PanelId): PanelLayout {
     next.placement[id] = { ...p, minimized: false }
   }
   next.recency = [id, ...next.recency.filter((p2) => p2 !== id)]
+  return normalize(next)
+}
+
+/**
+ * Puts `id` behind `front`, for a panel that opens without being asked for: as
+ * a tab beside it, or if `id` floats, below the other windows. When `front`
+ * floats, it is a tab in slot A, where the code usually is.
+ */
+export function placeBehind(
+  l: PanelLayout,
+  id: PanelId,
+  front: PanelId,
+): PanelLayout {
+  const next = clone(l)
+  if (next.placement[id].kind === 'docked') {
+    next.placement[id] = { kind: 'docked', slot: slotOf(l, front) ?? 'a' }
+  }
+  next.recency = [...next.recency.filter((p) => p !== id), id]
   return normalize(next)
 }
 
@@ -416,6 +439,7 @@ export function compact(l: PanelLayout): PanelLayout {
       editor: { kind: 'docked', slot: 'a' },
       output: { kind: 'docked', slot: 'a' },
       values: { kind: 'docked', slot: 'a' },
+      debug: { kind: 'docked', slot: 'a' },
       trace: { kind: 'docked', slot: 'a' },
       repl: { kind: 'docked', slot: 'a' },
       ast: { kind: 'docked', slot: 'a' },

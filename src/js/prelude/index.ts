@@ -1582,6 +1582,15 @@ export function prelude_ignore(_v: L.Value): void {
   /* nothing to do: the point is to leave no value worth showing */
 }
 
+/** The most characters of a value that `probe` prints. */
+const MAX_PROBED_LENGTH = 2000
+
+/** Prints `v` to the debug console of the program that is running (#784). */
+export function prelude_probe(v: L.Value): L.Value {
+  L.currentRun().debug?.(TextRenderer.renderUpTo(MAX_PROBED_LENGTH, v))
+  return v
+}
+
 /** Whether the page is drawn in dark mode; see {@link isDarkMode}. */
 export function prelude_darkModeQ(): boolean {
   return isDarkMode()

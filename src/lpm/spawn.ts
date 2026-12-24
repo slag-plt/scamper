@@ -30,6 +30,9 @@ export const runField = '##run##'
  */
 export type SpawnCallback = (result: Value | null, failed: boolean) => void
 
+/** Receives the text of each value that a program probes. */
+export type DebugOutput = (text: string) => void
+
 export interface RunHandle {
   /**
    * Runs `(fn ...args)` as a new fiber in this run's top-level environment, so
@@ -44,6 +47,8 @@ export interface RunHandle {
    * itself down with the run that made it rather than leaking into the next.
    */
   readonly signal: AbortSignal | undefined
+  /** Prints to the run's debug console, if anyone is reading it (#784). */
+  debug?: DebugOutput
 }
 
 /**

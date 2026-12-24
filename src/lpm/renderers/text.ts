@@ -7,9 +7,31 @@ import { mkDraw } from './loops.js'
 /** Renders a value as the Scamper code that writes it. */
 export class Renderer extends R.Renderer<string> {
   public render(v: Value, options: R.RenderOptions = {}): string {
+    return this.renderUpTo(Infinity, v, options)
+  }
+
+  /** Renders `v`, cut short if it is longer than `maxLength` characters. */
+  public renderUpTo(
+    maxLength: number,
+    v: Value,
+    options: R.RenderOptions = {},
+  ): string {
+    // The characters that there is still room for. Leaving out what comes after
+    // them keeps a long value cheap, and a deep one from overflowing the stack.
+    let left = maxLength
     // N.B., a nested value comes back through `write`, so that a custom
     // renderer also claims one inside an aggregate.
-    const write: (x: Value) => string = mkDraw(
+    const write = (x: Value): string => {
+      if (left <= 0) return ''
+      const before = left
+      // What a value takes before the ones inside it, at the very least: `(s `.
+      left -= 3
+      // Before it is escaped, which would take long for a long string.
+      const text = draw(typeof x === 'string' ? x.slice(0, before) : x)
+      left = before - text.length
+      return text
+    }
+    const draw = mkDraw<string>(
       (x) => this.replace(x, options),
       (x) => {
         const custom =
@@ -18,7 +40,8 @@ export class Renderer extends R.Renderer<string> {
       },
       (words) => words,
     )
-    return write(v)
+    const text = write(v)
+    return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text
   }
 
   /** As `replace` for any other, but for where only text can be shown. */

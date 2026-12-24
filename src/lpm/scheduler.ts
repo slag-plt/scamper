@@ -31,6 +31,13 @@ interface BaseSchedulerTask {
   // minted inside the scheduler and nobody outside ever learns it, so this is
   // what lets a cancel naming the *run* reach it as well (#578).
   parent?: SchedulerId
+  // The run that this task works for, for a task that is not a run of its own:
+  // a file being imported, or a callback. What it calls belongs to that run too.
+  run?: SchedulerId
+  // The fiber of the file whose code this is, for a file being imported or a
+  // callback made by one. Such a callback looks names up there, rather than at
+  // the top level of the program.
+  file?: Fiber
   fiber: Fiber
   err: ErrorChannel
   onComplete?: () => void
@@ -127,7 +134,7 @@ export class Scheduler {
   // A library function running inside a step uses this to find out which run it
   // belongs to, so a callback it registers is tied to that run rather than to
   // whichever program happened to start last (#375).
-  private steppingTaskId: SchedulerId | undefined
+  private steppingTask: SchedulerTask | undefined
   // allows for resuming execution
   private currTaskIdx = 0
   private timeQuantum: number = 1000 / DEFAULT_REFRESH_RATE
@@ -140,14 +147,14 @@ export class Scheduler {
   private currentLoop: symbol | null = null
 
   /**
-   * @returns the id of the run whose fiber is stepping, or undefined if called
-   *          from outside a step -- a DOM callback or timer, say.
+   * @returns the task whose fiber is stepping, or undefined if called from
+   *          outside a step -- a DOM callback or timer, say.
    *
    * What lets a library function registering a long-lived handler capture the
    * run it belongs to (#375). See `currentRun` in src/lpm/spawn.ts.
    */
-  currentTaskId(): SchedulerId | undefined {
-    return this.steppingTaskId
+  currentTask(): SchedulerTask | undefined {
+    return this.steppingTask
   }
 
   schedule(task: SchedulerTask): void {
@@ -500,6 +507,8 @@ export class Scheduler {
                 // `abandonIfCancelled`: a run stopped before now never gets a
                 // module to own.
                 parent: task.id,
+                run: task.run ?? task.id,
+                file: moduleFiber,
                 fiber: moduleFiber,
                 err: task.err,
                 // A fatal error inside the module would otherwise kill the loop
@@ -650,9 +659,9 @@ export class Scheduler {
     } else if (stepResult.tag === 'display') {
       this.captionUpTo(task, fiber.stmtIndex - 1)
       // Its renderers belong to this task's run, whenever they are used.
-      this.steppingTaskId = task.id
+      this.steppingTask = task
       const program = programRenderers(fiber)
-      this.steppingTaskId = undefined
+      this.steppingTask = undefined
       out.send(fiber.lastResult, program)
     } else if (!isMinor) {
       // A trace (major) step: render the reduction, if it is user-visible.
@@ -1028,14 +1037,14 @@ export class Scheduler {
       // In range: the check above saw to it.
       const task = this.tasks[this.currTaskIdx]
       try {
-        this.steppingTaskId = task.id
+        this.steppingTask = task
         let stepResult: StepResult | undefined
         try {
           stepResult = this.stepTask(task)
         } finally {
           // Only across the step itself: what runs between steps -- a
           // microtask one queued, `processStepResult` -- belongs to no task.
-          this.steppingTaskId = undefined
+          this.steppingTask = undefined
         }
         if (needsProcessing(stepResult, task)) {
           return { task, stepResult }

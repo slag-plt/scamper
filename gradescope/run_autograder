@@ -77,15 +77,23 @@ if [ "${status}" -ne 0 ] ||
   else
     reason="The autograder could not run your submission."
   fi
+  # Only the start and the end of a long stderr: a `probe` in a loop can fill it
+  # with more than Node can read.
+  errors="$(head -c 10000 "${RAW_DIR}/stderr.txt")"
+  if [ "$(wc -c < "${RAW_DIR}/stderr.txt")" -gt 10000 ]; then
+    errors="$(printf '%s\n...\n%s' \
+      "$(head -c 5000 "${RAW_DIR}/stderr.txt")" \
+      "$(tail -c 5000 "${RAW_DIR}/stderr.txt")")"
+  fi
   node -e '
     const fs = require("fs")
-    const [resultsFile, reason, errFile] = process.argv.slice(1)
-    const err = fs.existsSync(errFile) ? fs.readFileSync(errFile, "utf8").trim() : ""
+    const [resultsFile, reason, stderr] = process.argv.slice(1)
+    const err = stderr.trim()
     fs.writeFileSync(resultsFile, JSON.stringify({
       score: 0,
       output: err === "" ? reason : `${reason}\n\n${err}`,
     }, null, 2) + "\n")
-  ' "${RESULTS_FILE}" "${reason}" "${RAW_DIR}/stderr.txt"
+  ' "${RESULTS_FILE}" "${reason}" "${errors}"
   exit 0
 fi
 

@@ -155,11 +155,11 @@ describe('the run a step belongs to (#375)', () => {
     const mkFiber = (name: string) =>
       looping(() => {
         const ids = seen.get(name) ?? new Set()
-        ids.add(sched.currentTaskId())
+        ids.add(sched.currentTask()?.id)
         seen.set(name, ids)
         // A callback a library registers runs after the step that made it.
         queueMicrotask(() => {
-          outsideAStep.push(sched.currentTaskId())
+          outsideAStep.push(sched.currentTask()?.id)
         })
         return traceStep
       })

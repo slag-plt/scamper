@@ -90,6 +90,8 @@ const props = defineProps<{
   showValues?: () => void
   /** Opens the environment panel on the last run. */
   showEnvironment?: () => void
+  /** Opens the debug console. */
+  showDebugConsole?: () => void
   /** Opens the preferences pane (#497). */
   preferences?: () => void
   about?: () => void
@@ -343,6 +345,11 @@ const viewMenu = computed<MenuItem[]>(() => {
       label: 'Environment',
       disabled: !s.loaded || !s.isScamper,
       run: () => props.showEnvironment?.(),
+    },
+    {
+      label: 'Debug Console',
+      disabled: !s.loaded || !s.isScamper,
+      run: () => props.showDebugConsole?.(),
     },
     { separator: true },
     {

@@ -1,6 +1,11 @@
 import { computed, ref, shallowRef, triggerRef, type Ref } from 'vue'
 import Scamper, { type Env, type ReplSession } from '../../../scamper'
-import type { ErrorChannel, OutputChannel, Value } from '../../../lpm'
+import type {
+  DebugOutput,
+  ErrorChannel,
+  OutputChannel,
+  Value,
+} from '../../../lpm'
 import type { ScamperError } from '../../../lpm/error'
 import type { ProgramRenderers } from '../../../lpm/program-renderers'
 import { snapshot } from '../../../lpm/util'
@@ -109,7 +114,8 @@ export interface Repl {
  */
 const HISTORY_LIMIT = 200
 
-export function useRepl(): Repl {
+/** @param debug where `probe` prints. */
+export function useRepl(debug?: DebugOutput): Repl {
   // Shallow, both of them. A session is a handle with methods on it rather than
   // state, and an entry holds rendered values -- deep structures whose type
   // alone defeats Vue's reactive unwrapping. Updates are published by replacing
@@ -207,7 +213,11 @@ export function useRepl(): Repl {
   async function open(fileName: string | null, src: string): Promise<void> {
     close()
     const mine = ++generation
-    const repl = Scamper.getInstance().startRepl({ out: channel, err: channel })
+    const repl = Scamper.getInstance().startRepl({
+      out: channel,
+      err: channel,
+      debug,
+    })
     session.value = repl
     seedSource.value = src
     // An entry for whatever seeding reports -- a file that does not compile, or

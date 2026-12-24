@@ -127,6 +127,11 @@ function seedFor(
   return source === undefined ? undefined : finished.get(source)
 }
 
+/** Prints what a program probes to the browser's console: a reading has none. */
+const debug = (text: string) => {
+  console.log(text)
+}
+
 /**
  * Runs one widget, showing its preamble's output nowhere and its code's output
  * in the transcript.
@@ -152,6 +157,7 @@ async function runOne(
       out: hidden,
       err: hidden,
       env,
+      debug,
     })
     if (request === null) return undefined
     env = await request.done
@@ -163,6 +169,7 @@ async function runOne(
     out: display,
     err: display,
     env,
+    debug,
   })
   if (request === null) return undefined
   return await request.done

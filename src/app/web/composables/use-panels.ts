@@ -23,6 +23,7 @@ import {
   occupiedSlots,
   PANEL_IDS,
   reveal as revealIn,
+  placeBehind as placeBehindIn,
   setGeometry as setGeometryIn,
   setSplitPercent as setSplitPercentIn,
   tabsIn,
@@ -189,6 +190,7 @@ export interface Panels {
    */
   readonly isProjected: ComputedRef<boolean>
   reveal: (id: PanelId) => void
+  placeBehind: (id: PanelId, front: PanelId) => void
   minimize: (id: PanelId) => void
   float: (id: PanelId) => void
   dock: (id: PanelId) => void
@@ -294,6 +296,7 @@ function createPanels(input: PanelsInput): Panels {
       void nextTick(() => focusTarget(id)?.focus())
     },
     reveal: (id) => { edit((l) => revealIn(l, id)) },
+    placeBehind: (id, front) => { edit((l) => placeBehindIn(l, id, front)) },
     minimize: (id) => { edit((l) => minimizeIn(l, id)) },
     float: (id) => { edit((l) => floatIn(l, id)) },
     dock: (id) => { edit((l) => dockIn(l, id)) },
