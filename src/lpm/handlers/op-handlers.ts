@@ -251,7 +251,7 @@ function callNative(
 }
 
 /** Applies `fn`, giving any error it raises the calls it happened in. */
-export function applyFn(
+function applyFn(
   fn: Value,
   args: Value[],
   currFrame: Frame,
