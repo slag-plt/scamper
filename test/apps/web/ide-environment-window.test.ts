@@ -11,6 +11,7 @@ import * as FS from '../../../src/fs'
 import { MockFileSystem } from '../../stubs/mock-file-system'
 import { mockEditorHandle } from '../../stubs/mock-editor-handle'
 import Scamper, { initialize } from '../../../src/scamper'
+import { setValueCategory } from '../../../src/app/web/output-prefs'
 import { setLiveEvaluation } from '../../../src/app/web/run-prefs'
 import '../../../src/app/web/renderers'
 
@@ -131,6 +132,24 @@ describe('IDE environment window', () => {
       })
       expect(panel().textContent).toContain('x → 5')
     } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('it draws boxes whatever the View menu says about values', async () => {
+    setValueCategory('text')
+    const wrapper = await mountIde(
+      '(import image)\n(define m {"a" (list 1)})\n(define c (circle 9 "solid" "red"))',
+    )
+    try {
+      await showEnvironment()
+      await run(() => {
+        expect(rows()).toEqual(['m points to map', 'c points to struct'])
+      })
+      expect(panel().querySelectorAll('.list-row')).toHaveLength(1)
+      expect(panel().querySelectorAll('canvas')).toHaveLength(1)
+    } finally {
+      setValueCategory('default')
       wrapper.unmount()
     }
   })

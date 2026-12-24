@@ -61,6 +61,14 @@ describe.each([
     expect(shown.querySelector('.struct-fields')).toBeNull()
   })
 
+  test('what is in a box, and is not one, is shown as it always is', () => {
+    const shown = show([drawing_circle(20, 'solid', 'red'), { a: U.mkList(1) }])
+    const [image, map] = shown.querySelectorAll('.vector-row > .val-box')
+    expect(image.querySelectorAll('canvas')).toHaveLength(1)
+    expect(map.textContent).toContain('"a"')
+    expect(map.querySelector('.list-row')).not.toBeNull()
+  })
+
   test('a number is as usual', () => {
     expect(show(5).textContent).toBe('5')
   })
