@@ -104,6 +104,11 @@ export function valueToExp(v: LPM.Value, env: LPM.Env): A.Exp {
   }
 }
 
+/** @returns true iff {@link valueToExp} writes out a lambda when it draws `v`. */
+const drawsLambda = (v: LPM.Value): boolean =>
+  isAnonymousClosure(v) ||
+  (isListWith(v, LPM.isFunction) && isListWith(v, drawsLambda))
+
 /** @returns true iff `v` is a list with an element that satisfies `accepts`. */
 function isListWith(
   v: LPM.Value,
@@ -140,7 +145,7 @@ export function raiseFrame(
           !r.found ||
           r.slot === LPM.HOLE ||
           LPM.isFunction(r.slot) ||
-          isListWith(r.slot, isAnonymousClosure)
+          drawsLambda(r.slot)
         ) {
           // Unbound, a still-unassigned hole, a function, or a list with a
           // lambda in it: show the name. The lambda may name the list that it is

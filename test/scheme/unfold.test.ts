@@ -267,6 +267,26 @@ describe('a function that names the list it is in', () => {
     expect(trace[0]).toBe(src)
     expect(trace.at(-1)).toBe('(list 1)')
   })
+
+  test('in a list inside the list', async () => {
+    const fs = '(list car (list (lambda (x) (length fs))))'
+    expect(
+      await reductionTrace(`(define fs ${fs})\n(+ 1 (length fs))`),
+    ).toEqual([fs, '(+ 1 (length fs))', '(+ 1 2)', '3'])
+  })
+
+  test('through another variable, each in a list inside a list', async () => {
+    const trace = await reductionTrace(`
+      (define fs (list car (list (lambda (x) (length gs)))))
+      (define gs (list cdr (list (lambda (x) (length fs)))))
+      (+ (length fs) (length gs))`)
+    expect(trace.slice(-4)).toEqual([
+      '(+ (length fs) (length gs))',
+      '(+ 2 (length gs))',
+      '(+ 2 2)',
+      '4',
+    ])
+  })
 })
 
 describe('|> works out each stage within one step', () => {
