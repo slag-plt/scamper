@@ -440,7 +440,7 @@ Runtime error [1:1-1:17]: (error) Arity mismatch in function call: expected 1 ar
 The one-argument contract is deliberate, and its docstring gives the reason: the message is all that is shown, "so accepting more would silently drop them" (`src/lib/prelude.scm`).
 
 Two comments in the tree used to describe `with-handler` as a reserved-word special form; #616 removed them.
-It is a library binding, as `src/scheme/raise.ts:299` notes and as the grammar confirms by having no rule for it.
+It is a library binding, as `src/scheme/raise.ts:344` notes and as the grammar confirms by having no rule for it.
 
 ### Recursion
 
@@ -606,7 +606,7 @@ What is Clojure, each attributed in the source:
   `(...)` is an application or special form, `[...]` a vector, `{...}` a map, and each means exactly one thing (`src/scheme/syntax.grammar:5-9`).
   This is why `[...]` can be the vector literal at all.
 + **The map literal `{k1 v1 ...}`** -- "A Clojure-style map literal" (`:67`).
-+ **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:261`, `src/scheme/anon-tokens.ts:4`).
++ **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:266`, `src/scheme/anon-tokens.ts:4`).
   Nesting is disallowed, matching Clojure (#605, settling issue #571).
 + **The `&` rest-parameter marker** -- "Clojure-style" (`src/scheme/syntax.grammar:147-153`).
 + **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:548-550`), echoed at `src/js/prelude/index.ts`.

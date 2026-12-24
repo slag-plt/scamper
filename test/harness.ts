@@ -142,6 +142,23 @@ export async function reductionTrace (src: string): Promise<string[]> {
   )
 }
 
+/**
+ * The steps of the reduction trace of `src`, unrendered, for tests of what a
+ * step holds besides its text.
+ */
+export async function traceSteps (src: string): Promise<LPM.Value[]> {
+  const out = mkChannel({}, false)
+  const { prog } = await Scheme.compile(src.trim())
+  if (prog === undefined) { throw new Error(`does not compile: ${src}`) }
+  await runFiberOnScheduler(new Fiber(prog, Scheme.mkInitialEnv()), {
+    out,
+    err: out,
+    isTracing: true,
+    stepper: makeTraceStepper(),
+  })
+  return out.log
+}
+
 export async function runProgramWithHTML (src: string, out: HTMLDisplay): Promise<HTMLElement[]> {
   src = src.trim()
   const { prog, diagnostics } = await Scheme.compile(src)

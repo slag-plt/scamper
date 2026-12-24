@@ -2,6 +2,7 @@ import * as LPM from '../lpm'
 import { Fiber } from '../lpm/fiber'
 import { Frame } from '../lpm/frame'
 import * as A from './ast.js'
+import { sugarExpr } from './sugar.js'
 
 /**
  * Lifts an LPM pattern back into a scheme-AST pattern (inverse of codegen's lowerPat).
@@ -71,6 +72,7 @@ export function closureToLam(
       [],
       (v.home?.topLevelEnv ?? env).withScope(v.scope).declareScope(bound),
       v.code.toReversed(),
+      env,
     ),
     undefined,
     v.restParam ? A.mkId(v.restParam) : undefined,
@@ -97,13 +99,50 @@ export function valueToExp(v: LPM.Value, env: LPM.Env): A.Exp {
   if (isAnonymousClosure(v)) {
     return closureToLam(v, env)
   } else if (LPM.isFunction(v) && v.name) {
-    return A.mkId(v.name)
+    return nameFor(v.name, v, env)
   } else if (isListWith(v, LPM.isFunction)) {
     return A.mkApp(A.mkId('list'), valuesToExps(LPM.listToVector(v), env))
   } else {
     return A.mkLit(v)
   }
 }
+
+/**
+ * @param v the function, or the list with a lambda in it, that a trace shows
+ *          as `name`.
+ * @returns the name, with its definition if there is one to show.
+ */
+function nameFor(name: string, v: LPM.Value, env: LPM.Env): A.Identifier {
+  const definition = definitionOf(name, v, env)
+  return definition === undefined
+    ? A.mkId(name)
+    : { ...A.mkId(name), definition }
+}
+
+/**
+ * @returns what draws the definition of `name`: the code of `v`, or its own name
+ *          if it is a library function that goes by another one here.
+ */
+function definitionOf(
+  name: string,
+  v: LPM.Value,
+  env: LPM.Env,
+): (() => A.Exp) | undefined {
+  if (!LPM.isFunction(v)) return () => sugarExpr(valueToExp(v, env))
+  if (LPM.isClosure(v) && !isLibraryFunction(v)) {
+    return () => sugarExpr(closureToLam(v, env))
+  }
+  const ownName = v.name
+  if (ownName === undefined || ownName === name) return undefined
+  const r = env.lookup(ownName)
+  return r.found && r.slot === v ? () => A.mkId(ownName) : undefined
+}
+
+/** @returns true iff the library defines `v`, and did not make it in a call. */
+const isLibraryFunction = (v: LPM.Closure): boolean =>
+  v.origin === 'builtin' &&
+  v.name !== undefined &&
+  v.home?.topLevelEnv.lookupFree(v.name) === v
 
 /** @returns true iff {@link valueToExp} writes out a lambda when it draws `v`. */
 const drawsLambda = (v: LPM.Value): boolean =>
@@ -122,10 +161,18 @@ function isListWith(
   return false
 }
 
+/**
+ * Raises the rest of a frame's code, given what it has worked out so far.
+ * @param env what the names in the code stand for.
+ * @param program what they stand for in the program that runs. It differs in the
+ *                code of a library or of an imported file, which can hold a
+ *                function of the program's.
+ */
 export function raiseFrame(
   values: A.Exp[],
   env: LPM.Env,
   ops: LPM.Ops[],
+  program: LPM.Env = env,
 ): A.Exp {
   for (let i = ops.length - 1; i >= 0; i--) {
     const op = ops[i]
@@ -134,7 +181,7 @@ export function raiseFrame(
         // Only an unfolded call has literals that hold functions (unfold.ts).
         values.push(
           LPM.isFunction(op.value) || isListWith(op.value, LPM.isFunction)
-            ? valueToExp(op.value, env)
+            ? valueToExp(op.value, program)
             : A.mkLit(op.value, op.range, op.provenance),
         )
         break
@@ -142,20 +189,17 @@ export function raiseFrame(
 
       case 'var': {
         const r = env.lookup(op.name)
-        if (
-          !r.found ||
-          r.slot === LPM.HOLE ||
-          LPM.isFunction(r.slot) ||
-          drawsLambda(r.slot)
-        ) {
-          // Unbound, a still-unassigned hole, a function, or a list with a
-          // lambda in it: show the name. The lambda may name the list that it is
-          // in, so drawing it here might never end.
+        if (!r.found || r.slot === LPM.HOLE) {
+          // Unbound, or a still-unassigned hole: show the name.
           values.push(A.mkId(op.name))
+        } else if (LPM.isFunction(r.slot) || drawsLambda(r.slot)) {
+          // A function, or a list with a lambda in it: show the name. The lambda
+          // may name the list that it is in, so drawing it here might never end.
+          values.push(nameFor(op.name, r.slot, program))
         } else {
           // Any other value: substitute it (shows the value in traces, e.g. a
           // let binder that has already been filled).
-          values.push(valueToExp(r.slot, env))
+          values.push(valueToExp(r.slot, program))
         }
         break
       }
@@ -174,7 +218,7 @@ export function raiseFrame(
         values.push(
           A.mkLam(
             op.params.map((p) => A.mkId(p)),
-            raiseFrame([], env.declareScope(bound), op.body.toReversed()),
+            raiseFrame([], env.declareScope(bound), op.body.toReversed(), program),
             op.range,
             op.restParam ? A.mkId(op.restParam) : undefined,
             op.provenance,
@@ -198,6 +242,7 @@ export function raiseFrame(
             [],
             env.declareScope(LPM.patVars(pat)),
             body.toReversed(),
+            program,
           )
           return { pat: raisePat(pat), body: bodyExp }
         })
@@ -220,12 +265,12 @@ export function raiseFrame(
           )
           const bindings = op.bindings.map((b) => ({
             pat: raisePat(b.pat),
-            value: raiseFrame([], inner, b.value.toReversed()),
+            value: raiseFrame([], inner, b.value.toReversed(), program),
           }))
           values.push(
             A.mkLet(
               bindings,
-              raiseFrame([], inner, op.body.toReversed()),
+              raiseFrame([], inner, op.body.toReversed(), program),
               op.range,
               op.provenance,
             ),
@@ -242,12 +287,12 @@ export function raiseFrame(
           const bindings = remaining.map((b, i) => ({
             pat: raisePat(b.pat),
             value:
-              i === 0 ? currentValue : raiseFrame([], inner, b.value.toReversed()),
+              i === 0 ? currentValue : raiseFrame([], inner, b.value.toReversed(), program),
           }))
           values.push(
             A.mkLet(
               bindings,
-              raiseFrame([], inner, op.body.toReversed()),
+              raiseFrame([], inner, op.body.toReversed(), program),
               op.range,
               op.provenance,
             ),
@@ -258,8 +303,8 @@ export function raiseFrame(
 
       case 'if': {
         const guard = LPM.popRequired(values, 'the raise stack')
-        const thenExp = raiseFrame([], env, op.thenB.toReversed())
-        const elseExp = raiseFrame([], env, op.elseB.toReversed())
+        const thenExp = raiseFrame([], env, op.thenB.toReversed(), program)
+        const elseExp = raiseFrame([], env, op.elseB.toReversed(), program)
         values.push(A.mkIf(guard, thenExp, elseExp, op.range, op.provenance))
         break
       }

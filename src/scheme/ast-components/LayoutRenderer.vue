@@ -5,6 +5,7 @@ import { type LayoutPlan, planLayout, separatorBefore } from '../pretty'
 import { ChangedPathKey } from './changed-path'
 import { FormatModeKey } from './format-mode'
 import { DEFAULT_FORMAT_MODE, PRINT_WIDTH } from '../style'
+import DefinedName from './DefinedName.vue'
 import CodeElement from '../../lpm/renderers/vue/components/CodeElement.vue'
 import ValueRenderer from '../../lpm/renderers/vue/ValueRenderer.vue'
 
@@ -115,6 +116,11 @@ function valClass(v: unknown): string {
     :class="HL_CLASS[layout.hl]"
     >{{ layout.text }}</CodeElement
   >
+  <DefinedName
+    v-else-if="layout.kind === 'tok' && layout.definition"
+    :name="layout.text"
+    :definition="layout.definition"
+  />
   <CodeElement v-else-if="layout.kind === 'tok'">{{ layout.text }}</CodeElement>
   <template v-else-if="layout.kind === 'val'">
     <span v-if="valClass(layout.value)" :class="valClass(layout.value)"

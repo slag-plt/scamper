@@ -135,7 +135,7 @@ const ANCHORS: Record<string, string | undefined> = {
   // Pairs, lists and mutation
   '`src/lpm/lang.ts:548-550`': "We follow Clojure's lead",
   // Exceptions
-  '`src/scheme/raise.ts:299`': 'with-handler is now an ordinary procedure',
+  '`src/scheme/raise.ts:344`': 'with-handler is now an ordinary procedure',
   // Recursion
   '`src/lpm/limits.ts:12-23`': 'frames live in an array',
   '`src/lpm/limits.ts:10`': 'DEFAULT_MAX_CALL_STACK_DEPTH = 10_000',
@@ -155,7 +155,7 @@ const ANCHORS: Record<string, string | undefined> = {
   '`src/scheme/syntax.grammar:5-9`': 'is a map literal',
   '`:67`': 'Clojure-style map literal',
   '`:78`': 'Clojure-style anonymous function',
-  '`src/scheme/ast.ts:261`': 'Clojure-style anonymous function',
+  '`src/scheme/ast.ts:266`': 'Clojure-style anonymous function',
   '`src/scheme/anon-tokens.ts:4`': 'Clojure-style anonymous function',
   // Scamper's own
   '`src/lib/index.ts:37-43`': 'js-var is the FFI root primitive',
