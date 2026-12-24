@@ -110,6 +110,15 @@ A widget grows to fit its contents.
 <div class="scamper-transcript" data-height="20em">…</div>
 ```
 
+## Showing values another way
+
+`data-renderer` picks the renderers a widget uses.
+With `text`, it writes a value as code where it would draw a picture:
+
+```html
+<div class="scamper-transcript" data-renderer="text">…</div>
+```
+
 ## Light and dark
 
 A widget is light unless the page says otherwise, whatever the reader's system prefers.

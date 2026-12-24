@@ -3,6 +3,7 @@ import { ICE, ScamperError } from '../error.js'
 import * as R from './index.js'
 import * as U from '../util.js'
 import { breakLoops, CIRCULAR } from './loops.js'
+import TextRenderer from './text.js'
 
 export function mkCodeElement(text: string): HTMLElement {
   const ret = document.createElement('code')
@@ -23,9 +24,14 @@ export function mkHiddenElement(): HTMLElement {
 }
 
 export class Renderer extends R.Renderer<HTMLElement> {
-  render(v: Value): HTMLElement {
+  render(v: Value, options: R.RenderOptions = {}): HTMLElement {
+    const { category = 'default' } = options
     const draw: (x: Value) => HTMLElement = breakLoops(
-      (x) => this.renderShape(x, draw),
+      (x) => {
+        const chosen =
+          category === 'default' ? null : this.getCustomRendererFor(x, category)
+        return chosen?.(x, draw, options) ?? this.renderShape(x, draw, options)
+      },
       () => mkCodeElement(CIRCULAR),
     )
     return draw(v)
@@ -35,6 +41,7 @@ export class Renderer extends R.Renderer<HTMLElement> {
   private renderShape(
     v: Value,
     render: (v: Value) => HTMLElement,
+    options: R.RenderOptions,
   ): HTMLElement {
     switch (typeof v) {
       case 'boolean':
@@ -103,7 +110,9 @@ export class Renderer extends R.Renderer<HTMLElement> {
           // defer fixing this bug until we refactor our AST to be more concise.
           const customRenderer = this.getCustomRendererFor(v)
           if (customRenderer !== null) {
-            return customRenderer(v, render)
+            return options.category === 'text'
+              ? mkCodeElement(TextRenderer.render(v, options))
+              : customRenderer(v, render, options)
           } else if (U.isStruct(v)) {
             const fields = U.getFieldsOfStruct(v)
             if (fields.length === 0) {

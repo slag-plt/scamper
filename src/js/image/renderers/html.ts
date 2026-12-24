@@ -1,5 +1,6 @@
 import * as L from '../../../lpm'
 import HtmlRenderer from '../../../lpm/renderers/html.js'
+import type { RenderOptions } from '../../../lpm/renderers/index.js'
 import TextRenderer from '../../../lpm/renderers/text.js'
 import { Rgb, Hsv, color_isRgb, color_isHsv } from '../color.js'
 import { swatchStyle } from './swatch.js'
@@ -33,7 +34,7 @@ HtmlRenderer.registerCustomRenderer(drawing_drawingQ, (v: L.Value) => drawing_re
 
 /***** Reactive image files *****************************************************/
 
-function render (rif: ReactiveImageFile): HTMLElement {
+function render (rif: ReactiveImageFile, options: RenderOptions): HTMLElement {
   // The run comes from the value. Rendering looks like it happens during a
   // step, but the scheduler clears `steppingTaskId` before emitting output, so
   // resolving one here finds the foreground run -- and a reading page has none
@@ -58,7 +59,7 @@ function render (rif: ReactiveImageFile): HTMLElement {
         rif[L.runField].spawn(rif.callback, [imageToScene(img)], (r) => {
           outp.innerHTML = ''
           if (r !== null) {
-            outp.appendChild(HtmlRenderer.render(r))
+            outp.appendChild(HtmlRenderer.render(r, options))
           }
         })
       })
@@ -76,4 +77,9 @@ function render (rif: ReactiveImageFile): HTMLElement {
   return ret
 }
 
-HtmlRenderer.registerCustomRenderer(image_isReactiveImageFile, (v: L.Value) => render(v as ReactiveImageFile))
+HtmlRenderer.registerCustomRenderer(
+  image_isReactiveImageFile,
+  (v, _render, options) => render(v as ReactiveImageFile, options),
+  'default',
+  'text',
+)

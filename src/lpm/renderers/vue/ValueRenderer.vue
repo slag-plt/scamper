@@ -4,6 +4,7 @@ import { computed, inject, PropType, provide } from 'vue'
 import { hasLoop } from '../loops'
 import VueRenderer, { PlainTextRenderer } from '../vue'
 import { NestingKey } from './nesting'
+import { RenderOptionsKey } from './render-options'
 
 // Declared at runtime, not as `defineProps<{ value: Value }>()`: `Value` is a
 // union including `boolean`, so the compiler would put `Boolean` in the prop's
@@ -19,10 +20,11 @@ const props = defineProps({
 // and running out of it breaks the whole output pane (#812).
 const MAX_DEPTH = 100
 
+const options = inject(RenderOptionsKey, null)
 const parent = inject(NestingKey, null)
 const depth = parent === null ? 0 : parent.depth + 1
-const isCustom = computed(
-  () => VueRenderer.getCustomRendererFor(props.value) !== null,
+const isCustom = computed(() =>
+  VueRenderer.hasCustomRendererFor(props.value, options?.value.category),
 )
 const looped = computed(
   () => !isCustom.value && !parent?.loopFree.value && hasLoop(props.value),
@@ -36,7 +38,7 @@ provide(NestingKey, { depth, loopFree })
 const resolvedComponent = computed(() =>
   depth >= MAX_DEPTH || looped.value
     ? PlainTextRenderer
-    : VueRenderer.render(props.value),
+    : VueRenderer.render(props.value, options?.value),
 )
 </script>
 

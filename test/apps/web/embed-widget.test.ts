@@ -60,6 +60,15 @@ describe('readSpec', () => {
     })
   })
 
+  test.each([
+    ['', 'default'],
+    ['data-renderer="text"', 'text'],
+    ['data-renderer="nonsense"', 'default'],
+  ])('shows values as asked: %s', (attribute, category) => {
+    const el = widget(`<div class="${EMBED_CLASS}" ${attribute}>1</div>`)
+    expect(readSpec(el).category).toBe(category)
+  })
+
   test('takes it from the element text beside a preamble script', () => {
     // The combination the other three miss: "reads a preamble" above writes
     // both halves as scripts, so nothing here noticed that the bare-text

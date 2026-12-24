@@ -8,8 +8,11 @@ import type { CodeMirrorEditorAdapter } from '../composables/codemirror-editor-a
 import { appShortcut, editShortcut, isMac } from '../edit-commands'
 import { shortcutsHelpOpen } from '../shortcuts-help'
 import {
+  CATEGORY_CHOICES,
+  setValueCategory,
   showSourceWithOutput,
   toggleShowSourceWithOutput,
+  valueCategory,
 } from '../output-prefs'
 import { showHiddenFiles, toggleShowHiddenFiles } from '../file-prefs'
 import {
@@ -372,6 +375,13 @@ const viewMenu = computed<MenuItem[]>(() => {
       checked: showSourceWithOutput.value,
       run: () => { toggleShowSourceWithOutput() },
     },
+    { separator: true },
+    ...CATEGORY_CHOICES.map(({ category, menuLabel }) => ({
+      label: menuLabel,
+      radio: true,
+      checked: valueCategory.value === category,
+      run: () => { setValueCategory(category) },
+    })),
     { separator: true },
     { label: 'Fold All', kbd: editShortcut.foldAll, disabled: !s.loaded, run: inEditor((ed) => { ed.foldAll() }) },
     { label: 'Unfold All', kbd: editShortcut.unfoldAll, disabled: !s.loaded, run: inEditor((ed) => { ed.unfoldAll() }) },

@@ -30,8 +30,11 @@ import {
   vimBindings,
 } from '../editor-prefs'
 import {
+  CATEGORY_CHOICES,
   setShowSourceWithOutput,
+  setValueCategory,
   showSourceWithOutput,
+  valueCategory,
 } from '../output-prefs'
 import { setShowHiddenFiles, showHiddenFiles } from '../file-prefs'
 import { currentTheme, setTheme } from '../../../theme'
@@ -84,7 +87,15 @@ interface NumberRow extends RowBase {
   set: (value: number) => void
 }
 
-type Row = ToggleRow | NumberRow
+interface ChoiceRow extends RowBase {
+  kind: 'choice'
+  options: string[]
+  /** The index of the option in force. */
+  get: () => number
+  set: (option: number) => void
+}
+
+type Row = ToggleRow | NumberRow | ChoiceRow
 
 interface Section {
   title: string
@@ -188,6 +199,17 @@ const sections: Section[] = [
         set: setShowSourceWithOutput,
       },
       {
+        kind: 'choice',
+        label: 'Show values',
+        note: 'How the output, the REPL and the Values panel show each value. As text, pictures and players are written as the code that makes them.',
+        options: CATEGORY_CHOICES.map(({ label }) => label),
+        get: () =>
+          CATEGORY_CHOICES.findIndex((c) => c.category === valueCategory.value),
+        set: (i) => {
+          setValueCategory(CATEGORY_CHOICES[i].category)
+        },
+      },
+      {
         kind: 'toggle',
         label: 'Show hidden files',
         note: "Lists hidden system files (i.e., starts with '.')",
@@ -222,6 +244,10 @@ function headingId(section: number): string {
 
 function onToggle(row: ToggleRow, event: Event): void {
   row.set((event.target as HTMLInputElement).checked)
+}
+
+function onChoice(row: ChoiceRow, event: Event): void {
+  row.set((event.target as HTMLSelectElement).selectedIndex)
 }
 
 /**
@@ -264,7 +290,22 @@ function onNumber(row: NumberRow, event: Event): void {
             />
             <span>{{ row.label }}</span>
           </label>
-          <label v-else class="prefs__number">
+          <label v-else-if="row.kind === 'choice'" class="prefs__field">
+            <span>{{ row.label }}</span>
+            <select
+              :aria-describedby="row.note ? noteId(s, r) : undefined"
+              @change="onChoice(row, $event)"
+            >
+              <option
+                v-for="(option, i) in row.options"
+                :key="option"
+                :selected="i === row.get()"
+              >
+                {{ option }}
+              </option>
+            </select>
+          </label>
+          <label v-else class="prefs__field">
             <span>{{ row.label }}</span>
             <input
               type="number"
@@ -329,26 +370,31 @@ function onNumber(row: NumberRow, event: Event): void {
   cursor: pointer;
 }
 
-.prefs__number {
+.prefs__field {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
 }
 
-.prefs__number input {
-  width: 7rem;
+.prefs__field input,
+.prefs__field select {
   padding: 0.25rem 0.4rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background-color: var(--surface);
   color: var(--fg);
   font: inherit;
+}
+
+.prefs__field input {
+  width: 7rem;
   font-variant-numeric: tabular-nums;
 }
 
 .prefs__toggle input:focus-visible,
-.prefs__number input:focus-visible {
+.prefs__field input:focus-visible,
+.prefs__field select:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }

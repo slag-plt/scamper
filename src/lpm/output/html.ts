@@ -1,6 +1,6 @@
 import * as LPM from '..'
 import HtmlRenderer from '../renderers/html.js'
-import { drawsNothing } from '../renderers/index.js'
+import { drawsNothing, RenderOptions } from '../renderers/index.js'
 import { OutputChannel, ErrorChannel } from './channel.js'
 
 // import hljs from 'highlight.js'
@@ -23,14 +23,18 @@ import { OutputChannel, ErrorChannel } from './channel.js'
 //   return ret
 // }
 
-export function renderToOutput(output: HTMLElement, v: LPM.Value) {
+export function renderToOutput(
+  output: HTMLElement,
+  v: LPM.Value,
+  options: RenderOptions = {},
+) {
   // Nothing to show needs nothing to show it in. `.scamper-output` is a block a
   // page gives spacing to, so wrapping a void would leave an empty gap in the
   // transcript where the word `void` used to be (#635).
   if (drawsNothing(v)) return
   const div = document.createElement('div')
   div.classList.add('scamper-output')
-  div.appendChild(HtmlRenderer.render(v))
+  div.appendChild(HtmlRenderer.render(v, options))
   output.appendChild(div)
 }
 
@@ -38,12 +42,15 @@ export class HTMLDisplay implements OutputChannel, ErrorChannel {
   levels: HTMLElement[]
   private _totalSends = 0
 
-  constructor(root: HTMLElement) {
+  constructor(
+    root: HTMLElement,
+    private readonly options: RenderOptions = {},
+  ) {
     this.levels = [root]
   }
 
   send(v: LPM.Value): void {
-    renderToOutput(this.levels[this.levels.length - 1], v)
+    renderToOutput(this.levels[this.levels.length - 1], v, this.options)
     this._totalSends++
   }
 

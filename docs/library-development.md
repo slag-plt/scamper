@@ -76,6 +76,27 @@ A procedure that needs to apply a caller-supplied function belongs in the `.scm`
 A library function is one step of a student's reduction trace, and that holds for the whole call: a closure the library builds is library code too (it takes the origin of the frame that built it), and a tail call hands the shield to the frame that replaces it, so a callback never surfaces on its own.
 Nothing has to arrange this by hand, but it is the property `Frame.hidden`, `Fiber.replaceFrame`, and `src/scheme/trace.ts` exist to preserve (#478).
 
+## Renderers
+
+A library that wants its values drawn, and not written as code, registers a renderer for them in `src/js/foo/renderers/`.
+There is one `Renderer` for each place that values are shown: `vue.ts` for the IDE, `html.ts` for a reading, and `text.ts` for the command line and anywhere else that only takes text.
+
+```typescript
+HtmlRenderer.registerCustomRenderer(isFoo, (v, render, options) => ...)
+```
+
+`render` draws a value inside `v`; `options` are for one that is shown later, such as what a callback returns.
+
+Whoever runs a program chooses a **category** of renderers: from the View menu in the IDE, with `--renderer` on the command line, or with `data-renderer` in a reading (#779).
+
++   `default` shows a value as itself.
++   `debug` shows what a value is made of.
++   `text` shows words and code alone.
+
+Name the categories a renderer is for at the end of the call; with none, it is for `default`.
+A value that a category has no renderer for is shown as in `default`, except that in `text` a value with a `default` renderer is written as its code.
+So register for `'default', 'text'` when a value must not turn into code, as a file chooser must not, or when its renderer only writes words.
+
 ## Argument checking
 
 Arity and argument types are not checked by Javascript, and are not checked by hand.

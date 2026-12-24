@@ -1,4 +1,4 @@
-import { Renderer } from './index'
+import { Renderer, RenderOptions } from './index'
 import { Component, defineComponent, h, PropType } from 'vue'
 import CodeElement from './vue/components/CodeElement.vue'
 import VectorRenderer from './vue/components/VectorRenderer.vue'
@@ -107,7 +107,14 @@ class _VueRenderer extends Renderer<Component> {
     return standardStrategies.find((s) => s.predicate(value))
   }
 
-  render(value: Value): Component {
+  render(value: Value, options: RenderOptions = {}): Component {
+    const { category = 'default' } = options
+    const render = (v: Value) => this.render(v, options)
+    if (category !== 'default') {
+      const chosen = this.getCustomRendererFor(value, category)
+      if (chosen) return chosen(value, render, options)
+    }
+
     const strategy = this.getStrategy(value)
     if (strategy) {
       return strategy.type === 'vue' ? strategy.renderer : DOMElementRenderer
@@ -116,7 +123,9 @@ class _VueRenderer extends Renderer<Component> {
     // there may be a custom renderer for this value
     const customRenderer = this.getCustomRendererFor(value)
     if (customRenderer) {
-      return customRenderer(value, (v) => this.render(v))
+      return category === 'text'
+        ? PlainTextRenderer
+        : customRenderer(value, render, options)
     }
 
     // otherwise, it can either be a struct, error, or we don't have a renderer for it

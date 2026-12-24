@@ -43,4 +43,4 @@ HtmlRenderer.registerCustomRenderer(test_isResult, (v, render) => {
     }
   }
   return ret
-})
+}, 'default', 'text')

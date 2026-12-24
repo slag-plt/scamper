@@ -31,7 +31,9 @@ import {
 } from '../../../src/app/web/run-prefs'
 import {
   setShowSourceWithOutput,
+  setValueCategory,
   showSourceWithOutput,
+  valueCategory,
 } from '../../../src/app/web/output-prefs'
 import { currentTheme, setTheme } from '../../../src/theme'
 import { useRepl } from '../../../src/app/web/composables/use-repl'
@@ -103,6 +105,7 @@ describe('preferences pane', () => {
     const menu = getByRole(document.body, 'menu')
     const item =
       queryByRole(menu, 'menuitem', { name: label }) ??
+      queryByRole(menu, 'menuitemradio', { name: label }) ??
       getByRole(menu, 'menuitemcheckbox', { name: label })
     item.click()
     await flushPromises()
@@ -213,6 +216,23 @@ describe('preferences pane', () => {
       })
       expect((box as HTMLInputElement).checked).toBe(true)
     } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('chooses how values are shown, and remembers it (#779)', async () => {
+    const wrapper = await mountIde()
+    try {
+      await pick('View', 'Values as Text')
+      const box = getByRole(await openPane(), 'combobox', { name: 'Show values' })
+      expect((box as HTMLSelectElement).value).toBe('As text')
+
+      fireEvent.change(box, { target: { value: 'As usual' } })
+      await flushPromises()
+      expect(valueCategory.value).toBe('default')
+      expect(localStorage.getItem('scamper.output.renderer')).toBe('default')
+    } finally {
+      setValueCategory('default')
       wrapper.unmount()
     }
   })

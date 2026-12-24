@@ -9,5 +9,5 @@ function render(v: unknown): HTMLElement {
   return ret
 }
 
-HtmlRenderer.registerCustomRenderer(isTestResult, render)
-HtmlRenderer.registerCustomRenderer(isSuiteOutput, render)
+HtmlRenderer.registerCustomRenderer(isTestResult, render, 'default', 'text')
+HtmlRenderer.registerCustomRenderer(isSuiteOutput, render, 'default', 'text')

@@ -148,7 +148,7 @@ Scamper programs as a collection of fibers of execution. See `docs/language.md`.
 2. **Fibers** (`src/lpm/fiber.ts`) and the **scheduler** (`src/lpm/scheduler.ts`) that runs them
 3. **Op execution** (`src/lpm/handlers`)
 4. **Output system** (`src/lpm/output`): definitions of output and error channels with implementations for text and web-based rendering
-5. **Rendering system** (`src/lpm/renderers`): definitions of specific renderers of LPM values
+5. **Rendering system** (`src/lpm/renderers`): one renderer of LPM values for each place they are shown (Vue, HTML, text), in which each value can have several under different categories (`default`, `debug`, `text`), chosen by whoever runs the program (#779)
 6. **Raising** (`src/scheme/raise.ts`, `sugar.ts`, `trace.ts`): turns a running frame back into source, for traces and step mode
 
 ### Apps

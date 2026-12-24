@@ -13,4 +13,6 @@ export interface MenuItem {
    * checkable entry is indented to a common gutter, so their labels line up.
    */
   checked?: boolean
+  /** One of several items of which exactly one is ticked at a time. */
+  radio?: boolean
 }
