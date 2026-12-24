@@ -25,13 +25,10 @@ export function mkHiddenElement(): HTMLElement {
 
 export class Renderer extends R.Renderer<HTMLElement> {
   render(v: Value, options: R.RenderOptions = {}): HTMLElement {
-    const { category = 'default' } = options
     const draw: (x: Value) => HTMLElement = breakLoops(
-      (x) => {
-        const chosen =
-          category === 'default' ? null : this.getCustomRendererFor(x, category)
-        return chosen?.(x, draw, options) ?? this.renderShape(x, draw, options)
-      },
+      (x) =>
+        this.getChosenRendererFor(x, options)?.(x, draw, options) ??
+        this.renderShape(x, draw, options),
       () => mkCodeElement(CIRCULAR),
     )
     return draw(v)

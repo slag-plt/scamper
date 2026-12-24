@@ -201,7 +201,7 @@ const sections: Section[] = [
       {
         kind: 'choice',
         label: 'Show values',
-        note: 'How the output, the REPL and the Values panel show each value. As text, pictures and players are written as the code that makes them.',
+        note: 'How the output, the REPL and the Values panel show each value. As text, pictures and players are written out in words and code.',
         options: CATEGORY_CHOICES.map(({ label }) => label),
         get: () =>
           CATEGORY_CHOICES.findIndex((c) => c.category === valueCategory.value),

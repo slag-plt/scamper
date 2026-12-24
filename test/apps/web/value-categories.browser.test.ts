@@ -3,10 +3,15 @@ import { getByRole, waitFor } from '@testing-library/dom'
 import { afterEach, expect, test } from 'vitest'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../../src/fs'
+import type { Value } from '../../../src/lpm'
+import HtmlRenderer from '../../../src/lpm/renderers/html'
+import ValueRenderer from '../../../src/lpm/renderers/vue/ValueRenderer.vue'
 import { initialize } from '../../../src/scamper'
 import '../../../src/app/web/renderers'
 import { MockFileSystem } from '../../stubs/mock-file-system'
+import TextRenderer from '../../../src/lpm/renderers/text'
 import { query } from '../../dom'
+import { runProgramValues } from '../../harness'
 
 await initialize()
 
@@ -67,4 +72,22 @@ test('the output already there changes to text and back, with no gap or overlap'
     expect(shape.height).toBeGreaterThan(150)
     expect(sum.top).toBeGreaterThanOrEqual(shape.bottom - 1)
   })
+})
+
+test.each([
+  ['the IDE', (plot: Value) => {
+    wrapper = mount(ValueRenderer, { props: { value: plot }, attachTo: document.body })
+  }],
+  ['a page', (plot: Value) => { document.body.append(HtmlRenderer.render(plot)) }],
+])('drawing a plot in %s leaves its text as it was', async (_where, draw) => {
+  const [plot] = await runProgramValues(
+    '(import data) (plot-linear (dataset-line "a" (list 1 2 3)))',
+  )
+  const before = TextRenderer.render(plot)
+  expect(before).toContain('"type" "linear"')
+  draw(plot)
+  await waitFor(() => {
+    expect(document.querySelector('canvas')?.height).toBeGreaterThan(0)
+  })
+  expect(TextRenderer.render(plot)).toBe(before)
 })

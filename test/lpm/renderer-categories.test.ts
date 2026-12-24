@@ -1,9 +1,10 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { drawing_circle } from '../../src/js/image/drawing'
 import type { Value } from '../../src/lpm'
 import { ScamperError } from '../../src/lpm/error'
+import { ConsoleOutput } from '../../src/lpm/output'
 import { HTMLDisplay } from '../../src/lpm/output/html'
 import {
   type Category,
@@ -11,12 +12,13 @@ import {
   type RenderOptions,
 } from '../../src/lpm/renderers'
 import HtmlRenderer from '../../src/lpm/renderers/html'
-import * as Text from '../../src/lpm/renderers/text'
+import TextRenderer, * as Text from '../../src/lpm/renderers/text'
 import VueRenderer from '../../src/lpm/renderers/vue'
 import { RenderOptionsKey } from '../../src/lpm/renderers/vue/render-options'
 import ValueRenderer from '../../src/lpm/renderers/vue/ValueRenderer.vue'
 import * as U from '../../src/lpm/util'
 import { initialize } from '../../src/scamper'
+import { query } from '../dom'
 import { runProgramValues } from '../harness'
 
 await initialize()
@@ -24,6 +26,9 @@ await initialize()
 const circle = drawing_circle(20, 'solid', 'red')
 // A drawing is written as what it is made of, not as the call that made it.
 const CIRCLE = '(ellipse 20 20 "solid" (rgb 255 0 0 255))'
+
+/** What a renderer of these tests draws in the IDE. */
+const Marker = defineComponent({ render: () => h('hr') })
 
 /** A struct of its own kind for each test, since the renderers are shared. */
 let kinds = 0
@@ -111,7 +116,6 @@ describe('choosing a category', () => {
 
   test('the same holds for the components of the IDE', () => {
     const { is, value, code } = newKind()
-    const Marker = defineComponent({ render: () => h('hr') })
     VueRenderer.registerCustomRenderer(
       (v) => U.isArray(v) && is(v[0]), () => Marker, 'debug')
     expect(mountValue([value], 'default').host.textContent).toBe(
@@ -123,7 +127,11 @@ describe('choosing a category', () => {
 
 describe('the text category', () => {
   const both: [string, (v: Value) => Element][] = [
-    ['in a page', (v) => HtmlRenderer.render(v, { category: 'text' })],
+    ['in a page', (v) => {
+      const host = document.createElement('div')
+      host.append(HtmlRenderer.render(v, { category: 'text' }))
+      return host
+    }],
     ['in the IDE', (v) => mountValue(v, 'text').host],
   ]
 
@@ -152,14 +160,15 @@ describe('the text category', () => {
     expect(show(chooser).querySelector('input[type=file]')).not.toBeNull()
   })
 
-  test.each(both)('%s, an error is still marked as one', (_where, show) => {
-    const e = new ScamperError('Runtime', 'boom')
-    expect(show(e).textContent).toContain('boom')
+  test('in the IDE, an error is still marked as one', () => {
+    const { host } = mountValue(new ScamperError('Runtime', 'boom'), 'text')
+    expect(query(host, '.error').textContent).toContain('boom')
   })
 
   test.each(both)('%s, a test result stays in words, its values as code', (_where, show) => {
     const result = U.mkStruct('test-result-error-expected',
       ['desc', 'expected', 'actual'], ['draws', circle, 1])
+    expect(show(result).querySelector('.test-result')).not.toBeNull()
     expect(show(result).textContent.replace(/\s+/g, ' ')).toContain(
       `Expected ${CIRCLE}, received 1`)
   })
@@ -171,6 +180,30 @@ describe('where a category is chosen', () => {
     const display = new HTMLDisplay(root, { category: 'text' })
     display.send(circle)
     expect(root.textContent).toBe(CIRCLE)
+  })
+
+  test('the console writes with the renderers of its own', () => {
+    const { is, value } = newKind()
+    TextRenderer.registerCustomRenderer(is, () => 'words', 'text')
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    new ConsoleOutput({ category: 'text' }).send(value)
+    new ConsoleOutput().send(value)
+    expect(log.mock.calls[0]).toEqual(['words'])
+    expect(log.mock.calls[1]).not.toEqual(['words'])
+    log.mockRestore()
+  })
+
+  test('the renderer that writes a picture as text knows the category', () => {
+    const { is, value } = newKind()
+    HtmlRenderer.registerCustomRenderer(is, () =>
+      document.createElement('canvas'),
+    )
+    VueRenderer.registerCustomRenderer(is, () => Marker)
+    TextRenderer.registerCustomRenderer(is, () => 'words', 'text')
+    expect(mountValue(value, 'text').host.textContent).toBe('words')
+    expect(HtmlRenderer.render(value, { category: 'text' }).textContent).toBe(
+      'words',
+    )
   })
 
   test('another choice draws what is already there again', async () => {

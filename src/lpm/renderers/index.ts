@@ -85,6 +85,18 @@ export abstract class Renderer<T> {
     return null
   }
 
+  /**
+   * @returns the renderer to try before anything else: the one that the
+   *   category in `options` has for `v`. There is none in `default`, whose
+   *   renderers come after the usual way to show a list and the like.
+   */
+  protected getChosenRendererFor (
+    v: LPM.Value,
+    { category = 'default' }: RenderOptions,
+  ): RenderFn<T> | null {
+    return category === 'default' ? null : this.getCustomRendererFor(v, category)
+  }
+
   /** @returns whether a custom renderer shows `v` in `category`. */
   public hasCustomRendererFor (
     v: LPM.Value,
@@ -92,7 +104,7 @@ export abstract class Renderer<T> {
   ): boolean {
     return (
       this.getCustomRendererFor(v) !== null ||
-      (category !== 'default' && this.getCustomRendererFor(v, category) !== null)
+      this.getChosenRendererFor(v, { category }) !== null
     )
   }
 

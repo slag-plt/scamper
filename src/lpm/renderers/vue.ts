@@ -9,8 +9,8 @@ import StructRenderer from './vue/components/StructRenderer.vue'
 import ObjRenderer from './vue/components/ObjRenderer.vue'
 import DOMElementRenderer from './vue/components/DOMElementRenderer.vue'
 import ErrorRenderer from './vue/components/ErrorRenderer.vue'
+import PlainTextRenderer from './vue/components/PlainTextRenderer.vue'
 import { Value } from '../lang'
-import TextRenderer from './text'
 import { isArray, isList, isObj, isPair, isStruct } from '../util'
 
 export interface VueStrategyProps {
@@ -44,10 +44,6 @@ export function createTextRenderer<T>(formatFn: (val: T) => string): Component {
 
 export const FallbackRenderer = createTextRenderer(
   (v) => `[Blob: ${JSON.stringify(v)}]`,
-)
-/** Draws a value as its text, for one that components cannot draw. */
-export const PlainTextRenderer = createTextRenderer((v: Value) =>
-  TextRenderer.render(v),
 )
 
 /**
@@ -108,12 +104,9 @@ class _VueRenderer extends Renderer<Component> {
   }
 
   render(value: Value, options: RenderOptions = {}): Component {
-    const { category = 'default' } = options
     const render = (v: Value) => this.render(v, options)
-    if (category !== 'default') {
-      const chosen = this.getCustomRendererFor(value, category)
-      if (chosen) return chosen(value, render, options)
-    }
+    const chosen = this.getChosenRendererFor(value, options)
+    if (chosen) return chosen(value, render, options)
 
     const strategy = this.getStrategy(value)
     if (strategy) {
@@ -123,7 +116,7 @@ class _VueRenderer extends Renderer<Component> {
     // there may be a custom renderer for this value
     const customRenderer = this.getCustomRendererFor(value)
     if (customRenderer) {
-      return category === 'text'
+      return options.category === 'text'
         ? PlainTextRenderer
         : customRenderer(value, render, options)
     }
