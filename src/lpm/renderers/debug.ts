@@ -4,5 +4,9 @@ import HtmlRenderer from './html'
 import VueRenderer from './vue'
 import BoxRenderer from './vue/components/BoxRenderer.vue'
 
-HtmlRenderer.registerCustomRenderer(isBoxed, (v, render) => drawValue(v, render), 'debug')
+HtmlRenderer.registerCustomRenderer(
+  isBoxed,
+  (v, render, { program }) => drawValue(v, render, undefined, program),
+  'debug',
+)
 VueRenderer.registerCustomRenderer(isBoxed, () => BoxRenderer, 'debug')

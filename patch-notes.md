@@ -31,6 +31,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - Preferences, What's New and the sign-in window now open every time, even after you close them with Esc or by clicking outside them.
 - The View menu can now show lists, pairs, vectors and structs as boxes and pointers, and the new Environment panel draws everything your program defined that way.
 - Greatly sped up function contract-checking.
+- A tree is now shown as a picture, and with set-renderer! from the new renderer library your program can say how its own values are shown, such as a struct as the text or image a procedure makes from it.
 - The new procedure (dark-mode?) returns #t when Scamper is in dark mode, so your program can choose colors that suit it.
 - Colors now appear as small squares, so a list of them fits on one line; rest the pointer on a square to see the color's components.
 - An rgb color now prints as a call to rgb, so you can paste it back into your program, and a struct of your own named hsv is no longer mistaken for a color.

@@ -2,7 +2,7 @@ import { structKind, List, Value } from '../lang.js'
 import { ICE, ScamperError } from '../error.js'
 import * as R from './index.js'
 import * as U from '../util.js'
-import { breakLoops, CIRCULAR } from './loops.js'
+import { mkDraw } from './loops.js'
 import TextRenderer from './text.js'
 
 export function mkCodeElement(text: string): HTMLElement {
@@ -25,11 +25,12 @@ export function mkHiddenElement(): HTMLElement {
 
 export class Renderer extends R.Renderer<HTMLElement> {
   render(v: Value, options: R.RenderOptions = {}): HTMLElement {
-    const draw: (x: Value) => HTMLElement = breakLoops(
+    const draw: (x: Value) => HTMLElement = mkDraw(
+      (x) => this.replace(x, options),
       (x) =>
         this.getChosenRendererFor(x, options)?.(x, draw, options) ??
         this.renderShape(x, draw, options),
-      () => mkCodeElement(CIRCULAR),
+      mkCodeElement,
     )
     return draw(v)
   }

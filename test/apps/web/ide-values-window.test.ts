@@ -114,6 +114,20 @@ describe('IDE Values panel', () => {
     await flushPromises()
   }
 
+  test('shows values as the renderers of the program do (#779)', async () => {
+    const src = `(import renderer)
+(struct coin (cents))
+;;; (twice c) -> coin?
+;;;   c : coin?
+;;; Doubles c.
+;;; @example (twice (coin 5)) -> (coin 10)
+(define twice (lambda (c) (coin (* 2 (coin-cents c)))))
+(set-renderer! coin? (lambda (c) (string-append (number->string (coin-cents c)) "c")))`
+    await mountIde(src)
+    await showValues('(coin (* 2 (coin-cents c)))', src)
+    expect(table()).toEqual(['c | value', '5c | 10c'])
+  })
+
   test('shows a row for every call, and underlines the expression', async () => {
     await mountIde()
     expect(found()).toBeNull()

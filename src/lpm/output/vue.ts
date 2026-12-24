@@ -1,12 +1,14 @@
 import { ScamperError } from '../error'
 import { Value } from '../lang'
+import type { ProgramRenderers } from '../program-renderers'
 import { snapshot } from '../util'
 import { ErrorChannel, OutputChannel } from './channel'
 
 export interface DisplayCallbacks {
   StartSectionCallback: (...attrs: string[]) => void
   EndSectionCallback: () => void
-  SendCallback: (value: Value) => void
+  /** See OutputChannel.send. */
+  SendCallback: (value: Value, program?: ProgramRenderers) => void
   /** See OutputChannel.beginStatement. */
   SourceCallback: (source: string) => void
 }
@@ -14,6 +16,8 @@ export interface DisplayCallbacks {
 export interface TraceBlock {
   attrs: string[]
   value?: Value
+  /** The renderers of the program that printed `value`, if it has any. */
+  program?: ProgramRenderers
   /**
    * The statement that produced the blocks after this one. A block carries
    * either this or a `value`, never both: it is a caption, not output.
@@ -40,9 +44,9 @@ export class VueDisplay implements OutputChannel, ErrorChannel {
     this._source = SourceCallback
   }
 
-  send(v: Value) {
+  send(v: Value, program?: ProgramRenderers) {
     // Snapshotted because the pane draws later: see OutputChannel.send (#750).
-    this._send(snapshot(v))
+    this._send(snapshot(v), program)
     this._totalSends++
   }
 

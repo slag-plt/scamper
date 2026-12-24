@@ -1,5 +1,5 @@
 ;;; Binary trees: a value at the top, with a left and a right subtree below it.
-;;; A tree is either the empty tree, `(leaf)`, or a node, `(node left right value)`, so a procedure over trees can take one apart with `match`.
+;;; A tree is either the empty tree, `(leaf)`, or a node, `(node left right value)`, so a procedure over trees can take one apart with `match`. A tree that is not empty is shown as a picture, with a drawing in it drawn as itself and any other value written as code. For its code, use `value->string`, or choose "Values as Text" in the View menu.
 
 ;;
 ;; The library is these two structs and the procedures of the CSC 151 reading on
@@ -255,3 +255,125 @@
 ;;; @category trees, bt/r, bt/trr, bt/lrr
 (define-export bt/rrr
   (lambda (t) (bt/r (bt/r (bt/r t)))))
+
+;;
+;; The picture of a tree: each value above its subtrees, joined to them by lines.
+;;
+
+(define set-renderer! (js-var "renderer_setRenderer"))
+(define rgb (js-var "color_rgb"))
+(define drawing? (js-var "drawing_drawingQ"))
+(define rectangle (js-var "drawing_rectangle"))
+(define ellipse (js-var "drawing_ellipse"))
+(define path (js-var "drawing_path"))
+(define text (js-var "drawing_text"))
+(define beside/align (js-var "drawing_besideAlign"))
+(define above/align (js-var "drawing_aboveAlign"))
+(define overlay (js-var "drawing_overlay"))
+(define overlay/align (js-var "drawing_overlayAlign"))
+(define drawing-width (js-var "drawing_drawingWidth"))
+(define drawing-height (js-var "drawing_drawingHeight"))
+(define drawing-description (js-var "drawing_drawingDescription"))
+(define redescribe (js-var "drawing_redescribe"))
+
+; A tree with more nodes, or whose picture is wider or higher than so many pixels,
+; is written as code: a browser needs a lot of memory for a large picture, and
+; shows nothing at all for one that is larger still.
+(define max-nodes 200)
+(define max-size 4000)
+
+; Returns `n` less the number of nodes in `t`, or some number below 0 if there are
+; more than that. It stops counting then.
+(define count-down
+  (lambda (n t)
+    (if (or (< n 0) (leaf? t))
+        n
+        (count-down (count-down (- n 1) (node-left t)) (node-right t)))))
+
+; What the picture shows for a value, cut short if it is long.
+(define value->label
+  (lambda (v)
+    (let ([s (value->string v)])
+      (if (<= (string-length s) 40)
+          s
+          (string-append (substring s 0 39) "…")))))
+
+; In words, for a screen reader.
+(define describe
+  (lambda (t)
+    (let ([v (if (drawing? (node-value t))
+                 (drawing-description (node-value t))
+                 (value->label (node-value t)))]
+          [side (lambda (name subtree)
+                  (string-append name ": " (describe subtree)))]
+          [left (node-left t)]
+          [right (node-right t)])
+      (cond
+        [(and (leaf? left) (leaf? right)) v]
+        [(leaf? right) (string-append v " (" (side "left" left) ")")]
+        [(leaf? left) (string-append v " (" (side "right" right) ")")]
+        [else (string-append v " (" (side "left" left) ", " (side "right" right) ")")]))))
+
+; Returns the value of a node in an oval, without which a tree of one node would look
+; the same as its value.
+(define draw-value
+  (lambda (v color)
+    (let ([inside (if (drawing? v) v (text (value->label v) 16 color))])
+      (overlay inside
+               (ellipse (max 30 (+ 14 (* 1.15 (drawing-width inside))))
+                        (if (drawing? v) (+ 14 (* 1.15 (drawing-height v))) 30)
+                        "outline" color)))))
+
+(define space
+  (lambda (width height)
+    (rectangle width height "solid" (rgb 0 0 0 0))))
+
+; Returns a pair of the picture of `t` and the x at which a line to it ends: the
+; middle of its value.
+(define draw-tree
+  (lambda (t color)
+    (if (leaf? t)
+        (pair (space 20 1) 10)
+        (let ([value (draw-value (node-value t) color)]
+              [half (/ (drawing-width value) 2)])
+          (if (and (leaf? (node-left t)) (leaf? (node-right t)))
+              (pair value half)
+              (draw-above value half color (node-left t) (node-right t)))))))
+
+; Draws `value` above and between the pictures of its subtrees.
+(define draw-above
+  (lambda (value half color left right)
+    (let ([l (draw-tree left color)]
+          [r (draw-tree right color)]
+          [gap 14]
+          [below (beside/align "top" (car l) (space gap 1) (car r))]
+          [left-x (cdr l)]
+          [right-x (+ (drawing-width (car l)) gap (cdr r))]
+          [x (/ (+ left-x right-x) 2)]
+          [line-to (lambda (subtree to-x)
+                     (path (drawing-width below) 24
+                           (if (leaf? subtree) null (list (pair x 0) (pair to-x 24)))
+                           "outline" color))]
+          [lines (overlay/align "left" "top"
+                                (line-to left left-x) (line-to right right-x))]
+          ; How far a wide value sticks out to the left of what is below it.
+          [out (max 0 (- half x))])
+      (pair (above/align "left"
+              (beside/align "top" (space (max 0 (- x half)) 1) value)
+              (beside/align "top" (space out 1) (above/align "left" lines below)))
+            (+ x out)))))
+
+; Returns the picture of `t`, or its code if that would be too large.
+(define show-tree
+  (lambda (t)
+    (if (< (count-down max-nodes t) 0)
+        (value->string t)
+        (let ([picture (car (draw-tree t (if (dark-mode?) (rgb 255 255 255) (rgb 0 0 0))))])
+          (if (> (max (drawing-width picture) (drawing-height picture)) max-size)
+              (value->string t)
+              (redescribe picture (string-append "binary tree: " (describe t))))))))
+
+(set-renderer! node? show-tree)
+
+; As code: the pictures would be made only to be thrown away.
+(set-renderer! node? (lambda (t) t) "text")

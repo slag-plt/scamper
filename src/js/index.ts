@@ -9,6 +9,7 @@ import * as Lab from './lab/index.js'
 import * as Music from './music/index.js'
 import * as Prelude from './prelude/index.js'
 import * as Reactive from './reactive/index.js'
+import * as Renderer from './renderer/index.js'
 import * as Rex from './rex/index.js'
 import * as Runtime from './runtime/index.js'
 import * as Scene from './scene/index.js'
@@ -61,6 +62,7 @@ const internals = new Map<string, L.Value>([
   ...Object.entries(prelude_charPredicateFns),
   ...Object.entries(prelude_stringCompareFns),
   ...Object.entries(Reactive),
+  ...Object.entries(Renderer),
   ...Object.entries(Rex),
   ...Object.entries(Runtime),
   ...Object.entries(Scene),

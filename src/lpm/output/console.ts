@@ -1,6 +1,7 @@
 import { Value } from '../lang.js'
 import { OutputChannel, ErrorChannel } from '../../lpm/output'
 import { ScamperError } from '../error.js'
+import type { ProgramRenderers } from '../program-renderers.js'
 import type { RenderOptions } from '../renderers'
 import TextRenderer from '../renderers/text'
 
@@ -10,8 +11,8 @@ export class ConsoleOutput implements OutputChannel, ErrorChannel {
 
   constructor(private readonly options: RenderOptions = {}) {}
 
-  send(v: Value): void {
-    console.log(TextRenderer.render(v, this.options))
+  send(v: Value, program?: ProgramRenderers): void {
+    console.log(TextRenderer.render(v, { ...this.options, program }))
     this._totalSends++
   }
 

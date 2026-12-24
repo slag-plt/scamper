@@ -1,6 +1,7 @@
 import { Value } from '../lang.js'
 import { ScamperError } from '../error.js'
 import { OutputChannel, ErrorChannel } from './channel.js'
+import type { ProgramRenderers } from '../program-renderers.js'
 import TextRenderer from '../renderers/text'
 
 /** A unified output and error channel that logs by line */
@@ -18,8 +19,8 @@ export class LoggingChannel implements OutputChannel, ErrorChannel {
     this.combineLogs = combineLogs
   }
 
-  send(v: Value): void {
-    this.log.push(this.renderOutput ? TextRenderer.render(v) : v)
+  send(v: Value, program?: ProgramRenderers): void {
+    this.log.push(this.renderOutput ? TextRenderer.render(v, { program }) : v)
     this._totalSends++
   }
 

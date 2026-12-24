@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue'
+import { inject, ref, shallowRef } from 'vue'
 import * as L from '../../../lpm'
 import { ReactiveFileChooser } from '../files'
+import { RenderOptionsKey } from '../../../lpm/renderers/vue/render-options'
 import ValueRenderer from '../../../lpm/renderers/vue/ValueRenderer.vue'
+import type { ProgramRenderers } from '../../../lpm/program-renderers'
 
 const props = defineProps<{ value: ReactiveFileChooser }>()
 
@@ -10,6 +12,8 @@ const props = defineProps<{ value: ReactiveFileChooser }>()
 // union, and Vue's reactive unwrapping cannot instantiate it. Nothing here
 // mutates the value in place, so shallow is also what is wanted.
 const result = shallowRef<L.Value>(null)
+const options = inject(RenderOptionsKey, null)
+const program = shallowRef<ProgramRenderers>()
 const isLoading = ref(false)
 
 function onFileChange(event: Event) {
@@ -29,6 +33,7 @@ function onFileChange(event: Event) {
         // all on a reading page (#397).
         props.value[L.runField].spawn(props.value.callback, [text], (r) => {
           result.value = r
+          program.value = options?.value.program?.forAnother()
           isLoading.value = false
         })
       } else {
@@ -48,7 +53,7 @@ function onFileChange(event: Event) {
     <br />
     <div v-if="isLoading">Loading...</div>
     <div v-else-if="result !== null">
-      <ValueRenderer :value="result" />
+      <ValueRenderer :value="result" :program="program" />
     </div>
   </div>
 </template>

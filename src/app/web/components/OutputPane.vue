@@ -65,6 +65,7 @@ defineExpose({ display, reset, scrollToBottom })
         <ValueRenderer
           v-else-if="'value' in blocks[row.index]"
           :value="blocks[row.index].value"
+          :program="blocks[row.index].program"
         />
       </div>
     </div>

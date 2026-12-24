@@ -200,6 +200,7 @@ export class Fiber {
     // importer can re-home the module's closures to reach them -- see
     // Env.rehomeExports. The importer still only ever reads `mod.bindings`.
     mod.allBindings = this.topLevelEnv.getTopLevelAsModule().bindings
+    mod.renderers = this.topLevelEnv.renderers
     return mod
   }
 
@@ -300,7 +301,7 @@ export class Fiber {
 
   /**
    * Sets this fiber's call stack limit, on behalf of
-   * `set-maximum-recursion-depth!` (see SetRecursionDepthSignal). `n` is
+   * `set-maximum-recursion-depth!` (see FiberSignal). `n` is
    * validated by the primitive, so no check is repeated here.
    */
   setMaxCallStackDepth(n: number) {

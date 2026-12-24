@@ -98,6 +98,23 @@ Name the categories a renderer is for at the end of the call; with none, it is f
 A value that a category has no renderer for is shown as in `default`, except that in `text` a value with a `default` renderer is written as its code.
 So register for `'default', 'text'` when a value must not turn into code, as a file chooser must not, or when its renderer only writes words.
 
+A program sets renderers of its own with `set-renderer!`, from the `renderer` library, and so can a library written in Scheme.
+`src/lib/tree.scm` draws the picture of a tree that way.
+
++   They are part of the program's top level, as its definitions are (`Env.renderers` in `src/lpm/lang.ts`), and importing a library or file brings its renderers along.
+    The newest is tried first.
+    One set by the procedure of a button or a timer is only for that call.
++   Each value that is printed goes to its channel with the renderers there were at that moment (`src/lpm/program-renderers.ts`).
+    The `Renderer`s ask those first, about the value and about each one inside it.
++   What one returns is shown in place of the value: a string as words, and anything else as itself.
+    In `text`, a value for which there is only a `default` one that returns neither a string nor an error is written as its code.
++   Drawing cannot wait, so a renderer runs to its end at once.
+    One that takes longer than a second over a value is not used again in that run.
++   In one drawing of a printed value, renderers are used at most 10,000 times, for two seconds, and 100 deep; the rest of what is inside it is shown as usual.
++   What a renderer gives is kept with the printed value, so scrolling back to it does not start its animation again.
++   The IDE draws a copy of a value that can change, so test for one with `equal?` and not `eq?`.
++   The Environment panel and the steps of a trace do not use a program's renderers.
+
 ## Argument checking
 
 Arity and argument types are not checked by Javascript, and are not checked by hand.
@@ -139,5 +156,5 @@ The `.scm` file needs no registration.
 In development, tests and the CLI it compiles each library first; a production build loads them precompiled, from `src/lib/generated/programs.ts`, which `npm run generate` writes (see `docs/lpm-format.md`).
 
 A library needs no Javascript at all if it does not want any: `src/lib/gradescope.scm` is plain Scamper and has no `src/js/gradescope/index.ts` entry in `internals`.
-So is `src/lib/tree.scm`, which shows how to use `struct` in a library: its procedures get their docstrings, and so their contracts, by being defined again.
+`src/lib/tree.scm` needs it only for the picture of a tree, and shows how to use `struct` in a library: its procedures get their docstrings, and so their contracts, by being defined again.
 `src/lib/scene.scm` does the same, and leaves only what Scheme cannot do, such as painting a scene, to `src/js/scene/`.

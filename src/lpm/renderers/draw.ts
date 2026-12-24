@@ -23,7 +23,8 @@
 import * as L from '../lang'
 import * as U from '../util'
 import HtmlRenderer from './html'
-import { breakLoops, CIRCULAR } from './loops'
+import type { ProgramRenderers } from '../program-renderers'
+import { mkDraw } from './loops'
 import MessageRenderer from './message'
 import TextRenderer from './text'
 import './draw.css'
@@ -337,13 +338,19 @@ function drawStruct(v: L.Struct, path: string, { id, draw }: Drawing): HTMLEleme
  * @param render shows a value that is not boxes, but may not be text either,
  *        such as an image.
  * @param id begins the id of every box in the drawing.
+ * @param program the program's renderers, for the values inside `value`.
  */
 export function drawValue(
   value: L.Value,
   render: (v: L.Value) => HTMLElement = (v) =>
-    HtmlRenderer.render(v, { category: 'debug' }),
+    HtmlRenderer.render(v, { category: 'debug', program }),
   id = String(Math.random()),
+  program?: ProgramRenderers,
 ): HTMLElement {
+  /** Whether `render` shows `v`, and so looks for a renderer itself. */
+  const isRendered = (v: L.Value) =>
+    typeof v === 'object' && !U.isNull(v) && !U.isChar(v) &&
+    !U.isFunction(v) && !isBoxed(v)
   const drawAt = (v: L.Value, path: string): HTMLElement => {
     if (U.isNull(v)) return mkText('null')
     if (isBoxed(v) && path.split(':').length > MAX_DEPTH) {
@@ -357,15 +364,21 @@ export function drawValue(
       return drawEmpty('empty struct', 'empty value', path, id)
     }
     if (U.isFunction(v)) return mkText('PROCEDURE')
+    if (isRendered(v)) return render(v)
     // Text is not a stop for the Tab key: its box has already said it.
-    if (typeof v !== 'object' || U.isChar(v) || U.isArray(v)) {
-      return mkText(TextRenderer.render(v))
-    }
-    return render(v)
+    return mkText(TextRenderer.render(v))
   }
   const drawing: Drawing = {
     id,
-    draw: breakLoops(drawAt, () => mkText(CIRCULAR)),
+    draw: mkDraw(
+      // What is drawn whole has been looked for already.
+      (v, path) =>
+        path === '0' || isRendered(v)
+          ? undefined
+          : HtmlRenderer.replace(v, { category: 'debug', program }),
+      drawAt,
+      mkText,
+    ),
   }
   if (U.isNull(value)) {
     const box = mkDiv('scamper-null-box')

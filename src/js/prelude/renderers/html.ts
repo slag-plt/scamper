@@ -30,7 +30,8 @@ function renderReactiveFileChooser (
         // render its result; a callback error surfaces in the output pane.
         rf[L.runField].spawn(rf.callback, [text], (r) => {
           if (r !== null) {
-            outp.appendChild(HTMLRenderer.render(r, options))
+            const program = options.program?.forAnother()
+            outp.appendChild(HTMLRenderer.render(r, { ...options, program }))
           }
         })
       } else {

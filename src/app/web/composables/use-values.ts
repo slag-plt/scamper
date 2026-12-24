@@ -1,6 +1,7 @@
 import { ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 import type { Range, Value } from '../../../lpm'
 import Scamper from '../../../scamper'
+import type { ProgramRenderers } from '../../../lpm/program-renderers'
 import { compileRecording } from '../../../scheme'
 import {
   classifyRecordingRun,
@@ -31,6 +32,8 @@ export type ValuesSnapshot =
       started: boolean
       /** Why the run ended, or null while it is still going. */
       end: RecordingEnd | null
+      /** The renderers that the run set, if any. */
+      program?: ProgramRenderers
     }
 
 /** @returns the source in `range`, moved left as a block to where it starts. */
@@ -123,7 +126,7 @@ export function useValues(limitMs = VALUES_LIMIT_MS): Values {
       return
     }
     const { prog, recorder, params, examples } = recording
-    const show = (end: RecordingEnd | null) => {
+    const show = (end: RecordingEnd | null, program?: ProgramRenderers) => {
       snapshot.value = {
         kind: 'values',
         expression: sourceAt(src, recording.range),
@@ -134,13 +137,14 @@ export function useValues(limitMs = VALUES_LIMIT_MS): Values {
         rows: recorder.rows(),
         started: recorder.started,
         end,
+        program,
       }
     }
     show(null)
     const run = Scamper.getInstance().runAside(prog, limitMs)
     abandon = run.cancel
     // Never settles once abandoned, so an old recording cannot replace a newer.
-    show(classifyRecordingRun(recorder, await run.done))
+    show(classifyRecordingRun(recorder, await run.done), run.renderers())
   }
 
   return {
