@@ -49,6 +49,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - A whole class can now sign in at the same moment, and nobody who is signed in is shown as signed out because many others opened Scamper just then.
 - In a Gradescope autograder, (gradescope-test-suite tests 0.99) now scores a submission by the fraction of tests passed, up to the limit given.
 - A program that never finishes no longer freezes the page, so Autorun and example checks can stop it.
+- with-handler now accepts a library procedure such as string-length as its handler, and a handler that cannot take the message is reported as an ordinary error instead of ending your program.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
 - equal? now gives an answer for values that contain themselves, and a map keeps the key "__proto__" whichever procedure puts it there.
 - The image library is now four, and importing image still gives you all of them: color, drawing, scene, and image for what works on any image; image-width, image-height, image-color, image-recolor, image-description and describe-image are gone, so use drawing-width, drawing-height, drawing-color, drawing-recolor and drawing-description instead.

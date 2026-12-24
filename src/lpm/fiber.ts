@@ -10,10 +10,9 @@ import {
 import { Frame } from './frame'
 import { ICE, ScamperError } from './error'
 import { defaultMaxCallStackDepth } from './limits'
-import { Range, noRange } from './range'
+import { Range } from './range'
 import {
   ApHandler,
-  applyFn,
   ApSpreadHandler,
   ClsHandler,
   HoleHandler,
@@ -27,6 +26,7 @@ import {
   PushHandlerHandler,
   VarHandler,
 } from './handlers/op-handlers'
+import { mkAp } from './util'
 import { builtinLibs } from './builtin-registry.js'
 
 /**
@@ -409,9 +409,12 @@ export class Fiber {
     // Drop the handler, the guarded function, and anything the failed computation
     // left, so the stack is exactly as it was before the with-handler form began.
     target.values.length = rec.baseDepth
-    // Apply the handler to the error's message string (matching the historical
-    // prelude_withHandler contract). Its result becomes the form's value.
-    applyFn(rec.handler, [e.message], target, this, e.range ?? noRange)
+    // Apply the handler to the error's message string: its result becomes the
+    // form's value. An op of the frame, not a call made here, so that the next
+    // step makes the call as it does any other: it reports or handles an error
+    // from it, waits for a blocking native, and completes the frame (#848).
+    target.values.push(rec.handler, e.message)
+    target.pushBlk([mkAp(1)])
     return true
   }
 
