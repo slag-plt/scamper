@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Drawing, drawing_render, drawing_clearDrawing, drawing_canvasClass, drawing_drawingDescription } from '../drawing'
+import { Drawing, drawing_render, drawing_clearDrawing, drawing_canvasClass, drawing_drawingDescription, drawing_drawingWidth, drawing_drawingHeight } from '../drawing'
 import { onThemeChange, readColorToken } from '../../../theme'
 
 const props = defineProps<{ value: Drawing }>()
@@ -12,8 +12,8 @@ const description = computed(() => drawing_drawingDescription(props.value))
 function renderDrawing() {
   const d = props.value
   if (canvas.value) {
-    canvas.value.width = Math.ceil(d.width)
-    canvas.value.height = Math.ceil(d.height)
+    canvas.value.width = Math.ceil(drawing_drawingWidth(d))
+    canvas.value.height = Math.ceil(drawing_drawingHeight(d))
     // Themed background for display so the drawing blends into the page instead
     // of being a white box on a dark background.
     drawing_clearDrawing(canvas.value, readColorToken('--canvas-surface'))

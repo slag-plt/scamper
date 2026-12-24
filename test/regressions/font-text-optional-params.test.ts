@@ -54,8 +54,6 @@ describe('font', () => {
 })
 
 describe('text', () => {
-  // vitest-canvas-mock's measureText reports width = text length and zero
-  // ascent/descent, so "hi" is a deterministic 2x1 box under jsdom.
   test('takes its font optionally rather than as a rest parameter (#446)', async () => {
     expect(
       await runProgram(`
@@ -64,8 +62,8 @@ describe('text', () => {
 (text "hi" 12 "black" (font "Georgia" "serif" #t #f))
 `),
     ).toEqual([
-      '(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))',
-      '(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Georgia" "serif" #t #f))',
+      '(text "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))',
+      '(text "hi" 12 (rgb 0 0 0 255) (font "Georgia" "serif" #t #f))',
     ])
   })
 

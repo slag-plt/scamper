@@ -55,6 +55,7 @@ export const tagList = [
 
   'composition/placement',
   'path',
+  'scene',
   'canvas',
   'shapes',
 
@@ -143,11 +144,13 @@ export const typeList = [
   'node',
   'number',
   'pixels',
+  'placement',
   'procedure',
   'ref',
   'rex',
   'rgb',
   'rgb-component',
+  'scene',
   'string',
   'text-area',
   'vector',

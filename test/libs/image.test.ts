@@ -1315,15 +1315,13 @@ describe('drawing', () => {
   })
 
   describe('text', () => {
-    // vitest-canvas-mock's measureText reports width = text length and zero
-    // ascent/descent, so "hi" is a deterministic 2x1 box under jsdom.
     test('constructs a text drawing, defaulting the font to Arial', async () => {
       expect(
         await runProgram(`
 (import image)
 (text "hi" 12 "black")
 `),
-      ).toEqual(['(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
+      ).toEqual(['(text "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
     })
 
     test('accepts a font as an optional fourth argument', async () => {
@@ -1332,7 +1330,7 @@ describe('drawing', () => {
 (import image)
 (text "hi" 12 "black" (font "Georgia" "serif" #t #f))
 `),
-      ).toEqual(['(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Georgia" "serif" #t #f))'])
+      ).toEqual(['(text "hi" 12 (rgb 0 0 0 255) (font "Georgia" "serif" #t #f))'])
     })
   })
 
@@ -1636,7 +1634,7 @@ describe('drawing', () => {
 (import image)
 (drawing-recolor (text "hi" 12 "black") "green")
 `),
-      ).toEqual(['(text 2 1 "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
+      ).toEqual(['(text "hi" 12 (rgb 0 0 0 255) (font "Arial" "sans-serif" #f #f))'])
     })
 
     test('rejects a non-image value or a non-color', async () => {

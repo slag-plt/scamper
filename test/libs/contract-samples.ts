@@ -79,6 +79,11 @@ export const SAMPLES: Record<string, string> = {
   'diamond?': '(solid-diamond 10 20 "red")',
   'wedge?': '(solid-wedge 10 90 "red")',
 
+  // scene
+  'scene?': '(scene 20 10 (list (image-at 0 0 (scene 5 5 null))))',
+  '(list-of placement?)': '(list (image-at 0 0 (scene 5 5 null)))',
+  '(or/p drawing? scene?)': '(scene 5 5 null)',
+
   // music
   'dur?': 'qn',
   'note-value?': '60',

@@ -41,7 +41,9 @@ import {
   drawing_beside,
   drawing_diamond,
   drawing_drawingToCanvas,
+  drawing_drawingHeight,
   drawing_drawingToPixels,
+  drawing_drawingWidth,
   drawing_ellipse,
   drawing_isoscelesTriangle,
   drawing_overlay,
@@ -103,26 +105,26 @@ function redPixelCount(canvas: HTMLCanvasElement): number {
 describe('text', () => {
   test('reports positive width and height', () => {
     const t = drawing_text('hello', 20, color_rgb(0, 0, 0, 255))
-    expect(t.width).toBeGreaterThan(0)
-    expect(t.height).toBeGreaterThan(0)
+    expect(drawing_drawingWidth(t)).toBeGreaterThan(0)
+    expect(drawing_drawingHeight(t)).toBeGreaterThan(0)
   })
 
   test('longer text is wider', () => {
     const short = drawing_text('a', 20, color_rgb(0, 0, 0, 255))
     const long = drawing_text('a much longer piece of text', 20, color_rgb(0, 0, 0, 255))
-    expect(long.width).toBeGreaterThan(short.width)
+    expect(drawing_drawingWidth(long)).toBeGreaterThan(drawing_drawingWidth(short))
   })
 
   test('a larger size produces a larger width and height', () => {
     const small = drawing_text('hello', 10, color_rgb(0, 0, 0, 255))
     const big = drawing_text('hello', 40, color_rgb(0, 0, 0, 255))
-    expect(big.width).toBeGreaterThan(small.width)
-    expect(big.height).toBeGreaterThan(small.height)
+    expect(drawing_drawingWidth(big)).toBeGreaterThan(drawing_drawingWidth(small))
+    expect(drawing_drawingHeight(big)).toBeGreaterThan(drawing_drawingHeight(small))
   })
 
   test('empty text has zero width', () => {
     const t = drawing_text('', 20, color_rgb(0, 0, 0, 255))
-    expect(t.width).toBe(0)
+    expect(drawing_drawingWidth(t)).toBe(0)
   })
 })
 

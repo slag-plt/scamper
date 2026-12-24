@@ -29,7 +29,7 @@ import { compileLibrary } from './precompile.js'
  * `canvas`, which re-exports predicates from the others, comes first.
  */
 export const libraryIncludes: ReadonlyMap<string, readonly string[]> = new Map([
-  ['image', ['canvas', 'drawing', 'color']],
+  ['image', ['canvas', 'scene', 'drawing', 'color']],
 ])
 
 /**

@@ -8,6 +8,8 @@ import {
   drawing_besideAlign,
   drawing_clearDrawing,
   drawing_diamond,
+  drawing_drawingHeight,
+  drawing_drawingWidth,
   drawing_ellipse,
   drawing_outlinedSquare,
   drawing_overlay,
@@ -33,8 +35,8 @@ const SCALE = 4
 /** Where `drawing` paints, relative to its own box. */
 function inkBounds (drawing: Drawing) {
   const canvas = document.createElement('canvas')
-  canvas.width = Math.ceil(drawing.width + 2 * MARGIN) * SCALE
-  canvas.height = Math.ceil(drawing.height + 2 * MARGIN) * SCALE
+  canvas.width = Math.ceil(drawing_drawingWidth(drawing) + 2 * MARGIN) * SCALE
+  canvas.height = Math.ceil(drawing_drawingHeight(drawing) + 2 * MARGIN) * SCALE
   drawing_clearDrawing(canvas)
   const ctx = canvas.getContext('2d')
   if (ctx === null) { throw new Error('no canvas context') }

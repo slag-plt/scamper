@@ -58,6 +58,12 @@ const ADDED = [
   'color-saturation', 'color-value', 'color-complement',
 ]
 
+/** The scene library (#846). */
+const SCENE = [
+  'scene?', 'placement?', 'scene', 'image-at', 'image-at/center',
+  'scene-width', 'scene-height', 'scene-placements',
+]
+
 const CANVAS_BEFORE = [
   'canvas?', 'color?', 'drawing?', 'fill-mode?', 'font?', 'make-canvas',
   'canvas-rectangle!', 'canvas-ellipse!', 'canvas-circle!', 'canvas-text!',
@@ -71,7 +77,7 @@ describe('what each library provides', () => {
     expect(BEFORE).toHaveLength(163)
     const kept = BEFORE.filter((name) => !RETIRED.includes(name))
     expect(exportsOf('image').sort()).toEqual(
-      [...new Set([...kept, ...ADDED, ...CANVAS_BEFORE])].sort(),
+      [...new Set([...kept, ...ADDED, ...SCENE, ...CANVAS_BEFORE])].sort(),
     )
   })
 

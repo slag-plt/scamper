@@ -12,6 +12,7 @@ import * as Prelude from './prelude/index.js'
 import * as Reactive from './reactive/index.js'
 import * as Rex from './rex/index.js'
 import * as Runtime from './runtime/index.js'
+import * as Scene from './scene/index.js'
 import * as Test from './test/index.js'
 // The `gradescope` library is plain Scamper (src/lib/gradescope.scm) and binds
 // no JS values, so it has no entry in `internals` below -- only a renderer,
@@ -64,6 +65,7 @@ const internals = new Map<string, L.Value>([
   ...Object.entries(Reactive),
   ...Object.entries(Rex),
   ...Object.entries(Runtime),
+  ...Object.entries(Scene),
   ...Object.entries(Test),
 ])
 
