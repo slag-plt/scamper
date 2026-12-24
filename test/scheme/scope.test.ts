@@ -382,14 +382,6 @@ describe('scope checking', () => {
         await scopeErrors('(import "utils.scm")\n(define helper 2)'),
       ).toEqual(["Global variable 'helper' is already defined"])
     })
-    test('an import after a same-named define is also flagged (symmetric)', async () => {
-      // A define/import name clash is an error regardless of order (Racket: an
-      // identifier can be either imported or defined, but not both).
-      mockFS({ 'utils.scm': '(define-export helper 1)' })
-      expect(
-        await scopeErrors('(define-export helper 1)\n(import "utils.scm")'),
-      ).toEqual(["Global variable 'helper' is already defined"])
-    })
     test('two imports exporting the same name collide', async () => {
       mockFS({ 'x.scm': '(define-export dup 1)', 'y.scm': '(define-export dup 2)' })
       expect(await scopeErrors('(import "x.scm")\n(import "y.scm")')).toEqual([

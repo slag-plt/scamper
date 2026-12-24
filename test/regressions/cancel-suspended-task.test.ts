@@ -139,7 +139,7 @@ describe('cancelling a task suspended on an async action (#534)', () => {
     expect(completed).not.toHaveBeenCalled()
   })
 
-  test('a task cancelled while suspended in import-file does not come back', async () => {
+  test('a task cancelled while its imports load does not come back', async () => {
     const sched = new Scheduler()
     const completed = vi.fn()
     let resolveLoad!: (src: string) => void

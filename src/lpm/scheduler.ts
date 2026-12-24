@@ -8,11 +8,10 @@ import {
   StepResult,
 } from './fiber'
 import { programRenderers } from './program-renderers.js'
+import { loadImports } from './load.js'
 import { FiberTraceStepper } from './raiser.js'
 import { schedulerYield } from './scheduler-yield.js'
 import { mkTraceOutput, mkTraceStart } from './trace/index.js'
-import * as S from '../scheme'
-import { diagnosticToError } from '../scheme/diagnostic'
 
 const DEFAULT_REFRESH_RATE = 60
 
@@ -85,17 +84,6 @@ interface SteppingGate {
   parked: boolean
 }
 
-// A task suspended on an async action -- a blocking primitive's promise, or a
-// file import's load -- keyed by SchedulerId in `suspensions`. Like a parked
-// task it is NOT in the run queue; unlike one it may *also* have a gate, since a
-// step-mode run can suspend mid-burst. `cancelled` is set by cancelTask and read
-// by the action's settle path, which is the only place that can act on it: the
-// action is still pending when the cancel lands.
-interface Suspension {
-  task: SchedulerTask
-  cancelled: boolean
-}
-
 // A step that ended a burst for `processStepResult` to handle; see runBurst.
 interface PendingStep {
   task: SchedulerTask
@@ -119,9 +107,12 @@ export class Scheduler {
   private tasks: SchedulerTask[] = []
   // Parked step-mode tasks, keyed by id. A parked task lives here, not in `tasks`.
   private steppingGates = new Map<SchedulerId, SteppingGate>()
-  // Tasks suspended on an async action, keyed by id. A suspended task lives
-  // here, not in `tasks` -- so this is where cancelTask finds one.
-  private suspensions = new Map<SchedulerId, Suspension>()
+  // Tasks waiting for an async action, keyed by id: a blocking primitive's
+  // promise, or the load of a program's imports. Like a parked task, one is not
+  // in `tasks`; unlike one, it may also have a gate, since a step-mode run can
+  // suspend mid-burst. Stopping a task takes it out of here, and the action,
+  // which cannot be called off, asks `isSuspended` before it does anything more.
+  private suspensions = new Map<SchedulerId, SchedulerTask>()
   // Traced tasks that have already emitted their opening line. Cleared when the
   // task ends.
   private tracesStarted = new Set<SchedulerId>()
@@ -157,7 +148,8 @@ export class Scheduler {
     return this.steppingTask
   }
 
-  schedule(task: SchedulerTask): void {
+  /** Puts a task whose imports are loaded on the run queue. */
+  private enqueue(task: SchedulerTask): void {
     if (task.fiber.isDone()) {
       throw new ICE(
         'Scheduler.schedule',
@@ -167,9 +159,17 @@ export class Scheduler {
     if (isDisplayTask(task) && task.isTracing) {
       task.fiber.unfold = task.stepper?.unfold
     }
-    // Seed the step gate on the initial schedule of a step-mode run (not on the
-    // re-schedules that wakeGate performs, which must preserve mode/dedup state).
-    if (isDisplayTask(task) && task.stepping && !this.steppingGates.has(task.id)) {
+    this.tasks.push(task)
+    this.resumeExecution()
+  }
+
+  /**
+   * Starts a program: loads the files that it imports, then schedules it. It is
+   * suspended until they are in, so stopping it stops the load as well. If one
+   * of them cannot be loaded, the program ends without running.
+   */
+  schedule(task: SchedulerTask): void {
+    if (isDisplayTask(task) && task.stepping) {
       this.steppingGates.set(task.id, {
         task,
         mode: 'step',
@@ -181,8 +181,49 @@ export class Scheduler {
         parked: false,
       })
     }
-    this.tasks.push(task)
-    this.resumeExecution()
+    if (task.fiber.fileImports().length === 0) {
+      this.enqueue(task)
+      return
+    }
+    this.suspensions.set(task.id, task)
+    loadImports(task.fiber, {
+      err: task.err,
+      cancelled: () => !this.isSuspended(task),
+      run: (module) => this.runModule(module, task),
+    }).then(
+      (loaded) => {
+        if (loaded) {
+          this.resumeOrComplete(task)
+        } else if (this.isSuspended(task)) {
+          this.dropTask(task)
+          task.onComplete?.()
+        }
+      },
+      (e: unknown) => { this.failTask(task, e) },
+    )
+  }
+
+  /** Runs a file that `importer` needs. @returns whether it ran without an error */
+  private runModule(fiber: Fiber, importer: SchedulerTask): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      let ok = true
+      this.enqueue({
+        id: crypto.randomUUID(),
+        // Tied to the importer, so that a stop reaches the module too (#578).
+        parent: importer.id,
+        run: importer.run ?? importer.id,
+        file: fiber,
+        fiber,
+        err: {
+          report: (e) => {
+            ok = false
+            importer.err.report(e)
+          },
+        },
+        onComplete: () => { resolve(ok) },
+        onFatal: reject,
+      })
+    })
   }
 
   /**
@@ -190,14 +231,6 @@ export class Scheduler {
    * module fiber, and whatever that module imported in turn.
    */
   cancelTask(id: SchedulerId): void {
-    // A suspension already marked cancelled is the whole story: the task is out
-    // of the queue and out of its gate, and the entry is still here only
-    // because the action it waits on has yet to settle. So a second stop has
-    // nothing left to do -- as it has for a queued task, which the first one
-    // dequeued. Its children went with it, and a cancelled task spawns no more.
-    if (this.suspensions.get(id)?.cancelled) {
-      return
-    }
     const wasPaused = this.wasPaused()
     this.pauseExecution()
     this.cancelOne(id, true)
@@ -228,7 +261,7 @@ export class Scheduler {
     if (report) {
       // Every lookup names the same task object, so the order says only which
       // place happened to hold it.
-      const errCh = gate?.task.err ?? susp?.task.err ?? this.tasks[taskI].err
+      const errCh = gate?.task.err ?? susp?.err ?? this.tasks[taskI].err
       errCh.report(new ScamperError('Runtime', 'Evaluation cancelled'))
     }
     // Read before the recursion, which empties the very collections it searches.
@@ -240,23 +273,7 @@ export class Scheduler {
       this.steppingGates.delete(id)
       gate.resolve() // unblock any pending stepStmt/stepAll awaiter
     }
-    if (susp) {
-      if (children.length === 0) {
-        // Flagged rather than deleted: the action is still pending, and the
-        // flag is what its settle path reads to leave the task off the queue.
-        // Set alongside the gate branch above, not instead of it -- a step-mode
-        // run is both.
-        susp.cancelled = true
-      } else {
-        // Waiting on a module it spawned, not on an action of its own -- the
-        // load that produced that module has already settled, so nothing is
-        // left to read a flag. That module is cancelled just below and will
-        // never complete, so this is the entry's last chance to be consumed;
-        // left behind it would outlive the run, holding the task's fiber and
-        // channels for the life of the page.
-        this.suspensions.delete(id)
-      }
-    }
+    this.suspensions.delete(id)
     this.tracesStarted.delete(id)
     this.nextCaption.delete(id)
     children.forEach((childId) => {
@@ -275,7 +292,7 @@ export class Scheduler {
   private childrenOf(id: SchedulerId): SchedulerId[] {
     const living = [
       ...this.tasks,
-      ...[...this.suspensions.values()].map((s) => s.task),
+      ...this.suspensions.values(),
       ...[...this.steppingGates.values()].map((g) => g.task),
     ]
     // Deduped: one task can sit in two of those at once.
@@ -364,199 +381,20 @@ export class Scheduler {
    * task by identity: finding it already gone, it neither removes a second one
    * nor moves the cursor.
    */
-  async processStepResult(
+  processStepResult(
     stepResult: StepResult | undefined,
     task: SchedulerTask,
-  ): Promise<boolean> {
+  ): boolean {
     const fiber = task.fiber
     if (!stepResult) {
       return false
     }
-    if (stepResult.tag === 'import-file') {
-      // Resolved lazily, never at module load: src/fs reaches OPFS, and this
-      // module is pulled in during test setup -- an eager import would capture
-      // the real file system before a test could mock it. Same reason
-      // src/scheme/scope.ts and src/js/file do it this way.
-      const { getFS } = await import('../fs')
-      // The existence probe can fail outright -- the FS singleton may be
-      // uninitialized, or the host may refuse the name (one that reaches
-      // outside the working directory, say -- see #340). Report that to the
-      // task's error channel: letting it escape execute() would kill the
-      // scheduler loop and silently stop stepping every other running task.
-      let exists: boolean
-      try {
-        exists = await getFS().fileExists(stepResult.filename)
-      } catch (e) {
-        // A probe that fails after the stop is not news: the student was
-        // already told the run was cancelled (#577).
-        if (this.cancelledMidStep(task)) {
-          return true
-        }
-        task.err.report(
-          e instanceof ScamperError
-            ? e
-            : new ScamperError(
-                'Runtime',
-                `Attempted to import file "${stepResult.filename}" but it could not be read!`,
-              ),
-        )
-        this.endCurrFiber(task)
-        return true
-      }
-      // The same window, the probe having answered rather than failed. Neither
-      // branch below may act on a task the stop has already taken: reporting
-      // would talk into a stopped run, and *suspending* would erase the stop
-      // outright -- the fresh entry reads `cancelled: false`, so the module
-      // loads and runs and the importer is put back on the queue when it ends.
-      if (this.cancelledMidStep(task)) {
-        return true
-      }
-      if (!exists) {
-        task.err.report(
-          new ScamperError(
-            'Runtime',
-            `Attempted to import file "${stepResult.filename}" but it does not exist!`,
-          ),
-        )
-        this.endCurrFiber(task)
-      } else {
-        this.suspendTask(task)
-        getFS()
-          .loadFile(stepResult.filename)
-          .then(
-            async (_src) => {
-              // The load could not be called off, but its results belong to a
-              // run that is over: compiling would report the file's
-              // diagnostics, and a module fiber would be scheduled onto the
-              // cancelled run's channels (#577).
-              if (this.abandonIfCancelled(task)) {
-                return
-              }
-              // No second check after this await: `compile` only ever
-              // suspends under `scopeCheck`, which the scheduler does not
-              // pass, so it resolves synchronously and the continuation is a
-              // microtask. A stop click is a macrotask and cannot interleave.
-              const { prog, diagnostics } = await S.compile(_src)
-              diagnostics.forEach((d) => {
-                // The ranges are offsets into the module, not into the program
-                // the student is looking at, so each one is reported with the
-                // file it belongs to (#557).
-                task.err.report(
-                  diagnosticToError({ ...d, modName: stepResult.filename }),
-                )
-              })
-              if (prog === undefined) {
-                // The diagnostics above are the report; there is no module to
-                // bind. Carry on at the next statement, exactly as the
-                // failed-to-run and failed-to-load branches below do -- the
-                // importer was dequeued before the load, so simply returning
-                // would strand it and hang the run.
-                fiber.advanceStmt()
-                this.resumeOrComplete(task)
-                return
-              }
-              // A module loads with the standard library in scope, exactly as a
-              // user program does, so its top-level statements resolve at load
-              // time (notably `struct`, which expands to `runtime` calls). The
-              // library sits in the env's imports, not its top level, so it is
-              // not re-exported by the module (see Env.getTopLevelAsModule).
-              // Closures defined in an imported file are stepped over in
-              // traces, like the builtin libraries -- but the file is still
-              // the student's own code, so its calls keep their contract
-              // checks (see CodeOrigin).
-              // Named with the file it was read from, so an error raised in
-              // it says which file its range is an offset into (#557).
-              const moduleFiber = new Fiber(
-                prog,
-                S.mkInitialEnv(),
-                'import',
-                stepResult.filename,
-              )
-              const id = crypto.randomUUID()
-              // Binds the module's exports into the importer and resumes it.
-              const finishImport = () => {
-                // Only the file's declared exports are visible to the importer.
-                const mod = moduleFiber.getModule()
-                // A qualified file import (alias set) is reachable only as
-                // `alias.member`; an unqualified one injects into scope.
-                fiber.topLevelEnv =
-                  stepResult.alias !== undefined
-                    ? fiber.topLevelEnv.extendWithQualifiedImport(
-                        stepResult.alias,
-                        mod,
-                      )
-                    : fiber.topLevelEnv.extendWithImport(
-                        stepResult.filename,
-                        mod,
-                      )
-                fiber.advanceStmt()
-                this.resumeOrComplete(task)
-              }
-              // An empty (or comment-only) module compiles to zero statements,
-              // so its fiber is born done and `schedule` would reject it
-              // (#366). Here that throw lands in this detached promise with the
-              // importer already dequeued, so the run would hang rather than
-              // merely do nothing. There is nothing to run: bind its (empty)
-              // exports and carry on.
-              if (moduleFiber.isDone()) {
-                finishImport()
-                return
-              }
-              this.schedule({
-                id,
-                // Tied to the importer, so a stop reaches the module as well as
-                // the run that asked for it (#578). Registered here rather than
-                // when the fiber is built because this is the point past
-                // `abandonIfCancelled`: a run stopped before now never gets a
-                // module to own.
-                parent: task.id,
-                run: task.run ?? task.id,
-                file: moduleFiber,
-                fiber: moduleFiber,
-                err: task.err,
-                // A fatal error inside the module would otherwise kill the loop
-                // with the importer already dequeued, stranding it forever.
-                onFatal: (e: unknown) => {
-                  task.err.report(
-                    new ScamperError(
-                      'Runtime',
-                      `Attempted to import file "${stepResult.filename}" but it failed to run: ${e instanceof Error ? e.toString() : String(e)}`,
-                    ),
-                  )
-                  fiber.advanceStmt()
-                  this.resumeOrComplete(task)
-                },
-                onComplete: finishImport,
-              })
-            },
-            (_err: unknown) => {
-              // A load that fails after the stop is not news: the student was
-              // already told the run was cancelled (#577).
-              if (this.abandonIfCancelled(task)) {
-                return
-              }
-              task.err.report(
-                new ScamperError(
-                  'Runtime',
-                  `Attempted to import file "${stepResult.filename}" but it failed to load!`,
-                ),
-              )
-              fiber.advanceStmt()
-              this.resumeOrComplete(task)
-            },
-          )
-      }
-      // This step is fully handled asynchronously; do not fall through to the
-      // display-task branch (which would treat it as a reduction and park).
-      return true
-    }
-
     if (stepResult.tag === 'block-on') {
-      // A blocking primitive suspended the fiber mid-expression. Mirror the
-      // import-file pattern: pull the task out of the run queue, run the async
-      // action, and on completion resume the SAME fiber in place -- pushing the
-      // resolved value as the primitive's result (no advanceStmt: we're mid
-      // expression, not at a statement boundary).
+      // A blocking primitive suspended the fiber mid-expression. Pull the task
+      // out of the run queue, run the async action, and on completion resume the
+      // SAME fiber in place -- pushing the resolved value as the primitive's
+      // result (no advanceStmt: we're mid expression, not at a statement
+      // boundary).
       this.suspendTask(task)
       stepResult.action().then(
         (value) => {
@@ -564,7 +402,7 @@ export class Scheduler {
           // rather than at resumeOrComplete, exactly as in the rejection
           // branch below: otherwise a stopped run gains a trailing trace line
           // (#577).
-          if (this.abandonIfCancelled(task)) {
+          if (!this.isSuspended(task)) {
             return
           }
           // The suspended call becoming its value is a reduction -- whether or
@@ -589,7 +427,7 @@ export class Scheduler {
           // Reported at the call site, so a cancel has to be honoured here
           // rather than at resumeOrComplete: by then the error is already in
           // the stopped run's output (#577).
-          if (this.abandonIfCancelled(task)) {
+          if (!this.isSuspended(task)) {
             return
           }
           // A rejected async action surfaces as a runtime error at the blocking
@@ -808,70 +646,29 @@ export class Scheduler {
 
   /**
    * Pulls `task` out of the run queue and records that it is waiting on an async
-   * action -- an import's load, or a blocking primitive's promise. The record is
-   * what lets cancelTask find a task that is in neither the queue nor a gate,
-   * and the action's settle path (resumeOrComplete) consumes it.
-   *
-   * A task that has already left the queue is left alone -- see below.
+   * action. The record is what lets cancelTask find a task that is in neither
+   * the queue nor a gate, and the action's settle path (resumeOrComplete)
+   * consumes it.
    */
   private suspendTask(task: SchedulerTask): void {
     if (!this.removeTaskFromQueue(task)) {
       // Not the queue's any more, so not this step's to suspend: a cancel took
-      // it while the branch was awaiting. A fresh entry here reads
-      // `cancelled: false` and erases that stop, so file none -- and
-      // `resumeOrComplete` reads a missing entry as cancelled in its own right
-      // (#578), which is what a stopped run wants. The branch guards this case
-      // itself, since it must also report nothing; the invariant is kept here
-      // as well so no later one can lose a cancel by forgetting to.
+      // it during the step, and an entry here would undo that (#578).
       return
     }
-    this.suspensions.set(task.id, { task, cancelled: false })
+    this.suspensions.set(task.id, task)
   }
 
   /**
-   * Whether `task` was stopped while this step was awaiting -- in which case
-   * the branch must abandon its work at once, reporting nothing, suspending
-   * nothing and resuming nothing.
+   * Whether `task` is still waiting for its async action. If not, it was stopped
+   * (or died) meanwhile, and the action must give up at once, reporting nothing
+   * and resuming nothing (#577).
    *
-   * A task reaches `processStepResult` from the run queue and stays there until
-   * the step settles its place, so finding it gone means a `cancelTask` spliced
-   * it out in the meantime and has already told the student the run stopped.
-   *
-   * The counterpart to `abandonIfCancelled`, which answers the same question
-   * for a task that got as far as suspending: there the cancel is a flag on the
-   * suspension, here it is the absence of the task from the queue.
+   * Asks after the task itself, not its id: the entries of a REPL share one, so
+   * the next entry may be waiting under it already.
    */
-  private cancelledMidStep(task: SchedulerTask): boolean {
-    return !this.tasks.some((t) => t.id === task.id)
-  }
-
-  /**
-   * Whether `task`'s run was cancelled while the async action it is suspended
-   * on was in flight -- in which case the suspension is consumed here and the
-   * caller must abandon the action's work at once, reporting nothing and
-   * resuming nothing.
-   *
-   * The action itself cannot be called off, so its settle path runs regardless;
-   * what this buys is stopping it at the *top*, before it reports an import's
-   * failure or a rejection into channels belonging to a run the student has
-   * already stopped (#577).
-   *
-   * Distinct from the consume in `resumeOrComplete`, which ends every
-   * suspension whatever its outcome: this one takes the entry only when it is
-   * cancelled, so a live task keeps its suspension and still settles through
-   * that single chokepoint.
-   *
-   * @returns whether the caller should give up. True means the entry is gone,
-   *          which `resumeOrComplete` now reads as "cancelled" in its own
-   *          right -- so calling it anyway drops the task rather than putting
-   *          it back on the queue.
-   */
-  private abandonIfCancelled(task: SchedulerTask): boolean {
-    if (this.suspensions.get(task.id)?.cancelled !== true) {
-      return false
-    }
-    this.suspensions.delete(task.id)
-    return true
+  private isSuspended(task: SchedulerTask): boolean {
+    return this.suspensions.get(task.id) === task
   }
 
   /**
@@ -913,7 +710,7 @@ export class Scheduler {
       return
     }
     gate.parked = false
-    this.schedule(gate.task)
+    this.enqueue(gate.task)
   }
 
   /** Advance a parked step-mode run by one user-visible reduction, then re-park. */
@@ -980,13 +777,16 @@ export class Scheduler {
         }
         const { task, stepResult } = pending
         try {
-          // A step that suspended the fiber (block-on, import-file) or parked
+          // A step that suspended the fiber (block-on) or parked
           // it has already taken the task out of the run queue and owns
           // re-scheduling it; settling its place here as well is not this
           // iteration's to do. Since #515 a stray call is a no-op rather than
           // a corruption -- it used to remove a second task, or trip the
           // empty-queue check (#315).
-          if (!(await this.processStepResult(stepResult, task))) {
+          const settled = this.processStepResult(stepResult, task)
+          // A cancel that the step asked for lands here (#515).
+          await Promise.resolve()
+          if (!settled) {
             this.moveNextTask(task)
           }
         } catch (e) {
@@ -1125,8 +925,7 @@ export class Scheduler {
    * left alone: it now names whatever was moved, which has yet to run.
    *
    * Located by identity rather than by `currTaskIdx`, because that index goes
-   * stale. `execute` awaits `processStepResult` between stepping a task and
-   * settling its place, and a `cancelTask` landing in that window splices the
+   * stale. `execute` awaits between stepping a task and settling its place, and a `cancelTask` landing in that window splices the
    * queue out from under the index -- so removing by it removed, and completed,
    * whichever task had shifted into the slot (#515). Which is #415's failure
    * again: a run signalling someone else's completion and never its own.
@@ -1168,42 +967,28 @@ export class Scheduler {
   }
 
   /**
-   * Returns a task that an async branch dequeued -- a file import, a blocking
-   * primitive -- to the run queue now that its action has settled, or signals
-   * its completion if that action's statement was the program's last.
+   * Puts a suspended task on the run queue, now that its imports have loaded or
+   * its blocking primitive has settled, or signals its completion if that
+   * failed and its statement was the program's last.
    *
-   * N.B., the isDone check is the point: `schedule` rejects a finished fiber, so
+   * N.B., the isDone check is the point: `enqueue` rejects a finished fiber, so
    * re-scheduling one raises an ICE from inside a detached promise, killing the
    * run silently (#341). The task is already out of the queue at this point, so
    * completion is signaled directly rather than through endCurrFiber.
    *
-   * Also where a cancel that landed during the suspension takes effect: the
-   * action was already in flight and could not be called off, so the task is
-   * simply not returned to the queue (#534). A settle path that would *report*
-   * on the way here gives up sooner, at `abandonIfCancelled` (#577); what is
-   * left to drop here is the quiet remainder.
+   * A task that was stopped meanwhile is left alone: cancelTask has already told
+   * its owner (#534).
    */
   private resumeOrComplete(task: SchedulerTask) {
-    // The suspension is over whatever its outcome, so consume it on every path:
-    // an entry left behind would outlive the run -- one per import and per
-    // blocking call, each holding its task -- and a cancel arriving afterwards
-    // would report against a run that has already finished.
-    const susp = this.suspensions.get(task.id)
+    if (!this.isSuspended(task)) return
     this.suspensions.delete(task.id)
-    if (susp === undefined || susp.cancelled) {
-      // cancelTask has already told the owner, and a cancelled run reached no
-      // completion to signal. A missing entry says the same: only a cancel (or
-      // a fatal error) takes a task's suspension while it is still suspended,
-      // so there is no live run here to put back on the queue either.
-      return
-    }
     if (task.fiber.isDone()) {
       this.captionRemaining(task)
       this.tracesStarted.delete(task.id)
       this.nextCaption.delete(task.id)
       task.onComplete?.()
     } else {
-      this.schedule(task)
+      this.enqueue(task)
     }
   }
 
@@ -1292,7 +1077,6 @@ function needsProcessing(
       return isStepping(task) || (isDisplayTask(task) && task.isTracing)
     case 'display':
       return isDisplayTask(task)
-    case 'import-file':
     case 'block-on':
     case undefined:
       return true

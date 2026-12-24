@@ -85,14 +85,14 @@ describe('run_autograder', { timeout: 40_000 }, () => {
   })
 
   // #784: what a submission probes goes to standard error, with its errors.
-  // The harness carries on after a file that fails, so the error can come first.
+  // A file carries on after a statement that fails, so the error can come first.
   const PROBES = '(define noise (map (lambda (n) (probe (range 100))) (range 500)))'
   test.each([
     ['after', `${PROBES}\n(car null)`],
-    ['before', '(car null)'],
+    ['before', `(car null)\n${PROBES}`],
   ])('shows an error that comes %s a lot of probing', (_when, src) => {
     const { results, status } = runHarness({
-      harness: `(import "hw01.scm")\n${PROBES}\n${HARNESS}`,
+      harness: HARNESS,
       submission: { 'hw01.scm': src },
     })
     expect(status).toBe(0)
@@ -157,8 +157,8 @@ describe('run_autograder', { timeout: 40_000 }, () => {
       const { results } = runHarness({
         harness: VIEW_HARNESS,
         submission: {
-          'ball.scm': `${VIEW}
-(import reactive)
+          'ball.scm': `(import reactive)
+${VIEW}
 (reactive-scene 0 ball-view ball-update (on-timer 25))`,
         },
       })

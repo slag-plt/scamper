@@ -9,8 +9,7 @@ import { runProgram } from '../harness.js'
 // Node's "unsettled top-level await" warning appended to the program's error
 // output, which is exactly what a student's failed submission produced.
 //
-// A missing file and a module that fails at run time were both already handled;
-// this branch now does what they do, carrying on at the next statement.
+// Since #868, the program ends without running, whatever is wrong with the file.
 
 /** Backs {@link runProgram}'s file imports with `files`, by name. */
 function mockFS(files: Record<string, string>): void {
@@ -30,8 +29,5 @@ test('importing a file that does not compile reports it and finishes', async () 
   (import "broken.scm")
   "after"
   `)
-  expect(log[0]).toContain('This "(" is never closed')
-  // The run continues rather than hanging -- the statement after the failed
-  // import still executes.
-  expect(log[log.length - 1]).toBe('"after"')
+  expect(log).toEqual([expect.stringContaining('This "(" is never closed')])
 })

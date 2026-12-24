@@ -52,13 +52,6 @@ export interface DisplayStep { tag: 'display' }
 export interface TraceStep { tag: 'trace'; stmtValue?: boolean }
 export interface MinorStep { tag: 'minor' }
 export interface YieldStep { tag: 'yield' }
-export interface ImportFileStep {
-  tag: 'import-file'
-  filename: string
-  // When set, import the file under this qualified name (alias) rather than
-  // injecting its bindings unqualified. Mirrors Import.alias.
-  alias?: string
-}
 // A fiber suspended mid-expression by a blocking primitive (see SuspendSignal).
 // The scheduler runs `action`, then resumes the fiber with the resolved value
 // (Fiber.resumeWithValue). `range` is where the suspending call was written, so
@@ -78,7 +71,6 @@ export type StepResult =
   TraceStep |
   MinorStep |
   YieldStep |
-  ImportFileStep |
   BlockOnStep
 
 export const displayStep: DisplayStep = { tag: 'display' }
@@ -93,12 +85,6 @@ export const stmtValueStep: TraceStep = { tag: 'trace', stmtValue: true }
 export const frameCompletedStep: TraceStep = { tag: 'trace' }
 export const minorStep: MinorStep = { tag: 'minor' }
 export const yieldStep: YieldStep = { tag: 'yield' }
-export function importFileStep(
-  filename: string,
-  alias?: string,
-): ImportFileStep {
-  return { tag: 'import-file', filename, ...(alias !== undefined ? { alias } : {}) }
-}
 export function blockOnStep(
   action: () => Promise<Value>,
   range?: Range,
@@ -529,13 +515,18 @@ export class Fiber {
       // `let` and so ends on a minor `pop-scope`.
       //
       // The guard only avoids downgrading a step that is already major; the
-      // op handlers above cannot hand back `display`, `import-file`,
-      // `block-on` or `yield` here, which reach the scheduler by other routes.
+      // op handlers above cannot hand back `display`, `block-on` or `yield`
+      // here, which reach the scheduler by other routes.
       if (isMajorStep.tag === 'minor') {
         isMajorStep = frameCompletedStep
       }
     }
     return isMajorStep
+  }
+
+  /** @returns the imports of files in this fiber's program. */
+  fileImports() {
+    return this.prog.filter((s) => s.tag === 'import').filter((s) => s.kind === 'file')
   }
 
   /* Module importing helper functions */
@@ -544,29 +535,23 @@ export class Fiber {
     kind: 'builtin' | 'file',
     alias?: string,
   ): StepResult {
-    if (kind === 'builtin') {
-      const builtin = builtinLibs.get(name)
-      if (!builtin) {
-        throw new ScamperError('Runtime', `No such built-in library: ${name}`)
-      }
-      // TODO: for simplicity's sake, we assume that all built-in libs
-      // initializers have been invoked already. The only built-in lib
-      // with an initializer at this point is the music lib, so we might
-      // want to remove initializers altogether and do something for
-      // the music lib instead.
-      // A qualified import (alias set) binds the module under its alias so it
-      // is reachable only as `alias.member`; otherwise it injects unqualified.
-      this.topLevelEnv =
-        alias !== undefined
-          ? this.topLevelEnv.extendWithQualifiedImport(alias, builtin)
-          : this.topLevelEnv.extendWithImport(name, builtin)
-      return traceStep
-    } else {
-      // ...otherwise, we're loading a user file as a lib. The libname
-      // should correspond to the exact name of the source file. This will
-      // be handled by the scheduler who will, ultimately, pause the current
-      // fiber and execute an asynchronous load of that file.
-      return importFileStep(name, alias)
+    const mod = kind === 'builtin' ? builtinLibs.get(name) : this.topLevelEnv.files.get(name)
+    if (mod === undefined) {
+      throw kind === 'builtin'
+        ? new ScamperError('Runtime', `No such built-in library: ${name}`)
+        : new ICE('Fiber.loadModule', `"${name}" was not loaded before the program ran`)
     }
+    // TODO: for simplicity's sake, we assume that all built-in libs
+    // initializers have been invoked already. The only built-in lib
+    // with an initializer at this point is the music lib, so we might
+    // want to remove initializers altogether and do something for
+    // the music lib instead.
+    // A qualified import (alias set) binds the module under its alias so it
+    // is reachable only as `alias.member`; otherwise it injects unqualified.
+    this.topLevelEnv =
+      alias !== undefined
+        ? this.topLevelEnv.extendWithQualifiedImport(alias, mod)
+        : this.topLevelEnv.extendWithImport(name, mod)
+    return traceStep
   }
 }

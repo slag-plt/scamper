@@ -1,5 +1,4 @@
 import { describe, expect, test, vi } from 'vitest'
-import { importFileStep } from '../../src/lpm/fiber'
 import { Frame } from '../../src/lpm/frame'
 import { ICE, ScamperError, SubthreadErrors } from '../../src/lpm'
 import * as U from '../../src/lpm/util'
@@ -56,14 +55,12 @@ describe('Fiber', () => {
     }).toThrow(/none remain/)
   })
 
-  test('loadModule rejects unknown builtins and defers file imports', () => {
+  test('loadModule rejects an unknown builtin, and a file that was not loaded', () => {
     const fiber = makeTestFiber([])
     expect(() => fiber.loadModule('no-such-lib', 'builtin')).toThrow(
       /No such built-in library/,
     )
-    expect(fiber.loadModule('my-file', 'file')).toEqual(
-      importFileStep('my-file'),
-    )
+    expect(() => fiber.loadModule('my-file', 'file')).toThrow(/was not loaded/)
   })
 })
 

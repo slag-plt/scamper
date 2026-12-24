@@ -5,6 +5,20 @@
 ; runs in the IDE, under `npm run cli`, and in the test suite alike.
 
 ; ---------------------------------------------------------------------------
+; Importing a library
+; ---------------------------------------------------------------------------
+
+; A file's imports come before everything else in it. A one-argument import
+; brings a library's names into scope. A two-argument one binds the library to a
+; name instead, so its functions are reached through that name and nothing is
+; added to the surrounding scope.
+(import image)
+(import music mus)
+
+(beside (circle 40 "solid" "red") (square 40 "outline" "blue"))
+(mus.note 60 mus.qn)
+
+; ---------------------------------------------------------------------------
 ; Literals
 ; ---------------------------------------------------------------------------
 
@@ -185,17 +199,8 @@ origin
 (fahrenheit->celsius 98.6)
 
 ; ---------------------------------------------------------------------------
-; Importing a library
+; Showing values
 ; ---------------------------------------------------------------------------
-
-; A one-argument import brings a library's names into scope.
-(import image)
-(beside (circle 40 "solid" "red") (square 40 "outline" "blue"))
-
-; A two-argument import binds the library to a name instead, so its functions
-; are reached through that name and nothing is added to the surrounding scope.
-(import music mus)
-(mus.note 60 mus.qn)
 
 ; `display` is a statement rather than an expression: it shows a value in the
 ; output without that value being the result of anything.

@@ -241,9 +241,9 @@ describe('describeAstTree', () => {
   })
 
   test('each statement is introduced in turn', () => {
-    expect(describeAstTree(treeOf('5\n(import image)'))).toBe(
-      'The source file contains the number 5. ' +
-        'The source file contains the import of image.',
+    expect(describeAstTree(treeOf('(import image)\n5'))).toBe(
+      'The source file contains the import of image. ' +
+        'The source file contains the number 5.',
     )
   })
 })

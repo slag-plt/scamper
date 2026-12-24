@@ -110,6 +110,12 @@ export class Env {
    * and those it imported, in the order to try them: the newest first.
    */
   readonly renderers: readonly ProgramRenderer[]
+  /**
+   * The files loaded so far, by name, whether this program imported them or
+   * another file did. A program that starts from this environment, as a REPL
+   * entry does, does not load them again.
+   */
+  readonly files: ReadonlyMap<string, Module>
 
   /** Constructs a new environemnt from the given maps */
   constructor(
@@ -119,6 +125,7 @@ export class Env {
     qualified = new Map<string, Module>(),
     freeNames = new Map<string, Value>(),
     renderers: readonly ProgramRenderer[] = [],
+    files: ReadonlyMap<string, Module> = new Map<string, Module>(),
   ) {
     this.imports = imports
     this.topLevel = topLevel
@@ -126,6 +133,7 @@ export class Env {
     this.qualified = qualified
     this.freeNames = freeNames
     this.renderers = renderers
+    this.files = files
   }
 
   /** The empty environment */
@@ -333,6 +341,20 @@ export class Env {
       this.qualified,
       this.freeNames,
       this.renderers,
+      this.files,
+    )
+  }
+
+  /** @returns this environment with `files` as the ones loaded. */
+  withFiles(files: ReadonlyMap<string, Module>): Env {
+    return new Env(
+      this.imports,
+      this.topLevel,
+      this.scope,
+      this.qualified,
+      this.freeNames,
+      this.renderers,
+      files,
     )
   }
 
@@ -344,6 +366,11 @@ export class Env {
     return this.lookup(name).found
   }
 
+  /**
+   * Import `lib`'s exports. The newest meaning of a name wins, so they replace
+   * definitions of the same names. Those can only be here already if an earlier
+   * program made them, such as the last entry of a REPL.
+   */
   extendWithImport(name: string, lib: Module): Env {
     // Always re-home: a module's closures must resolve their free names against
     // the module's own scope, never the importer's. Re-homing used to be
@@ -354,11 +381,12 @@ export class Env {
     const rehomed = this.rehomeExports(lib, name)
     return new Env(
       this.extendImports(name, rehomed),
-      this.topLevel,
+      new Map([...this.topLevel].filter(([x]) => !rehomed.bindings.has(x))),
       this.scope,
       this.qualified,
       undefined,
       this.importRenderers(rehomed, this.imports.get(name)),
+      this.files,
     )
   }
 
@@ -377,6 +405,7 @@ export class Env {
       new Map([...this.qualified, [alias, rehomed]]),
       undefined,
       this.importRenderers(rehomed, this.qualified.get(alias)),
+      this.files,
     )
   }
 
@@ -510,6 +539,7 @@ export class Env {
       this.qualified,
       undefined,
       this.renderers,
+      this.files,
     )
   }
 
@@ -522,6 +552,7 @@ export class Env {
       this.qualified,
       this.freeNames,
       [renderer, ...this.renderers],
+      this.files,
     )
   }
 

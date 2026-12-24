@@ -112,10 +112,10 @@ export interface ReplSession {
    * The output is discarded because this is the file the REPL was opened on,
    * which the person has already run; what they want is its definitions.
    *
-   * @returns whether it compiled. Diagnostics and runtime errors reach the
-   *          session's error channel either way, and a session that could not
-   *          be seeded is still usable -- it just starts from the standard
-   *          library.
+   * @returns whether it ran, which it does not if it, or a file it imports, has
+   *          an error that stops it from starting. Errors reach the session's
+   *          error channel either way, and a session that could not be seeded is
+   *          still usable -- it just starts from the standard library.
    */
   seed: (src: string) => Promise<boolean>
   /**
@@ -890,7 +890,7 @@ export default class Scamper {
         // leaves a half-built environment, and saying so beats the definitions
         // after the failure quietly not being there.
         await runProgram(prog, new DiscardOutput(), silentRun)
-        return true
+        return run.fiber.isDone() || run.fiber.stmtIndex > 0
       },
       evaluate: async (src: string) => {
         if (ended) return false

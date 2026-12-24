@@ -71,13 +71,6 @@ describe('#284: define/import collisions are order-independent', () => {
     ).toEqual(["Global variable 'helper' is already defined"])
   })
 
-  test('define then same-named import collides (symmetric)', async () => {
-    mockFS({ 'utils.scm': '(define-export helper 1)' })
-    expect(
-      await scopeErrors('(define-export helper 1)\n(import "utils.scm")'),
-    ).toEqual(["Global variable 'helper' is already defined"])
-  })
-
   test('two imports of the same name from different modules collide', async () => {
     mockFS({ 'x.scm': '(define-export dup 1)', 'y.scm': '(define-export dup 2)' })
     expect(await scopeErrors('(import "x.scm")\n(import "y.scm")')).toEqual([

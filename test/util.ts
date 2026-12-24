@@ -84,9 +84,8 @@ export function stepFiberToOutput(fiber: Fiber, out: OutputChannel): void {
 /**
  * A fiber that always reports a trace step and never advances past its first
  * statement, so the scheduler can keep stepping it without it ever
- * completing. Deliberately avoids real import statements: those route
- * through the scheduler's `import-file` handling, which calls the global
- * file system singleton that isn't initialized in tests.
+ * completing. Deliberately avoids real import statements: loading a file
+ * calls the global file system singleton that isn't initialized in tests.
  */
 class NeverCompletingFiber extends Fiber {
   constructor() {

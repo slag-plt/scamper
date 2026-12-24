@@ -211,6 +211,11 @@ MODULE.NAME</pre>
         there names a <em>file</em> to load, so <code>(import "image")</code>
         looks for a file called <code>image</code> and fails.
       </p>
+      <p>
+        A file's imports come before everything else in it. They are loaded
+        before the program runs, each file once, and the program does not run
+        if one of them cannot be loaded.
+      </p>
       <pre class="example">(import image)
 (import music mus)</pre>
     </section>

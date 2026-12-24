@@ -68,9 +68,15 @@ It is an atomic form rather than a parenthesized one, so it is written bare (`(+
 The spelling is exactly two question marks, and it is a reserved word: `???` is an ordinary identifier rather than a hole (so it fails with "Variable not found: ???"), and `(define ?? 5)` is a parse error.
 The error carries the hole's own range even when the hole is reached from inside a library procedure—`(map (lambda (x) ??) (list 1 2))` blames the lambda body, not `map`—because `HoleHandler` (`src/lpm/handlers/op-handlers.ts`) falls back to the frame's call range only for a frame running builtin code, and a lambda the student wrote is user code wherever a library applies it.
 
+A file's imports come before everything else in it; one after another statement is a parse error.
+Before a program's first statement runs, `src/lpm/load.ts` reads and runs every file it imports, itself or through another file, each of them once.
+If one is missing, does not parse, has an error as it runs, or imports a file that imports it, that is reported and the program does not run.
+An environment holds the files loaded so far (`Env.files`), so a REPL entry, or a reading that continues another, shares those of the program before it.
+
 A one-argument `import` injects a module's exported names into the current scope.
 A two-argument `import` binds the module under a qualified name instead: its exports are reachable only as `<alias>.<name>` and are not injected into scope.
 A module exports only the names its `export` statements list, taking their union; a module with no `export` statement exports nothing.
+The newest meaning of a name wins: a file's own definitions over its imports, and in a REPL, an import over an earlier entry's definition.
 
 ## Core forms
 

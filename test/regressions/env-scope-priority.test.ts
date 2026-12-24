@@ -57,11 +57,11 @@ describe('Env.get lookup order', () => {
     expect(env.get('x')).toBe('top-level')
   })
 
-  test('top-level scope shadows imports even when the import happens after', () => {
+  test('an import shadows a top-level binding made before it', () => {
     const env = Env.empty
       .extendWithTopLevel(['x', 'top-level'])
       .extendWithImport('m', mkModule({ x: 'import' }))
-    expect(env.get('x')).toBe('top-level')
+    expect(env.get('x')).toBe('import')
   })
 
   test('among colliding imports, the most recently imported module wins', () => {

@@ -27,6 +27,8 @@ await initialize()
 
 const FRACTION = `
 (import renderer)
+(import image)
+(import html)
 (struct fraction (num den))
 (define half (fraction 1 2))
 (define show-fraction
@@ -241,7 +243,7 @@ describe('a value shown with itself, or more like it, inside', () => {
   })
 
   test('is shown in each place, if its renderer gives one list that holds it', async () => {
-    const [list] = await run(`${FRACTION}
+    const [list] = await run(`
       (define labelled (list "half is" half))
       (set-renderer! fraction? (lambda (f) labelled) "text")
       (list half half)`)
@@ -361,13 +363,13 @@ describe('where renderers come from', () => {
       half`)).toBe('1|2')
   })
 
-  test('those of a file imported again take the place of the ones before', async () => {
+  test('a file imported twice has its renderers used once', async () => {
     withFiles()
     FILES['double.scm'] = `(import renderer)
       (set-renderer! number? (lambda (n) (* n 2)) "text")`
     for (const alias of ['', ' d']) {
       const load = `(import "double.scm"${alias})`
-      expect((await runProgram(`${load}\n5\n${load}\n5`))).toEqual(['10', '10'])
+      expect((await runProgram(`${load}\n${load}\n5`))).toEqual(['10'])
     }
   })
 
@@ -413,7 +415,6 @@ describe.each(places)('%s', (_where, show) => {
 
   test('an image is drawn, also inside a list, but not as text', async () => {
     const body = `
-      (import image)
       (set-renderer! fraction? (lambda (f) (solid-circle 10 "red")))
       (list half)`
     expect((await showLast(show, body)).querySelectorAll('canvas')).toHaveLength(1)
@@ -424,7 +425,6 @@ describe.each(places)('%s', (_where, show) => {
 
   test('a picture made from a picture is not made from that one again', async () => {
     const shown = await showLast(show, `
-      (import image)
       (set-renderer! image? (lambda (i) (beside i (solid-square 3 "blue"))))
       (list (solid-square 10 "red") (solid-square 20 "red"))`)
     expect([...shown.querySelectorAll('canvas')].map((c) => c.width)).toEqual([13, 23])
@@ -475,7 +475,6 @@ describe.each(places)('%s', (_where, show) => {
 
   test('an element is shown in each place that its value has', async () => {
     const body = `
-      (import html)
       (set-renderer! (lambda (v) (or (fraction? v) (number? v)))
         (lambda (v) (button "Go" (lambda () 0))))
       (list half 1 half 1)`
@@ -525,7 +524,6 @@ describe.each(places)('%s', (_where, show) => {
 
 test.each(places)('%s, a button that a renderer makes runs its procedure', async (_where, show) => {
   const out = await runInIde(`${FRACTION}
-    (import html)
     (set-renderer! fraction?
       (lambda (f) (button "Go" (lambda () (error (show-fraction f))))))
     half`)
@@ -565,7 +563,6 @@ test('a new theme runs the renderers again', async () => {
 
 test('each cell of the Values panel is a place of its own', async () => {
   const [, program] = await lastOf(`${FRACTION}
-    (import html)
     (set-renderer! number? (lambda (n) (button "Go" (lambda () 0))))
     1`)
   const row = (n: number) => ({ args: [n], parent: undefined, finished: true, value: n })

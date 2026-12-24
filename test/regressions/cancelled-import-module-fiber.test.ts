@@ -82,7 +82,7 @@ describe('a cancel reaches the module fiber an import spawned (#578)', () => {
 
   /**
    * Stops `runId` the instant the module fiber for `filename` reaches the run
-   * queue -- the window this bug lives in. Driven from `schedule` itself, which
+   * queue -- the window this bug lives in. Driven from `enqueue` itself, which
    * the scheduler calls synchronously, so the cancel lands in that window every
    * time rather than when the timing happens to suit.
    */
@@ -91,10 +91,11 @@ describe('a cancel reaches the module fiber an import spawned (#578)', () => {
     filename: string,
     runId: SchedulerId,
   ): void {
-    const schedule = sched.schedule.bind(sched)
+    const queue = sched as unknown as { enqueue: (task: SchedulerTask) => void }
+    const enqueue = queue.enqueue.bind(sched)
     let fired = false
-    vi.spyOn(sched, 'schedule').mockImplementation((task: SchedulerTask) => {
-      schedule(task)
+    vi.spyOn(queue, 'enqueue').mockImplementation((task) => {
+      enqueue(task)
       if (!fired && task.fiber.modName === filename) {
         fired = true
         sched.cancelTask(runId)

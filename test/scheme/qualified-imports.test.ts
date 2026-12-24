@@ -146,7 +146,7 @@ describe('qualified imports: runtime', () => {
     // check still resolves the module's predicate, not the user's.
     expect(
       await runProgram(
-        '(define rgb-component? (lambda (x) #f))\n(import image img)\n(img.rgb-red (img.rgb 10 20 30))',
+        '(import image img)\n(define rgb-component? (lambda (x) #f))\n(img.rgb-red (img.rgb 10 20 30))',
       ),
     ).toEqual(['10'])
   })
