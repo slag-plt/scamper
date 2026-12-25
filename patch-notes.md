@@ -43,6 +43,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - The View menu can now show values as text, so a drawing in the output, the REPL or the Values panel is written as code instead of drawn; the output already there changes without running again.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.
 - Two new libraries: tree has binary trees and the procedures from the CSC 151 reading, and section fills in some of a procedure's arguments, so (Sf*v - 1) is a procedure that subtracts 1.
+- If you are signed in, changes that could not be saved, such as when you were offline, are now kept in the browser and saved to your account the next time you open Scamper there.
 - Scenes replace canvases: (scene width height placements) is a picture made from drawings placed with (image-at x y drawing), reactive-scene shows the scene your view returns, and the canvas library, reactive-canvas and animate-with are gone.
 - Highlight an expression and choose Show Values to see every value it takes, one row for each call, in a tab beside the output.
 - An error now shows the value it was given, which argument was wrong and the call it happened in, and the code it is about is underlined in the editor; click the error to go there.

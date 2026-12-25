@@ -83,6 +83,7 @@ import * as Connectivity from '../connectivity'
 import { isNotSignedIn } from '../../../fs/session'
 import { isUnreachable } from '../../../fs/unreachable'
 import { describeImport, importLocalFiles, localFileNames } from '../local-import'
+import { bringBack, UnsavedEdits } from '../unsaved-edits'
 import type { History, HistoryFile, SnapshotRef } from '../../../history'
 import {
   compareVersions,
@@ -188,6 +189,10 @@ const sessionLapsed = ref(false)
 // Why the last save of the open file failed, other than the two errors that
 // `reportServerError` deals with. Null once a save has worked.
 const saveProblem = ref<{ filename: string; reason: string } | null>(null)
+// Edits that are not on the server yet, kept in this browser too (#363).
+const unsavedEdits = filesOnServer
+  ? new UnsavedEdits(fileServer?.user?.id ?? '')
+  : null
 
 // ---------- editor context + child component refs ----------
 
@@ -881,7 +886,16 @@ function openSignIn() {
  */
 function closeSignIn() {
   showSignIn.value = false
-  if (sessionLapsed.value) restart()
+  if (sessionLapsed.value) restartForAccount()
+}
+
+// Set when the page reloads because of who is signed in, and need not ask about
+// edits that are not saved, since they are kept (#363).
+let isRestarting = false
+
+function restartForAccount() {
+  isRestarting = unsavedEdits !== null
+  restart()
 }
 
 async function handleSignInPassword(email: string, password: string) {
@@ -895,7 +909,7 @@ async function handleSignInPassword(email: string, password: string) {
   signInBusy.value = false
   // The backend is chosen at startup, so start over rather than swapping the
   // file system out from under an open file. See server-session.ts.
-  if (signInError.value === null) restart()
+  if (signInError.value === null) restartForAccount()
 }
 
 /**
@@ -1033,8 +1047,7 @@ function isEditorLoaded(): boolean {
 }
 
 async function saveCurrentFile() {
-  if (!fileSession || isLoadingFile) return
-  await fileSession.save()
+  await fileSession?.save()
 }
 
 /**
@@ -1061,6 +1074,10 @@ async function handleKeptBoth(filename: string, copy: string) {
   currentFile.value = copy
   config.lastOpenedFilename = copy
   noteRecentFile(copy)
+  await announceKeptBoth(filename, copy)
+}
+
+async function announceKeptBoth(filename: string, copy: string) {
   await modalAlert({
     title: 'Changed in two places',
     message:
@@ -1068,6 +1085,35 @@ async function handleKeptBoth(filename: string, copy: string) {
       'while you were changing it here.\n\nBoth versions are kept. The other ' +
       `one is still ${filename}, and yours is now ${copy}.`,
   })
+}
+
+/**
+ * Saves the edits that an earlier visit could not, such as one that was offline
+ * when the browser was closed (#363), and tells the student. They stay in this
+ * browser until that has worked.
+ */
+async function bringBackEdits() {
+  if (!fs || !fileHistory || unsavedEdits === null) return
+  const earlier = unsavedEdits.earlier()
+  if (earlier.length === 0) return
+  for (const edits of earlier) {
+    const { filename } = edits
+    try {
+      const savedAs = await bringBack(fs, fileHistory, edits)
+      unsavedEdits.drop(edits.key)
+      if (savedAs === filename) {
+        void modalAlert({
+          title: 'Your changes are saved',
+          message: `Scamper saved the changes to ${filename} that were still in this browser.`,
+        })
+      } else if (savedAs !== null) {
+        void announceKeptBoth(filename, savedAs)
+      }
+    } catch (e) {
+      reportError(e, `Could not save the changes to ${filename} that are still in this browser`)
+    }
+  }
+  await refreshFileDrawer()
 }
 
 // Keeps the reactive `currentFile` ref (read by the template) in sync with the
@@ -1151,15 +1197,13 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
   if (!fs || !fileSession) return
   const focused = document.activeElement
   isLoadingFile = true
-  stopAutosaving()
 
   try {
     if (isBinaryName(filename)) {
       await openBinaryFile(filename)
     } else {
       // Forces a save of the outgoing file before loading the new one so a
-      // quick edit is never lost on switch (issue #238). The guarded
-      // saveCurrentFile() would no-op here because isLoadingFile is already set.
+      // quick edit is never lost on switch (issue #238).
       await fileSession.switchTo(filename, (src) => {
         stopRuns()
         releaseBinaryFile()
@@ -1217,7 +1261,8 @@ function reportServerError(error: unknown): boolean {
   if (isNotSignedIn(error)) {
     sessionLapsed.value = true
     signInError.value =
-      'Your session ended, so that save did not reach the server. Sign in to carry on.'
+      'Your session ended, so that save did not reach the server. Your changes ' +
+      'are kept in this browser. Sign in to carry on.'
     showSignIn.value = true
     return true
   }
@@ -1271,10 +1316,9 @@ let offlineAnnounced = false
 /**
  * Says the server has gone away, once per outage, in a modal that closes.
  *
- * The warning about keeping the tab open is load-bearing: offline edits are
- * held in the editor and nowhere else. Mirroring a user's files client-side so
- * file operations keep working is issue #364; storing just the open buffer is
- * #363.
+ * Only the open file can be edited then, and its edits are kept in the browser
+ * (#363). Mirroring a user's files client-side so file operations keep working is
+ * issue #364.
  */
 async function announceOffline(): Promise<void> {
   if (offlineAnnounced) return
@@ -1283,11 +1327,10 @@ async function announceOffline(): Promise<void> {
     title: 'Scamper is offline',
     message:
       'Scamper cannot reach the server, so your files are out of reach for ' +
-      'the moment.\n\nYou can keep writing and running code, and you can ' +
-      'download the file you have open to keep a copy of it. Saving resumes ' +
-      'on its own once the connection comes back — but until then, keep this ' +
-      'tab open, because changes made while offline are not stored anywhere ' +
-      'else.',
+      'the moment.\n\nYou can keep writing and running code. Your changes are ' +
+      'kept in this browser, and Scamper saves them to your account once the ' +
+      'connection comes back. If you close it before then, it saves them the ' +
+      'next time you open it in this browser.',
   })
 }
 
@@ -1998,7 +2041,8 @@ async function handlePageShow(e: PageTransitionEvent) {
 
 function handleBeforeUnload(e: BeforeUnloadEvent) {
   // Asked before any await, since the browser only heeds an answer given at once.
-  if (saveProblem.value !== null || fileSession?.hasStrandedEdits()) e.preventDefault()
+  const isUnsaved = saveProblem.value !== null || fileSession?.hasStrandedEdits()
+  if (isUnsaved && !isRestarting) e.preventDefault()
   void saveCurrentFile()
   saveConfig()
 }
@@ -2081,7 +2125,11 @@ onMounted(async () => {
       },
       // Offline, autosave declines rather than stopping: the timer keeps
       // ticking and starts writing again by itself once the server answers.
-      canSave: () => !filesOnServer || connection.value === 'online',
+      // Once the session has ended, someone else may be the next to sign in, and
+      // the open file must not go to their account.
+      canSave: () =>
+        !filesOnServer || (connection.value === 'online' && !sessionLapsed.value),
+      unsavedEdits,
     },
   )
 
@@ -2090,7 +2138,11 @@ onMounted(async () => {
   stopWatchingConnection = Connectivity.onConnectionChange((state) => {
     if (state !== 'online') return
     offlineAnnounced = false
-    void saveCurrentFile().then(takeNewerVersion)
+    void saveCurrentFile()
+      // Not while starting, which does it too, nor behind another tab, whose edits
+      // they may be.
+      .then(() => isLoading.value ? undefined : bringBackEdits())
+      .then(takeNewerVersion)
   })
 
   const obtainedLock = await SingleInstance.acquireLock()
@@ -2138,6 +2190,8 @@ onMounted(async () => {
     // on the next line.
     if (!isUnreachable(e)) return
   }
+  // Before a file can be opened, which would show it without them.
+  if (connection.value === 'online') await bringBackEdits()
 
   isLoading.value = false
   Scamper.getInstance().calibrateScheduler()

@@ -6,6 +6,7 @@ import IdeApp from '../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../src/app/web/connectivity'
 import * as FS from '../../src/fs'
 import { MockFileSystem } from '../stubs/mock-file-system'
+import { installMemoryStorage, uninstallMemoryStorage } from '../stubs/memory-storage'
 import { initialize } from '../../src/scamper'
 
 // Regression for issue #890: whatever went wrong, other than a lost connection or
@@ -50,6 +51,7 @@ async function mountIde() {
 }
 
 beforeEach(async () => {
+  installMemoryStorage()
   fs = new MockFileSystem()
   await fs.saveFile('lab.scm', 'lab')
   await fs.saveFile('other.scm', 'other')
@@ -62,6 +64,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
+  uninstallMemoryStorage()
 })
 
 /** @returns whether the error screen covers the IDE. */

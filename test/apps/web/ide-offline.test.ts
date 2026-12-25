@@ -5,6 +5,7 @@ import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../../src/fs'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { MockFileSystem } from '../../stubs/mock-file-system'
+import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 import { historyFilename } from '../../../src/history/flat-file'
 import { initialize } from '../../../src/scamper'
 
@@ -50,6 +51,7 @@ describe('IDE offline behaviour', () => {
   let fs: MockFileSystem
 
   beforeEach(async () => {
+    installMemoryStorage()
     fs = new MockFileSystem()
     await fs.saveFile('hello.scm', '(+ 1 2)')
     FS.setBackend(FS.localBackend(fs))
@@ -60,6 +62,7 @@ describe('IDE offline behaviour', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     document.body.innerHTML = ''
+    uninstallMemoryStorage()
   })
 
   /** The editor's current contents, as the student sees them. */
@@ -103,7 +106,7 @@ describe('IDE offline behaviour', () => {
       await flushPromises()
 
       expect(document.body.textContent).toContain(
-        'Offline — your changes are not being saved.',
+        'Offline — your changes are kept in this browser.',
       )
     } finally {
       wrapper.unmount()

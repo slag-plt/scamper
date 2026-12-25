@@ -179,13 +179,13 @@ async function handleDrop(event: DragEvent) {
       <p v-if="connection === 'offline'" class="account-offline" role="status">
         {{
           signedInAs
-            ? 'Offline — your changes are not being saved.'
+            ? 'Offline — your changes are kept in this browser.'
             : 'Offline — the server cannot be reached.'
         }}
       </p>
     </div>
     <p v-if="unsavedFile !== undefined" class="sidebar-problem" role="status">
-      {{ unsavedFile }} is not saved. Your changes are only in the editor.
+      {{ unsavedFile }} is not saved. Your changes are only in this browser.
     </p>
     <!-- Only the operations that are about the drawer as a whole. Anything
          about one file lives in that file's own menu, below. -->

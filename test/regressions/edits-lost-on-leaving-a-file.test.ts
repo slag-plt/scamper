@@ -6,6 +6,7 @@ import * as Connectivity from '../../src/app/web/connectivity'
 import * as FS from '../../src/fs'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { MockFileSystem } from '../stubs/mock-file-system'
+import { installMemoryStorage, uninstallMemoryStorage } from '../stubs/memory-storage'
 import { initialize } from '../../src/scamper'
 
 // Regression for issue #886: Scamper let go of the open file whether or not its
@@ -44,18 +45,23 @@ let unmount: () => void
 
 // Every test starts with an edit in lab.scm that is not saved yet.
 beforeEach(async () => {
+  installMemoryStorage()
   fs = new MockFileSystem()
   await fs.saveFile('lab.scm', 'lab')
   await fs.saveFile('other.scm', 'other')
   await fs.saveBytes('picture.png', new Uint8Array([1]))
   FS.setBackend(FS.localBackend(fs))
+  await mountIde()
+})
+
+async function mountIde() {
   const ide = mount(IdeApp, { attachTo: document.body })
   unmount = () => { ide.unmount() }
   await findByRole(document.body, 'button', { name: 'Create file' })
   await flushPromises()
   await open('lab.scm')
   type('lab, edited')
-})
+}
 
 afterEach(() => {
   unmount()
@@ -63,6 +69,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
+  uninstallMemoryStorage()
 })
 
 const editor = () =>
@@ -214,8 +221,10 @@ describe('File > Close File', () => {
 
 describe('other ways to leave a file', () => {
   test('declining to overwrite a file leaves autosave running', async () => {
+    unmount()
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     try {
+      await mountIde()
       await open('other.scm')
       upload('lab.scm', 'new')
       await flushPromises()

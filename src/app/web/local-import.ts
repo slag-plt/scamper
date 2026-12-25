@@ -11,12 +11,12 @@
 // import goes wrong halfway, or the account turns out to be the wrong one,
 // nothing has been lost.
 
-import type { Bytes, FS } from '../../fs/fs'
-import { FileChangedError, isUserFile } from '../../fs/fs'
+import type { FS } from '../../fs/fs'
+import { isUserFile } from '../../fs/fs'
 import OPFSFileSystem from '../../fs/opfs'
 import { isNotSignedIn } from '../../fs/session'
 import { isUnreachable } from '../../fs/unreachable'
-import { uniqueName } from './unique-name'
+import { saveKeepingBoth } from './keep-both'
 
 /** What an import did, for the message afterwards. */
 export interface ImportResult {
@@ -44,34 +44,6 @@ export async function localFileNames(): Promise<string[]> {
   }
 }
 
-function sameBytes(a: Bytes, b: Bytes): boolean {
-  return a.length === b.length && a.every((byte, i) => byte === b[i])
-}
-
-/**
- * Saves a browser's file in `target`, under another name if a different file has
- * that one. The server checks that nothing is replaced, since files can be made
- * while an import runs.
- *
- * @returns the name it has there. It may have been there already, from an import
- *          that did not get to the end.
- */
-async function copyInto(target: FS, name: string, bytes: Bytes): Promise<string> {
-  const taken = new Set<string>()
-  for (;;) {
-    const candidate = uniqueName(name, taken)
-    try {
-      // Only if there is no such file, or an empty one.
-      await target.saveBytes(candidate, bytes, '')
-      return candidate
-    } catch (e) {
-      if (!(e instanceof FileChangedError)) throw e
-    }
-    if (sameBytes(bytes, await target.loadBytes(candidate))) return candidate
-    taken.add(candidate)
-  }
-}
-
 /**
  * Copies this browser's files into `target`, renaming any whose name is taken by
  * a different file.
@@ -88,7 +60,7 @@ export async function importLocalFiles(target: FS, names: string[]): Promise<Imp
   for (const name of names) {
     try {
       // As bytes, whatever the file is: a picture is not text (#889).
-      const copy = await copyInto(target, name, await local.loadBytes(name))
+      const copy = await saveKeepingBoth(target, name, await local.loadBytes(name))
       result.copied.push(copy)
       if (copy !== name) result.renamed.push({ from: name, to: copy })
     } catch (e) {

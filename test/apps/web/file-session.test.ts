@@ -635,6 +635,25 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
     expect(await fs.loadFile('a.scm')).toBe('typed meanwhile')
   })
 
+  // Autosave goes on in the meantime.
+  test.each(['a.scm', 'b.scm'])(
+    'what is typed and saved while %s loads is not left behind', async (filename) => {
+      const { fs, s, editor } = await open()
+      await fs.saveFile('b.scm', 'other')
+      const load = fs.loadFile.bind(fs)
+      vi.spyOn(fs, 'loadFile').mockImplementationOnce(async (name) => {
+        const contents = await load(name)
+        editor.text = 'typed meanwhile'
+        await s.save()
+        return contents
+      })
+
+      await s.switchTo(filename, editor.show)
+      expect(editor.text).toBe(filename === 'a.scm' ? 'typed meanwhile' : 'other')
+      const { snapshots } = await loadHistory(fs, 'a.scm')
+      expect(snapshots[0].contents).toBe('typed meanwhile')
+    })
+
   test('a file that cannot be saved is not left', async () => {
     const { fs, s, editor } = await open()
     vi.spyOn(fs, 'saveFile').mockRejectedValueOnce(new Error('no'))
@@ -817,7 +836,24 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
       const { fs, s } = await openAfterTwoEdits()
       vi.advanceTimersByTime(MERGE_WINDOW_MS)
       await s.save()
-      expect(await recorded(fs)).toEqual(['three', 'two'])
+      expect(await recorded(fs)).toEqual(['three', 'one'])
+    })
+
+    // Edits kept in a browser count as saved if they are in the history (#363),
+    // but the page that saved these may have closed before it could record them.
+    test.each([
+      ['opened', (s: FileSession) => s.switchTo('a.scm', () => undefined)],
+      ['brought up to date', (s: FileSession) => s.takeNewer()],
+    ])('gets a version from elsewhere that is %s and then replaced', async (_, load) => {
+      const { fs, s, editor } = await openAfterTwoEdits()
+      await fs.saveFile('a.scm', 'theirs')
+      await load(s)
+      editor.text = 'mine'
+      await s.save()
+      expect((await recorded(fs))[0]).toBe('theirs')
+      vi.advanceTimersByTime(MERGE_WINDOW_MS)
+      await s.save()
+      expect((await recorded(fs)).slice(0, 2)).toEqual(['mine', 'theirs'])
     })
 
     // As the editor has them, without the line breaks that Windows puts there.
@@ -836,7 +872,7 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
       await fs.saveFile('a.scm', 'theirs')
       vi.advanceTimersByTime(MERGE_WINDOW_MS)
       await s.save()
-      expect(await recorded(fs)).toEqual(['two'])
+      expect(await recorded(fs)).toEqual(['one'])
     })
   })
 
