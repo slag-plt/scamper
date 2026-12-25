@@ -33,5 +33,6 @@ echo
 confirm "Accounts have to be created again afterwards." "wipe"
 
 compose down -v
+rm -f "${UNFINISHED_RESTORE}"
 echo
 echo "Gone. The next server-up starts from an empty database."

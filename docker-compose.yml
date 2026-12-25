@@ -31,8 +31,12 @@
 
 services:
   db:
-    image: mariadb:11
+    # Exact, and raised by a pull request. A host pulls every five minutes, and
+    # the database should not change under it because a tag moved.
+    image: mariadb:11.8.10
     restart: unless-stopped
+    # Long enough to write out what it holds in memory.
+    stop_grace_period: 1m
     environment:
       MARIADB_DATABASE: ${MARIADB_DATABASE:-scamper}
       MARIADB_USER: ${MARIADB_USER:-scamper}
@@ -80,6 +84,8 @@ services:
       # migrations in a restart loop instead of serving anything.
       target: runtime
     restart: unless-stopped
+    # Longer than the server gives itself to finish what it is doing.
+    stop_grace_period: 30s
     depends_on:
       db:
         # Waits for MariaDB to actually accept connections, not merely to have

@@ -58,7 +58,8 @@ jobs:
 
     services:
       mariadb:
-        image: mariadb:11
+        # The version in docker-compose.yml.
+        image: mariadb:11.8.10
         env:
           MARIADB_ROOT_PASSWORD: test
           MARIADB_DATABASE: scamper_test
@@ -272,6 +273,38 @@ jobs:
           echo "::error::saving a file over the limit 10 times answered ${statuses}"
           exit 1
         fi
+
+    # Over a database that went on being used, and not from a dump cut short,
+    # which looks like any other until its last line.
+    - name: Restore a dump
+      run: |
+        scripts/server/server-dump /tmp/smoke.sql
+        head -n -1 /tmp/smoke.sql > /tmp/cut.sql
+        curl -fsS -b /tmp/cookies.txt -X PUT \
+          -H 'Content-Type: application/octet-stream' --data-binary 'after the dump' \
+          http://localhost:8080/api/v1/fs/files/smoke.scm
+
+        if echo restore | scripts/server/server-restore /tmp/cut.sql; then
+          echo "::error::a dump that was cut short was restored"
+          exit 1
+        fi
+        curl -fsS -b /tmp/cookies.txt \
+          http://localhost:8080/api/v1/fs/files/smoke.scm | grep -q 'after the dump'
+
+        echo restore | scripts/server/server-restore /tmp/smoke.sql
+        status="$(curl -sS -o /dev/null -w '%{http_code}' -b /tmp/cookies.txt \
+          http://localhost:8080/api/v1/fs/files)"
+        if [ "${status}" != "401" ]; then
+          echo "::error::a session from before the restore answered ${status}, not 401"
+          exit 1
+        fi
+        curl -fsS -o /dev/null -c /tmp/cookies.txt \
+          -H 'Content-Type: application/json' \
+          -H 'Origin: http://localhost:8080' \
+          -d "{\"email\":\"smoke@example.edu\",\"password\":\"${SMOKE_PASSWORD}\"}" \
+          http://localhost:8080/api/auth/sign-in/email
+        curl -fsS -b /tmp/cookies.txt \
+          http://localhost:8080/api/v1/fs/files/smoke.scm | diff /tmp/smoke.scm -
 
     # The other half of the same guarantee: without the cookie these are
     # nobody's files. A server that answered this 200 would be serving one

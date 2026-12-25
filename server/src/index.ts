@@ -20,6 +20,9 @@ const PORT = Number(process.env.PORT ?? 3000)
  */
 const MAX_BODY_BYTES = 5 * 1024 * 1024
 
+/** How long a stopping server waits for its requests. Docker allows it 30 s. */
+const STOP_WITHIN_MS = 20_000
+
 /** The content type a file's contents travel under, in both directions. */
 const OCTET_STREAM = 'application/octet-stream'
 
@@ -138,6 +141,10 @@ async function userOf(req: IncomingMessage): Promise<string | null> {
 }
 
 const server = createServer((req, res) => {
+  // Once it is stopping. Caddy would go on using a connection that is busy, and
+  // the server waits for them all to end.
+  if (!server.listening) res.setHeader('Connection', 'close')
+
   // Every failure below lands here. Without it a rejected promise from any
   // handler -- a dropped database connection, anything BetterAuth throws --
   // becomes an unhandled rejection, which ends the process and takes every
@@ -246,6 +253,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     res.end(JSON.stringify(reply))
   }
 }
+
+// `docker compose` sends this to stop the server. A save that is under way is
+// finished first; closing waits for it, and takes no more.
+process.on('SIGTERM', () => {
+  server.close(() => process.exit(0))
+  setTimeout(() => process.exit(1), STOP_WITHIN_MS)
+})
+
+// One request's mistake must not end everyone else's. `handle` catches what it
+// awaits; this is for what nothing awaits.
+process.on('unhandledRejection', (error) => {
+  console.error('Unhandled rejection:', error)
+})
 
 server.listen(PORT, () => {
   console.log(

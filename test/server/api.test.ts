@@ -62,7 +62,7 @@ describe('api routing', () => {
   test('health reports ok', async () => {
     expect(await call('GET', `${API_ROOT}/health`)).toEqual({
       status: 200,
-      body: { status: 'ok', api: API_ROOT },
+      body: { status: 'ok', api: API_ROOT, version: APP_VERSION },
     })
   })
 
@@ -88,7 +88,10 @@ describe('api routing', () => {
           },
           unreachable,
         ),
-      ).toEqual({ status: 503, body: { status: 'degraded', api: API_ROOT } })
+      ).toEqual({
+        status: 503,
+        body: { status: 'degraded', api: API_ROOT, version: APP_VERSION },
+      })
     })
 
     test('a request without a session is 503, not "not signed in"', async () => {

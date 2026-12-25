@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+
+# Puts the database back to what a dump holds. Everything since then is lost.
+#
+#   scripts/server/server-restore dumps/scamper-20261225-030000.sql.gz
+#
+# What is there now is dumped first, so this can be undone the same way. Everyone
+# has to sign in again: a page left open from before must not go on where it was.
+
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 1 ] || usage "$0 <dump>"
+
+DUMP="$1"
+
+if [ ! -f "${DUMP}" ]; then
+  echo "There is no ${DUMP}." >&2
+  exit 1
+fi
+if ! is_complete_dump "${DUMP}"; then
+  echo "${DUMP} was cut short: it has no closing line." >&2
+  echo "Nothing was changed." >&2
+  exit 1
+fi
+
+start_database
+
+# A dump names its database, so one from a stack that calls it something else
+# would load beside this one's and leave this one empty.
+DATABASE="$(compose exec -T db sh -c 'echo "${MARIADB_DATABASE:-scamper}"' < /dev/null)"
+if [ "$(read_dump "${DUMP}" | grep '^USE `')" != "USE \`${DATABASE}\`;" ]; then
+  echo "${DUMP} is not of a database called ${DATABASE}. Nothing was changed." >&2
+  exit 1
+fi
+
+echo "About to replace every account, file and saved version with those in"
+echo "${DUMP}"
+echo
+confirm "Everything since then is lost." "restore"
+echo
+
+# server-sync would otherwise start the server on a half-loaded database.
+echo "Waiting for any deployment to finish..."
+lock_deployments
+
+# If this ends before anything is changed, the server goes on as it was.
+if [ -n "$(compose ps --status running --quiet server)" ]; then
+  trap 'compose start server' EXIT
+fi
+compose stop server
+
+if [ -f "${UNFINISHED_RESTORE}" ]; then
+  # What is there now is a part of a dump. What was there before that is kept.
+  BEFORE="$(cat "${UNFINISHED_RESTORE}")"
+else
+  BEFORE="${DUMPS}/kept/scamper-$(date -u +%Y%m%d-%H%M%S)-pre-restore.sql.gz"
+  dump_database "${BEFORE}"
+fi
+
+# From here until it is done, nothing may start the server.
+printf '%s\n' "${BEFORE}" > "${UNFINISHED_RESTORE}"
+trap refuse_unfinished_restore EXIT
+# Both are on the disk before anything is deleted, even if the power goes.
+sync
+
+echo "Loading..."
+# One row can be larger than MariaDB takes by default. This lasts until it is
+# next started.
+in_database mariadb -u root < /dev/null -e "
+  SET GLOBAL max_allowed_packet = 1024 * 1024 * 1024;
+  DROP DATABASE IF EXISTS \`${DATABASE}\`;"
+read_dump "${DUMP}" | in_database mariadb -u root --max-allowed-packet=1G
+
+in_database mariadb -u root --table "${DATABASE}" < /dev/null -e "
+  DELETE FROM session;
+  SELECT (SELECT COUNT(*) FROM user) AS accounts,
+         (SELECT COUNT(*) FROM files) AS files,
+         (SELECT COUNT(*) FROM snapshots) AS versions;"
+
+rm "${UNFINISHED_RESTORE}"
+trap - EXIT
+echo
+echo "Restored. What was there before is in"
+echo "${BEFORE}"
+echo
+
+# Runs the migrations too, since a dump may be older than the tables that the
+# server expects.
+"${ROOT}/scripts/server/server-up" --no-build
