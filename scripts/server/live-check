@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+# Tells whether live sockets reach this server through its public address, which
+# the proxy of a hosting platform may prevent. It holds one open for ten minutes.
+#
+#   scripts/server/live-check https://scamper.example.edu ada@example.edu [minutes]
+#
+# The address is the one that students use. Any account will do; it asks for the
+# password.
+
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 2 ] || [ $# -eq 3 ] || usage "$0 <address> <email> [minutes]"
+
+require_server
+
+# As it is typed, spaces around it included, and also without a line break.
+IFS= read -rsp "Password of $2: " PASSWORD || [ -n "${PASSWORD}" ]
+echo
+
+# In a container of its own on this machine's network, and not in the server's,
+# where `localhost` is another place. `--init` lets Ctrl+C stop it.
+IMAGE="$(compose ps --quiet server | xargs docker inspect -f '{{.Image}}')"
+printf '%s\n' "${PASSWORD}" | docker run --rm -i --init --network host "${IMAGE}" \
+  node --import tsx server/src/live-check.ts "$@"

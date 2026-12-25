@@ -1,10 +1,16 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http'
 import { toNodeHandler } from 'better-auth/node'
 
 import { API_ROOT, route } from './api'
 import { createAuth, type Auth } from './auth'
 import { applySchema, connect } from './db'
 import { authBaseUrl, authSecret, extraTrustedOrigins } from './env'
+import { createLiveChannel, LIVE_SERVER_OPTIONS, type LiveUser } from './live'
 import { MemoryFileStore } from './store'
 import { MemoryHistoryStore } from './history-store'
 import { MariaDbFileStore, MariaDbHistoryStore, ping } from './mariadb-stores'
@@ -140,7 +146,19 @@ async function userOf(req: IncomingMessage): Promise<string | null> {
   })
 }
 
-const server = createServer((req, res) => {
+/** @returns whose session `headers` carry, for a live socket */
+async function liveUserOf(headers: IncomingHttpHeaders): Promise<LiveUser> {
+  if (auth === null) return { id: STUB_USER_ID }
+
+  let noUser: LiveUser = 'signedOut'
+  const id = await sessionUserId(auth, headers, (error) => {
+    console.error('Could not read the session:', error)
+    noUser = 'unavailable'
+  }, true)
+  return id === null ? noUser : { id }
+}
+
+const server = createServer(LIVE_SERVER_OPTIONS, (req, res) => {
   // Once it is stopping. Caddy would go on using a connection that is busy, and
   // the server waits for them all to end.
   if (!server.listening) res.setHeader('Connection', 'close')
@@ -254,10 +272,18 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 }
 
+const live = createLiveChannel(server, {
+  // As for signing in. Without that there is nothing to protect.
+  isTrusted: async (origin) =>
+    auth === null || (await auth.$context).isTrustedOrigin(origin),
+  userOf: liveUserOf,
+})
+
 // `docker compose` sends this to stop the server. A save that is under way is
 // finished first; closing waits for it, and takes no more.
 process.on('SIGTERM', () => {
   server.close(() => process.exit(0))
+  live.close()
   setTimeout(() => process.exit(1), STOP_WITHIN_MS)
 })
 

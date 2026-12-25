@@ -8,6 +8,7 @@ import { once } from 'node:events'
 import { Agent, request } from 'node:http'
 import { createServer, type AddressInfo } from 'node:net'
 import { afterEach, beforeEach, expect, test } from 'vitest'
+import { WebSocket } from 'ws'
 
 let port: number
 let server: ChildProcess
@@ -79,6 +80,15 @@ test('a server that is stopped does not wait for connections that are kept busy'
   server.kill('SIGTERM')
   expect(await once(server, 'exit')).toEqual([0, null])
   for (const saves of await Promise.all(clients)) expect(saves).toBeGreaterThan(0)
+})
+
+test('a server that is stopped tells the pages that are connected', async () => {
+  const page = new WebSocket(url('live').replace('http', 'ws'))
+  await once(page, 'open')
+  server.kill('SIGTERM')
+  const [code] = (await once(page, 'close')) as [number]
+  expect(code).toBe(1012)
+  expect(await once(server, 'exit')).toEqual([0, null])
 })
 
 test('a server that is stopped finishes the save it is in the middle of', async () => {

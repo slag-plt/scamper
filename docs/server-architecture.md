@@ -20,6 +20,9 @@ Nothing checks `Origin` on `/api/v1/*`, because a cross-site request carries no 
 Under `sameSite: 'none'`, any page a student visits could `PUT` or `DELETE` their files with their session attached, so an Origin allowlist has to be added in the same change.
 Two subdomains of one registrable domain are same-site and avoid this; only a genuinely different site needs it.
 
+The WebSocket at `/api/v1/live` does check `Origin`.
+A page on another host of the same site does send the cookie, and unlike with a request, it could read what comes back.
+
 ## The client/server boundary
 
 `server/` is an npm workspace of this repository, so npm hoists its dependencies into the root `node_modules` and nothing physically stops a Vue component from importing a server-only package.

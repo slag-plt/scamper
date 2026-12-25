@@ -1,0 +1,177 @@
+// The live channel: a WebSocket from each page of the IDE, over which it will
+// edit its files together with every other page that has them open (#902).
+//
+// It carries nothing yet. What is here is what has to hold before it does: that
+// it is only for pages of this site, with a session, and for as long as that
+// lasts.
+
+import type {
+  IncomingHttpHeaders,
+  IncomingMessage,
+  Server,
+  ServerOptions,
+} from 'node:http'
+import type { Duplex } from 'node:stream'
+import { WebSocketServer, type WebSocket } from 'ws'
+
+import { API_ROOT } from './api'
+
+export const LIVE_PATH = `${API_ROOT}/live`
+
+/** Why the server closes a socket, for the page to act on. */
+export const CLOSED = {
+  /** No session, or not any more. */
+  signedOut: 4401,
+  /** It cannot be told, since the database does not answer. */
+  unavailable: 4503,
+  /** The server is stopping. The standard's own code for it. */
+  stopping: 1012,
+} as const
+
+/** Well above what an edit takes. A socket that sends more is closed. */
+const MAX_MESSAGE_BYTES = 5 * 1024 * 1024
+
+/**
+ * How often to see whether a page and its session are still there. Proxies
+ * commonly close a connection on which nothing was said for a minute.
+ */
+const BEAT_MS = 30_000
+
+/** How long a page gets to answer when the server is stopping. */
+const CLOSE_WITHIN_MS = 1000
+
+interface LiveOptions {
+  /** @returns whether a page on `origin` may connect */
+  isTrusted: (origin: string) => Promise<boolean>
+  /** @returns whose session `headers` carry, or why there is none */
+  userOf: (headers: IncomingHttpHeaders) => Promise<LiveUser>
+  /** Overrides {@link BEAT_MS}, for the tests. */
+  beatMs?: number
+}
+
+export type LiveUser = { id: string } | 'signedOut' | 'unavailable'
+
+export interface LiveChannel {
+  /** Closes every socket. `server.close` waits for them. */
+  close: () => void
+}
+
+/**
+ * What to make the server with, so that only a live socket is an upgrade. Any
+ * other request is answered as usual: a client may offer to go on with HTTP/2,
+ * say, and has to get what it asked for all the same.
+ *
+ * Nothing catches what this throws, and then the process ends. So the address is
+ * not parsed, which can fail on one that was made up.
+ */
+export const LIVE_SERVER_OPTIONS: ServerOptions & {
+  // Not in @types/node yet.
+  shouldUpgradeCallback: (request: IncomingMessage) => boolean
+} = {
+  shouldUpgradeCallback: ({ url, headers }) =>
+    url?.split('?')[0] === LIVE_PATH &&
+    headers.upgrade?.toLowerCase() === 'websocket',
+}
+
+/** Takes the WebSockets that `server` is asked for. */
+export function createLiveChannel(
+  server: Server,
+  { isTrusted, userOf, beatMs = BEAT_MS }: LiveOptions,
+): LiveChannel {
+  const sockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_MESSAGE_BYTES,
+  })
+
+  async function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
+    // A browser sends the cookie along from any page on a host beside this one,
+    // and unlike with a request, that page could read what comes back.
+    if (!(await isTrusted(request.headers.origin ?? ''))) {
+      refuse(socket, '403 Forbidden')
+      return
+    }
+
+    const user = await userOf(request.headers)
+    // Asked only now, since the server can have been stopped meanwhile. It waits
+    // for every socket that it does not close then.
+    if (!server.listening) {
+      refuse(socket, '503 Service Unavailable')
+      return
+    }
+    // Said by closing a socket rather than by refusing one, since a page is not
+    // told why it was refused.
+    sockets.handleUpgrade(request, socket, head, (ws) => {
+      ws.on('error', (error) => {
+        console.error('Live socket failed:', error)
+      })
+      if (typeof user === 'string') ws.close(CLOSED[user], user)
+      else watch(ws, request.headers)
+    })
+  }
+
+  /** Closes `ws` once the page no longer answers, or its session has ended. */
+  function watch(ws: WebSocket, headers: IncomingHttpHeaders) {
+    let answered = true
+    let isAsking = false
+    ws.on('pong', () => {
+      answered = true
+    })
+
+    const beat = async () => {
+      if (!answered) {
+        ws.terminate()
+        return
+      }
+      answered = false
+      ws.ping()
+      // One at a time, or they pile up behind a database that hangs.
+      if (isAsking) return
+      isAsking = true
+      try {
+        // While the database does not answer, whoever is here may stay.
+        if ((await userOf(headers)) === 'signedOut') {
+          ws.close(CLOSED.signedOut, 'signedOut')
+        }
+      } finally {
+        isAsking = false
+      }
+    }
+    const timer = setInterval(() => {
+      beat().catch((error: unknown) => {
+        console.error('Could not check a live socket:', error)
+      })
+    }, beatMs)
+    ws.on('close', () => {
+      clearInterval(timer)
+    })
+  }
+
+  server.on('upgrade', (request, socket, head) => {
+    // Nobody listens for these until it is a WebSocket, and one that nobody
+    // listens for ends the process.
+    socket.on('error', () => {
+      socket.destroy()
+    })
+    upgrade(request, socket, head).catch((error: unknown) => {
+      console.error('Could not open a live socket:', error)
+      socket.destroy()
+    })
+  })
+
+  return {
+    close() {
+      for (const ws of sockets.clients) {
+        ws.close(CLOSED.stopping, 'stopping')
+        setTimeout(() => {
+          ws.terminate()
+        }, CLOSE_WITHIN_MS)
+      }
+    },
+  }
+}
+
+function refuse(socket: Duplex, status: string): void {
+  // Or it stays half open for as long as the client likes.
+  socket.once('finish', () => socket.destroy())
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+}
