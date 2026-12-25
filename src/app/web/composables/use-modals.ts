@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 // A Promise-based replacement for the browser's blocking prompt()/confirm()/
 // alert() (issue #305). Calling one of the functions below enqueues a modal
@@ -51,6 +51,13 @@ let nextId = 0
 export const activeModal = computed<ModalRequest | null>(() =>
   queue.value.length > 0 ? queue.value[0] : null,
 )
+
+/** Waits until no modal is open, nor waiting for its turn. */
+export async function allModalsAnswered(): Promise<void> {
+  while (activeModal.value !== null) {
+    await new Promise((resolve) => { watch(activeModal, resolve, { once: true }) })
+  }
+}
 
 function enqueue(request: Omit<ModalRequest, 'id'>): void {
   queue.value = [...queue.value, { ...request, id: nextId++ }]

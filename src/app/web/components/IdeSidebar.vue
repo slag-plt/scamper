@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { FileEntry } from '../../../fs/fs'
 import DrawerRow from './DrawerRow.vue'
 import FolderContents from './FolderContents.vue'
 import PopupMenu from './PopupMenu.vue'
 import type { MenuItem } from '../menu'
 import { useFileSearch } from '../composables/use-file-search'
+import { allModalsAnswered } from '../composables/use-modals'
 import type { FileMatch } from '../file-search'
 import { setFoldersOpen } from '../file-prefs'
 import { foldersAround, placesFor, treeOf, type DrawerItem } from '../folders'
@@ -35,14 +36,17 @@ const props = defineProps<{
   /** Asks for a file to upload; the app owns the picker (see IdeApp). */
   upload?: (folder?: string) => void
   archive?: () => void
-  /** Moves a file or a folder to another folder. */
-  move?: (item: DrawerItem) => void
-  renameFolder?: (folder: string) => void
-  deleteFolder?: (folder: string) => void
+  /**
+   * Moves a file or a folder to another folder. This and the two that rename return the
+   * new name, if there is one.
+   */
+  move?: (item: DrawerItem) => Promise<string | undefined>
+  renameFolder?: (folder: string) => Promise<string | undefined>
+  deleteFolder?: (folder: string) => Promise<void>
   /** The file operations, each naming the file it acts on. */
-  rename?: (filename: string) => void
+  rename?: (filename: string) => Promise<string | undefined>
   duplicate?: (filename: string) => void
-  deleteFile?: (filename: string) => void
+  deleteFile?: (filename: string) => Promise<void>
   download?: (filename: string) => void
   /** Opens the history browser, on `filename` if one is named. */
   history?: (filename?: string) => void
@@ -103,6 +107,39 @@ watch(
   { immediate: true },
 )
 
+const root = ref<HTMLElement | null>(null)
+const createButton = ref<HTMLButtonElement | null>(null)
+
+/** The button of each row in the drawer that has its name. */
+function nameButtons(): HTMLElement[] {
+  return [...root.value?.querySelectorAll<HTMLElement>('.file-name') ?? []]
+}
+
+/**
+ * Does something to `item` from its menu. If its row then goes, and the focus with it,
+ * the focus is put on its new row, or else on the nearest one that is left (#898).
+ * @param action returns the new name of `item`, if it has one
+ */
+async function keepingFocus(
+  item: DrawerItem,
+  action: () => Promise<string | undefined> | Promise<void> | undefined,
+): Promise<void> {
+  const before = nameButtons().map((row) => row.title)
+  const index = before.indexOf(item.name)
+  const nearest = [...before.slice(index), ...before.slice(0, index).reverse()]
+
+  const to = (await action()) ?? undefined
+  // A message gives the focus back when it closes, but not to a row that is gone.
+  await allModalsAnswered()
+  await nextTick()
+  if (document.activeElement !== document.body) return
+  const rows = new Map(nameButtons().map((row) => [row.title, row]))
+  const wanted = to === undefined ? nearest : [to, ...foldersAround(to), ...nearest]
+  const name = wanted.find((n) => rows.has(n))
+  const target = name === undefined ? createButton.value : rows.get(name)
+  target?.focus()
+}
+
 const isDragOver = ref(false)
 
 // What has its menu open, and where to draw that.
@@ -115,7 +152,7 @@ const menuItems = computed<MenuItem[]>(() => {
   const move: MenuItem = {
     label: 'Move to…',
     disabled: placesFor(item, props.folders ?? []).length === 0,
-    run: () => props.move?.(item),
+    run: () => keepingFocus(item, () => props.move?.(item)),
   }
   if (item.kind === 'folder') {
     const folder = item.name
@@ -124,21 +161,29 @@ const menuItems = computed<MenuItem[]>(() => {
       { label: 'New Folder…', run: () => props.createFolder?.(folder) },
       { label: 'Upload File…', run: () => props.upload?.(folder) },
       { separator: true },
-      { label: 'Rename…', run: () => props.renameFolder?.(folder) },
+      { label: 'Rename…', run: () => keepingFocus(item, () => props.renameFolder?.(folder)) },
       move,
       { separator: true },
-      { label: 'Delete', danger: true, run: () => props.deleteFolder?.(folder) },
+      {
+        label: 'Delete',
+        danger: true,
+        run: () => keepingFocus(item, () => props.deleteFolder?.(folder)),
+      },
     ]
   }
   const filename = item.name
   return [
-    { label: 'Rename…', run: () => props.rename?.(filename) },
+    { label: 'Rename…', run: () => keepingFocus(item, () => props.rename?.(filename)) },
     move,
     { label: 'Duplicate…', run: () => props.duplicate?.(filename) },
     { label: 'Download', run: () => props.download?.(filename) },
     { label: 'History…', run: () => props.history?.(filename) },
     { separator: true },
-    { label: 'Delete', danger: true, run: () => props.deleteFile?.(filename) },
+    {
+      label: 'Delete',
+      danger: true,
+      run: () => keepingFocus(item, () => props.deleteFile?.(filename)),
+    },
   ]
 })
 
@@ -183,6 +228,7 @@ async function handleDrop(event: DragEvent) {
 
 <template>
   <div
+    ref="root"
     class="ide-sidebar"
     :class="{ 'drag-over': isDragOver }"
     @dragover="handleDragOver"
@@ -236,6 +282,7 @@ async function handleDrop(event: DragEvent) {
          about one file or folder lives in its own menu, below. -->
     <div class="sidebar-actions">
       <button
+        ref="createButton"
         type="button"
         class="icon-button fa-solid fa-file"
         title="Create file"
