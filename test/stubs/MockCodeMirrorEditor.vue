@@ -6,6 +6,7 @@ import { noLoadedFileText } from '../../src/app/web/codemirror/codemirror'
 import { makeMockCodeMirrorEditorAdapter } from './mock-code-mirror-editor-adapter'
 import { mockEditorHandle } from './mock-editor-handle'
 import { fileKindOf } from '../../src/fs/fs'
+import { editTo } from '../../src/live/text'
 
 const props = defineProps<{
   binaryFile?: { name: string; url: string | null } | null
@@ -27,6 +28,22 @@ function reportCursor() {
 
 const editorRegistration = useEditorRegistration()
 const src = ref('')
+// The open file's text, which the real editor is bound to.
+let open: Y.Text | null = null
+
+/** Shows what is in it now, whoever changed that. */
+const showChange = () => {
+  src.value = open?.toString() ?? ''
+  emit('dirty')
+}
+
+/** Binds to another text, or to none. */
+function bindTo(text: Y.Text | null) {
+  open?.unobserve(showChange)
+  open = text
+  open?.observe(showChange)
+}
+
 const loaded = ref(false)
 const readOnly = ref(false)
 const isScamper = ref(true)
@@ -44,6 +61,7 @@ const adapter = makeMockCodeMirrorEditorAdapter(
       opts: { readOnly?: boolean; filename?: string } = {},
     ) {
       loaded.value = true
+      bindTo(text)
       src.value = text.toString()
       readOnly.value = opts.readOnly ?? false
       // The real adapter derives this from the name (#385), and the menu tests
@@ -54,14 +72,14 @@ const adapter = makeMockCodeMirrorEditorAdapter(
     },
     initializeDummyDoc() {
       loaded.value = false
+      bindTo(null)
       src.value = noLoadedFileText
       isScamper.value = true
     },
     replaceDoc(nextSrc: string) {
       // The real adapter applies this as an undoable edit; for the stub the
       // observable part is that the document changed and the file is dirty.
-      src.value = nextSrc
-      emit('dirty')
+      if (open !== null) editTo(open, nextSrc)
     },
     setExampleMarks(outcomes) {
       mockEditorHandle.exampleMarks = [...outcomes]
@@ -99,6 +117,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  bindTo(null)
   editorRegistration.unregister(adapter)
   if (mockEditorHandle.adapter === adapter) {
     mockEditorHandle.adapter = null
@@ -106,7 +125,12 @@ onUnmounted(() => {
 })
 
 function onInput(event: Event): void {
-  src.value = (event.target as HTMLTextAreaElement).value
+  const { value } = event.target as HTMLTextAreaElement
+  if (open !== null) {
+    editTo(open, value)
+    return
+  }
+  src.value = value
   emit('dirty')
 }
 </script>

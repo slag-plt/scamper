@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { isHiddenName, type FileEntry, type FS } from '../../../src/fs/fs'
-import {
-  FileSession,
-  UnsavedEditsError,
-  type FileSessionOptions,
-} from '../../../src/app/web/file-session'
+import { FileSession, UnsavedEditsError } from '../../../src/app/web/file-session'
+import type { SavingOptions } from '../../../src/app/web/whole-file-document'
 import {
   FlatFileHistory,
   historyFilename,
 } from '../../../src/history/flat-file'
 import { MERGE_WINDOW_MS } from '../../../src/history/policy'
+import { localBackend } from '../../../src/fs'
+import { editTo } from '../../../src/live/text'
 import { MockFileSystem } from '../../stubs/mock-file-system'
+import { required } from '../../dom'
+import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
+import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
+import { flushPromises } from '@vue/test-utils'
 
 /**
  * The whole of `filename`'s flat-file history, snapshots carrying their
@@ -71,6 +74,10 @@ class FakeFS implements FS {
   /** Resolves the currently-open save, closing its writable. */
   closeOpenSave(): void {
     this.openSave?.deferred.resolve()
+  }
+
+  failOpenSave(): void {
+    this.openSave?.deferred.reject(new Error('no'))
   }
 
   hasOpenSave(): boolean {
@@ -159,9 +166,21 @@ class FakeFS implements FS {
   }
 }
 
-const editor = {
-  getDoc: () => 'some contents',
-  isEditorLoaded: () => true,
+/** A session on `fs`, with what someone at its editor and its autosave can do. */
+function sessionOn(fs: FS, options: SavingOptions = {}) {
+  const s = new FileSession(localBackend(fs), options)
+  const file = () => required(s.getOpenFile(), 'an open file')
+  const editor = {
+    get text() { return file().text.toString() },
+    set text(contents: string) { editTo(file().text, contents) },
+  }
+  return {
+    s,
+    editor,
+    open: (filename: string) => s.switchTo(filename, () => undefined),
+    /** Saves as autosave does. With no file open, there is none. */
+    save: async () => { await s.getOpenFile()?.settled() },
+  }
 }
 
 describe.each([
@@ -170,26 +189,39 @@ describe.each([
 ])('FileSession delete race — $label', ({ lockOnSave }) => {
   let fs: FakeFS
   let s: FileSession
+  let save: () => Promise<void>
+
+  /** Opens `filename`, and types in it. */
+  let openAndEdit: (filename: string) => Promise<void>
 
   beforeEach(() => {
     fs = new FakeFS(lockOnSave)
-    s = new FileSession(fs, new FlatFileHistory(fs), editor)
+    const session = sessionOn(fs)
+    ;({ s, save } = session)
+    openAndEdit = async (filename) => {
+      await session.open(filename)
+      session.editor.text = 'some contents'
+    }
   })
+
+  afterEach(() => { s.discardOpenFile() })
 
   test('delete during an in-flight save waits for the save then removes the file', async () => {
     fs.files.set('a.scm', 'old')
-    s.setCurrentFile('a.scm')
+    await openAndEdit('a.scm')
 
     // Kick off a save whose writable stays open (models autosave firing).
-    const savePromise = s.save()
+    const savePromise = save()
     // Let the save begin so the writable is registered as open.
     await Promise.resolve()
     expect(fs.hasOpenSave()).toBe(true)
 
     // Delete while the save is in flight. It must NOT reject/throw and must not
-    // leave the file behind. Close the writable shortly after so the delete's
-    // awaited settle() can proceed.
+    // leave the file behind. Close the writable only once the delete has got as
+    // far as it does by itself.
     const deletePromise = s.deleteFile('a.scm')
+    await flushPromises()
+    expect(fs.deleteCalls).toEqual([])
     fs.closeOpenSave()
 
     await expect(deletePromise).resolves.toBeUndefined()
@@ -201,13 +233,26 @@ describe.each([
     expect(fs.deleteCalls).toEqual(['a.scm'])
     // The current file was cleared.
     expect(s.getCurrentFile()).toBeNull()
-    // Autosave was stopped by the delete.
-    expect(s.isAutosaving()).toBe(false)
+  })
+
+  test('a file is replaced only after a save of it that is in flight', async () => {
+    fs.files.set('a.scm', 'old')
+    await openAndEdit('a.scm')
+    const saving = save()
+    const replacing = s.replaceFile('a.scm', () => {
+      fs.files.set('a.scm', 'uploaded')
+      return Promise.resolve()
+    })
+    await flushPromises()
+    fs.closeOpenSave()
+    await Promise.all([saving, replacing])
+
+    expect(fs.files.get('a.scm')).toBe('uploaded')
   })
 
   test('normal delete with no in-flight save removes the file', async () => {
     fs.files.set('a.scm', 'contents')
-    s.setCurrentFile('a.scm')
+    await openAndEdit('a.scm')
 
     await s.deleteFile('a.scm')
 
@@ -217,13 +262,14 @@ describe.each([
 
   test('a save that starts after delete does not recreate the file', async () => {
     fs.files.set('a.scm', 'contents')
-    s.setCurrentFile('a.scm')
+    await openAndEdit('a.scm')
+
+    const file = s.getOpenFile()
 
     await s.deleteFile('a.scm')
     expect(s.getCurrentFile()).toBeNull()
 
-    // Autosave fires again after the delete; with no current file it no-ops.
-    await s.save()
+    await file?.settled()
     fs.closeOpenSave()
 
     expect(fs.files.has('a.scm')).toBe(false)
@@ -232,7 +278,7 @@ describe.each([
 
   test('delete errors are surfaced, not swallowed', async () => {
     fs.files.set('a.scm', 'contents')
-    s.setCurrentFile('a.scm')
+    await openAndEdit('a.scm')
     const boom = new Error('disk on fire')
     vi.spyOn(fs, 'deleteFile').mockRejectedValueOnce(boom)
 
@@ -242,9 +288,9 @@ describe.each([
   test('overwrite-delete of a non-current file serializes against a save of the current file', async () => {
     fs.files.set('current.scm', 'cur')
     fs.files.set('victim.scm', 'old')
-    s.setCurrentFile('current.scm')
+    await openAndEdit('current.scm')
 
-    const savePromise = s.save()
+    const savePromise = save()
     await Promise.resolve()
     expect(fs.hasOpenSave()).toBe(true)
 
@@ -268,25 +314,141 @@ describe('FileSession autosave lifecycle', () => {
     vi.useRealTimers()
   })
 
-  test('start/stop autosave toggles the timer and fires saves', () => {
+  test('autosave runs for as long as a file is open', async () => {
+    const fs = new FakeFS(true)
+    fs.autoCommit = true
+    fs.files.set('a.scm', 'x')
+    fs.files.set('b.scm', 'y')
+    const { s, editor, open } = sessionOn(fs, { autosaveIntervalMs: 1000 })
+    await open('a.scm')
+
+    editor.text = 'one'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fs.saveCalls).toEqual(['a.scm'])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(fs.saveCalls).toEqual(['a.scm'])
+
+    // Of the file that is open now, once.
+    await open('b.scm')
+    expect(vi.getTimerCount()).toBe(1)
+    editor.text = 'two'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fs.saveCalls).toEqual(['a.scm', 'b.scm'])
+
+    await s.switchToBinary('p.png')
+    expect(vi.getTimerCount()).toBe(0)
+
+    await open('b.scm')
+    s.discardOpenFile()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  // The page can close while a slow save is still at it.
+  test('what is typed during a save is kept in the browser at the next tick', async () => {
+    installMemoryStorage()
+    try {
+      const fs = new FakeFS(true)
+      fs.files.set('a.scm', 'x')
+      const { editor, open } = sessionOn(fs, {
+        autosaveIntervalMs: 1000,
+        unsavedEdits: new UnsavedEdits('u1', '1'),
+      })
+      await open('a.scm')
+      editor.text = 'one'
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(fs.hasOpenSave()).toBe(true)
+
+      editor.text = 'two'
+      await vi.advanceTimersByTimeAsync(1000)
+      const kept = new UnsavedEdits('u1', '2').earlier()
+      expect(kept.map(({ contents }) => contents)).toEqual(['two'])
+    } finally {
+      uninstallMemoryStorage()
+    }
+  })
+
+  test('what is typed and undone while a picture opens is not kept', async () => {
+    installMemoryStorage()
+    try {
+      const fs = new FakeFS(true)
+      fs.files.set('a.scm', 'x')
+      const { s, editor, open } = sessionOn(fs, {
+        autosaveIntervalMs: 1000,
+        unsavedEdits: new UnsavedEdits('u1', '1'),
+      })
+      await open('a.scm')
+      // A slow history, for the ticks below.
+      const save = defer()
+      vi.spyOn(fs, 'fileExists').mockImplementationOnce(() => save.promise.then(() => false))
+      const switching = s.switchToBinary('p.png')
+      await vi.advanceTimersByTimeAsync(0)
+      editor.text = 'oops'
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(new UnsavedEdits('u1', '2').earlier()).toHaveLength(1)
+      editor.text = 'x'
+      save.resolve()
+      await switching
+      expect(new UnsavedEdits('u1', '2').earlier()).toEqual([])
+    } finally {
+      uninstallMemoryStorage()
+    }
+  })
+
+  test('a file that is discarded during a save says nothing more', async () => {
+    installMemoryStorage()
+    try {
+      const fs = new FakeFS(true)
+      fs.files.set('a.scm', 'x')
+      const said = vi.fn()
+      const { s, editor, open, save } = sessionOn(fs, {
+        onSaved: said,
+        onSaveError: said,
+        unsavedEdits: new UnsavedEdits('u1', '1'),
+      })
+      for (const end of ['saved', 'failed']) {
+        await open('a.scm')
+        editor.text = end
+        const saving = save()
+        editor.text = 'typed meanwhile'
+        s.discardOpenFile()
+        if (end === 'saved') fs.closeOpenSave()
+        else fs.failOpenSave()
+        await saving
+        expect(said).not.toHaveBeenCalled()
+        expect(new UnsavedEdits('u1', '2').earlier()).toEqual([])
+      }
+    } finally {
+      uninstallMemoryStorage()
+    }
+  })
+
+  // The save would otherwise land after the file was read again.
+  test('a file is opened again only after its last save', async () => {
     const fs = new FakeFS(true)
     fs.files.set('a.scm', 'x')
-    const s = new FileSession(fs, new FlatFileHistory(fs), editor, { autosaveIntervalMs: 1000 })
-    s.setCurrentFile('a.scm')
+    const { s, editor, open, save } = sessionOn(fs)
+    await open('a.scm')
+    editor.text = 'two'
+    const saving = save()
+    s.discardOpenFile()
+    const opening = open('a.scm')
+    await flushPromises()
+    fs.closeOpenSave()
+    await Promise.all([saving, opening])
+    expect(editor.text).toBe('two')
+    s.discardOpenFile()
+  })
 
-    expect(s.isAutosaving()).toBe(false)
-    s.startAutosave()
-    expect(s.isAutosaving()).toBe(true)
-    // Starting twice does not stack timers.
-    s.startAutosave()
-
-    vi.advanceTimersByTime(1000)
+  // A page that is closing may get no further than this.
+  test('a save sends its request at once', async () => {
+    const fs = new FakeFS(true)
+    fs.files.set('a.scm', 'x')
+    const { s, editor, open, save } = sessionOn(fs)
+    await open('a.scm')
+    editor.text = 'one'
+    void save()
     expect(fs.saveCalls).toEqual(['a.scm'])
-
-    s.stopAutosave()
-    expect(s.isAutosaving()).toBe(false)
-    vi.advanceTimersByTime(5000)
-    expect(fs.saveCalls).toEqual(['a.scm'])
+    s.discardOpenFile()
   })
 
   // Offline the timer keeps running and every tick declines (#357). Pausing
@@ -296,18 +458,17 @@ describe('FileSession autosave lifecycle', () => {
     const fs = new FakeFS(true)
     fs.files.set('a.scm', 'x')
     let online = false
-    const s = new FileSession(fs, new FlatFileHistory(fs), editor, {
+    const { editor, open } = sessionOn(fs, {
       autosaveIntervalMs: 1000,
       canSave: () => online,
     })
-    s.setCurrentFile('a.scm')
-    s.startAutosave()
+    await open('a.scm')
+    editor.text = 'some contents'
 
     await vi.advanceTimersByTimeAsync(5000)
     expect(fs.saveCalls).toEqual([])
-    // Still running, so nothing has to notice the reconnect and restart it.
-    expect(s.isAutosaving()).toBe(true)
 
+    // Nothing has to notice the reconnect and restart it.
     online = true
     await vi.advanceTimersByTimeAsync(1000)
     expect(fs.saveCalls).toEqual(['a.scm'])
@@ -316,12 +477,11 @@ describe('FileSession autosave lifecycle', () => {
   test('an explicit save is declined too, so a switch cannot half-happen', async () => {
     const fs = new FakeFS(false)
     fs.files.set('a.scm', 'on disk')
-    const s = new FileSession(fs, new FlatFileHistory(fs), editor, {
-      canSave: () => false,
-    })
-    s.setCurrentFile('a.scm')
+    const { s, editor, open } = sessionOn(fs, { canSave: () => false })
+    await open('a.scm')
+    editor.text = 'some contents'
 
-    await s.save({ force: true })
+    expect(await s.getOpenFile()?.pin()).toBe(false)
 
     expect(fs.saveCalls).toEqual([])
     expect(fs.files.get('a.scm')).toBe('on disk')
@@ -335,12 +495,9 @@ describe('FileSession switchTo (issue #238)', () => {
     fs.files.set('b.scm', 'b on disk')
 
     // The editor holds an unsaved edit to the OUTGOING file (a.scm).
-    const mutableEditor = {
-      getDoc: () => 'a edited',
-      isEditorLoaded: () => true,
-    }
-    const s = new FileSession(fs, new FlatFileHistory(fs), mutableEditor)
-    s.setCurrentFile('a.scm')
+    const { s, editor, open } = sessionOn(fs)
+    await open('a.scm')
+    editor.text = 'a edited'
 
     // switchTo awaits the forced outgoing save, whose writable stays open until
     // we close it; do so once the save is in flight so the switch can proceed.
@@ -353,7 +510,8 @@ describe('FileSession switchTo (issue #238)', () => {
     // The outgoing file's edit was persisted before the switch (the bug lost it).
     expect(fs.files.get('a.scm')).toBe('a edited')
     // The new file's contents are handed over for the editor.
-    expect(show).toHaveBeenCalledExactlyOnceWith('b on disk')
+    expect(show).toHaveBeenCalledExactlyOnceWith(s.getOpenFile())
+    expect(editor.text).toBe('b on disk')
     // The session now tracks the new file.
     expect(s.getCurrentFile()).toBe('b.scm')
   })
@@ -363,6 +521,9 @@ describe('FileSession switchTo (issue #238)', () => {
     const fs = new FakeFS(false)
     fs.files.set('a.scm', 'a on disk')
     fs.files.set('b.scm', 'b on disk')
+    const { editor, open } = sessionOn(fs)
+    await open('a.scm')
+    editor.text = 'a edited'
     const saveSpy = vi.spyOn(fs, 'saveFile')
     saveSpy.mockImplementation((filename: string, contents: string) => {
       events.push(`save:${filename}`)
@@ -375,47 +536,42 @@ describe('FileSession switchTo (issue #238)', () => {
       return Promise.resolve(fs.files.get(filename) ?? '')
     })
 
-    const s = new FileSession(fs, new FlatFileHistory(fs), {
-      getDoc: () => 'a edited',
-      isEditorLoaded: () => true,
-    })
-    s.setCurrentFile('a.scm')
-
-    await s.switchTo('b.scm', () => undefined)
+    await open('b.scm')
 
     // The outgoing save must strictly precede the incoming load. Closing out
     // its history (issue #42) happens in between, still ahead of the load.
-    expect(events).toEqual([
+    expect(events.slice(0, 2)).toEqual([
       'save:a.scm',
       `save:${historyFilename('a.scm')}`,
-      'load:b.scm',
     ])
+    expect(events.indexOf('load:b.scm')).toBe(events.length - 1)
   })
 
   test('does not save when no file is currently open', async () => {
     const fs = new FakeFS(false)
     fs.files.set('b.scm', 'b on disk')
-    const s = new FileSession(fs, new FlatFileHistory(fs), editor)
+    const { s, editor } = sessionOn(fs)
     // No current file (e.g. after a delete): nothing to save on switch.
 
     const show = vi.fn()
     await s.switchTo('b.scm', show)
 
     expect(fs.saveCalls).toEqual([])
-    expect(show).toHaveBeenCalledExactlyOnceWith('b on disk')
+    expect(show).toHaveBeenCalledExactlyOnceWith(s.getOpenFile())
+    expect(editor.text).toBe('b on disk')
     expect(s.getCurrentFile()).toBe('b.scm')
   })
 })
 
 describe('FileSession save history (issue #42)', () => {
-  /** A session over a lock-free fake, editing `a.scm` with `doc()`. */
-  function mkSession(doc: () => string) {
+  /** A session over a lock-free fake, with `a.scm` open, which holds `contents`. */
+  async function mkSession(contents: string) {
     const fs = new FakeFS(false)
     fs.autoCommit = true
-    fs.files.set('a.scm', 'on disk')
-    const s = new FileSession(fs, new FlatFileHistory(fs), { getDoc: doc, isEditorLoaded: () => true })
-    s.setCurrentFile('a.scm')
-    return { fs, s }
+    fs.files.set('a.scm', contents)
+    const session = sessionOn(fs)
+    await session.open('a.scm')
+    return { fs, ...session }
   }
 
   /** @returns the contents of every snapshot of `filename`, newest first. */
@@ -424,19 +580,21 @@ describe('FileSession save history (issue #42)', () => {
   }
 
   test('a save becomes a snapshot', async () => {
-    const { fs, s } = mkSession(() => 'edited')
+    const { fs, s, editor } = await mkSession('on disk')
 
-    await s.save()
+    editor.text = 'edited'
+    await s.getOpenFile()?.pin()
 
     expect(fs.files.get('a.scm')).toBe('edited')
-    expect(await snapshotsOf(fs, 'a.scm')).toEqual(['edited'])
+    expect(await snapshotsOf(fs, 'a.scm')).toEqual(['edited', 'on disk'])
   })
 
   test('a save that failed is not recorded', async () => {
-    const { fs, s } = mkSession(() => 'edited')
+    const { fs, editor, save } = await mkSession('on disk')
+    editor.text = 'edited'
     vi.spyOn(fs, 'saveFile').mockRejectedValueOnce(new Error('disk on fire'))
 
-    await s.save()
+    await save()
 
     expect(fs.files.has(historyFilename('a.scm'))).toBe(false)
   })
@@ -444,26 +602,25 @@ describe('FileSession save history (issue #42)', () => {
   test('a burst of autosaves leaves one snapshot, not one per save', async () => {
     // Autosave fires every 3s whether or not the document changed, and edits
     // inside the merge window fold into the entry already open.
-    let doc = 'first'
-    const { fs, s } = mkSession(() => doc)
+    const { fs, editor, save } = await mkSession('first')
 
-    await s.save()
-    await s.save()
-    doc = 'second'
-    await s.save()
-    doc = 'third'
-    await s.save()
+    await save()
+    await save()
+    editor.text = 'second'
+    await save()
+    editor.text = 'third'
+    await save()
 
     expect(fs.files.get('a.scm')).toBe('third')
     expect(await snapshotsOf(fs, 'a.scm')).toEqual(['first'])
   })
 
   test('an unchanged save after the first touches no storage', async () => {
-    const { fs, s } = mkSession(() => 'same')
-    await s.save()
+    const { fs, save } = await mkSession('same')
+    await save()
     const loadFile = vi.spyOn(fs, 'loadFile')
 
-    await s.save()
+    await save()
 
     // The cached head answered it: the history was neither read nor rewritten.
     expect(loadFile).not.toHaveBeenCalled()
@@ -471,21 +628,20 @@ describe('FileSession save history (issue #42)', () => {
   })
 
   test('switching away closes out the outgoing file with a snapshot', async () => {
-    let doc = 'first'
-    const { fs, s } = mkSession(() => doc)
+    const { fs, editor, open, save } = await mkSession('first')
     fs.files.set('b.scm', 'b on disk')
-    await s.save()
+    await save()
     // An edit that would otherwise fold into the open entry.
-    doc = 'second'
+    editor.text = 'second'
 
-    await s.switchTo('b.scm', () => undefined)
+    await open('b.scm')
 
     expect(await snapshotsOf(fs, 'a.scm')).toEqual(['second', 'first'])
   })
 
   test('deleting keeps the history, marked, so the file can be recovered', async () => {
-    const { fs, s } = mkSession(() => 'edited')
-    await s.save()
+    const { fs, s, save } = await mkSession('edited')
+    await save()
 
     await s.deleteFile('a.scm')
 
@@ -497,7 +653,8 @@ describe('FileSession save history (issue #42)', () => {
   test('deleting pins the final state of a file with no history yet', async () => {
     // Deleting within a few seconds of opening, before any autosave has run.
     // Without this the file would be unrecoverable, which is half the point.
-    const { fs, s } = mkSession(() => 'never saved')
+    const { fs, s, editor } = await mkSession('on disk')
+    editor.text = 'never saved'
 
     await s.deleteFile('a.scm')
 
@@ -507,8 +664,8 @@ describe('FileSession save history (issue #42)', () => {
   })
 
   test('replacing a file does not mark its history as of a deleted one', async () => {
-    const { fs, s } = mkSession(() => 'edited')
-    await s.save()
+    const { fs, s, save } = await mkSession('edited')
+    await save()
 
     await s.replaceFile('a.scm', () => fs.saveFile('a.scm', 'uploaded'))
 
@@ -517,8 +674,8 @@ describe('FileSession save history (issue #42)', () => {
   })
 
   test('renaming carries the history to the new name', async () => {
-    const { fs, s } = mkSession(() => 'edited')
-    await s.save()
+    const { fs, s, save } = await mkSession('edited')
+    await save()
 
     await s.renameFile('a.scm', 'b.scm')
 
@@ -527,10 +684,11 @@ describe('FileSession save history (issue #42)', () => {
   })
 
   test('a failure to record never fails the save', async () => {
-    const { fs, s } = mkSession(() => 'edited')
+    const { fs, editor, save } = await mkSession('on disk')
+    editor.text = 'edited'
     vi.spyOn(fs, 'fileExists').mockRejectedValue(new Error('storage gone'))
 
-    await expect(s.save()).resolves.toBeUndefined()
+    await expect(save()).resolves.toBeUndefined()
     expect(fs.files.get('a.scm')).toBe('edited')
   })
 })
@@ -539,10 +697,11 @@ describe('FileSession rename', () => {
   test('rename during an in-flight save waits then renames and updates current file', async () => {
     const fs = new FakeFS(true)
     fs.files.set('a.scm', 'old')
-    const s = new FileSession(fs, new FlatFileHistory(fs), editor)
-    s.setCurrentFile('a.scm')
+    const { s, editor, open, save } = sessionOn(fs)
+    await open('a.scm')
+    editor.text = 'some contents'
 
-    const savePromise = s.save()
+    const savePromise = save()
     await Promise.resolve()
     expect(fs.hasOpenSave()).toBe(true)
 
@@ -554,7 +713,55 @@ describe('FileSession rename', () => {
     expect(fs.files.has('a.scm')).toBe(false)
     expect(fs.files.has('b.scm')).toBe(true)
     expect(s.getCurrentFile()).toBe('b.scm')
-    expect(s.isAutosaving()).toBe(false)
+  })
+
+  test('what is saved during a rename goes to the new name', async () => {
+    const fs = new FakeFS(false)
+    fs.autoCommit = true
+    fs.files.set('a.scm', 'old')
+    const { s, editor, open, save } = sessionOn(fs)
+    await open('a.scm')
+    const rename = fs.renameFile.bind(fs)
+    let saving = Promise.resolve()
+    vi.spyOn(fs, 'renameFile').mockImplementationOnce(async (from, to) => {
+      editor.text = 'typed meanwhile'
+      saving = save()
+      await flushPromises()
+      await rename(from, to)
+    })
+    await s.renameFile('a.scm', 'b.scm')
+    await saving
+    expect([...fs.files.keys()].filter((name) => !isHiddenName(name))).toEqual(['b.scm'])
+    expect(fs.files.get('b.scm')).toBe('typed meanwhile')
+    s.discardOpenFile()
+  })
+
+  test('a picture that is open is followed to its new name', async () => {
+    const fs = new FakeFS(true)
+    fs.files.set('a.png', '')
+    const { s } = sessionOn(fs)
+    await s.switchToBinary('a.png')
+    await s.renameFile('a.png', 'b.png')
+    expect(s.getCurrentFile()).toBe('b.png')
+  })
+
+  // It used to open, and its first save then made it again.
+  test('a file that is being renamed cannot be opened by its old name', async () => {
+    const fs = new FakeFS(true)
+    fs.files.set('a.scm', 'x')
+    const { s, open } = sessionOn(fs)
+    const rename = fs.renameFile.bind(fs)
+    const answer = defer()
+    vi.spyOn(fs, 'renameFile').mockImplementationOnce(async (from, to) => {
+      await answer.promise
+      await rename(from, to)
+    })
+    const renaming = s.renameFile('a.scm', 'b.scm')
+    const opening = open('a.scm')
+    await flushPromises()
+    answer.resolve()
+    await expect(opening).rejects.toThrow('No such file')
+    await renaming
   })
 
   test('renaming some other file leaves the open one open', async () => {
@@ -564,8 +771,8 @@ describe('FileSession rename', () => {
     const fs = new FakeFS(true)
     fs.files.set('open.scm', 'open')
     fs.files.set('other.scm', 'other')
-    const s = new FileSession(fs, new FlatFileHistory(fs), editor)
-    s.setCurrentFile('open.scm')
+    const { s, open } = sessionOn(fs)
+    await open('open.scm')
 
     await s.renameFile('other.scm', 'renamed.scm')
 
@@ -576,30 +783,24 @@ describe('FileSession rename', () => {
 
 describe('FileSession and changes from somewhere else (issue #884)', () => {
   /** A session with `a.scm` open, which holds `one`, on a file system of its own. */
-  async function open(options: FileSessionOptions = {}) {
+  async function open(options: SavingOptions = {}) {
     const fs = await MockFileSystem.create()
     await fs.saveFile('a.scm', 'one')
-    const editor = { text: '', show: (contents: string) => { editor.text = contents } }
-    const s = new FileSession(
-      fs,
-      new FlatFileHistory(fs),
-      { getDoc: () => editor.text, isEditorLoaded: () => true },
-      options,
-    )
-    await s.switchTo('a.scm', editor.show)
-    return { fs, s, editor }
+    const { s, editor, open, save } = sessionOn(fs, options)
+    await open('a.scm')
+    return { fs, s, editor, open, save }
   }
 
   test('a file that has not changed is not written', async () => {
-    const { fs, s, editor } = await open()
+    const { fs, editor, save } = await open()
     const saveFile = vi.spyOn(fs, 'saveFile')
 
-    await s.save()
+    await save()
     editor.text = 'two'
-    await s.save()
-    await s.save()
+    await save()
+    await save()
     editor.text = 'one'
-    await s.save()
+    await save()
 
     const writes = saveFile.mock.calls.filter(([filename]) => filename === 'a.scm')
     expect(writes).toEqual([['a.scm', 'two', 'one'], ['a.scm', 'one', 'two']])
@@ -608,12 +809,12 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
   // The history skips edits within a minute of each other, so leaving has to
   // record them even though they are in the file already.
   test('leaving a file that is saved still closes out its history', async () => {
-    const { fs, s, editor } = await open()
-    await s.save()
+    const { fs, s, editor, save } = await open()
+    await save()
     editor.text = 'two'
-    await s.save()
+    await save()
 
-    await s.leaveCurrentFile()
+    await s.switchToBinary('p.png')
 
     const { snapshots } = await loadHistory(fs, 'a.scm')
     expect(snapshots.map((snapshot) => snapshot.contents)).toEqual(['two', 'one'])
@@ -629,7 +830,7 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
       return load(filename)
     })
 
-    await s.switchTo('b.scm', editor.show)
+    await s.switchTo('b.scm', () => undefined)
     expect(editor.text).toBe('other')
     expect(s.getCurrentFile()).toBe('b.scm')
     expect(await fs.loadFile('a.scm')).toBe('typed meanwhile')
@@ -638,57 +839,77 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
   // Autosave goes on in the meantime.
   test.each(['a.scm', 'b.scm'])(
     'what is typed and saved while %s loads is not left behind', async (filename) => {
-      const { fs, s, editor } = await open()
+      const { fs, s, editor, save } = await open()
       await fs.saveFile('b.scm', 'other')
       const load = fs.loadFile.bind(fs)
       vi.spyOn(fs, 'loadFile').mockImplementationOnce(async (name) => {
         const contents = await load(name)
         editor.text = 'typed meanwhile'
-        await s.save()
+        await save()
         return contents
       })
 
-      await s.switchTo(filename, editor.show)
+      await s.switchTo(filename, () => undefined)
       expect(editor.text).toBe(filename === 'a.scm' ? 'typed meanwhile' : 'other')
       const { snapshots } = await loadHistory(fs, 'a.scm')
       expect(snapshots[0].contents).toBe('typed meanwhile')
     })
 
+  // Then the text is what it was before, but the file is not.
+  test('what is typed, saved and undone while another file loads is saved', async () => {
+    const { fs, s, editor, save } = await open()
+    await fs.saveFile('b.scm', 'other')
+    const load = fs.loadFile.bind(fs)
+    vi.spyOn(fs, 'loadFile').mockImplementationOnce(async (name) => {
+      editor.text = 'one, oops'
+      await save()
+      editor.text = 'one'
+      return load(name)
+    })
+
+    await s.switchTo('b.scm', () => undefined)
+    expect(s.getCurrentFile()).toBe('b.scm')
+    expect(await fs.loadFile('a.scm')).toBe('one')
+  })
+
   test('a file that cannot be saved is not left', async () => {
     const { fs, s, editor } = await open()
     vi.spyOn(fs, 'saveFile').mockRejectedValueOnce(new Error('no'))
     editor.text = 'two'
-    await expect(s.leaveCurrentFile()).rejects.toThrow(UnsavedEditsError)
+    await expect(s.switchToBinary('p.png')).rejects.toThrow(UnsavedEditsError)
     expect(s.getCurrentFile()).toBe('a.scm')
 
-    await s.leaveCurrentFile()
-    expect(s.getCurrentFile()).toBeNull()
+    await s.switchToBinary('p.png')
+    expect(s.getCurrentFile()).toBe('p.png')
+    expect(s.getOpenFile()).toBeNull()
     expect(await fs.loadFile('a.scm')).toBe('two')
   })
 
   // The file's own line breaks are not an edit, and the editor never has them.
   test('a file from Windows that nobody edits counts as saved', async () => {
     let online = true
-    const { fs, s, editor } = await open({ canSave: () => online })
+    const { fs, s, editor, save } = await open({ canSave: () => online })
     await fs.saveFile('b.txt', 'one\r\ntwo\r\n')
-    await s.switchTo('b.txt', () => { editor.text = 'one\ntwo\n' })
-    await s.save()
+    await s.switchTo('b.txt', () => undefined)
+    expect(editor.text).toBe('one\ntwo\n')
+    await save()
     expect(await fs.loadFile('b.txt')).toBe('one\r\ntwo\r\n')
 
     online = false
-    expect(s.hasStrandedEdits()).toBe(false)
-    await s.leaveCurrentFile()
-    expect(s.getCurrentFile()).toBeNull()
+    expect(s.getOpenFile()?.state).toBe('saved')
+    await s.switchToBinary('p.png')
+    expect(s.getCurrentFile()).toBe('p.png')
+    expect(s.getOpenFile()).toBeNull()
   })
 
   // Two files from Windows that were joined have a byte order mark in the middle.
   test('deleting all that is before a byte order mark can be saved', async () => {
-    const { s, editor } = await open()
+    const { s, editor, save } = await open()
     editor.text = '; notes\n\uFEFF(define x 1)'
-    await s.save()
+    await save()
     editor.text = '\uFEFF(define x 1)'
-    await s.leaveCurrentFile()
-    expect(s.getCurrentFile()).toBeNull()
+    await s.switchToBinary('p.png')
+    expect(s.getOpenFile()).toBeNull()
   })
 
   /** Makes the next call of `method` wait, and returns what lets it go on. */
@@ -711,16 +932,16 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
     ['works', undefined, 'b.scm'],
     ['fails', new Error('no'), 'a.scm'],
   ])('a file opened while a rename runs that %s stays apart', async (_, error, name) => {
-    const { fs, s, editor } = await open()
+    const { fs, s, editor, save } = await open()
     await fs.saveFile('other.scm', 'other')
     const go = hold(fs, 'renameFile')
     const renaming = s.renameFile('a.scm', 'b.scm').catch(() => undefined)
     await Promise.resolve()
     editor.text = 'typed meanwhile'
-    const switching = s.switchTo('other.scm', editor.show)
+    const switching = s.switchTo('other.scm', () => undefined)
     go(error)
     await Promise.all([renaming, switching])
-    await s.save()
+    await save()
 
     expect(s.getCurrentFile()).toBe('other.scm')
     expect(await fs.loadFile('other.scm')).toBe('other')
@@ -728,17 +949,31 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
   })
 
   test('a file opened while a delete runs that fails stays apart', async () => {
-    const { fs, s, editor } = await open()
+    const { fs, s, save } = await open()
     await fs.saveFile('other.scm', 'other')
     const go = hold(fs, 'deleteFile')
     const deleting = s.deleteFile('a.scm').catch(() => undefined)
-    const switching = s.switchTo('other.scm', editor.show)
+    const switching = s.switchTo('other.scm', () => undefined)
     go(new Error('no'))
     await Promise.all([deleting, switching])
-    await s.save()
+    await save()
 
     expect(s.getCurrentFile()).toBe('other.scm')
     expect(await fs.loadFile('a.scm')).toBe('one')
+  })
+
+  test('a file can be opened while the one with edits is deleted', async () => {
+    const { fs, s, editor } = await open()
+    await fs.saveFile('other.scm', 'other')
+    editor.text = 'not saved yet'
+    const go = hold(fs, 'deleteFile')
+    const deleting = s.deleteFile('a.scm')
+    const switching = s.switchTo('other.scm', () => undefined)
+    go()
+    await Promise.all([deleting, switching])
+
+    expect(s.getCurrentFile()).toBe('other.scm')
+    expect(await fs.fileExists('a.scm')).toBe(false)
   })
 
   // The editor's text goes to a copy, so it is not in the file that is renamed.
@@ -755,15 +990,17 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
 
   test('the session goes on with the copy, history included', async () => {
     const kept: string[][] = []
-    const { fs, s, editor } = await open({
+    const { fs, s, editor, save } = await open({
       onKeptBoth: (...names) => kept.push(names),
     })
+    // So that it knows the history of the first file.
+    await save()
     await fs.saveFile('a.scm', 'theirs')
 
     editor.text = 'mine'
-    await s.save()
+    await save()
     editor.text = 'mine, and more'
-    await s.save()
+    await save()
 
     const copy = 'a (from this browser).scm'
     expect(s.getCurrentFile()).toBe(copy)
@@ -777,17 +1014,17 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
   // holds something new that is nevertheless ours.
   test('a save that lost its reply does not pass for a change', async () => {
     const onKeptBoth = vi.fn()
-    const { fs, s, editor } = await open({ onKeptBoth })
-    const save = fs.saveFile.bind(fs)
+    const { fs, editor, save } = await open({ onKeptBoth })
+    const write = fs.saveFile.bind(fs)
     vi.spyOn(fs, 'saveFile').mockImplementationOnce(async (...args) => {
-      await save(...args)
+      await write(...args)
       throw new Error('connection lost')
     })
 
     editor.text = 'two'
-    await s.save()
+    await save()
     editor.text = 'three'
-    await s.save()
+    await save()
 
     expect(await fs.loadFile('a.scm')).toBe('three')
     expect(onKeptBoth).not.toHaveBeenCalled()
@@ -796,33 +1033,35 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
   // Undoing brings back the text from before the lost save, but the file may
   // have the text from after it.
   test('undoing after a save that lost its reply is saved too', async () => {
-    const { fs, s, editor } = await open()
-    const save = fs.saveFile.bind(fs)
+    const { fs, s, editor, save } = await open()
+    const write = fs.saveFile.bind(fs)
     vi.spyOn(fs, 'saveFile').mockImplementationOnce(async (...args) => {
-      await save(...args)
+      await write(...args)
       throw new Error('connection lost')
     })
     editor.text = 'one, oops'
-    await s.save()
+    await save()
 
     editor.text = 'one'
-    expect(await s.takeNewer()).toBeNull()
-    await s.save()
+    await s.getOpenFile()?.refresh()
+    expect(editor.text).toBe('one')
+    await save()
 
     expect(await fs.loadFile('a.scm')).toBe('one')
     expect(s.getCurrentFile()).toBe('a.scm')
   })
 
-  test('only edits that cannot be saved are stranded', async () => {
+  test('only edits that cannot be saved are kept in the browser', async () => {
     let online = true
     const { s, editor } = await open({ canSave: () => online })
+    expect(s.getOpenFile()?.state).toBe('saved')
     editor.text = 'two'
-    expect(s.hasStrandedEdits()).toBe(false)
+    expect(s.getOpenFile()?.state).toBe('saving')
 
     online = false
-    expect(s.hasStrandedEdits()).toBe(true)
+    expect(s.getOpenFile()?.state).toBe('kept')
     editor.text = 'one'
-    expect(s.hasStrandedEdits()).toBe(false)
+    expect(s.getOpenFile()?.state).toBe('saved')
   })
 
   describe('the history of a file nobody is typing in', () => {
@@ -833,9 +1072,9 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
     async function openAfterTwoEdits() {
       const opened = await open()
       opened.editor.text = 'two'
-      await opened.s.save()
+      await opened.save()
       opened.editor.text = 'three'
-      await opened.s.save()
+      await opened.save()
       return opened
     }
 
@@ -843,9 +1082,9 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
       (await loadHistory(fs, 'a.scm')).snapshots.map((sn) => sn.contents)
 
     test('gets the last edits a little later', async () => {
-      const { fs, s } = await openAfterTwoEdits()
+      const { fs, save } = await openAfterTwoEdits()
       vi.advanceTimersByTime(MERGE_WINDOW_MS)
-      await s.save()
+      await save()
       expect(await recorded(fs)).toEqual(['three', 'one'])
     })
 
@@ -853,56 +1092,57 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
     // but the page that saved these may have closed before it could record them.
     test.each([
       ['opened', (s: FileSession) => s.switchTo('a.scm', () => undefined)],
-      ['brought up to date', (s: FileSession) => s.takeNewer()],
+      ['brought up to date', (s: FileSession) => s.getOpenFile()?.refresh()],
     ])('gets a version from elsewhere that is %s and then replaced', async (_, load) => {
-      const { fs, s, editor } = await openAfterTwoEdits()
+      const { fs, s, editor, save } = await openAfterTwoEdits()
       await fs.saveFile('a.scm', 'theirs')
       await load(s)
       editor.text = 'mine'
-      await s.save()
+      await save()
       expect((await recorded(fs))[0]).toBe('theirs')
       vi.advanceTimersByTime(MERGE_WINDOW_MS)
-      await s.save()
+      await save()
       expect((await recorded(fs)).slice(0, 2)).toEqual(['mine', 'theirs'])
     })
 
     // As the editor has them, without the line breaks that Windows puts there.
     test('gets an uploaded file from Windows that nobody edits', async () => {
-      const { fs, s, editor } = await openAfterTwoEdits()
+      const { fs, s, editor, save } = await openAfterTwoEdits()
       await s.replaceFile('a.scm', () => fs.saveFile('a.scm', 'x\r\ny'))
-      await s.switchTo('a.scm', () => { editor.text = 'x\ny' })
-      await s.save()
+      await s.switchTo('a.scm', () => undefined)
+      expect(editor.text).toBe('x\ny')
+      await save()
       vi.advanceTimersByTime(MERGE_WINDOW_MS)
-      await s.save()
+      await save()
       expect((await recorded(fs))[0]).toBe('x\ny')
     })
 
     test('does not get them on top of newer work from elsewhere', async () => {
-      const { fs, s } = await openAfterTwoEdits()
+      const { fs, save } = await openAfterTwoEdits()
       await fs.saveFile('a.scm', 'theirs')
       vi.advanceTimersByTime(MERGE_WINDOW_MS)
-      await s.save()
+      await save()
       expect(await recorded(fs)).toEqual(['one'])
     })
   })
 
   test('a renamed file is still checked', async () => {
-    const { fs, s, editor } = await open()
+    const { fs, s, editor, save } = await open()
     await s.renameFile('a.scm', 'b.scm')
     await fs.saveFile('b.scm', 'theirs')
 
     editor.text = 'mine'
-    await s.save()
+    await save()
 
     expect(await fs.loadFile('b.scm')).toBe('theirs')
   })
 
   test('edits made during a save are not lost by switching files', async () => {
-    const { fs, s, editor } = await open()
+    const { fs, s, editor, save } = await open()
     await fs.saveFile('b.scm', 'other')
 
     editor.text = 'two'
-    const saving = s.save()
+    const saving = save()
     editor.text = 'three'
     await s.switchTo('b.scm', () => undefined)
     await saving
@@ -911,31 +1151,59 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
   })
 
   test('takes a newer version if everything here is saved', async () => {
-    const { fs, s, editor } = await open()
-    expect(await s.takeNewer()).toBeNull()
+    const { fs, s, editor, save } = await open()
+    await s.getOpenFile()?.refresh()
+    expect(editor.text).toBe('one')
 
     await fs.saveFile('a.scm', 'theirs')
-    expect(await s.takeNewer()).toBe('theirs')
+    await s.getOpenFile()?.refresh()
+    expect(editor.text).toBe('theirs')
 
     // It is what the next save replaces.
     editor.text = 'theirs, and mine'
-    await s.save()
+    await save()
     expect(await fs.loadFile('a.scm')).toBe('theirs, and mine')
   })
 
-  test('takes nothing over unsaved edits, even ones made while it looks', async () => {
+  test('takes nothing over unsaved edits', async () => {
     const { fs, s, editor } = await open()
     await fs.saveFile('a.scm', 'theirs')
-
-    const looking = s.takeNewer()
     editor.text = 'mine'
-    expect(await looking).toBeNull()
-    expect(await s.takeNewer()).toBeNull()
+    await s.getOpenFile()?.refresh()
+    expect(editor.text).toBe('mine')
+  })
+
+  // Each time it reads what the file held before that.
+  test.each([
+    ['typed', () => Promise.resolve()],
+    ['typed and saved', (save: () => Promise<void>) => save()],
+  ])('takes nothing over edits %s while it looks', async (_, finish) => {
+    const { fs, s, editor, save } = await open()
+    await fs.saveFile('a.scm', 'theirs')
+    await s.getOpenFile()?.refresh()
+    const load = fs.loadFile.bind(fs)
+    vi.spyOn(fs, 'loadFile').mockImplementationOnce(async (name) => {
+      await load(name)
+      editor.text = 'mine'
+      await finish(save)
+      return 'theirs, once more'
+    })
+    await s.getOpenFile()?.refresh()
+    expect(editor.text).toBe('mine')
+  })
+
+  test('takes nothing for a file that is being deleted', async () => {
+    const { s } = await open()
+    const file = s.getOpenFile()
+    const deleting = s.deleteFile('a.scm')
+    await expect(file?.refresh()).resolves.toBeUndefined()
+    await deleting
   })
 
   test('takes nothing while there is no connection', async () => {
-    const { fs, s } = await open({ canSave: () => false })
+    const { fs, s, editor } = await open({ canSave: () => false })
     await fs.saveFile('a.scm', 'theirs')
-    expect(await s.takeNewer()).toBeNull()
+    await s.getOpenFile()?.refresh()
+    expect(editor.text).toBe('one')
   })
 })

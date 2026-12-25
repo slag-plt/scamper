@@ -6,7 +6,7 @@ import * as FS from '../../src/fs'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import { setShowHiddenFiles } from '../../src/app/web/file-prefs'
 import { FileSession } from '../../src/app/web/file-session'
-import { FlatFileHistory } from '../../src/history/flat-file'
+import { editTo } from '../../src/live/text'
 import { initialize } from '../../src/scamper'
 
 vi.mock('../../src/app/web/single-instance', () => ({
@@ -155,18 +155,18 @@ describe('#178: showing hidden files', () => {
     // file -- silently, since a corrupt history reads as an empty one. Driven
     // at the session rather than through the IDE, since the session is where
     // both autosave and an explicit save go.
-    const session = new FileSession(fs, new FlatFileHistory(fs), {
-      getDoc: () => 'clobbered',
-      isEditorLoaded: () => true,
-    })
+    const session = new FileSession(FS.localBackend(fs))
+    const clobber = async (filename: string) => {
+      await session.switchTo(filename, ({ text }) => { editTo(text, 'clobbered') })
+      await session.getOpenFile()?.pin()
+    }
 
-    session.setCurrentFile('.hidden-notes')
-    await session.save()
+    await clobber('.hidden-notes')
     expect(await fs.loadFile('.hidden-notes')).toBe('internal')
+    session.discardOpenFile()
 
     // And an ordinary file still saves, so this is a guard rather than a break.
-    session.setCurrentFile('hello.scm')
-    await session.save()
+    await clobber('hello.scm')
     expect(await fs.loadFile('hello.scm')).toBe('clobbered')
   })
 

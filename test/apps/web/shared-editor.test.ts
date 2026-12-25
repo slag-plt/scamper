@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { EditorView, runScopeHandlers } from '@codemirror/view'
 import { getCM, Vim } from '@replit/codemirror-vim'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
 import { setVimBindings } from '../../../src/app/web/editor-prefs'
 import { createCodeMirrorEditorAdapter } from '../../../src/app/web/composables/codemirror-editor-adapter'
@@ -18,6 +18,7 @@ const views: EditorView[] = []
 
 afterEach(() => {
   setVimBindings(false)
+  vi.useRealTimers()
   for (const view of views.splice(0)) view.destroy()
 })
 
@@ -183,6 +184,8 @@ test.each(['(define-export hash->list', '(lambda (f acc rev)'])(
     expect(at).toBeGreaterThan(20_000)
     const { view, editor } = openEditor(newText(program))
     editor.selectRange(at, at)
+    // The comparison stops at a time limit, which a busy machine may reach.
+    vi.useFakeTimers({ toFake: ['Date'] })
     editor.format()
 
     const { head } = view.state.selection.main

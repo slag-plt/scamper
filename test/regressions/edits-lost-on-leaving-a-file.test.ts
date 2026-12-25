@@ -293,13 +293,16 @@ describe('other ways to leave a file', () => {
 
   // Listing the files again is the last step, and must not take autosave with it.
   test('deleting another file keeps autosave running if the files cannot be listed', async () => {
-    getByRole(document.body, 'button', { name: 'Actions for other.scm' }).click()
-    await flushPromises()
-    getByRole(document.body, 'menuitem', { name: 'Delete' }).click()
-    await flushPromises()
-    vi.spyOn(fs, 'getFileList').mockRejectedValueOnce(new Error('no'))
+    // Once more, for its autosave to be on this clock.
+    unmount()
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     try {
+      await mountIde()
+      getByRole(document.body, 'button', { name: 'Actions for other.scm' }).click()
+      await flushPromises()
+      getByRole(document.body, 'menuitem', { name: 'Delete' }).click()
+      await flushPromises()
+      vi.spyOn(fs, 'getFileList').mockRejectedValueOnce(new Error('no'))
       await answer('Delete file', 'Delete')
       vi.advanceTimersByTime(3000)
       await flushPromises()
