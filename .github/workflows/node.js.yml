@@ -251,6 +251,16 @@ jobs:
           exit 1
         fi
 
+        # New files at the same moment, as when a class starts a lab (#901).
+        statuses="$(seq 30 | xargs -P 30 -I{} curl -sS -o /dev/null -w '%{http_code}\n' \
+          -b /tmp/cookies.txt -X PUT -H 'Content-Type: application/octet-stream' \
+          -H 'If-Match: "nothing-yet"' --data-binary 'new' \
+          http://localhost:8080/api/v1/fs/files/lab{}.scm | sort | uniq -c | xargs)"
+        if [ "${statuses}" != "30 204" ]; then
+          echo "::error::creating 30 files at once answered ${statuses}"
+          exit 1
+        fi
+
         # A file over the limit is refused, and not by hanging up on the proxy,
         # which would answer 502. That happened to some and not others (#889).
         head -c 12000000 /dev/zero > /tmp/large.png

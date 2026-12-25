@@ -5,7 +5,7 @@
 // file contents. Only `read` selects `contents`, and only for the single
 // version being shown. That is the whole reason this replaced a flat file.
 
-import type { RowDataPacket, ResultSetHeader } from 'mysql2'
+import type { QueryError, RowDataPacket, ResultSetHeader } from 'mysql2'
 import type { Pool as SqlPool, PoolConnection } from 'mysql2/promise'
 
 import { isHiddenName, type FileEntry } from '../../src/fs/fs'
@@ -91,20 +91,48 @@ export async function ping(sql: SqlPool): Promise<boolean> {
   }
 }
 
+const DUPLICATE_KEY = 1062
+
+/** What another transaction can do to ours: a deadlock, or a row that it changed. */
+const OVERTAKEN = [1213, 1020]
+
+/** How often to try again what others keep getting in the way of. */
+const MAX_TRIES = 4
+
+/** @returns true iff `error` is the database's, with one of `numbers` */
+function isSqlError(error: unknown, ...numbers: number[]): boolean {
+  return error instanceof Error
+    && numbers.includes((error as Partial<QueryError>).errno ?? 0)
+}
+
 /**
- * Runs `work` in a transaction, which stands only if it answers true.
+ * Runs `work` in a transaction, which stands only if it answers true. If another
+ * transaction gets in its way, `work` runs again from the start.
  * @returns what `work` answered
  */
-async function transact(
+async function transact<T>(
   sql: SqlPool,
-  work: (connection: PoolConnection) => Promise<boolean>,
-): Promise<boolean> {
+  work: (connection: PoolConnection) => Promise<T>,
+): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await transactOnce(sql, work)
+    } catch (error) {
+      if (tries === MAX_TRIES || !isSqlError(error, ...OVERTAKEN)) throw error
+    }
+  }
+}
+
+async function transactOnce<T>(
+  sql: SqlPool,
+  work: (connection: PoolConnection) => Promise<T>,
+): Promise<T> {
   const connection = await sql.getConnection()
   try {
     await connection.beginTransaction()
-    const done = await work(connection)
-    await (done ? connection.commit() : connection.rollback())
-    return done
+    const answer = await work(connection)
+    await (answer === true ? connection.commit() : connection.rollback())
+    return answer
   } catch (error) {
     await connection.rollback()
     throw error
@@ -147,22 +175,65 @@ export class MariaDbFileStore implements FileStore {
     contents: Uint8Array,
     expected?: string,
   ): Promise<boolean> {
-    return transact(this.sql, async (connection) => {
-      if (expected !== undefined) {
-        // FOR UPDATE keeps the row as it is until the write below, so that of
-        // two saves that expect the same text, the second sees the first's.
-        const [rows] = await connection.query<RowDataPacket[]>(
-          'SELECT contents FROM files WHERE user_id = ? AND name = ? FOR UPDATE',
-          [userId, name],
-        )
-        const stored = rows.length === 0 ? undefined : toBytes(rows[0].contents)
-        if (!mayReplace(stored, expected)) return false
-      }
+    if (expected === undefined) {
       // The unique key on (user_id, name) makes this "create or replace".
-      await connection.query(
+      await this.sql.query(
         `INSERT INTO files (user_id, name, contents, updated_at) VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE contents = VALUES(contents), updated_at = VALUES(updated_at)`,
         [userId, name, toBuffer(contents), toSql(new Date())],
+      )
+      return true
+    }
+
+    // Create it first, and lock only a row that exists. Locking one that does
+    // not locks the gap where it would go, which several saves can do at once,
+    // and then none of them can create its file (#901).
+    for (let tries = 1; tries <= MAX_TRIES; tries++) {
+      if (await this.create(userId, name, contents)) return true
+      const saved = await this.replace(userId, name, contents, expected)
+      if (saved !== 'gone') return saved
+    }
+    throw new Error('The file was deleted each time that it was to be replaced')
+  }
+
+  /** @returns true iff there was no file `name`, and now there is */
+  private async create(
+    userId: string,
+    name: string,
+    contents: Uint8Array,
+  ): Promise<boolean> {
+    try {
+      await this.sql.query(
+        'INSERT INTO files (user_id, name, contents, updated_at) VALUES (?, ?, ?, ?)',
+        [userId, name, toBuffer(contents), toSql(new Date())],
+      )
+      return true
+    } catch (error) {
+      // Not INSERT IGNORE, which also ignores a name that is too long.
+      if (isSqlError(error, DUPLICATE_KEY)) return false
+      throw error
+    }
+  }
+
+  /** @returns whether `name` held what was expected and was replaced, or 'gone' */
+  private async replace(
+    userId: string,
+    name: string,
+    contents: Uint8Array,
+    expected: string,
+  ): Promise<boolean | 'gone'> {
+    return transact<boolean | 'gone'>(this.sql, async (connection) => {
+      // FOR UPDATE keeps the row as it is until the write below, so that of
+      // two saves that expect the same text, the second sees the first's.
+      const [rows] = await connection.query<RowDataPacket[]>(
+        'SELECT id, contents FROM files WHERE user_id = ? AND name = ? FOR UPDATE',
+        [userId, name],
+      )
+      if (rows.length === 0) return 'gone'
+      if (!mayReplace(toBytes(rows[0].contents), expected)) return false
+      await connection.query(
+        'UPDATE files SET contents = ?, updated_at = ? WHERE id = ?',
+        [toBuffer(contents), toSql(new Date()), rows[0].id],
       )
       return true
     })
