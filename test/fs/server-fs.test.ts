@@ -11,6 +11,7 @@ interface Seen {
   method: string
   path: string
   credentials: RequestCredentials | undefined
+  headers: Headers
 }
 
 let store: MemoryFileStore
@@ -25,6 +26,7 @@ function installFakeServer(): void {
       method: init?.method ?? 'GET',
       path: new URL(input.toString()).pathname,
       credentials: init?.credentials,
+      headers: new Headers(init?.headers),
     })
     return answer({ files: store, history }, input, init)
   })
@@ -57,6 +59,29 @@ describe('ServerFileSystem', () => {
 
     await fs.saveFile('hello.scm', '(+ 1 2)')
     expect(await fs.loadFile('hello.scm')).toBe('(+ 1 2)')
+  })
+
+  // The server tells a release from before #902 by its not doing this, so a
+  // request that left it out would be taken for one.
+  test('says on every request which version of Scamper it is', async () => {
+    const { fs, history } = serverBackend(BASE_URL)
+    await fs.saveFile('a.scm', 'one')
+    await fs.saveFile('a.scm', 'two', 'one')
+    await fs.loadFile('a.scm')
+    await fs.renameFile('a.scm', 'b.scm')
+    await fs.deleteFile('b.scm')
+    await history.record('a.scm', 'one', new Date())
+    const { snapshots } = await history.index('a.scm')
+    await history.read('a.scm', snapshots[0].id)
+
+    for (const { method, path, headers } of seen) {
+      expect(headers.get('Scamper-Client'), `${method} ${path}`).toBe(APP_VERSION)
+    }
+    // And still says what it said before.
+    const saves = seen.filter(({ method }) => method === 'PUT')
+    expect(saves.map(({ headers }) => headers.get('Content-Type')))
+      .toEqual(['application/octet-stream', 'application/octet-stream'])
+    expect(saves.map(({ headers }) => headers.has('If-Match'))).toEqual([false, true])
   })
 
   test('lists what the server holds, previews included', async () => {

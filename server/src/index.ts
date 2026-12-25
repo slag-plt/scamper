@@ -223,6 +223,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         path: url.pathname,
         body,
         ifMatch: req.headers['if-match'],
+        client: req.headers['scamper-client']?.toString(),
         now: new Date(),
         userId,
       },

@@ -49,6 +49,11 @@ export interface ApiRequest {
    */
   ifMatch?: string
   /**
+   * The `Scamper-Client` header: the version of Scamper that is asking, or
+   * undefined for 4.11.0 and older, and for a script that does not say (#902).
+   */
+  client?: string
+  /**
    * The server's clock, passed in rather than read here so routing stays a
    * pure function of its inputs and a test can pin the time.
    */
