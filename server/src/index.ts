@@ -10,9 +10,16 @@ import { API_ROOT, route } from './api'
 import { createAuth, type Auth } from './auth'
 import { applySchema, connect } from './db'
 import { authBaseUrl, authSecret, extraTrustedOrigins } from './env'
+import { Documents } from './documents'
 import { createLiveChannel, LIVE_SERVER_OPTIONS, type LiveUser } from './live'
+import { createLiveDocuments } from './live-documents'
+import {
+  MariaDbDocumentStore,
+  MariaDbFileStore,
+  MariaDbHistoryStore,
+  ping,
+} from './mariadb-stores'
 import { memoryStores } from './store'
-import { MariaDbFileStore, MariaDbHistoryStore, ping } from './mariadb-stores'
 import { sessionUserId } from './session-user'
 import type { Stores } from './stores'
 
@@ -33,6 +40,12 @@ const OCTET_STREAM = 'application/octet-stream'
 
 /** Where BetterAuth's own routes live. Its handler owns everything below it. */
 const AUTH_ROOT = '/api/auth'
+
+/**
+ * Whether files are edited live (#902). Off while the IDE cannot do that yet: it
+ * would only turn away the pages of older releases.
+ */
+const IS_LIVE = process.env.SCAMPER_LIVE === 'on'
 
 /**
  * The id every request is attributed to when the server runs without a
@@ -63,17 +76,21 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
       )
     }
     return {
-      stores: memoryStores(),
+      stores: memoryStores(IS_LIVE),
       auth: null,
     }
   }
 
   await applySchema(url)
   const db = connect(url)
+  const files = new MariaDbFileStore(db.sql)
+  const history = new MariaDbHistoryStore(db.sql)
+  const documents = new MariaDbDocumentStore(db.sql)
   return {
     stores: {
-      files: new MariaDbFileStore(db.sql),
-      history: new MariaDbHistoryStore(db.sql),
+      files,
+      history,
+      documents: new Documents({ files, history, documents }, IS_LIVE),
       reachable: () => ping(db.sql),
     },
     auth: createAuth(
@@ -269,17 +286,21 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 }
 
 const live = createLiveChannel(server, {
-  // As for signing in. Without that there is nothing to protect.
-  isTrusted: async (origin) =>
-    auth === null || (await auth.$context).isTrustedOrigin(origin),
+  // As for signing in. Without that, only a page of the site that is asked, or any
+  // website could reach a server on the computer of whoever visits it.
+  isTrusted: async ({ origin = '', host }) =>
+    auth === null
+      ? URL.canParse(origin) && new URL(origin).host === host
+      : (await auth.$context).isTrustedOrigin(origin),
   userOf: liveUserOf,
+  documents: createLiveDocuments(stores.documents),
 })
 
 // `docker compose` sends this to stop the server. A save that is under way is
 // finished first; closing waits for it, and takes no more.
 process.on('SIGTERM', () => {
   server.close(() => process.exit(0))
-  live.close()
+  void live.close()
   setTimeout(() => process.exit(1), STOP_WITHIN_MS)
 })
 
@@ -298,6 +319,7 @@ server.listen(PORT, () => {
       ? 'Storage is the in-memory stub: no sign-in, no persistence, one shared namespace.'
       : 'Storage is MariaDB, and requests need a session.',
   )
+  console.log(`Live editing is ${IS_LIVE ? 'on' : 'off'}.`)
   if (auth !== null) {
     // No self-service sign-up and no mail, so say how anyone gets in at all.
     console.log(

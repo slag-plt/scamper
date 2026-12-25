@@ -13,11 +13,14 @@
     "account": "tsx src/admin.ts"
   },
   "dependencies": {
+    "@codemirror/merge": "^6.12.1",
+    "@hocuspocus/server": "4.11.0",
     "better-auth": "~1.7.16",
     "kysely": "^0.28.17",
     "mysql2": "^3.27.0",
     "tsx": "^4.23.1",
-    "ws": "8.23.4"
+    "ws": "8.23.4",
+    "yjs": "13.6.33"
   },
   "devDependencies": {
     "@types/ws": "8.18.2",

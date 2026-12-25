@@ -422,3 +422,31 @@ describe('sessions', () => {
     expect(stolen.status).toBe(404)
   })
 })
+
+describe('opening a file to edit it live', () => {
+  const open = (body: unknown, method = 'POST') =>
+    call(method, `${API_ROOT}/documents`, body)
+
+  test('gives the id of its document, the same each time', async () => {
+    stores = memoryStores(true)
+    await fs('PUT', '/files/a.scm', bytes('one'))
+    const opened = await open({ name: 'a.scm' })
+    expect(opened).toEqual({ status: 200, body: { docId: expect.any(String) as string } })
+    expect(await open({ name: 'a.scm' })).toEqual(opened)
+  })
+
+  test('says why it cannot', async () => {
+    stores = memoryStores(true)
+    await fs('PUT', '/files/a.png', bytes('one'))
+    expect(await open({ name: 'a.png' }))
+      .toEqual({ status: 409, body: { reason: 'not-a-document' } })
+    expect((await open({ name: 'none.scm' })).status).toBe(404)
+    expect((await open({})).status).toBe(400)
+    expect((await open({ name: 'a.png' }, 'GET')).status).toBe(405)
+  })
+
+  test('is off unless the server is told otherwise', async () => {
+    await fs('PUT', '/files/a.scm', bytes('one'))
+    expect(await open({ name: 'a.scm' })).toEqual({ status: 409, body: { reason: 'off' } })
+  })
+})

@@ -17,7 +17,9 @@ import {
   type LiveChannel,
   type LiveUser,
 } from '../../server/src/live'
+import { createLiveDocuments } from '../../server/src/live-documents'
 import { sessionUserId } from '../../server/src/session-user'
+import { memoryStores } from '../../server/src/store'
 import { memoryAuth, ORIGIN } from './memory-auth'
 
 const BEAT_MS = 40
@@ -36,8 +38,9 @@ async function start(beatMs: number) {
     res.end('ok')
   }).listen(0, '127.0.0.1')
   live = createLiveChannel(server, {
-    isTrusted: (origin) => Promise.resolve(origin === ORIGIN),
+    isTrusted: ({ origin }) => Promise.resolve(origin === ORIGIN),
     userOf: () => userOf(),
+    documents: createLiveDocuments(memoryStores().documents),
     beatMs,
   })
   await once(server, 'listening')
@@ -248,7 +251,7 @@ test('closing the channel closes every socket, also of a page that hangs', async
 
   const stopped = once(server, 'close')
   server.close()
-  live.close()
+  void live.close()
   expect(await closeCode(page)).toBe(CLOSED.stopping)
   await stopped
 })
@@ -260,7 +263,7 @@ test('a socket asked for just before the server stops does not open', async () =
   await vi.waitFor(() => { expect(asked).toHaveBeenCalled() })
   const stopped = once(server, 'close')
   server.close()
-  live.close()
+  void live.close()
   answer()
   expect(await refused).toContain('503')
   await stopped

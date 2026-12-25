@@ -19,11 +19,15 @@ import type {
   SnapshotRef,
 } from '../../src/history/history'
 import {
+  checksum,
+  encodeText,
   mayReplace,
   previewOf,
+  type DocumentStore,
   type FileStore,
   type HistoryStore,
   type RecordOutcome,
+  type StoredDocument,
 } from './stores'
 
 /**
@@ -298,6 +302,89 @@ export class MariaDbFileStore implements FileStore {
   }
 }
 
+export class MariaDbDocumentStore implements DocumentStore {
+  constructor(private readonly sql: SqlPool) {}
+
+  async idOf(userId: string, name: string): Promise<string | undefined> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT doc_id FROM documents JOIN files ON files.id = file_id
+        WHERE user_id = ? AND name = ?`,
+      [userId, name],
+    )
+    return rows.length === 0 ? undefined : (rows[0].doc_id as string)
+  }
+
+  async ownerOf(id: string): Promise<string | undefined> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT user_id FROM documents JOIN files ON files.id = file_id
+        WHERE doc_id = ?`,
+      [id],
+    )
+    return rows.length === 0 ? undefined : (rows[0].user_id as string)
+  }
+
+  async read(id: string): Promise<StoredDocument | undefined> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT user_id, name, contents, state FROM documents
+         JOIN files ON files.id = file_id WHERE doc_id = ?`,
+      [id],
+    )
+    return rows.length === 0
+      ? undefined
+      : {
+          owner: rows[0].user_id as string,
+          name: rows[0].name as string,
+          contents: toBytes(rows[0].contents),
+          state: toBytes(rows[0].state),
+        }
+  }
+
+  async create(
+    userId: string,
+    name: string,
+    id: string,
+    state: Uint8Array,
+  ): Promise<string | undefined> {
+    try {
+      await retrying(() =>
+        this.sql.execute(
+          `INSERT INTO documents (file_id, doc_id, state, stored_at)
+           SELECT id, ?, ?, ? FROM files WHERE user_id = ? AND name = ?`,
+          [id, toBuffer(state), toSql(new Date()), userId, name],
+        ),
+      )
+    } catch (error) {
+      if (!isSqlError(error, DUPLICATE_KEY)) throw error
+    }
+    return this.idOf(userId, name)
+  }
+
+  async save(
+    id: string,
+    contents: Uint8Array,
+    state: Uint8Array,
+    expected: string,
+  ): Promise<boolean> {
+    const now = toSql(new Date())
+    // One statement, so that it happens as a whole. And not an insert, so that it
+    // cannot bring back a file that was deleted. Prepared, or the bytes would be
+    // sent as twice as much text.
+    const [result] = await retrying(() =>
+      this.sql.execute<ResultSetHeader>(
+        `UPDATE files JOIN documents ON file_id = files.id
+            SET contents = ?, updated_at = ?, state = ?, stored_at = ?
+          WHERE doc_id = ? AND SHA2(contents, 256) = ?`,
+        [toBuffer(contents), now, toBuffer(state), now, id, expected],
+      ),
+    )
+    return result.affectedRows > 0
+  }
+
+  async drop(id: string): Promise<void> {
+    await retrying(() => this.sql.query('DELETE FROM documents WHERE doc_id = ?', [id]))
+  }
+}
+
 // ---------- history, also as a part of what is done to a file ----------
 
 /** What a query can be sent to: the pool, or the connection of a transaction. */
@@ -508,6 +595,16 @@ export class MariaDbHistoryStore implements HistoryStore {
       if (outcome !== 'overtaken') return outcome
     }
     throw new Error(`The history of ${filename} went each time that it was to be added to`)
+  }
+
+  async has(userId: string, filename: string, contents: string): Promise<boolean> {
+    // By checksum, since the column would call two texts that differ in case equal.
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT 1 FROM snapshots JOIN histories ON histories.id = history_id
+        WHERE user_id = ? AND filename = ? AND SHA2(contents, 256) = ? LIMIT 1`,
+      [userId, filename, checksum(encodeText(contents))],
+    )
+    return rows.length > 0
   }
 
   /** @returns the history row's id for `filename`, creating the row if absent. */

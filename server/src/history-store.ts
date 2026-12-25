@@ -77,6 +77,13 @@ export class MemoryHistoryStore implements HistoryStore {
     return Promise.resolve(found?.contents ?? null)
   }
 
+  has(userId: string, filename: string, contents: string): Promise<boolean> {
+    const history = this.historiesOf(userId).get(filename)
+    return Promise.resolve(
+      history?.snapshots.some((snapshot) => snapshot.contents === contents) ?? false,
+    )
+  }
+
   record(
     userId: string,
     filename: string,

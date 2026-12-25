@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import * as Y from 'yjs'
 import { newText } from '../../src/live/document'
-import { editsBetween, editTo, normalise } from '../../src/live/text'
+import { editsBetween, editTo, isDocumentName, normalise } from '../../src/live/text'
 
 describe('normalise', () => {
   test.each([
@@ -107,4 +107,11 @@ test('of a long text, only the part that differs is replaced', () => {
     { from: 1_000_000, to: 1_000_001, insert: 'yz' },
   ])
   expect(editsBetween(long, long)).toEqual([])
+})
+
+test.each([
+  ['a.scm', true], ['labs/a.scm', true], ['notes', true], ['data.csv', true],
+  ['a.png', false], ['labs/a.MP3', false], ['.config', false], ['labs/.folder', false],
+])('%s is edited as a document: %s', (name, expected) => {
+  expect(isDocumentName(name)).toBe(expected)
 })

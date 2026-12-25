@@ -7,6 +7,8 @@
 // rule that must never be forgotten: a query that omits it returns somebody
 // else's work. Passing it explicitly means the type checker asks for it.
 
+import { createHash } from 'node:crypto'
+
 import {
   fingerprint,
   isBinaryName,
@@ -18,6 +20,7 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
+import type { Documents } from './documents'
 
 /** How many leading lines of a file the listing carries as its preview. */
 export const PREVIEW_LINES = 5
@@ -149,12 +152,73 @@ export interface HistoryStore {
     now: Date,
     force: boolean,
   ): Promise<RecordOutcome>
+
+  /** @returns whether any version of `filename` is exactly `contents` */
+  has(userId: string, filename: string, contents: string): Promise<boolean>
+}
+
+/** A document as it is stored, with the file that it is of. */
+export interface StoredDocument {
+  owner: string
+  name: string
+  /** What the file holds, which something else may have written since. */
+  contents: Uint8Array
+  /** The document, as Yjs encodes it. */
+  state: Uint8Array
+}
+
+/**
+ * The documents that files are edited through (#902), of which a file has one or
+ * none. Each follows its file when that is renamed, and goes when it is deleted.
+ */
+export interface DocumentStore {
+  /** @returns the id of the document of `name`, or undefined if it has none */
+  idOf(userId: string, name: string): Promise<string | undefined>
+
+  /** @returns whose file the document `id` is of, or undefined if it is gone */
+  ownerOf(id: string): Promise<string | undefined>
+
+  read(id: string): Promise<StoredDocument | undefined>
+
+  /**
+   * Gives `name` a document, unless it has one. Its contents stay as they are.
+   * @returns the id of the document that it has now, or undefined if there is no
+   *          such file
+   */
+  create(
+    userId: string,
+    name: string,
+    id: string,
+    state: Uint8Array,
+  ): Promise<string | undefined>
+
+  /**
+   * Saves a document and what its file holds, both or neither.
+   * @param expected the {@link checksum} of what the file may hold until now
+   * @returns false if it holds something else, or if the document is gone
+   */
+  save(
+    id: string,
+    contents: Uint8Array,
+    state: Uint8Array,
+    expected: string,
+  ): Promise<boolean>
+
+  /** Deletes the document, and leaves its file. */
+  drop(id: string): Promise<void>
+}
+
+/** @returns what tells `contents` from any others, computed as MariaDB's SHA2 does */
+export function checksum(contents: Uint8Array): string {
+  return createHash('sha256').update(contents).digest('hex')
 }
 
 /** The stores a request is dispatched against. */
 export interface Stores {
-  files: FileStore
+  /** Only to list them. What they hold goes through `documents`. */
+  files: Pick<FileStore, 'list'>
   history: HistoryStore
+  documents: Documents
 
   /**
    * Whether the storage behind these is answering, for the health route.

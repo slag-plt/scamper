@@ -1,9 +1,10 @@
 # The Scamper file server (issue #357).
 #
 # Built from the repository root, not from server/, because the server shares
-# two modules with the front end -- src/fs/fs.ts and src/history/policy.ts --
-# and sharing them is what keeps the two halves agreeing on what a hidden file
-# is and when a save is worth recording. Build with:
+# three modules with the front end -- src/fs/fs.ts, src/history/policy.ts and
+# src/live/text.ts -- and sharing them is what keeps the two halves agreeing on
+# what a hidden file is, when a save is worth recording, and what of a file's text
+# a shared document holds. Build with:
 #
 #   docker compose build          (or: docker build -f server/Dockerfile .)
 
@@ -13,8 +14,8 @@ WORKDIR /app
 
 # Only the manifests first, so a change to source code does not re-run the
 # install. `--omit=dev` and the workspace filter together mean the image gets
-# better-auth, kysely, mysql2, tsx, and ws -- not Vite, Vue, Playwright, or any of
-# the front end's build tooling.
+# what server/package.json lists -- not Vite, Vue, Playwright, or any of the front
+# end's build tooling.
 COPY package.json package-lock.json ./
 COPY server/package.json ./server/
 # --ignore-scripts skips the root postinstall, which generates the parser and
@@ -35,8 +36,8 @@ COPY server/package.json ./server/
 # cannot be used while the runtime is tsx.
 #
 # The way out is to stop shipping tsx: compile to JavaScript in a build stage
-# and run plain `node`, leaving only better-auth, kysely, mysql2, and ws here. That
-# is a real change -- these are ESM sources whose relative imports carry no file
+# and run plain `node`, leaving only what server/package.json lists. That is a real
+# change -- these are ESM sources whose relative imports carry no file
 # extensions, so it needs a module-resolution decision, not just a `tsc` call --
 # and it is worth doing deliberately rather than as a size tweak.
 RUN npm ci --omit=dev --ignore-scripts --workspace @scamper/server
@@ -50,12 +51,12 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY server/ ./server/
 
-# The only parts of the front end the server may import. Copying these two
-# directories rather than all of src/ keeps the boundary visible: an import
-# from anywhere else in src/ fails the build here, which is the same rule
-# eslint.config.mjs enforces at review time.
+# The only parts of the front end the server may import. Copying these rather than
+# all of src/ keeps the boundary visible: an import from anywhere else in src/ fails
+# the build here, which is the same rule eslint.config.mjs enforces at review time.
 COPY src/fs/ ./src/fs/
 COPY src/history/ ./src/history/
+COPY src/live/text.ts ./src/live/
 
 # Runs the TypeScript directly, as `npm run dev:server` does. The server is a
 # few hundred lines with no build step of its own, and one way of running it in

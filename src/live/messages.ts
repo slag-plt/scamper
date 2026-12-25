@@ -1,0 +1,39 @@
+// What a page and the server say about an open file besides its edits (#902). Each
+// is sent as JSON, as a "stateless" message of Hocuspocus's. Only types, which is
+// all that the server may import from here.
+
+/** From the server, to every page that has the file open unless it says otherwise. */
+export type ServerMessage =
+  /** The database holds everything in `snapshot`, a Yjs snapshot in base64. */
+  | { is: 'stored'; snapshot: string; fingerprint: string }
+  /** What was edited could not be stored. The server goes on trying. */
+  | { is: 'unstored' }
+  | { is: 'renamed'; name: string }
+  /**
+   * To the page that asked with number `n`: whether all that the server has is stored.
+   * It may not have every edit of the page yet, which only `snapshot` tells.
+   */
+  | { is: 'answer'; n: number; isStored: boolean }
+
+/**
+ * From a page: store the file now rather than soon. `forced` also keeps a version of
+ * it in the history, unless nothing has changed since the last.
+ */
+export interface PageMessage {
+  is: 'store'
+  n: number
+  version: 'due' | 'forced'
+}
+
+/** Why the server closes a file for a page, or does not open it. */
+export type Closed =
+  /** It was deleted. */
+  | 'gone'
+  /** The file has another document by now, or none. Asking for it again tells. */
+  | 'replaced'
+  /** The page sent what a file of text cannot hold. */
+  | 'refused'
+  /** Files are not edited live here. */
+  | 'off'
+  /** The file cannot be loaded right now. */
+  | 'unavailable'

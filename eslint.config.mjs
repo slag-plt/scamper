@@ -172,7 +172,7 @@ export default defineConfig(
               // own src/fs/server.ts and src/history/server.ts.
               group: ['**/server/src'],
               message:
-                'The client must not import server code. The two share only the contracts in src/fs/fs.ts and src/history/policy.ts, which the server imports from here -- not the other way around.',
+                'The client must not import server code. The two share only the contracts in src/fs/fs.ts, src/history/policy.ts and src/live/text.ts, which the server imports from here -- not the other way around.',
             },
           ],
         },
@@ -199,15 +199,16 @@ export default defineConfig(
               // by leaving them off. Add a line when src/ grows a top-level
               // directory the server should not reach into.
               //
-              // Two modules are omitted deliberately -- the only ones the
+              // Three modules are omitted deliberately -- the only ones the
               // server may take values from:
               //
               //   src/fs/fs.ts        the FS interface, the FileEntry shape,
               //                       and what counts as a user's own file
               //   src/history/policy  when a save is worth recording
+              //   src/live/text.ts    what of a file's text a shared document holds
               //
               // Sharing them is what stops the two halves drifting on questions
-              // like what "hidden" means or how long the merge window is. Both
+              // like what "hidden" means or how long the merge window is. All
               // are pure: no DOM, no fetch, no storage.
               //
               // Their neighbours in src/fs/ are not lint-blocked, but importing
@@ -225,12 +226,14 @@ export default defineConfig(
                 '**/src/history/index',
                 '**/src/history/none',
                 '**/src/history/server',
+                '**/src/live/document',
+                '**/src/live/open-file',
                 '**/src/scamper',
                 '**/src/utils',
               ],
               allowTypeImports: true,
               message:
-                'The server may import *types* from src/ (use `import type`), but values only from src/fs/fs.ts and src/history/policy.ts -- the rest of src/ is browser code.',
+                'The server may import *types* from src/ (use `import type`), but values only from src/fs/fs.ts, src/history/policy.ts and src/live/text.ts -- the rest of src/ is browser code.',
             },
           ],
         },

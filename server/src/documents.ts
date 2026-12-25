@@ -1,0 +1,502 @@
+// The one owner of what a file of text holds (#902). While pages have a file open,
+// that is its document in memory, and the database is up to two seconds behind.
+// Otherwise it is what the database holds.
+//
+// The database always has the file as plain text too, so every other reader of it
+// needs to know nothing of documents. Something else can also write it: an older
+// server, or someone by hand. A document that finds its file changed takes that
+// in as an edit.
+//
+// It does not know who is asking, nor how edits arrive: see `live.ts`.
+
+import { randomUUID } from 'node:crypto'
+import * as Y from 'yjs'
+
+import { fingerprint } from '../../src/fs/fs'
+import { addsNothing } from '../../src/history/policy'
+import type { Snapshot } from '../../src/history/history'
+import { editTo, isDocumentName, normalise, textIn } from '../../src/live/text'
+import {
+  checksum,
+  decodeText,
+  encodeText,
+  type DocumentStore,
+  type FileStore,
+  type HistoryStore,
+} from './stores'
+import { takeTurns } from './turns'
+
+/** The most characters that a file may have when it is first edited live. */
+export const MAX_NEW_LENGTH = 1_000_000
+
+/**
+ * The most that a document may have. It is more, since two people who each stay
+ * within what their editor allows can go beyond that together.
+ */
+export const MAX_LENGTH = 2_000_000
+
+/**
+ * Longer parts of two texts are not compared. Repetitive ones take the longest: a
+ * tenth of a second for these, in which the server does nothing else.
+ */
+const MAX_COMPARED = 20_000
+
+/** Worth looking into: Yjs needs one to three times the text for ordinary typing. */
+const LARGE_STATE_BYTES = 5_000_000
+
+/** How often to take in what something else keeps writing. */
+const MAX_TRIES = 4
+
+/** A file, by whose it is and what they call it. */
+export interface FileName {
+  owner: string
+  name: string
+}
+
+/** What the database holds of a document. */
+export interface Stored {
+  /** Of every edit in it, as Yjs encodes that. */
+  snapshot: Uint8Array
+  /** Of its text. */
+  fingerprint: string
+}
+
+/**
+ * Why a document is over: its file was deleted, or has another document or none.
+ * Edits that are not stored by then are left to the pages that made them.
+ */
+export type Ended = 'gone' | 'replaced'
+
+/** Is told what happens to a document that it had loaded. */
+export interface Watcher {
+  onStored(stored: Stored): void
+  onRenamed(name: string): void
+  onEnded(why: Ended): void
+}
+
+/** A document in memory. */
+interface Loaded extends FileName {
+  id: string
+  document: Y.Doc
+  watcher: Watcher
+  /** The checksum of what the file held when it was last read or written here. */
+  seen: string
+  stored: Stored
+  /** Counts the edits, to tell whether all of them are stored. */
+  edits: number
+  editsStored: number
+  /** The newest version in the history, or null if that is not known. */
+  head: Snapshot | null
+}
+
+/** Why a document cannot be loaded, other than that something failed. */
+export class DocumentEnded extends Error {
+  constructor(readonly why: Ended) {
+    super(`The document is ${why}`)
+  }
+}
+
+export class Documents {
+  private readonly loaded = new Map<string, Loaded>()
+
+  /**
+   * One thing at a time for the files of each owner. Two stores of a document at
+   * once would each take the other for something else that writes the file.
+   */
+  private readonly turn: ReturnType<typeof takeTurns>
+
+  /** @param isLive whether files can be edited live. If not, none is ever loaded. */
+  constructor(
+    private readonly stores: {
+      files: Omit<FileStore, 'list'>
+      documents: DocumentStore
+      history: HistoryStore
+    },
+    readonly isLive: boolean,
+  ) {
+    // Without documents, the database is all that has to keep things apart.
+    this.turn = isLive ? takeTurns() : (_, action) => action()
+  }
+
+  // ---------- whole files ----------
+
+  /** @returns what the file holds, or undefined if there is none */
+  async read(file: FileName): Promise<Uint8Array | undefined> {
+    const open = await this.loadedOf(file)
+    const bytes = await this.stores.files.read(file.owner, file.name)
+    if (open === undefined || bytes === undefined) return bytes
+    // Until it is edited, the file is as it was, with the line breaks that it had. What
+    // something else has written since is not in the document yet, and whoever saves
+    // over it would add it a second time.
+    const isAsLoaded = open.edits === 0 && checksum(bytes) === open.seen
+    return isAsLoaded ? bytes : encodeText(textIn(open.document).toJSON())
+  }
+
+  /**
+   * Saves a file, as `FileStore.write` does. If pages have it open, what differs
+   * becomes an edit that they all see.
+   * @returns whether it was saved, which it then is in the database too
+   */
+  write(file: FileName, bytes: Uint8Array, expected?: string): Promise<boolean> {
+    return this.turn(file.owner, () => this.writeNow(file, bytes, expected))
+  }
+
+  private async writeNow(
+    file: FileName,
+    bytes: Uint8Array,
+    expected?: string,
+  ): Promise<boolean> {
+    const open = await this.loadedOf(file)
+    if (open === undefined) {
+      return this.stores.files.write(file.owner, file.name, bytes, expected)
+    }
+
+    const contents = decode(bytes, MAX_LENGTH)
+    // As it is when a save that failed only after its edit is tried again.
+    const isThere =
+      contents !== undefined && normalise(contents) === textIn(open.document).toJSON()
+    if (expected !== undefined && !isThere && !(await this.isExpected(open, expected))) {
+      return false
+    }
+    // Whoever saves without saying over what may not know what they replace.
+    if (expected === undefined || contents === undefined) await this.keepVersion(open)
+    if (contents === undefined) {
+      await this.stores.files.write(file.owner, file.name, bytes)
+      await this.stores.documents.drop(open.id)
+      this.end(open, 'replaced')
+      return true
+    }
+    editTo(textIn(open.document), contents, MAX_COMPARED)
+    // Also if only the line breaks differ, which are no edit of the text.
+    open.edits++
+    // The last page can have left during any of this, or the file have been replaced.
+    // Then the edit went nowhere.
+    return (await this.save(open)) || this.writeNow(file, bytes, expected)
+  }
+
+  /** Renames a file, as `FileStore.rename` does. Pages that have it open keep it. */
+  rename(file: FileName, to: string): Promise<boolean> {
+    return this.turn(file.owner, async () => {
+      const open = await this.loadedOf(file)
+      const replaced = await this.loadedOf({ owner: file.owner, name: to })
+      // The version stays only if `file` has no history to bring along.
+      if (replaced !== undefined) await this.save(replaced, 'forced')
+
+      if (!(await this.stores.files.rename(file.owner, file.name, to))) return false
+      if (replaced !== undefined) this.end(replaced, 'gone')
+      if (open !== undefined) {
+        open.name = to
+        open.head = null
+        open.watcher.onRenamed(to)
+      }
+      return true
+    })
+  }
+
+  /** Deletes a file, as `FileStore.remove` does, with its last text as a version. */
+  remove(file: FileName, now: Date): Promise<boolean> {
+    return this.turn(file.owner, async () => {
+      const open = await this.loadedOf(file)
+      if (open !== undefined) await this.save(open, 'forced')
+
+      const isRemoved = await this.stores.files.remove(file.owner, file.name, now)
+      if (isRemoved && open !== undefined) this.end(open, 'gone')
+      return isRemoved
+    })
+  }
+
+  // ---------- one document ----------
+
+  /**
+   * @returns the id of the file's document, made if it has none; why it cannot be
+   *          edited as one; or undefined if there is no such file
+   */
+  async open(
+    file: FileName,
+  ): Promise<{ docId: string } | 'off' | 'not-a-document' | undefined> {
+    if (!this.isLive) return 'off'
+
+    const { files, documents } = this.stores
+    return this.turn(file.owner, async () => {
+      const bytes = await files.read(file.owner, file.name)
+      if (bytes === undefined) return undefined
+
+      const existing = await documents.idOf(file.owner, file.name)
+      const isNew = existing === undefined
+      const contents = decode(bytes, isNew ? MAX_NEW_LENGTH : MAX_LENGTH)
+      if (contents === undefined || !isDocumentName(file.name)) return 'not-a-document'
+      if (!isNew) return { docId: existing }
+
+      const document = new Y.Doc()
+      textIn(document).insert(0, normalise(contents))
+      const docId = await documents.create(
+        file.owner,
+        file.name,
+        randomUUID(),
+        Y.encodeStateAsUpdate(document),
+      )
+      return docId === undefined ? undefined : { docId }
+    })
+  }
+
+  /** @returns whose file the document is of, or undefined if there is none */
+  ownerOf(docId: string): Promise<string | undefined> {
+    return this.stores.documents.ownerOf(docId)
+  }
+
+  /**
+   * Brings a document into the empty `document`, which is what the file holds from
+   * then on, until it is destroyed.
+   * @throws DocumentEnded if there is no such document, or not any more
+   */
+  async load(docId: string, document: Y.Doc, watcher: Watcher): Promise<void> {
+    const owner = await this.ownerOf(docId)
+    if (owner === undefined) throw new DocumentEnded('replaced')
+
+    await this.turn(owner, async () => {
+      const { name, contents, state } = await this.readUpToDate(docId)
+      if (state.length > LARGE_STATE_BYTES) {
+        console.warn(`Document ${docId} takes ${state.length} bytes`)
+      }
+      Y.applyUpdate(document, state)
+      const open: Loaded = {
+        id: docId,
+        owner,
+        name,
+        document,
+        watcher,
+        seen: checksum(contents),
+        stored: describe(document),
+        edits: 0,
+        editsStored: 0,
+        head: null,
+      }
+      document.on('update', () => {
+        open.edits++
+      })
+      document.on('destroy', () => {
+        if (this.loaded.get(docId) === open) this.loaded.delete(docId)
+      })
+      this.loaded.set(docId, open)
+    })
+  }
+
+  /**
+   * Saves a document to the database. Does nothing for one that is over.
+   * @param version 'due' adds a version to the history if it is time for one, and
+   *        'forced' does unless nothing has changed since the last
+   */
+  async store(docId: string, version: 'due' | 'forced' = 'due'): Promise<void> {
+    const open = this.loaded.get(docId)
+    if (open !== undefined) await this.turn(open.owner, () => this.save(open, version))
+  }
+
+  /** @returns whether the database has every edit of a document, or it is not loaded */
+  isStored(docId: string): boolean {
+    const open = this.loaded.get(docId)
+    return open === undefined || open.edits === open.editsStored
+  }
+
+  /** Stores a document that nobody has open any more, with a version if it was edited. */
+  async leave(docId: string): Promise<void> {
+    if (this.loaded.get(docId)?.edits !== 0) await this.store(docId, 'forced')
+  }
+
+  /** @returns what the database holds of a document, or undefined if it is not loaded */
+  storedOf(docId: string): Stored | undefined {
+    return this.loaded.get(docId)?.stored
+  }
+
+  // ---------- what follows is only done in a turn ----------
+
+  /** @returns the document of a file, if that is loaded */
+  private async loadedOf({ owner, name }: FileName): Promise<Loaded | undefined> {
+    if (this.loaded.size === 0) return undefined
+    // Asked of the database, for which `a.scm` and `a.scm ` are the same file.
+    const docId = await this.stores.documents.idOf(owner, name)
+    return docId === undefined ? undefined : this.loaded.get(docId)
+  }
+
+  private end(open: Loaded, why: Ended): void {
+    this.loaded.delete(open.id)
+    open.watcher.onEnded(why)
+  }
+
+  /**
+   * @returns whether whoever saves over text with the fingerprint `expected` knows
+   *          what the document holds. They do too if they last read it from a file
+   *          with Windows line breaks, and all that has changed since is those.
+   */
+  private async isExpected(open: Loaded, expected: string): Promise<boolean> {
+    const current = textIn(open.document).toJSON()
+    if (fingerprint(current) === expected) return true
+    const bytes = await this.stores.files.read(open.owner, open.name)
+    const contents = bytes && decodeText(bytes)
+    return (
+      contents !== undefined &&
+      fingerprint(contents) === expected &&
+      normalise(contents) === current
+    )
+  }
+
+  /** @returns false if the document is over, and nothing was saved */
+  private async save(open: Loaded, version: 'due' | 'forced' = 'due'): Promise<boolean> {
+    if (this.loaded.get(open.id) !== open) return false
+    if (open.edits !== open.editsStored && !(await this.saveText(open))) {
+      this.end(open, 'replaced')
+      return false
+    }
+    await this.addVersion(open, version)
+    return true
+  }
+
+  /**
+   * Adds what the document holds to the history, before all of it is replaced.
+   * @throws Error if pages go on editing it
+   */
+  private async keepVersion(open: Loaded): Promise<void> {
+    for (let tries = 1; tries <= MAX_TRIES; tries++) {
+      const { edits } = open
+      await this.save(open, 'forced')
+      // Or what was typed meanwhile would be neither in the history nor in the file.
+      if (open.edits === edits) return
+    }
+    throw new Error(`Document ${open.id} was edited each time that it was kept`)
+  }
+
+  /**
+   * Reads a document, with what something else wrote to its file as an edit. That
+   * is stored before anyone sees it: if the server ended first, it would make the
+   * same edit again the next time, and Yjs would take that for another one.
+   * @throws DocumentEnded if either cannot be read any more
+   */
+  private async readUpToDate(docId: string) {
+    const { documents } = this.stores
+    for (let tries = 1; tries <= MAX_TRIES; tries++) {
+      const found = await documents.read(docId)
+      const revived = found && revive(found.state, found.contents)
+      if (found === undefined || revived === undefined) {
+        await documents.drop(docId)
+        throw new DocumentEnded('replaced')
+      }
+      const { name } = found
+      const state = Y.encodeStateAsUpdate(revived.document)
+      if (!revived.wasBehind) return { name, contents: found.contents, state }
+
+      console.warn(`Document ${docId} was behind its file`)
+      const contents = encodeText(textIn(revived.document).toJSON())
+      if (await documents.save(docId, contents, state, checksum(found.contents))) {
+        return { name, contents, state }
+      }
+      // Written again meanwhile. The edit above was for what it held before that, so
+      // it must not be made as well as the next.
+    }
+    throw new Error(`The file of document ${docId} changed each time that it was read`)
+  }
+
+  /** @returns false if the document is over */
+  private async saveText(open: Loaded): Promise<boolean> {
+    const { documents } = this.stores
+    /** What something else wrote to the file, as an edit. */
+    let foreign: Uint8Array | undefined
+    // Noted as seen only once `foreign` is in the document, or a later try would
+    // write over it.
+    let expected = open.seen
+
+    for (let tries = 1; tries <= MAX_TRIES; tries++) {
+      // All of this at once, since edits arrive during each wait.
+      const { edits } = open
+      const document = foreign ? copyWith(open.document, foreign) : open.document
+      const contents = encodeText(textIn(document).toJSON())
+      const state = Y.encodeStateAsUpdate(document)
+      const stored = describe(document)
+
+      if (await documents.save(open.id, contents, state, expected)) {
+        open.seen = checksum(contents)
+        open.stored = stored
+        open.editsStored = edits
+        // Only now that it is stored, for the same reason as when loading.
+        if (foreign) Y.applyUpdate(open.document, foreign)
+        open.watcher.onStored(stored)
+        return true
+      }
+
+      const found = await documents.read(open.id)
+      const revived = found && revive(found.state, found.contents)
+      if (found === undefined || revived === undefined) {
+        await documents.drop(open.id)
+        return false
+      }
+      console.warn(`The file of document ${open.id} was written by something else`)
+      foreign = Y.encodeStateAsUpdate(revived.document)
+      expected = checksum(found.contents)
+    }
+    throw new Error(`The file of document ${open.id} changed each time that it was stored`)
+  }
+
+  private async addVersion(open: Loaded, version: 'due' | 'forced'): Promise<void> {
+    const contents = textIn(open.document).toJSON()
+    const now = new Date()
+    const isForced = version === 'forced'
+    // Asked here first, to save asking the database after every pause in the typing.
+    const isDue = open.edits > 0 && !addsNothing(open.head, contents, now, false)
+    if (!isForced && !isDue) return
+    try {
+      const { owner, name } = open
+      const { head } = await this.stores.history.record(owner, name, contents, now, isForced)
+      open.head = head
+    } catch (error) {
+      if (isForced) throw error
+      // The text is stored, and the next store tries this again.
+      console.error(`Could not add a version of ${open.name}:`, error)
+    }
+  }
+}
+
+/** @returns the text of a file, or undefined if it cannot be edited as one */
+function decode(bytes: Uint8Array, maxLength: number): string | undefined {
+  try {
+    const contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return contents.length > maxLength ? undefined : contents
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * @returns the document with `state`, holding the text of its file, and whether
+ *          that took an edit; or undefined if either cannot be read any more
+ */
+function revive(state: Uint8Array, bytes: Uint8Array) {
+  const contents = decode(bytes, MAX_LENGTH)
+  if (contents === undefined) return undefined
+
+  const document = new Y.Doc()
+  try {
+    Y.applyUpdate(document, state)
+  } catch (error) {
+    console.error('Could not read a document:', error)
+    return undefined
+  }
+  const text = textIn(document)
+  // As it would be read from the file, which drops a byte order mark.
+  const known = decode(encodeText(text.toJSON()), Infinity)
+  const wasBehind = known !== normalise(contents)
+  if (wasBehind) editTo(text, contents, MAX_COMPARED)
+  return { document, wasBehind }
+}
+
+/** @returns a copy of `document` that also has the edits in `update` */
+export function copyWith(document: Y.Doc, update: Uint8Array): Y.Doc {
+  const copy = new Y.Doc()
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(document))
+  Y.applyUpdate(copy, update)
+  return copy
+}
+
+function describe(document: Y.Doc): Stored {
+  return {
+    snapshot: Y.encodeSnapshot(Y.snapshot(document)),
+    fingerprint: fingerprint(textIn(document).toJSON()),
+  }
+}
