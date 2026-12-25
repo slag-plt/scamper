@@ -161,15 +161,17 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
       })
     })
 
-    test('a save as the file is deleted either replaces it or makes it again', async () => {
+    test('saves as the file is deleted replace it or make it again', async () => {
       for (let round = 0; round < 50; round++) {
         await files.write(ADA, 'a.scm', bytes('one'))
-        const [saved] = await Promise.all([
-          files.write(ADA, 'a.scm', bytes('two'), fingerprint('one')),
+        const [, ...saves] = await Promise.all([
           files.remove(ADA, 'a.scm'),
+          ...['two', 'three', 'four', 'five'].map(async (text) =>
+            (await files.write(ADA, 'a.scm', bytes(text), fingerprint('one'))) ? text : null),
         ])
-        expect(saved).toBe(true)
-        expect([undefined, 'two']).toContain(decode(await files.read(ADA, 'a.scm')))
+        const saved = saves.filter((text) => text !== null)
+        expect(saved).not.toEqual([])
+        expect([undefined, ...saved]).toContain(decode(await files.read(ADA, 'a.scm')))
       }
     })
 
