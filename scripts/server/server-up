@@ -20,6 +20,8 @@ if [ ! -f "${ROOT}/.env" ]; then
   exit 1
 fi
 
+refuse_unfinished_restore
+
 # `up -d` on its own recreates containers whose configuration changed, which is
 # what picks up an edited .env -- `restart` would not, since environment is
 # baked in when a container is created.

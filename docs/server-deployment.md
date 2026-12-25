@@ -108,7 +108,7 @@ docker compose pull web                             # front end only
 docker compose up -d --no-deps web
 ```
 
-`git pull` updates the files the host reads for itself: the compose file, the `Caddyfile`, the scripts.
+`git pull` updates the files the host reads for itself: the compose file and the scripts.
 The code is not among them; it arrives in the images, so the second line is the upgrade.
 
 The last two swap Caddy alone, leaving the API's uptime, the database, and every session untouched.
@@ -117,11 +117,10 @@ See [Updating the front end alone](#updating-the-front-end-alone).
 On a pinned host, put the new version in `SCAMPER_TAG` and run the same `server-up`.
 Rolling back is putting the old version back.
 
-Take a dump first if the change touches storage:
+Take a dump first if the change touches storage; see [Backups](#backups).
 
-```console
-scripts/server/server-dump          # dumps/scamper-<timestamp>.sql
-```
+MariaDB's version is written out in `docker-compose.yml`, and a pull request raises it.
+MariaDB cannot go back to an older version, so never lower it on a host that has run the newer one.
 
 ## Updating the front end alone
 
@@ -163,7 +162,7 @@ The scripts in `scripts/server/` name their compose files explicitly, so they li
 ```console
 scripts/server/server-down          # stop; the database is kept
 scripts/server/server-down --wipe   # stop and destroy every account and file
-scripts/server/server-dump          # dumps/scamper-<timestamp>.sql
+scripts/server/db-census            # how much is in the database, and signs of damage
 ```
 
 Each wraps `docker compose` (`up -d`, `down`, `down -v`, and `mariadb-dump` through `exec`) with guard rails the bare commands lack: a `.env` check, a wait for health, and a typed confirmation before anything irreversible.
@@ -173,6 +172,33 @@ The database lives in the named volume `scamper-db`, which survives it.
 Only `--wipe` (`down -v`) removes it, and there is no undo; take a `server-dump` first.
 
 There is no deployment script; the compose file states how the server is started, restarted after a crash, and pointed at its database.
+
+## Backups
+
+```console
+scripts/server/server-dump                   # dumps/scamper-<time>.sql.gz
+scripts/server/server-dump --keep pre-live   # dumps/kept/, which nothing deletes
+scripts/server/server-dump --nightly         # dumps/nightly/, the newest 14
+scripts/server/server-restore <dump>
+```
+
+`server-sync` makes a dump before each deployment, and keeps the newest twenty in `dumps/`.
+Between deployments nothing does, so add a nightly one to the crontab:
+
+```crontab
+0 9 * * * /root/scamper/scripts/server/server-dump --nightly >> /var/log/scamper-dump.log 2>&1
+```
+
+A dump is only kept if it is complete.
+They all are on the same disk as the database, so copy one elsewhere now and then.
+It holds every student's files and password hash.
+
+`server-restore` puts **everything** back to what the dump holds, and everyone has to sign in again.
+It first dumps what is there now, into `dumps/kept/`, so it can be undone the same way.
+If it fails halfway, it says how to go back, and neither `server-up` nor `server-sync` starts the server until that is done.
+
+`db-census` shows no names and no contents.
+Its last two counts are signs of damage: compare them with those from before a deployment.
 
 ## Keeping up with main
 
@@ -187,15 +213,20 @@ PATH=/usr/local/bin:/usr/bin:/bin
 */5 * * * * /root/scamper/scripts/server/server-sync >> /var/log/scamper-sync.log 2>&1
 ```
 
-It pulls what the host reads for itself, pulls the images, and deploys **only if one of them moved**, comparing the image IDs behind the tags across the pull since the tag itself reads the same either way.
+It pulls what the host reads for itself, pulls the images, and deploys **only if they are not what it last deployed**, comparing the image IDs behind the tags, since the tag itself reads the same either way, and the compose file.
+What it last deployed is in `.sync.deployed`; delete that file to have it deploy again.
 On the default `release`, merges accumulate and a version bump is what ships.
 A run with nothing to do exits silently, so the log holds one entry per deployment rather than one every five minutes.
-When there is something to do, it dumps the database first, keeps the last twenty dumps, and hands over to `server-up --no-build`.
+When there is something to do, it dumps the database, runs the migrations, and hands over to `server-up --no-build`.
+If the migrations fail, the old site stays up, and the next run tries again.
+After `server-down` it does nothing until the next `server-up`.
+A server stopped with `docker compose stop` is left alone until there is something new to deploy.
 
 A release whose images CI has not finished building is not an error: the pull fails, the run reports it and stops, and the next run five minutes later finds them.
 
 Note that the host follows **main** for the files it reads itself and the **release** for the code.
-A `Caddyfile` or compose change therefore lands as soon as it is merged, against whatever release is running.
+A compose change therefore lands as soon as it is merged, against whatever release is running.
+(The `Caddyfile` is in the `web` image, and comes with the release.)
 A change that only makes sense alongside the code it ships with should go out with that release.
 
 Compose decides the rest: a container whose image ID has not changed is left alone, so a run that finds nothing restarts nothing.

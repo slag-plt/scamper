@@ -60,9 +60,12 @@ COPY src/history/ ./src/history/
 # Runs the TypeScript directly, as `npm run dev:server` does. The server is a
 # few hundred lines with no build step of its own, and one way of running it in
 # both places is worth more here than a compile stage.
+#
+# As a module of node's rather than with the `tsx` command, which stands between
+# Docker and the server: it can end a busy one before it has finished.
 USER node
 EXPOSE 3000
-CMD ["node_modules/.bin/tsx", "server/src/index.ts"]
+CMD ["node", "--import", "tsx", "server/src/index.ts"]
 
 # --- Migrations ---------------------------------------------------------------
 #

@@ -52,10 +52,12 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 ### The file server
 
 + `scripts/server/server-up [--build]`: runs the whole app via `docker compose` — MariaDB, the API, and Caddy serving the built front end while proxying `/api` — applying migrations first, then waits until it answers. This is also how it is deployed; there is no deploy script for it. Needs a `.env` (see `.env.example`). `--build` is required after any change to `server/` *or* the front end, since the images hold copies of both. Flags pass through to `compose up`, which is what a deployment uses: `--pull always --no-build` runs the images CI published instead of building on the host
-+ `scripts/server/server-sync`: the same thing under cron — pulls the repository and the images, and deploys only when one of them moved, so a release reaches the server on its own. Silent when there is nothing to do; a pinned `SCAMPER_TAG` turns it off and is also the rollback
++ `scripts/server/server-sync`: the same thing under cron — pulls the repository and the images, and deploys only when they are not what it last deployed, so a release reaches the server on its own. Silent when there is nothing to do; a pinned `SCAMPER_TAG` turns it off and is also the rollback
 + `scripts/server/web-update`: rebuilds and swaps *only* the front-end container, leaving the API and database running. Use this for a front-end patch on a machine that can build; a host that pulls does `docker compose pull web && docker compose up -d --no-deps web` instead. `server-up --build` recreates everything, migrations included
 + `scripts/server/server-down [--wipe]`: stops it. The database survives; `--wipe` destroys it, after a typed confirmation
-+ `scripts/server/server-dump [file]`: dumps the whole database to `dumps/scamper-<timestamp>.sql`
++ `scripts/server/server-dump [--keep <label> | --nightly | <file>]`: dumps the whole database, by default to `dumps/scamper-<timestamp>.sql.gz`
++ `scripts/server/server-restore <dump>`: replaces the whole database with a dump, after dumping what is there. If it fails halfway, nothing starts the server until it is put right
++ `scripts/server/db-census`: counts what is in the database, and changes nothing
 + `scripts/server/user-{add,list,info,rename,chpwd,delete}`: account management, each running `server/src/admin.ts` inside the container. There is no sign-up, so `user-add` is the only way in. `BETTER_AUTH_URL` in `.env` must match the origin the browser is on, port included, or sign-in fails with `Invalid origin`
 + `npm run db:migrate --workspace @scamper/server`: creates BetterAuth's tables. Only needed when running the server *without* Docker — compose does it
 + `npm run account -- <command>`: the same account commands, for a database reachable from the host (i.e. no Docker). Against the compose stack its port is deliberately unpublished, so use the scripts above

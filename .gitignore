@@ -152,6 +152,9 @@ __screenshots__/
 # files and BetterAuth's password hashes, so they do not belong in the repo.
 dumps/
 
+# What scripts/server/server-sync keeps on a host: its lock, and what it did last.
+.sync.*
+
 # A local choice about how one machine serves the front end, not a property of
 # the project. Copy docker-compose.override.yml.example to create it.
 docker-compose.override.yml

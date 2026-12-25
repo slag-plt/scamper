@@ -4,7 +4,7 @@
 // needs no database. CI sets it (see .github/workflows/node.js.yml); locally:
 //
 //   docker run -d --name scamper-test-db -e MARIADB_ROOT_PASSWORD=test \
-//     -e MARIADB_DATABASE=scamper_test -p 3307:3306 mariadb:11
+//     -e MARIADB_DATABASE=scamper_test -p 3307:3306 mariadb:11.8.10
 //   SCAMPER_TEST_DATABASE_URL='mysql://root:test@127.0.0.1:3307/scamper_test' \
 //     npx vitest run test/server/mariadb-stores.test.ts
 //

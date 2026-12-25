@@ -1,3 +1,4 @@
+import { version } from '../package.json'
 import type { FileStore, HistoryStore, Stores } from './stores'
 
 /**
@@ -108,8 +109,8 @@ export async function route(
   // properly (src/app/web/connectivity.ts).
   if (path === `${API_ROOT}/health`) {
     return ((await stores.reachable?.()) ?? true)
-      ? { status: 200, body: { status: 'ok', api: API_ROOT } }
-      : { status: 503, body: { status: 'degraded', api: API_ROOT } }
+      ? { status: 200, body: { status: 'ok', api: API_ROOT, version } }
+      : { status: 503, body: { status: 'degraded', api: API_ROOT, version } }
   }
 
   if (userId === null) {
