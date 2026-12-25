@@ -37,6 +37,9 @@ export interface SavingOptions {
 
 const DEFAULT_AUTOSAVE_INTERVAL_MS = 3000
 
+/** How often to save again what changes while it is being pinned. */
+const MAX_PIN_ROUNDS = 5
+
 /** What a document knows about its file. */
 interface Known {
   /** What the file held when it was last loaded or saved here. */
@@ -154,12 +157,20 @@ export class WholeFileDocument implements OpenFile {
 
   private async saveAll(force: boolean): Promise<boolean> {
     let text: string
+    let rounds = 0
     do {
       text = this.text.toString()
       this.keepEdits()
       await this.save(force)
-      // Again if more was typed meanwhile, but not if the save just failed.
-    } while (this.state !== 'saved' && this.text.toString() !== text)
+      rounds++
+      // Again if more was typed meanwhile, but not if the save just failed. Nor on
+      // and on, as a program can change the file for as long as it runs, and each
+      // round of a pin takes the place of an older version in the history.
+    } while (
+      this.state !== 'saved' &&
+      this.text.toString() !== text &&
+      !(force && rounds === MAX_PIN_ROUNDS)
+    )
     return this.state === 'saved'
   }
 

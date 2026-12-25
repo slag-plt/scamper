@@ -84,6 +84,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - Copying your files from this browser into your account now includes pictures and sounds, and tells you if a file could not be copied.
 - With no file open, typing a quote no longer adds it to the message in the editor.
 - If your connection fails while you rename or delete a file, its saved versions are no longer left behind.
+- A program that reads or writes the file it is in now works with the text in your editor.
 
 # 4.11.0
 

@@ -82,6 +82,7 @@ import {
 } from '../../../fs/fs'
 import { findText } from '../file-search'
 import { FileSession, UnsavedEditsError } from '../file-session'
+import { withOpenFile } from '../with-open-file'
 import { appShortcut } from '../edit-commands'
 import { archiveFilename, buildArchive } from '../archive'
 import ModalHost from './ModalHost.vue'
@@ -128,6 +129,8 @@ const appVersion = `(${APP_VERSION})`
 
 // ---------- mutable IDE state (non-reactive where not needed in template) ----
 
+// Where the files are kept, and the same with the open file as it is in the editor.
+let backend: FS.Backend | null = null
 let fs: FS.t | null = null
 let fileHistory: History | null = null
 let fileSession: FileSession | null = null
@@ -358,12 +361,15 @@ watch(liveEvaluation, (on) => {
   }
 })
 
+let hasMissedEdit = false
+
 // An edit made while a trace was being collected found the gate shut, and
 // nothing schedules a run twice: the trace finishing is the moment that edit
 // can have the run it never got. Treated as an edit landing now rather than run
 // outright, so it still coalesces with typing that is still going on.
 watch(isCollectingTrace, (collecting) => {
-  if (!collecting && isDirty.value) live.noteEdit()
+  if (!collecting && hasMissedEdit) live.noteEdit()
+  hasMissedEdit = false
 })
 
 /**
@@ -953,7 +959,7 @@ async function handleSignInPassword(email: string, password: string) {
  * the end is offered again (#889).
  */
 async function offerLocalFiles() {
-  if (fileServer?.user == null || config.localFilesOffered || !fs) return
+  if (fileServer?.user == null || config.localFilesOffered || !backend) return
 
   const names = await localFileNames()
   // Nothing to carry across, so nothing to ask about -- but record the offer as
@@ -981,7 +987,7 @@ async function offerLocalFiles() {
   try {
     // The drawer shows what was copied, even if that is not everything.
     const result = wanted
-      ? await importLocalFiles(fs, names).finally(refreshFileDrawer)
+      ? await importLocalFiles(backend.fs, names).finally(refreshFileDrawer)
       : null
     config.localFilesOffered = true
     saveConfig()
@@ -1042,9 +1048,26 @@ function handlePatchNotesClose() {
 
 // ---------- dirty tracking ----------
 
+// Set while a program changes the open file, as by `string->file`.
+let isProgramWriting = false
+
+/** Replaces the open file's text for a program. The student can undo that. */
+function writeToOpenFile(contents: string) {
+  isProgramWriting = true
+  try {
+    editor().replaceDoc(contents)
+  } finally {
+    isProgramWriting = false
+  }
+}
+
 function makeDirty() {
   isDirty.value = true
-  live.noteEdit()
+  // A program that changes the file it is in would otherwise run on and on.
+  if (!isProgramWriting) {
+    live.noteEdit()
+    hasMissedEdit = isCollectingTrace.value
+  }
   // The REPL is not re-seeded by an edit -- it is scratch work, not a view of
   // the file -- so all it can do is say that what it started from has moved on.
   repl.noteEdit()
@@ -1113,13 +1136,14 @@ async function announceKeptBoth(filename: string, copy: string) {
  * browser until that has worked.
  */
 async function bringBackEdits() {
-  if (!fs || !fileHistory || unsavedEdits === null) return
+  if (!backend || !fileHistory || unsavedEdits === null) return
   const earlier = unsavedEdits.earlier()
   if (earlier.length === 0) return
   for (const edits of earlier) {
     const { filename } = edits
     try {
-      const savedAs = await bringBack(fs, fileHistory, edits)
+      // To the file as it is stored, which is what they were made to.
+      const savedAs = await bringBack(backend.fs, fileHistory, edits)
       unsavedEdits.drop(edits.key)
       if (savedAs === filename) {
         void modalAlert({
@@ -1197,7 +1221,10 @@ async function openBinaryFile(filename: string) {
   binaryFile.value = { name: filename, url }
 }
 
-/** Stops whatever runs the open file, which is about to be left. */
+/**
+ * Stops whatever runs the open file, which is about to be left. Also called before it
+ * is saved for that, as a program that keeps changing it would never let it be.
+ */
 function stopRuns() {
   session.stopRun()
   // One scheduled by the last keystroke, and the ones behind the example marks.
@@ -1214,6 +1241,7 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
   if (!fs || !fileSession) return
   const focused = document.activeElement
   isLoadingFile = true
+  stopRuns()
 
   try {
     if (isBinaryName(filename)) {
@@ -1529,8 +1557,7 @@ async function uploadFile(file: File, folder: string) {
       })
       if (!ok) return
     }
-    const target = fs
-    await fileSession.replaceFile(filename, () => writeUpload(target, filename, file))
+    await fileSession.replaceFile(filename, (storage) => writeUpload(storage, filename, file))
   } catch (e) {
     // Often just a photo that is too large.
     reportError(e, `Could not upload ${filename}`)
@@ -1619,6 +1646,7 @@ async function moveFiles(
   if (!fileSession) return { done: 0 }
   const result: { done: number; error?: unknown } = { done: 0 }
   isChangingFolder.value = moves.length > 1
+  if (moves.some(([from]) => from === currentFile.value)) stopRuns()
   try {
     for (const [from, to] of moves) {
       // N.B., renaming closes the fs worker's handle to the file, so an open
@@ -1790,7 +1818,10 @@ async function moveFolder(
     // If the open file cannot be saved, then nothing has moved yet. If it is saved
     // as a copy, then that has to be in the list below.
     const open = currentFile.value
-    if (open !== null && isInside(open, from)) await fileSession.finishOpenFile()
+    if (open !== null && isInside(open, from)) {
+      stopRuns()
+      await fileSession.finishOpenFile()
+    }
 
     // Last, since those questions can stay open for a while. The files that move
     // count too: labs/labs/a.scm goes to labs/a.scm, but labs/labs/labs/a.scm
@@ -1926,6 +1957,7 @@ function closeOpenFile() {
  */
 async function finishOpenFile(action: string): Promise<boolean> {
   if (!fileSession || currentFile.value === null) return true
+  stopRuns()
   try {
     await fileSession.finishOpenFile()
     return true
@@ -1980,7 +2012,7 @@ async function copyFileTo(
     if (isBinaryName(source)) {
       await fs.saveBytes(newName, await fs.loadBytes(source))
     } else {
-      await fs.saveFile(newName, await handleReadFile(source))
+      await fs.saveFile(newName, await fs.loadFile(source))
     }
   } catch (e) {
     reportError(e, `Could not copy ${source}`)
@@ -2103,10 +2135,9 @@ async function handleArchive() {
   if (!ok) return
   isArchiving = true
   try {
-    // The open file is read from the editor, whose edits may be ones that cannot
-    // be saved. Autosave writes no other file that is read here.
+    // Autosave writes no other file that is read here.
     await saveCurrentFile()
-    const url = URL.createObjectURL(await buildArchive(fs, handleReadFile))
+    const url = URL.createObjectURL(await buildArchive(fs))
     startDownload(archiveFilename(), url)
     // The browser takes its own reference to the blob shortly after the click,
     // not during it, so revoking immediately can cancel the download. Hold the
@@ -2259,6 +2290,7 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
 
     const openFile = fileSession.getOpenFile()
     if (openFile === null) return
+    stopRuns()
     await openFile.pin()
     // That pin is what makes a restore safe to undo, and offline it does not
     // happen. Replacing the document anyway would trade the student's unsaved
@@ -2296,7 +2328,6 @@ async function handleSelectFile(filename: string, find?: string) {
 
 /** Reads a file for the drawer's search, with any edits not saved yet. */
 async function handleReadFile(filename: string): Promise<string> {
-  if (filename === currentFile.value && isEditorLoaded()) return editor().getDoc()
   if (!fs) throw new Error('FileSystem not initialized')
   return fs.loadFile(filename)
 }
@@ -2391,10 +2422,13 @@ const focusWrapper = () => {
 
 onMounted(async () => {
   await FS.initialize()
-  fs = FS.getFS()
-  fileHistory = FS.getHistory()
+  backend = { fs: FS.getFS(), history: FS.getHistory() }
+  fileHistory = backend.history
+  fs = withOpenFile(backend.fs, () => fileSession?.getOpenFile() ?? null, writeToOpenFile)
+  // Programs use this one too.
+  FS.setBackend({ fs, history: fileHistory })
   fileSession = new FileSession(
-    { fs, history: fileHistory },
+    backend,
     {
       onSaveError: (error) => {
         if (reportServerError(error)) return
@@ -2507,6 +2541,7 @@ onMounted(() => {
 onUnmounted(() => {
   paneObserver?.disconnect()
   fileSession?.getOpenFile()?.close()
+  if (backend !== null) FS.setBackend(backend)
   stopWatchingConnection?.()
   Connectivity.stop()
   session.stopRun()

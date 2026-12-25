@@ -308,6 +308,25 @@ test('edits wait for the connection, and are not replaced by new ones', async ()
   expect(await read()).toEqual([expect.stringContaining(saved)])
 })
 
+// The editor has other line breaks than a file from Windows, which looked as if
+// someone else had changed it (#902).
+test('edits to a file from Windows are saved to it, even while it is open', async () => {
+  await fs.saveFile('lab.scm', 'one\r\ntwo\r\n')
+  await visit()
+  await editOffline('one, edited\ntwo\n')
+
+  leave()
+  vi.spyOn(fs, 'saveFile').mockRejectedValueOnce(new Error('No room.'))
+  await visit()
+  await read()
+  await click('Open lab.scm')
+  Connectivity.reportUnreachable()
+  await reconnect()
+  expect(await fs.loadFile('lab.scm')).toBe('one, edited\ntwo\n')
+  expect(await read()).toEqual([expect.stringContaining(saved)])
+  expect(await fs.fileExists('lab (from this browser).scm')).toBe(false)
+})
+
 test('edits that the server refuses are named, and kept', async () => {
   await visit()
   await editOffline('lab, edited')

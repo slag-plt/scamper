@@ -1,4 +1,4 @@
-import type { Backend } from '../../fs'
+import type * as FS from '../../fs'
 import type { OpenFile } from '../../live/open-file'
 import { Turns } from './turns'
 import { WholeFileDocument, type SavingOptions } from './whole-file-document'
@@ -25,7 +25,7 @@ export class UnsavedEditsError extends Error {
  * unit-testable without mounting a Vue component.
  */
 export class FileSession {
-  private readonly backend: Backend
+  private readonly backend: FS.Backend
   private readonly options: SavingOptions
   // Deleting, renaming and replacing files take turns with the saves, so that no
   // save goes to a file that is gone, or to a name that is about to change.
@@ -34,7 +34,7 @@ export class FileSession {
   // The open file instead, if it has no text, like a picture (#385).
   private binaryFile: string | null = null
 
-  constructor(backend: Backend, options: SavingOptions = {}) {
+  constructor(backend: FS.Backend, options: SavingOptions = {}) {
     this.backend = backend
     this.options = options
   }
@@ -143,18 +143,22 @@ export class FileSession {
   }
 
   /**
-   * Replaces `filename` by what `write` writes to it. If it is open, that closes
+   * Replaces `filename` by what `write` writes to storage. If it is open, that closes
    * it, without saving the editor's text over the new one, but it stays open if it
    * cannot be replaced.
    */
-  async replaceFile(filename: string, write: () => Promise<void>): Promise<void> {
+  async replaceFile(
+    filename: string,
+    write: (storage: FS.t) => Promise<void>,
+  ): Promise<void> {
+    const { fs } = this.backend
     // Any other file is in nobody's way, and the open one can be saved meanwhile.
     if (this.getCurrentFile() !== filename) {
-      await write()
+      await write(fs)
       return
     }
     await this.turns.take(async () => {
-      await write()
+      await write(fs)
       if (this.getCurrentFile() === filename) this.discardOpenFile()
     })
   }

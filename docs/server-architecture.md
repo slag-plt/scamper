@@ -56,6 +56,7 @@ When it cannot rule a save out, the server re-applies the same predicate — the
 **A save only replaces what its client last saw.**
 A student can have a file open on two computers, so the editor's saves say which text they expect to replace, and the server refuses one that would replace anything else (#884).
 The student then keeps both versions, with the editor's under a new name (`src/app/web/whole-file-document.ts`).
+Everything else on the page, programs included, reads and writes the open file as it is in the editor (`src/app/web/with-open-file.ts`).
 Releases from before this send no such header and still replace anything.
 Until a save has worked, the edits are in `localStorage` too, and the next page load or reconnection saves them by the same rule (#363, `src/app/web/unsaved-edits.ts`).
 `fingerprint` in `src/fs/fs.ts` may never change, since a released client and the server have to agree on it.

@@ -1,3 +1,4 @@
+import { undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { expect, test, vi } from 'vitest'
 import { ScamperLanguageServer } from '../../../src/app/web/codemirror/lsp/server'
@@ -14,6 +15,19 @@ test('replacing the document takes line breaks of any kind', () => {
   editor.replaceDoc('(display 1)\r\n(display 22)\r\n')
 
   expect(editor.getDoc()).toBe('(display 1)\n(display 22)\n')
+})
+
+// As when a program writes the file that someone is typing in (#902).
+test('undoing a replacement gives back what was typed just before it', () => {
+  const view = new EditorView()
+  const editor = createCodeMirrorEditorAdapter(view, () => undefined)
+  editor.openDocument(newText('abc'), { filename: 'notes.txt' })
+
+  view.dispatch({ changes: { from: 3, insert: ' typed' }, userEvent: 'input.type' })
+  editor.replaceDoc('by a program')
+  undo(view)
+
+  expect(editor.getDoc()).toBe('abc typed')
 })
 
 // Where the imports of the file are looked up (#570).

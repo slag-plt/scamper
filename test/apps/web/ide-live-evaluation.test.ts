@@ -110,6 +110,104 @@ describe('IDE live evaluation', () => {
     }
   })
 
+  // Each run of this one changes it, so it would otherwise go on forever.
+  test('runs a program that writes to its own file just once', async () => {
+    const program = `(import file)
+(string->file (string-append (file->string "hello.scm") ";") "hello.scm")`
+    const wrapper = await mountIde()
+    const execute = vi.spyOn(Scamper.getInstance(), 'execute')
+    const editor = getByRole(document.body, 'textbox', { name: 'Source code' })
+    const { adapter } = mockEditorHandle
+    if (adapter === null) throw new Error('No editor')
+    const replaceDoc = vi.spyOn(adapter, 'replaceDoc')
+    try {
+      await type(program)
+      // It reads what was typed, although that is not saved yet, and what it
+      // writes shows in the editor.
+      await vi.waitFor(() => {
+        expect((editor as HTMLTextAreaElement).value).toBe(`${program};`)
+      }, { timeout: 5000 })
+      await vi.waitFor(async () => {
+        expect(await fs.loadFile('hello.scm')).toBe(`${program};`)
+      })
+      // Through the editor, which can undo it then.
+      expect(replaceDoc).toHaveBeenCalledWith(`${program};`)
+      // Not on fake timers, which a run that reads files does not get through.
+      await new Promise((resolve) => setTimeout(resolve, DEFAULT_IDLE_MS * 1.5))
+      expect(execute).toHaveBeenCalledTimes(1)
+
+      vi.useFakeTimers()
+      await type('(+ 1 2)')
+      await vi.advanceTimersByTimeAsync(DEFAULT_IDLE_MS)
+      expect(execute).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('does not run after a trace of a program that writes to its own file', async () => {
+    setLiveEvaluation(false)
+    await fs.saveFile(
+      'hello.scm',
+      `(import file)
+(string->file (string-append (file->string "hello.scm") ";") "hello.scm")`,
+    )
+    mockEditorHandle.cursorPath = ['string->file']
+    const wrapper = await mountIde()
+    const editor = getByRole(document.body, 'textbox', { name: 'Source code' })
+    const execute = vi.spyOn(Scamper.getInstance(), 'execute')
+    try {
+      setLiveEvaluation(true)
+      await vi.waitFor(() => { expect(execute).toHaveBeenCalledOnce() })
+      await vi.waitFor(() => {
+        expect((editor as HTMLTextAreaElement).value).toMatch(/[^;];$/)
+      })
+      getByRole(document.body, 'button', { name: 'Step statement' }).click()
+      await vi.waitFor(() => {
+        expect((editor as HTMLTextAreaElement).value).toMatch(/[^;];;$/)
+      })
+      await new Promise((resolve) => setTimeout(resolve, DEFAULT_IDLE_MS * 1.5))
+      expect(execute).toHaveBeenCalledOnce()
+    } finally {
+      mockEditorHandle.cursorPath = []
+      wrapper.unmount()
+    }
+  })
+
+  // Each save of the file found it changed again, so leaving it never ended.
+  test('a file can be left while its program keeps writing to it', async () => {
+    setLiveEvaluation(false)
+    await fs.saveFile(
+      'hello.scm',
+      `(import file)
+(define go
+  (lambda (n)
+    (begin
+      (string->file (string-append "(display " (number->string n) ")") "hello.scm")
+      (go (+ n 1)))))
+(go 0)`,
+    )
+    const saveFile = fs.saveFile.bind(fs)
+    vi.spyOn(fs, 'saveFile').mockImplementation(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      await saveFile(...args)
+    })
+    const wrapper = await mountIde()
+    const editor = getByRole(document.body, 'textbox', { name: 'Source code' })
+    try {
+      getByRole(document.body, 'button', { name: 'Run' }).click()
+      await vi.waitFor(() => {
+        expect((editor as HTMLTextAreaElement).value).toMatch(/^\(display \d/)
+      })
+      getByRole(document.body, 'button', { name: 'Open other.scm' }).click()
+      await vi.waitFor(() => {
+        expect((editor as HTMLTextAreaElement).value).toBe('(display "other")')
+      }, { timeout: 2000 })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('does not run while the Run menu has it turned off', async () => {
     const wrapper = await mountIde()
     const execute = vi
