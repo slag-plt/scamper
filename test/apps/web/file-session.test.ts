@@ -589,6 +589,21 @@ describe('FileSession save history (issue #42)', () => {
     expect(await snapshotsOf(fs, 'a.scm')).toEqual(['edited', 'on disk'])
   })
 
+  // As a program can do (#902), for as long as it runs.
+  test('a file that changes during each save ends up in a few versions', async () => {
+    const { fs, s, editor } = await mkSession('on disk')
+    const saveFile = fs.saveFile.bind(fs)
+    let writes = 0
+    vi.spyOn(fs, 'saveFile').mockImplementation((...args) => {
+      if (args[0] === 'a.scm') editor.text = `write ${++writes}`
+      return saveFile(...args)
+    })
+    editor.text = 'edited'
+
+    expect(await s.getOpenFile()?.pin()).toBe(false)
+    expect((await snapshotsOf(fs, 'a.scm')).length).toBeLessThan(10)
+  })
+
   test('a save that failed is not recorded', async () => {
     const { fs, editor, save } = await mkSession('on disk')
     editor.text = 'edited'
