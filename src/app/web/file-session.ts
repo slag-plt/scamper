@@ -1,8 +1,9 @@
 import type * as FS from '../../fs'
-import { FileChangedError, isHiddenName } from '../../fs/fs'
+import { fingerprint, isHiddenName } from '../../fs/fs'
 import type { History, Snapshot } from '../../history'
 import { addsNothing } from '../../history/policy'
-import { uniqueName } from './unique-name'
+import { saveKeepingBoth } from './keep-both'
+import type { UnsavedEdits } from './unsaved-edits'
 
 /**
  * The FileSession owns the IDE's file lifecycle: which file is currently open,
@@ -23,7 +24,8 @@ import { uniqueName } from './unique-name'
  * text goes to a file of its own, and both are kept (issue #884).
  *
  * And a file stays open until its edits are saved, whatever is done with it, so
- * that a save that fails costs nothing (issue #886).
+ * that a save that fails costs nothing (issue #886). Until then the browser keeps
+ * them too, in case the page does not live to save them (issue #363).
  *
  * The session depends only on an injected `FS.t`, its paired `History`, and
  * small editor callbacks, so it is framework-free and unit-testable without
@@ -59,6 +61,8 @@ export interface FileSessionOptions {
    * `pause()` call because the reason to decline is not the session's to know.
    */
   canSave?: () => boolean
+  /** Where edits are kept until they are saved, for files on a server. */
+  unsavedEdits?: UnsavedEdits | null
 }
 
 const DEFAULT_AUTOSAVE_INTERVAL_MS = 3000
@@ -68,8 +72,10 @@ interface Known {
   filename: string
   /** What the file held when it was last loaded or saved here. */
   contents: string
+  /** Whether they were loaded, so that the history may not have them. */
+  isLoaded: boolean
   /**
-   * What was sent since without an answer. Losing the connection can lose just
+   * Fingerprints of what was sent since without an answer. Losing the connection can lose just
    * the reply, so any of it may be in the file and must not pass for a change
    * that someone else made.
    */
@@ -104,6 +110,7 @@ export class FileSession {
   private onSaved?: () => void
   private onKeptBoth?: (filename: string, copy: string) => void
   private canSave: () => boolean
+  private unsavedEdits: UnsavedEdits | null
 
   private currentFile: string | null = null
   // Null, or about some other file, if the open one was not loaded through here.
@@ -134,6 +141,7 @@ export class FileSession {
     this.onSaved = options.onSaved
     this.onKeptBoth = options.onKeptBoth
     this.canSave = options.canSave ?? (() => true)
+    this.unsavedEdits = options.unsavedEdits ?? null
   }
 
   /** @returns the name of the currently open file, or null if none. */
@@ -144,6 +152,8 @@ export class FileSession {
   /** Sets the currently open file without touching the file system. */
   setCurrentFile(filename: string | null): void {
     this.currentFile = filename
+    // Nothing of a file that was closed without saving it.
+    this.keepEdits()
   }
 
   // ---------- autosave ----------
@@ -174,8 +184,8 @@ export class FileSession {
   // ---------- saving ----------
 
   /** Notes that `filename` holds `contents`, as it was just loaded or saved. */
-  private know(filename: string, contents: string): void {
-    this.known = { filename, contents, sent: new Set() }
+  private know(filename: string, contents: string, isLoaded: boolean): void {
+    this.known = { filename, contents, isLoaded, sent: new Set() }
   }
 
   /** @returns what is known about the open file, if it was loaded through here. */
@@ -200,6 +210,20 @@ export class FileSession {
     )
   }
 
+  /** Keeps the editor's edits in the browser, for as long as they are not saved. */
+  private keepEdits(): void {
+    const known = this.knownOpen()
+    if (known === null || !this.hasUnsavedEdits()) {
+      this.unsavedEdits?.drop()
+      return
+    }
+    this.unsavedEdits?.keep({
+      filename: known.filename,
+      contents: this.editor.getDoc(),
+      seen: [fingerprint(known.contents), ...known.sent],
+    })
+  }
+
   /**
    * @returns whether the editor has edits that cannot be saved for now, and that
    *          closing Scamper would lose
@@ -218,6 +242,8 @@ export class FileSession {
    */
   async save(options: { force?: boolean } = {}): Promise<void> {
     if (this.inFlight) {
+      // That save can be of older text, and the page may be about to close.
+      this.keepEdits()
       await this.settle()
       return
     }
@@ -229,18 +255,20 @@ export class FileSession {
     await this.exclusively(async () => {
       const filename = this.currentFile
       if (filename === null || !this.editor.isEditorLoaded()) return
-      // Nowhere to write to, so declining is the whole behaviour: an autosave
-      // that tried anyway would produce one failed request every few seconds and
-      // save nothing for its trouble.
-      if (!this.canSave()) return
       // An internal file is viewable but never written back (#178). These hold
       // Scamper's own state -- a file's saved history above all -- and autosave
       // would put the editor's buffer over one a few seconds after it was opened
       // to look at, silently destroying every saved version of the real file.
       if (isHiddenName(filename)) return
+      this.keepEdits()
+      // Nowhere to write to, so declining is the whole behaviour: an autosave
+      // that tried anyway would produce one failed request every few seconds and
+      // save nothing for its trouble.
+      if (!this.canSave()) return
 
       const doc = this.editor.getDoc()
       const unchanged = this.isSaved()
+      const before = this.knownOpen()
       let savedAs: string
       try {
         savedAs = unchanged ? filename : await this.write(filename, doc)
@@ -250,7 +278,14 @@ export class FileSession {
         // A save that failed is not history.
         return
       }
+      // Or what was typed while that ran.
+      this.keepEdits()
       this.onSaved?.()
+      if (!unchanged && savedAs === filename && before?.isLoaded) {
+        // The page that saved this version may have closed before it could record
+        // it, and then keeps it as unsaved until it finds it here (#363).
+        await this.recordHistory(filename, inEditor(before.contents), true, false)
+      }
       await this.recordHistory(savedAs, doc, force, unchanged)
     })
   }
@@ -262,42 +297,22 @@ export class FileSession {
    */
   private async write(filename: string, doc: string): Promise<string> {
     const known = this.knownOpen()
-    known?.sent.add(doc)
-    if (await this.replace(filename, doc, known)) {
-      this.know(filename, doc)
+    if (known === null) {
+      await this.fs.saveFile(filename, doc)
+      this.know(filename, doc, false)
       return filename
     }
 
-    const files = await this.fs.getFileList()
-    const copy = uniqueName(filename, new Set(files.map((file) => file.name)))
-    await this.fs.saveFile(copy, doc)
-    this.currentFile = copy
-    this.know(copy, doc)
-    this.historyHead = null
-    this.onKeptBoth?.(filename, copy)
-    return copy
-  }
-
-  /**
-   * Replaces the text of `filename` with `doc`, if that text is from here.
-   * @returns whether it was
-   */
-  private async replace(
-    filename: string,
-    doc: string,
-    known: Known | null,
-  ): Promise<boolean> {
-    try {
-      await this.fs.saveFile(filename, doc, known?.contents)
-      return true
-    } catch (e) {
-      if (known === null || !(e instanceof FileChangedError)) throw e
+    known.sent.add(fingerprint(doc))
+    const savedAs = await saveKeepingBoth(
+      this.fs, filename, doc, known.sent, known.contents)
+    this.know(savedAs, doc, false)
+    if (savedAs !== filename) {
+      this.currentFile = savedAs
+      this.historyHead = null
+      this.onKeptBoth?.(filename, savedAs)
     }
-    const contents = await this.fs.loadFile(filename)
-    return (
-      known.sent.has(contents) &&
-      this.replace(filename, doc, { ...known, contents })
-    )
+    return savedAs
   }
 
   /**
@@ -314,7 +329,7 @@ export class FileSession {
     // The student may have started typing meanwhile, or opened another file.
     if (known !== this.knownOpen() || !this.isSaved()) return null
     if (contents === known.contents) return null
-    this.know(known.filename, contents)
+    this.know(known.filename, contents, true)
     this.historyHead = null
     return contents
   }
@@ -418,14 +433,17 @@ export class FileSession {
    */
   async switchTo(filename: string, show: (contents: string) => void): Promise<void> {
     let src: string
+    let known: Known | null
     do {
       await this.finishOpenFile()
+      known = this.known
       src = await this.fs.loadFile(filename)
-      // Again if something was typed while that loaded.
-    } while (this.hasUnsavedEdits())
+      // Again if something was typed while that loaded, whether or not autosave has
+      // saved it already.
+    } while (this.hasUnsavedEdits() || this.known !== known)
     this.currentFile = filename
     this.historyHead = null
-    this.know(filename, src)
+    this.know(filename, src, true)
     show(src)
   }
 
@@ -483,7 +501,7 @@ export class FileSession {
 
   /** Closes `filename` if it is open. */
   private letGoOf(filename: string): void {
-    if (this.currentFile === filename) this.currentFile = null
+    if (this.currentFile === filename) this.setCurrentFile(null)
     this.historyHead = null
   }
 

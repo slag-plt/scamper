@@ -7,11 +7,10 @@
 // anything, says so, and stops autosaving into a void.
 //
 // What this does *not* do is keep working offline. Every file operation is
-// refused while the server is away, and edits live in the editor buffer and
-// nowhere else, so a closed tab loses them -- hence the warning in the modal.
+// refused while the server is away. Only the open file can be edited, and its
+// edits are kept in the browser until they are saved (#363, `unsaved-edits.ts`).
 // Mirroring a user's files client-side so those operations keep working is
-// issue #364; persisting just the open buffer, the subset of that worth
-// shipping on its own, is #363.
+// issue #364.
 //
 // This tracks reachability, not the browser's own idea of connectivity.
 // `navigator.onLine` answers "is there a network interface", which is true on a
