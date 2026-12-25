@@ -102,6 +102,8 @@ export default defineConfig(({ mode, command }) => ({
               // Keep the browser's Host header: the back end sees the request
               // as same-origin, which is what it will be in production.
               changeOrigin: false,
+              // The live channel (server/src/live.ts).
+              ws: true,
             },
           },
         }

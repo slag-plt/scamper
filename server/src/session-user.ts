@@ -27,15 +27,19 @@ import type { Auth } from './auth'
  *
  * @param onError called when the session could not be read, so a failure that
  *        is *not* the database still surfaces rather than passing as a logout
+ * @param watching true if this only asks whether the session is still there,
+ *        which does not put off its end, as using it does
  */
 export async function sessionUserId(
   auth: Auth,
   headers: IncomingHttpHeaders,
   onError: (error: unknown) => void = () => undefined,
+  watching = false,
 ): Promise<string | null> {
   try {
     const session = await auth.api.getSession({
       headers: fromNodeHeaders(headers),
+      query: { disableRefresh: watching },
     })
     return session?.user.id ?? null
   } catch (error) {

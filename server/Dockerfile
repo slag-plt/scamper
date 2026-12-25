@@ -13,7 +13,7 @@ WORKDIR /app
 
 # Only the manifests first, so a change to source code does not re-run the
 # install. `--omit=dev` and the workspace filter together mean the image gets
-# better-auth, kysely, mysql2, and tsx -- not Vite, Vue, Playwright, or any of
+# better-auth, kysely, mysql2, tsx, and ws -- not Vite, Vue, Playwright, or any of
 # the front end's build tooling.
 COPY package.json package-lock.json ./
 COPY server/package.json ./server/
@@ -35,7 +35,7 @@ COPY server/package.json ./server/
 # cannot be used while the runtime is tsx.
 #
 # The way out is to stop shipping tsx: compile to JavaScript in a build stage
-# and run plain `node`, leaving only better-auth, kysely, and mysql2 here. That
+# and run plain `node`, leaving only better-auth, kysely, mysql2, and ws here. That
 # is a real change -- these are ESM sources whose relative imports carry no file
 # extensions, so it needs a module-resolution decision, not just a `tsc` call --
 # and it is worth doing deliberately rather than as a size tweak.

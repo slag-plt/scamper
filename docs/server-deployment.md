@@ -96,6 +96,13 @@ That platform has to say whose request it passes on, in `X-Forwarded-For`, and C
 If it does not, the whole site counts as one address, and BetterAuth refuses further sign-ins from an address after 100 without a 10-second pause.
 The `ipAddress` column of the `session` table shows which addresses it sees.
 
+The platform also has to pass WebSockets on, and leave them open.
+To find out, hold one open through the public address for ten minutes, with any account:
+
+```console
+scripts/server/live-check https://scamper.example.edu ada@example.edu
+```
+
 To have Caddy obtain its own certificate instead, replace `:80` in the `Caddyfile` with the hostname, remove the block that trusts a proxy, and publish 443 as well.
 Caddy handles Let's Encrypt itself, provided the name resolves to the host and both ports are reachable.
 

@@ -274,6 +274,12 @@ jobs:
           exit 1
         fi
 
+    # Through Caddy, and for longer than the server takes to check on a page.
+    - name: Hold a live socket open
+      run: |
+        echo "${SMOKE_PASSWORD}" \
+          | scripts/server/live-check http://localhost:8080 smoke@example.edu 0.7
+
     # Over a database that went on being used, and not from a dump cut short,
     # which looks like any other until its last line.
     - name: Restore a dump

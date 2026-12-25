@@ -160,6 +160,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `POST`   | `/api/v1/history/files/{name}`    | record `{ contents, force }`                |
 | `DELETE` | `/api/v1/history/files/{name}`    | mark deleted, keeping the snapshots         |
 | `POST`   | `/api/v1/history/rename`          | `{ from, to }`                              |
+| `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
 
 The listing carries each file's preview.
@@ -168,6 +169,9 @@ The header is the `fingerprint` (`src/fs/fs.ts`) of that text, and without one t
 Every request for files or history says which version of Scamper it comes from in a `Scamper-Client` header, which releases up to 4.11.0 do not send.
 Nothing depends on it yet; a script that saves files should send one too, saying anything at all.
 `rename` is one route rather than a copy-then-delete pair, so an interruption cannot leave a user with two copies or none.
+
+The live channel (`server/src/live.ts`) will carry the edits of open files, for #902.
+So far it only connects: a page of this site with a session keeps its socket until the session ends or the server stops, and the close code says which.
 
 The history routes do **not** mirror the file routes.
 Listing and indexing answer with times and deletion marks only; contents come one version at a time from `files/{name}/{id}`.
