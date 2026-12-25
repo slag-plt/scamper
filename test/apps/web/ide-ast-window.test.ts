@@ -418,7 +418,7 @@ describe('IDE syntax tree window', () => {
     try {
       await showTree()
       fireEvent.drop(getByRole(document.body, 'button', { name: 'Open a.scm' }), {
-        dataTransfer: { files: [new File(['(display "new")'], 'a.scm')] },
+        dataTransfer: { types: ['Files'], files: [new File(['(display "new")'], 'a.scm')] },
       })
       await flushPromises()
       const confirm = getByRole(document.body, 'dialog', { name: 'Overwrite file' })

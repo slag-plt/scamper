@@ -10,6 +10,8 @@ const props = defineProps<{
   currentFile?: string | null
   /** What has its menu open. */
   menuItem: DrawerItem | null
+  /** The folder that something is dragged over now. */
+  dropFolder: string | null
 }>()
 
 const emit = defineEmits<{
@@ -25,7 +27,13 @@ function hasMenuOpen(kind: DrawerItem['kind'], name: string): boolean {
 <template>
   <!-- The role is for Safari, which takes a list without bullets for none. -->
   <ul class="folder-contents" role="list">
-    <li v-for="sub in folder.folders" :key="`${sub.name}/`">
+    <!-- The attributes are for use-drawer-drag.ts. -->
+    <li
+      v-for="sub in folder.folders"
+      :key="`${sub.name}/`"
+      :data-folder="sub.name"
+      :class="{ 'drop-target': sub.name === dropFolder }"
+    >
       <DrawerRow
         :name="sub.name"
         :label="`Folder ${sub.name}`"
@@ -42,11 +50,17 @@ function hasMenuOpen(kind: DrawerItem['kind'], name: string): boolean {
         :folder="sub"
         :current-file="currentFile"
         :menu-item="menuItem"
+        :drop-folder="dropFolder"
         @select="(file: FileEntry) => emit('select', file)"
         @menu="(item: DrawerItem, event: MouseEvent) => emit('menu', item, event)"
       />
     </li>
-    <li v-for="file in folder.files" :key="file.name">
+    <li
+      v-for="file in folder.files"
+      :key="file.name"
+      :data-file="file.name"
+      draggable="true"
+    >
       <DrawerRow
         :name="file.name"
         :label="`Open ${file.name}`"
@@ -79,6 +93,13 @@ function hasMenuOpen(kind: DrawerItem['kind'], name: string): boolean {
 
 .nested {
   margin: 1px 0 0 var(--space-lg);
+}
+
+.drop-target {
+  background: var(--surface-hover);
+  border-radius: var(--radius-md);
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
 }
 
 .empty {

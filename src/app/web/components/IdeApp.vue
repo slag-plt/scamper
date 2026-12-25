@@ -1516,6 +1516,19 @@ async function writeUpload(target: FS.t, filename: string, file: File) {
   }
 }
 
+let lastChange: Promise<unknown> = Promise.resolve()
+
+/**
+ * Does `change` once the ones before it are done. What moves or uploads a file first
+ * checks that no other has its new name, so two at once could both take the same one,
+ * and the second would replace the first.
+ */
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+  const result = lastChange.then(change)
+  lastChange = result.catch(() => undefined)
+  return result
+}
+
 /** Uploads `file` to `folder` and opens it, asking first if that replaces another one. */
 async function uploadFile(file: File, folder: string) {
   if (!fs || !fileSession) return
@@ -1568,12 +1581,12 @@ function handlePickUpload(folder = '') {
 
 async function handleUploadFile(file: File, folder: string) {
   if (!(await requireServer('Uploading a file'))) return
-  await uploadFile(file, folder)
+  await inTurn(() => uploadFile(file, folder))
 }
 
-async function handleFileDrop(droppedFiles: FileList) {
+async function handleFileDrop(droppedFiles: readonly File[], folder: string) {
   if (!(await requireServer('Uploading files'))) return
-  for (const file of droppedFiles) await uploadFile(file, '')
+  for (const file of droppedFiles) await inTurn(() => uploadFile(file, folder))
 }
 
 /**
@@ -1687,7 +1700,8 @@ async function handleRename(from: string): Promise<string | undefined> {
   const newBase = typed?.trim() ?? ''
   if (newBase === '' || newBase === baseName(from)) return
   if (await refuseBadName(newBase)) return
-  return moveFile(from, nameIn(folderOf(from), newBase), `Could not rename ${from}`)
+  const to = nameIn(folderOf(from), newBase)
+  return inTurn(() => moveFile(from, to, `Could not rename ${from}`))
 }
 
 /** Asks for a folder to move `item` to, and does that. */
@@ -1705,7 +1719,20 @@ async function handleMove(item: DrawerItem): Promise<string | undefined> {
   const to = nameIn(folder, baseName(item.name))
   const problem = `Could not move ${item.name}`
   const moveItem = item.kind === 'file' ? moveFile : moveFolder
-  return moveItem(item.name, to, problem)
+  return inTurn(() => moveItem(item.name, to, problem))
+}
+
+/** Moves a file that was dropped on `folder`, which is '' for the drawer itself. */
+async function handleMoveDrop(from: string, folder: string): Promise<string | undefined> {
+  if (!(await requireServer('Moving a file'))) return
+  return inTurn(async () => {
+    // An earlier drop may have moved the file, or there is no such folder any more.
+    const isShown = files.value.some((file) => file.name === from) &&
+      ['', ...folders.value].includes(folder)
+    // As in handleSelectFile.
+    if (!isShown || isLoadingFile) return
+    return moveFile(from, nameIn(folder, baseName(from)), `Could not move ${from}`)
+  })
 }
 
 async function handleRenameFolder(from: string): Promise<string | undefined> {
@@ -1718,7 +1745,8 @@ async function handleRenameFolder(from: string): Promise<string | undefined> {
   const newBase = typed?.trim() ?? ''
   if (newBase === '' || newBase === baseName(from)) return
   if (await refuseBadName(newBase, 'folder')) return
-  return moveFolder(from, nameIn(folderOf(from), newBase), `Could not rename ${from}`)
+  const to = nameIn(folderOf(from), newBase)
+  return inTurn(() => moveFolder(from, to, `Could not rename ${from}`))
 }
 
 /**
@@ -2547,6 +2575,7 @@ onUnmounted(() => {
         :create="handleCreate"
         :create-folder="handleCreateFolder"
         :move="handleMove"
+        :move-drop="handleMoveDrop"
         :rename-folder="handleRenameFolder"
         :delete-folder="handleDeleteFolder"
         :rename="handleRename"
