@@ -73,6 +73,9 @@ read_dump "${DUMP}" | in_database mariadb -u root --max-allowed-packet=1G
 
 in_database mariadb -u root --table "${DATABASE}" < /dev/null -e "
   DELETE FROM session;
+  -- Or pages that are open now would bring back all that was typed since, as edits.
+  -- The server makes the table again, and new documents from the files (#902).
+  DROP TABLE IF EXISTS documents;
   SELECT (SELECT COUNT(*) FROM user) AS accounts,
          (SELECT COUNT(*) FROM files) AS files,
          (SELECT COUNT(*) FROM snapshots) AS versions;"

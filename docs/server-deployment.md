@@ -169,6 +169,7 @@ The scripts in `scripts/server/` name their compose files explicitly, so they li
 scripts/server/server-down          # stop; the database is kept
 scripts/server/server-down --wipe   # stop and destroy every account and file
 scripts/server/db-census            # how much is in the database, and signs of damage
+scripts/server/doc-check            # whether each file and its live document agree
 ```
 
 Each wraps `docker compose` (`up -d`, `down`, `down -v`, and `mariadb-dump` through `exec`) with guard rails the bare commands lack: a `.env` check, a wait for health, and a typed confirmation before anything irreversible.
@@ -205,6 +206,11 @@ If it fails halfway, it says how to go back, and neither `server-up` nor `server
 
 `db-census` shows no names and no contents.
 Its last two counts are signs of damage: compare them with those from before a deployment.
+
+`doc-check` compares each file that is edited live with its document, and tries the others.
+It shows no names either, only the ids of files to look into, and fails if any file is damaged or would change.
+Run it before turning live editing on, and now and then after that.
+If it finds a damaged file, make a dump with `--keep` first and then report the ids: the next page to open the file takes the file's text for the right one, and what was wrong can no longer be seen.
 
 ## Keeping up with main
 

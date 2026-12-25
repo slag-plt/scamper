@@ -1,0 +1,222 @@
+// @vitest-environment node
+
+// The way of a server from Scamper 4.11.0 to live editing (#902), and back to whole
+// files: the real server as a process, on a database that the real 4.11.0 made. Skipped without a
+// MariaDB, see mariadb-stores.test.ts.
+
+import { execFileSync, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
+import type { Pool as SqlPool, RowDataPacket } from 'mysql2/promise'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import * as Y from 'yjs'
+
+import { checkDocuments, type Condition } from '../../server/src/check-documents'
+import { connect } from '../../server/src/db'
+import type { HistoryIndex } from '../../src/history/history'
+import { DATABASE_URL, makeDatabase } from './database'
+import { connectPage, toldStored, type LivePage } from './live-page'
+import { freePort, startServer } from './server-process'
+
+const ENV = {
+  BETTER_AUTH_SECRET: 'rehearsal-secret-not-used-anywhere-else',
+  SCAMPER_TRUSTED_ORIGINS: '',
+}
+
+/** Larger than what live editing takes. */
+const LARGE = 'x'.repeat(1_200_000)
+
+let port: number
+let env: Record<string, string>
+let sql: SqlPool
+let server: ChildProcess | undefined
+let cookie: string
+const pages: LivePage[] = []
+
+const origin = () => `http://localhost:${port}`
+
+const start = async (live: 'on' | 'off') => {
+  server = await startServer(port, { ...env, SCAMPER_LIVE: live })
+}
+
+async function stop(signal: 'SIGTERM' | 'SIGKILL') {
+  if (server?.exitCode !== null) throw new Error('The server is not running')
+  const stopped = once(server, 'exit')
+  server.kill(signal)
+  await stopped
+}
+
+const send = (method: string, path: string, body?: string, type = 'application/json') =>
+  fetch(`http://127.0.0.1:${port}/api${path}`, {
+    method,
+    body,
+    headers: { cookie, origin: origin(), ...(body !== undefined && { 'content-type': type }) },
+  })
+
+/** Saves a file as Scamper 4.11.0 does. */
+const save = (name: string, contents: string) =>
+  send('PUT', `/v1/fs/files/${encodeURIComponent(name)}`, contents, 'application/octet-stream')
+
+const read = async (name: string) =>
+  (await send('GET', `/v1/fs/files/${encodeURIComponent(name)}`)).text()
+
+const openAs = (name: string) => send('POST', '/v1/documents', JSON.stringify({ name }))
+
+/** Opens a file live. */
+async function open(name: string): Promise<LivePage> {
+  const { docId } = (await (await openAs(name)).json()) as { docId: string }
+  const page = connectPage(docId, port, { origin: origin(), headers: { cookie } })
+  pages.push(page)
+  await vi.waitFor(() => { expect(page.provider.synced).toBe(true) }, { timeout: 5000 })
+  return page
+}
+
+/** @returns a checksum of each file, by its name */
+async function checksums(): Promise<Record<string, string>> {
+  const [rows] = await sql.query<RowDataPacket[]>(
+    'SELECT name, SHA2(contents, 256) AS checksum FROM files ORDER BY id')
+  return Object.fromEntries(
+    rows.map(({ name, checksum }) => [name as string, checksum as string]))
+}
+
+/** @returns how many files are in each condition */
+async function check(): Promise<Partial<Record<Condition, number>>> {
+  const found = Object.entries(await checkDocuments(sql))
+  return Object.fromEntries(
+    found.filter(([, ids]) => ids.length > 0).map(([is, ids]) => [is, ids.length]))
+}
+
+// Each goes on from where the last one ended.
+describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () => {
+  let before: Record<string, string>
+
+  beforeAll(async () => {
+    const dump = readFileSync(new URL('scamper-4.11.0.sql', import.meta.url), 'utf-8')
+    const url = await makeDatabase('upgrade', dump)
+    port = await freePort()
+    env = { ...ENV, DATABASE_URL: url, BETTER_AUTH_URL: origin() }
+    sql = connect(url).sql
+
+    // What the `migrate` container does.
+    execFileSync('node_modules/.bin/auth',
+      ['migrate', '--config', 'server/src/auth-config.ts', '-y'],
+      { env: { ...process.env, ...env }, stdio: 'pipe' })
+    await start('off')
+    cookie = ''
+    const signedIn = await send('POST', '/auth/sign-in/email',
+      JSON.stringify({ email: 'ada@example.edu', password: 'rehearsal-password' }))
+    expect(signedIn.status).toBe(200)
+    cookie = signedIn.headers.getSetCookie().map((each) => each.split(';')[0]).join('; ')
+    expect((await save('large.txt', LARGE)).status).toBe(204)
+    before = await checksums()
+    await stop('SIGTERM')
+  }, 60_000)
+
+  afterAll(async () => {
+    for (const { provider } of pages) provider.destroy()
+    server?.kill('SIGKILL')
+    await sql.end()
+  })
+
+  test('is checked before any file is edited live', async () => {
+    // Refused are the large one, one in Latin-1, and one that is really a document
+    // of Word.
+    expect(await check()).toEqual({ ready: 6, refused: 3, other: 2 })
+  })
+
+  test('keeps every byte of every file when all of them are opened', async () => {
+    await start('on')
+    const answers: Record<string, number> = {}
+    for (const name of Object.keys(before)) {
+      const { status } = await openAs(name)
+      answers[name] = status
+      if (status === 200) await open(name)
+    }
+    expect(answers).toEqual({
+      'lab.scm': 200, 'windows.scm': 200, 'marked.scm': 200, 'unicode.scm': 200,
+      'empty.scm': 200, 'labs/lab1.scm': 200,
+      'latin.txt': 409, 'essay': 409, 'large.txt': 409, 'picture.png': 409, '.config': 409,
+    })
+    for (const { provider } of pages.splice(0)) provider.destroy()
+    expect(await checksums()).toEqual(before)
+    expect(await check()).toEqual({ live: 6, refused: 3, other: 2 })
+  })
+
+  test('changes the files that are edited, and no others', async () => {
+    const [windows, unicode] = [await open('windows.scm'), await open('unicode.scm')]
+    windows.type(windows.text().replace('2', '3'))
+    unicode.type(`${unicode.text()}🦀 är här\n`)
+    await Promise.all([toldStored(windows), toldStored(unicode)])
+    expect(await read('windows.scm')).toBe('(display 1)\n(display 3)\n')
+    expect(await read('unicode.scm')).toBe('λ, 世界 and 🎨\n🦀 är här\n')
+
+    const { 'windows.scm': _w, 'unicode.scm': _u, ...others } = before
+    expect(await checksums()).toMatchObject(others)
+  })
+
+  test('loses nothing when the server is killed while someone types', async () => {
+    const [here, there] = [await open('lab.scm'), await open('lab.scm')]
+    let typed = here.text()
+    for (let line = 0; line < 30; line++) {
+      typed += `(circle ${line} "solid" "blue")\n`
+      here.type(typed)
+      if (line === 20) await stop('SIGKILL')
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    await start('on')
+    await toldStored(here)
+    await vi.waitFor(() => { expect(there.text()).toBe(typed) }, { timeout: 5000 })
+    expect(await read('lab.scm')).toBe(typed)
+    expect(await check()).toEqual({ live: 6, refused: 3, other: 2 })
+  })
+
+  test('is safe from a tab of 4.11.0 that was left open', async () => {
+    const text = await read('lab.scm')
+    for (let i = 0; i < 3; i++) {
+      expect((await save('lab.scm', 'as it was last week')).status).toBe(401)
+    }
+    expect(await read('lab.scm')).toBe(text)
+
+    const { snapshots } =
+      (await (await send('GET', '/v1/history/files/lab.scm')).json()) as HistoryIndex
+    const versions = await Promise.all(snapshots.map(async ({ id }) => {
+      const version = await send('GET', `/v1/history/files/lab.scm/${id}`)
+      return ((await version.json()) as { contents: string }).contents
+    }))
+    expect(versions.filter((version) => version === 'as it was last week')).toHaveLength(1)
+    // Those from before the upgrade are there too.
+    expect(versions).toContain('(import image)\n')
+  })
+
+  test('can go back, and forward again, with edits that a page has kept', async () => {
+    const page = await open('labs/lab1.scm')
+    page.type('1\n2\n3\n')
+    await toldStored(page)
+    page.provider.destroy()
+    page.type('1 typed\n2\n3\n')
+    await stop('SIGTERM')
+
+    // Whole files are saved to it now, as an older server does.
+    await start('off')
+    expect((await save('labs/lab1.scm', '1\n2\n3 saved\n')).status).toBe(204)
+    expect(await check()).toMatchObject({ live: 5, behind: 1 })
+    await stop('SIGTERM')
+
+    await start('on')
+    const later = await open('labs/lab1.scm')
+    Y.applyUpdate(later.provider.document, Y.encodeStateAsUpdate(page.provider.document))
+    await toldStored(later)
+    expect(await read('labs/lab1.scm')).toBe('1 typed\n2\n3 saved\n')
+    expect(await check()).toEqual({ live: 6, refused: 3, other: 2 })
+  })
+
+  test('is found damaged if a document does not hold the text of its file', async () => {
+    await stop('SIGTERM')
+    await sql.query(
+      'UPDATE files SET contents = "other" WHERE name = "lab.scm"')
+    expect(await check()).toMatchObject({ live: 5, damaged: 1 })
+    // Whatever it is called by now.
+    await sql.query('UPDATE files SET name = "lab.png" WHERE name = "lab.scm"')
+    expect(await check()).toMatchObject({ live: 5, damaged: 1 })
+  })
+})

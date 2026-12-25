@@ -227,13 +227,11 @@ export class Documents {
       if (contents === undefined || !isDocumentName(file.name)) return 'not-a-document'
       if (!isNew) return { docId: existing }
 
-      const document = new Y.Doc()
-      textIn(document).insert(0, normalise(contents))
       const docId = await documents.create(
         file.owner,
         file.name,
         randomUUID(),
-        Y.encodeStateAsUpdate(document),
+        newState(contents),
       )
       return docId === undefined ? undefined : { docId }
     })
@@ -454,7 +452,7 @@ export class Documents {
 }
 
 /** @returns the text of a file, or undefined if it cannot be edited as one */
-function decode(bytes: Uint8Array, maxLength: number): string | undefined {
+export function decode(bytes: Uint8Array, maxLength: number): string | undefined {
   try {
     const contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
     return contents.length > maxLength ? undefined : contents
@@ -463,11 +461,18 @@ function decode(bytes: Uint8Array, maxLength: number): string | undefined {
   }
 }
 
+/** @returns what the database keeps of a new document that holds `contents` */
+export function newState(contents: string): Uint8Array {
+  const document = new Y.Doc()
+  textIn(document).insert(0, normalise(contents))
+  return Y.encodeStateAsUpdate(document)
+}
+
 /**
  * @returns the document with `state`, holding the text of its file, and whether
  *          that took an edit; or undefined if either cannot be read any more
  */
-function revive(state: Uint8Array, bytes: Uint8Array) {
+export function revive(state: Uint8Array, bytes: Uint8Array) {
   const contents = decode(bytes, MAX_LENGTH)
   if (contents === undefined) return undefined
 
