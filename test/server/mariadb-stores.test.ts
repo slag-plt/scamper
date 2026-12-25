@@ -13,7 +13,7 @@
 // in-memory stores cannot catch, because they are a different implementation of
 // the same interface rather than the SQL that actually ships.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
 import { fingerprint } from '../../src/fs/fs'
@@ -165,7 +165,7 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
       for (let round = 0; round < 50; round++) {
         await files.write(ADA, 'a.scm', bytes('one'))
         const [, ...saves] = await Promise.all([
-          files.remove(ADA, 'a.scm'),
+          files.remove(ADA, 'a.scm', new Date()),
           ...['two', 'three', 'four', 'five'].map(async (text) =>
             (await files.write(ADA, 'a.scm', bytes(text), fingerprint('one'))) ? text : null),
         ])
@@ -191,7 +191,7 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
 
     test('will not delete across users', async () => {
       await files.write(ADA, 'hello.scm', bytes('ada'))
-      expect(await files.remove(GRACE, 'hello.scm')).toBe(false)
+      expect(await files.remove(GRACE, 'hello.scm', new Date())).toBe(false)
       expect(decode(await files.read(ADA, 'hello.scm'))).toBe('ada')
     })
 
@@ -405,22 +405,182 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
       // renaming it onto a name carrying weeks of history must not take that
       // history with it -- which is the recovery path #42 exists for.
       await history.record(ADA, 'keeper.scm', 'weeks of versions', T1, true)
+      await files.write(ADA, 'brand-new.scm', bytes('x'))
+      await files.rename(ADA, 'brand-new.scm', 'keeper.scm')
+      expect((await history.index(ADA, 'keeper.scm')).snapshots).toHaveLength(1)
 
-      expect(await history.rename(ADA, 'brand-new.scm', 'keeper.scm')).toBe(false)
+      // Nor if one was begun, and its first version could not be added.
+      await files.write(ADA, 'brand-new.scm', bytes('x'))
+      await sql.query(
+        'INSERT INTO histories (user_id, filename) VALUES (?, ?)', [ADA, 'brand-new.scm'])
+      await files.rename(ADA, 'brand-new.scm', 'keeper.scm')
       expect((await history.index(ADA, 'keeper.scm')).snapshots).toHaveLength(1)
     })
 
     test('marks a deletion and clears it on the next record', async () => {
+      await files.write(ADA, 'hello.scm', bytes('ada'))
       await history.record(ADA, 'hello.scm', 'ada', T1, true)
-      await history.markDeleted(ADA, 'hello.scm', T2)
+      await files.remove(ADA, 'hello.scm', T2)
       expect((await history.list(ADA))[0].deletedAt).toBe(T2.toISOString())
 
       await history.record(ADA, 'hello.scm', 'back', T2, true)
       expect((await history.list(ADA))[0].deletedAt).toBeUndefined()
     })
 
+    describe('goes with its file', () => {
+      const contentsOf = async (filename: string) => {
+        const { snapshots } = await history.index(ADA, filename)
+        return Promise.all(snapshots.map(({ id }) => history.read(ADA, filename, id)))
+      }
+
+      beforeEach(async () => {
+        await files.write(ADA, 'a.scm', bytes('moving'))
+        await history.record(ADA, 'a.scm', 'moving', T1, true)
+      })
+
+      test('when that is renamed', async () => {
+        await files.write(ADA, 'b.scm', bytes('replaced'))
+        await history.record(ADA, 'b.scm', 'replaced', T1, true)
+        await files.rename(ADA, 'a.scm', 'b.scm')
+        expect(await contentsOf('b.scm')).toEqual(['moving'])
+        expect(await contentsOf('a.scm')).toEqual([])
+      })
+
+      test('when that is deleted, but stays readable', async () => {
+        await files.remove(ADA, 'a.scm', T2)
+        expect(await history.list(ADA)).toEqual([
+          { filename: 'a.scm', deletedAt: T2.toISOString() },
+        ])
+        expect(await contentsOf('a.scm')).toEqual(['moving'])
+      })
+
+      test('not if there is no such file', async () => {
+        await files.remove(ADA, 'a.scm', T2)
+        expect(await files.rename(ADA, 'a.scm', 'b.scm')).toBe(false)
+        expect(await files.remove(ADA, 'a.scm', new Date())).toBe(false)
+        expect(await history.list(ADA)).toEqual([
+          { filename: 'a.scm', deletedAt: T2.toISOString() },
+        ])
+      })
+
+      // To MariaDB these are the same name.
+      test('and stays when only a space is taken off the end of a name', async () => {
+        await files.rename(ADA, 'a.scm ', 'a.scm')
+        expect(await contentsOf('a.scm')).toEqual(['moving'])
+      })
+
+      test('or neither changes', async () => {
+        // The connection breaks at the first change to a history.
+        const breaking = {
+          getConnection: async () => {
+            const connection = await sql.getConnection()
+            return {
+              beginTransaction: () => connection.beginTransaction(),
+              commit: () => connection.commit(),
+              rollback: () => connection.rollback(),
+              release: () => { connection.release() },
+              query: (statement: string, values: unknown[]) => {
+                if (/^(UPDATE|DELETE FROM) histories/.test(statement)) {
+                  throw new Error('connection lost')
+                }
+                return connection.query(statement, values)
+              },
+            }
+          },
+        } as unknown as SqlPool
+        const broken = new MariaDbFileStore(breaking)
+        await expect(broken.rename(ADA, 'a.scm', 'b.scm')).rejects.toThrow('connection lost')
+        await expect(broken.remove(ADA, 'a.scm', T2)).rejects.toThrow('connection lost')
+        expect(decode(await files.read(ADA, 'a.scm'))).toBe('moving')
+        expect(await files.list(ADA)).toHaveLength(1)
+      })
+    })
+
+    describe('at the same moment', () => {
+      test('several versions are each recorded once', async () => {
+        await history.record(ADA, 'a.scm', 'start', T1, true)
+        await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map((n) =>
+          history.record(ADA, 'a.scm', (n % 2).toString().repeat(n + 1), T2, true)))
+        expect((await history.index(ADA, 'a.scm')).snapshots).toHaveLength(9)
+      })
+
+      test('the same version is recorded once', async () => {
+        for (let round = 0; round < 20; round++) {
+          const name = `lab${round.toString()}.scm`
+          const outcomes = await Promise.all([0, 1, 2, 3].map(() =>
+            history.record(ADA, name, 'same', T1, true)))
+          expect(outcomes.filter(({ recorded }) => recorded)).toHaveLength(1)
+          expect((await history.index(ADA, name)).snapshots).toHaveLength(1)
+        }
+      })
+
+      test('a whole class records its first version', async () => {
+        const students = Array.from({ length: 30 }, (_, n) => `student-${n.toString()}`)
+        for (let round = 0; round < 10; round++) {
+          await Promise.all(students.map((student) =>
+            history.record(student, `lab${round.toString()}.scm`, student, T1, true)))
+        }
+        for (const student of students) {
+          expect(await history.list(student)).toHaveLength(10)
+        }
+      })
+
+      test('a version is recorded as another file takes the name', async () => {
+        for (let round = 0; round < 50; round++) {
+          await files.write(ADA, 'a.scm', bytes('a'))
+          await history.record(ADA, 'a.scm', 'a', T1, true)
+          await history.record(ADA, 'b.scm', 'b', T1, true)
+          const [renamed, { recorded }] = await Promise.all([
+            files.rename(ADA, 'a.scm', 'b.scm'),
+            history.record(ADA, 'b.scm', `b${round.toString()}`, T2, true),
+          ])
+          expect([renamed, recorded]).toEqual([true, true])
+          expect((await history.list(ADA)).map(({ filename }) => filename)).toEqual(['b.scm'])
+          await sql.query('DELETE FROM histories')
+        }
+      })
+
+      // As above, at the one point where it makes a difference.
+      test('a version is recorded although its history has just gone', async () => {
+        await history.record(ADA, 'a.scm', 'before', T1, true)
+        let isGone = false
+        const pool = {
+          query: (statement: string, values: unknown[]) => sql.query(statement, values),
+          getConnection: async () => {
+            if (!isGone) await sql.query('DELETE FROM histories')
+            isGone = true
+            return sql.getConnection()
+          },
+        } as unknown as SqlPool
+        const outcome = await new MariaDbHistoryStore(pool).record(ADA, 'a.scm', 'after', T2, true)
+        expect(outcome.recorded).toBe(true)
+        expect((await history.index(ADA, 'a.scm')).snapshots).toHaveLength(1)
+      })
+
+      test('two files swap names, or one replaces the other', async () => {
+        for (let round = 0; round < 50; round++) {
+          for (const name of ['a.scm', 'b.scm']) {
+            await files.write(ADA, name, bytes(name))
+            await history.record(ADA, name, name, T1, true)
+          }
+          await Promise.all([
+            files.rename(ADA, 'a.scm', 'b.scm'),
+            files.rename(ADA, 'b.scm', 'a.scm'),
+          ])
+          const left = await files.list(ADA)
+          expect(left).toHaveLength(1)
+          const [{ name }] = left
+          const { snapshots } = await history.index(ADA, name)
+          expect(await history.read(ADA, name, snapshots[0].id))
+            .toBe(decode(await files.read(ADA, name)))
+          await sql.query('DELETE FROM histories')
+        }
+      })
+    })
+
     test('leaves no tombstone for a file that had no history', async () => {
-      await history.markDeleted(ADA, 'never-saved.scm', T1)
+      await files.write(ADA, 'never-saved.scm', bytes('x'))
+      await files.remove(ADA, 'never-saved.scm', T1)
       expect(await history.list(ADA)).toEqual([])
     })
 

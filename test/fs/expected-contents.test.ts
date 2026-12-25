@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { FileChangedError, fingerprint, type FS } from '../../src/fs/fs'
 import { ServerFileSystem } from '../../src/fs/server'
-import { MemoryFileStore } from '../../server/src/store'
-import { MemoryHistoryStore } from '../../server/src/history-store'
+import { memoryStores } from '../../server/src/store'
 import { answer, BASE_URL } from '../stubs/file-server'
 import { MockFileSystem } from '../stubs/mock-file-system'
 
@@ -14,7 +13,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 const fileSystems: Record<string, () => Promise<FS>> = {
   mock: () => MockFileSystem.create(),
   server: () => {
-    const stores = { files: new MemoryFileStore(), history: new MemoryHistoryStore() }
+    const stores = memoryStores()
     vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
       answer(stores, input, init))
     return Promise.resolve(ServerFileSystem.create(BASE_URL))

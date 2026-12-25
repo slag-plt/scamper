@@ -59,8 +59,7 @@ docker image inspect ghcr.io/slag-plt/scamper-web:release \
   -f '{{index .Config.Labels "org.opencontainers.image.version"}}'
 ```
 
-The packages are public, so a host pulls without credentials.
-If they are ever made private, the host needs one `docker login ghcr.io` with a token carrying `read:packages`.
+The packages are private, so a host needs one `docker login ghcr.io` with a token that carries `read:packages`.
 
 `latest` is a shared name.
 On a development machine, `docker compose pull` overwrites whatever `server-up --build` last built, and a later `server-up` then starts main's image rather than the working tree without saying so.
@@ -238,11 +237,13 @@ A change that only makes sense alongside the code it ships with should go out wi
 
 Compose decides the rest: a container whose image ID has not changed is left alone, so a run that finds nothing restarts nothing.
 
-Four things to get right on the host:
+Five things to get right on the host:
 
 - **An HTTPS remote.**
   Cron has no ssh-agent: `git remote set-url origin https://github.com/slag-plt/scamper.git`.
-  The repository and the packages are public, so nothing here needs credentials.
+  The repository is public, so this needs no credentials.
+- **A login for the images.**
+  They are private: run `docker login ghcr.io` once, as the user whose crontab this is.
 - **`PATH` in the crontab.**
   Cron's is short, and `docker` is usually not on it.
 - **A checkout with no local edits.**

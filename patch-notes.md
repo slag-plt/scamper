@@ -83,6 +83,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - If you are signed in, a file left open on one computer no longer overwrites newer work from another: Scamper shows you the newer version, and if you changed the file in both places it keeps both.
 - Copying your files from this browser into your account now includes pictures and sounds, and tells you if a file could not be copied.
 - With no file open, typing a quote no longer adds it to the message in the editor.
+- If your connection fails while you rename or delete a file, its saved versions are no longer left behind.
 
 # 4.11.0
 

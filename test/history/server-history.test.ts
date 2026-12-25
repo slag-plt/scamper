@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import ServerFileSystem from '../../src/fs/server'
 import { ServerHistory } from '../../src/history/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { MERGE_WINDOW_MS, MAX_SNAPSHOTS } from '../../src/history/policy'
-import { MemoryFileStore } from '../../server/src/store'
-import { MemoryHistoryStore } from '../../server/src/history-store'
-import { answer, BASE_URL } from '../stubs/file-server'
+import { memoryStores } from '../../server/src/store'
+import { answer, BASE_URL, USER } from '../stubs/file-server'
 
 // The server-backed history, driven against the real routing layer through a
 // stubbed fetch, so these check the actual contract -- paths, encodings, status
@@ -21,7 +21,9 @@ function at(ms: number): Date {
   return new Date(START.getTime() + ms)
 }
 
-let stores: { files: MemoryFileStore; history: MemoryHistoryStore }
+let stores: ReturnType<typeof memoryStores>
+
+const files = () => ServerFileSystem.create(BASE_URL)
 
 let seen: { method: string; path: string }[]
 /** What the fake server's clock reads; the server stamps snapshots with it. */
@@ -43,10 +45,7 @@ function requestCount(): number {
 }
 
 beforeEach(() => {
-  stores = {
-    files: new MemoryFileStore(),
-    history: new MemoryHistoryStore(),
-  }
+  stores = memoryStores()
   seen = []
   serverNow = START
   installFakeServer()
@@ -56,7 +55,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Records a save at the given server time. */
+/** Saves a file at the given server time, and records that. */
 async function record(
   history: ServerHistory,
   filename: string,
@@ -65,6 +64,7 @@ async function record(
   options?: Parameters<ServerHistory['record']>[3],
 ) {
   serverNow = now
+  await stores.files.write(USER, filename, new TextEncoder().encode(contents))
   return await history.record(filename, contents, now, options)
 }
 
@@ -218,7 +218,7 @@ describe('browsing moves no more than it must', () => {
     await record(history, 'hello.scm', 'a'.repeat(5_000), START)
     await record(history, 'gone.scm', 'b'.repeat(5_000), START)
     serverNow = at(1_000)
-    await history.markDeleted('gone.scm')
+    await files().deleteFile('gone.scm')
 
     expect(await history.list()).toEqual([
       { filename: 'gone.scm', deletedAt: at(1_000).toISOString() },
@@ -261,27 +261,23 @@ describe('browsing moves no more than it must', () => {
   })
 })
 
+// Which is done to the file, and takes the history along.
 describe('renaming and deleting', () => {
   test('a rename carries the history to the new name', async () => {
     const history = ServerHistory.create(BASE_URL)
     await record(history, 'old.scm', 'x', START)
-    await history.rename('old.scm', 'new.scm')
+    await files().renameFile('old.scm', 'new.scm')
 
     expect((await history.index('old.scm')).snapshots).toEqual([])
     const { snapshots } = await history.index('new.scm')
     expect(await history.read('new.scm', snapshots[0].id)).toBe('x')
   })
 
-  test('renaming a file with no history is not an error', async () => {
-    const history = ServerHistory.create(BASE_URL)
-    await expect(history.rename('ghost.scm', 'new.scm')).resolves.toBeUndefined()
-  })
-
   test('a deleted file keeps its history, marked', async () => {
     const history = ServerHistory.create(BASE_URL)
     await record(history, 'hello.scm', 'x', START)
     serverNow = at(1_000)
-    await history.markDeleted('hello.scm')
+    await files().deleteFile('hello.scm')
 
     const index = await history.index('hello.scm')
     expect(index.deletedAt).toBe(at(1_000).toISOString())
@@ -294,7 +290,7 @@ describe('renaming and deleting', () => {
     const history = ServerHistory.create(BASE_URL)
     await record(history, 'hello.scm', 'x', START)
     serverNow = at(1_000)
-    await history.markDeleted('hello.scm')
+    await files().deleteFile('hello.scm')
 
     const result = await record(history, 'hello.scm', 'x', at(2_000))
 
@@ -304,8 +300,8 @@ describe('renaming and deleting', () => {
 
   test('a file with no history leaves none behind when deleted', async () => {
     const history = ServerHistory.create(BASE_URL)
-    serverNow = at(1_000)
-    await history.markDeleted('hello.scm')
+    await files().saveFile('hello.scm', 'x')
+    await files().deleteFile('hello.scm')
 
     expect(await history.list()).toEqual([])
   })

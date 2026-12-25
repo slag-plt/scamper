@@ -123,24 +123,24 @@ export class MemoryHistoryStore implements HistoryStore {
     return Promise.resolve({ recorded: true, head: headOf(history) })
   }
 
-  rename(userId: string, from: string, to: string): Promise<boolean> {
-    if (isHiddenName(from) || isHiddenName(to)) return Promise.resolve(false)
+  /** Moves `from`'s history onto `to`, as `FileStore.rename` describes. */
+  rename(userId: string, from: string, to: string): void {
+    if (isHiddenName(from) || isHiddenName(to)) return
 
     const histories = this.historiesOf(userId)
     const history = histories.get(from)
-    if (history === undefined) return Promise.resolve(false)
+    if (history === undefined) return
 
     histories.delete(from)
     histories.set(to, history)
-    return Promise.resolve(true)
   }
 
-  markDeleted(userId: string, filename: string, now: Date): Promise<void> {
+  /** Marks a file's history deleted, as `FileStore.remove` describes. */
+  markDeleted(userId: string, filename: string, now: Date): void {
     const history = this.historiesOf(userId).get(filename)
     if (history !== undefined && history.snapshots.length > 0) {
       history.deletedAt = now.toISOString()
     }
-    return Promise.resolve()
   }
 
   /** @returns `userId`'s histories, creating the namespace on first write. */

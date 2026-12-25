@@ -104,17 +104,27 @@ export interface FileStore {
     expected?: string,
   ): Promise<boolean>
 
-  /** @returns true iff `name` existed and was removed */
-  remove(userId: string, name: string): Promise<boolean>
+  /**
+   * Removes `name`, and marks its history deleted, which keeps it recoverable. A
+   * file with no history stays without one. Either both happen or neither does.
+   * @returns true iff `name` existed
+   */
+  remove(userId: string, name: string, now: Date): Promise<boolean>
 
   /**
-   * Renames `from` to `to`, overwriting `to` if it exists.
+   * Renames `from` to `to`, overwriting `to` if it exists, and moves the history
+   * along, overwriting `to`'s. Either both happen or neither does. If there is no
+   * history to move, `to`'s stays: a file saved a minute ago has none yet, and
+   * must not wipe out weeks of the destination's.
    * @returns true iff `from` existed
    */
   rename(userId: string, from: string, to: string): Promise<boolean>
 }
 
-/** A user's save history: one row per recorded version (issue #42). */
+/**
+ * A user's save history: one row per recorded version (issue #42). It is renamed
+ * and marked deleted along with its file, by the {@link FileStore}.
+ */
 export interface HistoryStore {
   /** @returns every file with a history, deleted ones included, by name. */
   list(userId: string): Promise<HistoryFile[]>
@@ -139,18 +149,6 @@ export interface HistoryStore {
     now: Date,
     force: boolean,
   ): Promise<RecordOutcome>
-
-  /**
-   * Moves `from`'s history onto `to`, overwriting whatever `to` had.
-   * @returns true iff `from` had a history to move
-   */
-  rename(userId: string, from: string, to: string): Promise<boolean>
-
-  /**
-   * Marks `filename`'s history deleted, keeping it recoverable. A file with no
-   * history stays without one -- deleting shouldn't leave litter behind.
-   */
-  markDeleted(userId: string, filename: string, now: Date): Promise<void>
 }
 
 /** The stores a request is dispatched against. */

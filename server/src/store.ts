@@ -1,5 +1,12 @@
 import type { FileEntry } from '../../src/fs/fs'
+import { MemoryHistoryStore } from './history-store'
 import { mayReplace, previewOf, type FileStore } from './stores'
+
+/** @returns the files and the history of a server that keeps both in memory */
+export function memoryStores() {
+  const history = new MemoryHistoryStore()
+  return { files: new MemoryFileStore(history), history }
+}
 
 /**
  * Files in memory, per user.
@@ -11,8 +18,10 @@ import { mayReplace, previewOf, type FileStore } from './stores'
  * shaped by the database, and a synchronous variant would only let a caller
  * forget an `await` that matters in production.
  */
-export class MemoryFileStore implements FileStore {
+class MemoryFileStore implements FileStore {
   private readonly users = new Map<string, Map<string, Uint8Array>>()
+
+  constructor(private readonly history: MemoryHistoryStore) {}
 
   list(userId: string): Promise<FileEntry[]> {
     const files = this.users.get(userId) ?? new Map<string, Uint8Array>()
@@ -43,8 +52,10 @@ export class MemoryFileStore implements FileStore {
     return Promise.resolve(true)
   }
 
-  remove(userId: string, name: string): Promise<boolean> {
-    return Promise.resolve(this.users.get(userId)?.delete(name) ?? false)
+  remove(userId: string, name: string, now: Date): Promise<boolean> {
+    if (!this.filesOf(userId).delete(name)) return Promise.resolve(false)
+    this.history.markDeleted(userId, name, now)
+    return Promise.resolve(true)
   }
 
   rename(userId: string, from: string, to: string): Promise<boolean> {
@@ -54,6 +65,7 @@ export class MemoryFileStore implements FileStore {
 
     files.delete(from)
     files.set(to, contents)
+    this.history.rename(userId, from, to)
     return Promise.resolve(true)
   }
 

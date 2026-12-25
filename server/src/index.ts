@@ -11,8 +11,7 @@ import { createAuth, type Auth } from './auth'
 import { applySchema, connect } from './db'
 import { authBaseUrl, authSecret, extraTrustedOrigins } from './env'
 import { createLiveChannel, LIVE_SERVER_OPTIONS, type LiveUser } from './live'
-import { MemoryFileStore } from './store'
-import { MemoryHistoryStore } from './history-store'
+import { memoryStores } from './store'
 import { MariaDbFileStore, MariaDbHistoryStore, ping } from './mariadb-stores'
 import { sessionUserId } from './session-user'
 import type { Stores } from './stores'
@@ -64,10 +63,7 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
       )
     }
     return {
-      stores: {
-        files: new MemoryFileStore(),
-        history: new MemoryHistoryStore(),
-      },
+      stores: memoryStores(),
       auth: null,
     }
   }

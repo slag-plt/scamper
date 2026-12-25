@@ -157,7 +157,7 @@ export async function route(
     // A filename is one percent-encoded path segment, so it round-trips names
     // holding slashes, spaces, or anything else a student types.
     const name = decodeURIComponent(path.slice(`${FS_ROOT}/files/`.length))
-    return routeFile(method, name, body, ifMatch, userId, store)
+    return routeFile(method, name, body, ifMatch, now, userId, store)
   }
 
   return { status: 404, body: { error: `No such endpoint: ${path}` } }
@@ -169,6 +169,7 @@ async function routeFile(
   name: string,
   body: unknown,
   ifMatch: string | undefined,
+  now: Date,
   userId: string,
   store: FileStore,
 ): Promise<ApiResponse> {
@@ -205,7 +206,7 @@ async function routeFile(
     }
 
     case 'DELETE':
-      return (await store.remove(userId, name))
+      return (await store.remove(userId, name, now))
         ? { status: 204 }
         : notFound(name)
 
@@ -240,9 +241,8 @@ async function routeHistory(
       return badRequest('rename needs string `from` and `to` fields')
     }
 
-    await history.rename(userId, from, to)
-    // Renaming a file with no history is ordinary, not an error: the file
-    // simply had nothing recorded yet.
+    // Renaming the file has moved its history already. What is under the old name
+    // by now is another file's.
     return { status: 204 }
   }
 
@@ -294,7 +294,7 @@ async function routeHistory(
     }
 
     case 'DELETE':
-      await history.markDeleted(userId, name, now)
+      // Deleting the file has marked it already, as for a rename.
       return { status: 204 }
 
     default:

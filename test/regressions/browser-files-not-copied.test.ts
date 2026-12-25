@@ -7,8 +7,7 @@ import * as FS from '../../src/fs'
 import OPFSFileSystem from '../../src/fs/opfs'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerHistory } from '../../src/history/server'
-import { MemoryFileStore } from '../../server/src/store'
-import { MemoryHistoryStore } from '../../server/src/history-store'
+import { memoryStores } from '../../server/src/store'
 import { answer, BASE_URL, USER } from '../stubs/file-server'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import { installMemoryStorage } from '../stubs/memory-storage'
@@ -45,7 +44,7 @@ await initialize()
 
 const PICTURE = new Uint8Array([0x89, 0x50, 0xff, 0x00])
 
-let stores: { files: MemoryFileStore; history: MemoryHistoryStore }
+let stores: ReturnType<typeof memoryStores>
 let browser: MockFileSystem
 /** Answers the save of a file in the server's place, if it returns something. */
 let refuse: (filename: string) => Response | Promise<never> | undefined
@@ -57,7 +56,7 @@ let unmount: () => void
 
 beforeEach(async () => {
   installMemoryStorage()
-  stores = { files: new MemoryFileStore(), history: new MemoryHistoryStore() }
+  stores = memoryStores()
   refuse = () => undefined
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
     (init?.method === 'PUT' ? refuse(input.split('/').pop() ?? '') : undefined) ??
