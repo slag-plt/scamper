@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
 // A generic, themed modal dialog built on the native <dialog> element, meant to
 // replace the browser's blocking prompt()/confirm()/alert() (issue #305). It is
@@ -57,6 +57,11 @@ function sync(open: boolean) {
 watch(() => props.open, sync)
 onMounted(() => {
   if (props.open) sync(true)
+})
+// Closing a dialog gives the focus back to what had it before, and taking it off the
+// page does not (#898).
+onBeforeUnmount(() => {
+  sync(false)
 })
 
 function onCancel(e: Event) {

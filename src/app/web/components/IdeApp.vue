@@ -1649,8 +1649,15 @@ async function moveFiles(
   return result
 }
 
-/** Gives a file another name, after checking that it is free. */
-async function moveFile(from: string, to: string, problem: string) {
+/**
+ * Gives a file another name, after checking that it is free.
+ * @returns the new name, if it has it now
+ */
+async function moveFile(
+  from: string,
+  to: string,
+  problem: string,
+): Promise<string | undefined> {
   try {
     // A deleted file's history is kept under its old name so it can be
     // recovered (#42), and renaming onto that name overwrites it. Ask first,
@@ -1665,10 +1672,11 @@ async function moveFile(from: string, to: string, problem: string) {
     return
   }
   const { error } = await moveFiles([[from, to]])
-  if (error !== undefined) reportError(error, problem)
+  if (error === undefined) return to
+  reportError(error, problem)
 }
 
-async function handleRename(from: string) {
+async function handleRename(from: string): Promise<string | undefined> {
   if (!(await requireServer('Renaming a file'))) return
   const typed = await modalPrompt({
     title: 'Rename file',
@@ -1679,11 +1687,11 @@ async function handleRename(from: string) {
   const newBase = typed?.trim() ?? ''
   if (newBase === '' || newBase === baseName(from)) return
   if (await refuseBadName(newBase)) return
-  await moveFile(from, nameIn(folderOf(from), newBase), `Could not rename ${from}`)
+  return moveFile(from, nameIn(folderOf(from), newBase), `Could not rename ${from}`)
 }
 
 /** Asks for a folder to move `item` to, and does that. */
-async function handleMove(item: DrawerItem) {
+async function handleMove(item: DrawerItem): Promise<string | undefined> {
   if (!(await requireServer(`Moving a ${item.kind}`))) return
   const places = placesFor(item, folders.value)
   if (places.length === 0) return
@@ -1696,11 +1704,11 @@ async function handleMove(item: DrawerItem) {
   if (folder === null) return
   const to = nameIn(folder, baseName(item.name))
   const problem = `Could not move ${item.name}`
-  if (item.kind === 'file') await moveFile(item.name, to, problem)
-  else await moveFolder(item.name, to, problem)
+  const moveItem = item.kind === 'file' ? moveFile : moveFolder
+  return moveItem(item.name, to, problem)
 }
 
-async function handleRenameFolder(from: string) {
+async function handleRenameFolder(from: string): Promise<string | undefined> {
   if (!(await requireServer('Renaming a folder'))) return
   const typed = await modalPrompt({
     title: 'Rename folder',
@@ -1710,7 +1718,7 @@ async function handleRenameFolder(from: string) {
   const newBase = typed?.trim() ?? ''
   if (newBase === '' || newBase === baseName(from)) return
   if (await refuseBadName(newBase, 'folder')) return
-  await moveFolder(from, nameIn(folderOf(from), newBase), `Could not rename ${from}`)
+  return moveFolder(from, nameIn(folderOf(from), newBase), `Could not rename ${from}`)
 }
 
 /**
@@ -1743,8 +1751,13 @@ async function refuseNoFiles(folder: string, inside: readonly FileEntry[]): Prom
  * Gives a folder another name, which is to give one to each of its files. If there
  * is a folder of that name already, they are put together, which is also how a move
  * that was interrupted is finished.
+ * @returns the new name, if all of it has that now
  */
-async function moveFolder(from: string, to: string, problem: string) {
+async function moveFolder(
+  from: string,
+  to: string,
+  problem: string,
+): Promise<string | undefined> {
   if (!fileSession) return
   let moves: [from: string, to: string][]
   try {
@@ -1799,7 +1812,7 @@ async function moveFolder(from: string, to: string, problem: string) {
   const { done, error } = await moveFiles(moves)
   if (error === undefined) {
     setFoldersOpen(wereOpen, false)
-    return
+    return to
   }
   reportError(error, problem)
   if (done > 0) {
@@ -1870,7 +1883,7 @@ async function handleDelete(target: string) {
   } catch (e) {
     reportError(e, `Could not delete ${target}`)
     // It may be gone already.
-    void refreshFileDrawer()
+    await refreshFileDrawer()
     startAutosaving()
     return
   }
