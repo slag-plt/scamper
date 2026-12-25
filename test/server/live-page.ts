@@ -1,12 +1,13 @@
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import { expect, vi } from 'vitest'
-import { WebSocket, type ClientOptions } from 'ws'
+import type { ClientOptions } from 'ws'
 import * as Y from 'yjs'
 
 import { LIVE_PATH } from '../../server/src/live'
 import { fingerprint } from '../../src/fs/fs'
 import type { PageMessage, ServerMessage } from '../../src/live/messages'
 import { editTo, textIn } from '../../src/live/text'
+import { webSocketOf } from '../stubs/live-server'
 
 /** A page that has a file open live, with the client that the IDE will have. */
 export interface LivePage {
@@ -33,11 +34,7 @@ export function connectPage(id: string, port: number, options: ClientOptions): L
     delay: 30,
     minDelay: 30,
     maxDelay: 30,
-    WebSocketPolyfill: class extends WebSocket {
-      constructor(url: string) {
-        super(url, options)
-      }
-    },
+    WebSocketPolyfill: webSocketOf(options),
     onStateless: ({ payload }) => said.push(JSON.parse(payload) as ServerMessage),
     onAuthenticationFailed: ({ reason }) => closed.push(reason),
     // Also told when the connection breaks, by the browser and without a reason.
