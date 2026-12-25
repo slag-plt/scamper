@@ -25,6 +25,7 @@ See [Running the two halves together](#running-the-two-halves-together) for how 
 | `BETTER_AUTH_SECRET`       | signs sessions; `openssl rand -base64 32`                       |
 | `BETTER_AUTH_URL`          | the origin Scamper is served from, **port included**            |
 | `SCAMPER_TRUSTED_ORIGINS`  | further origins allowed to sign in, comma-separated; empty in a real deployment |
+| `SCAMPER_LIVE`             | `on` to edit files live (#902); off by default, since the IDE cannot do that yet |
 | `PORT`                     | defaults to 3000                                                |
 | `SCAMPER_STUB`             | `1` to run in memory with no sign-in — development only         |
 
@@ -160,6 +161,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `POST`   | `/api/v1/history/files/{name}`    | record `{ contents, force }`                |
 | `DELETE` | `/api/v1/history/files/{name}`    | nothing: deleting the file marks it         |
 | `POST`   | `/api/v1/history/rename`          | nothing: renaming the file moves it         |
+| `POST`   | `/api/v1/documents`               | `{ name }`: the file's `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
 | `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
 
@@ -167,14 +169,27 @@ The listing carries each file's preview.
 A `PUT` with an `If-Match` header is refused with a 412 if the file holds other text than the client expects.
 The header is the `fingerprint` (`src/fs/fs.ts`) of that text, and without one the save replaces anything.
 Every request for files or history says which version of Scamper it comes from in a `Scamper-Client` header, which releases up to 4.11.0 do not send.
-Nothing depends on it yet; a script that saves files should send one too, saying anything at all.
+A script that saves files should send one too, saying anything at all.
+With `SCAMPER_LIVE=on`, a `PUT` over a file of text with neither header is refused, or a tab of such a release that was left open would undo what everyone else types.
+It gets a 401, at which those releases reload the page, and its text goes into the history.
 `rename` is one route rather than a copy-then-delete pair, so an interruption cannot leave a user with two copies or none.
 It and `DELETE` change the file and its history in one transaction.
 Clients ask for the change to the history separately as well, since servers up to 4.11.0 need that.
 Here those two requests do nothing, since someone may have saved another file under the old name by then.
 
-The live channel (`server/src/live.ts`) will carry the edits of open files, for #902.
-So far it only connects: a page of this site with a session keeps its socket until the session ends or the server stops, and the close code says which.
+### Live editing
+
+With `SCAMPER_LIVE=on`, pages can edit a file together (#902).
+So far only the tests do.
+
+A page asks `POST /documents` for the id of the file's document, and opens that over its one socket, the live channel, with [Hocuspocus](https://tiptap.dev/docs/hocuspocus)'s client.
+From then on it sends edits rather than the file, and gets everyone else's.
+`src/live/messages.ts` lists what else the two tell each other, such as that the edits are stored.
+
+A page of this site with a session keeps its socket until the session ends or the server stops, and the close code says which.
+Without sign-in, only pages that this server's own address serves can connect.
+
+The other routes know of it: reading an open file gives its text of this moment, and saving one becomes an edit that every page sees.
 
 The history routes do **not** mirror the file routes.
 Listing and indexing answer with times and deletion marks only; contents come one version at a time from `files/{name}/{id}`.

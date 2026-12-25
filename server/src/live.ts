@@ -1,9 +1,8 @@
-// The live channel: a WebSocket from each page of the IDE, over which it will
-// edit its files together with every other page that has them open (#902).
+// The live channel: a WebSocket from each page of the IDE, over which it edits its
+// files together with every other page that has them open (#902).
 //
-// It carries nothing yet. What is here is what has to hold before it does: that
-// it is only for pages of this site, with a session, and for as long as that
-// lasts.
+// This is about who may have one: only pages of this site, with a session, and for
+// as long as that lasts. What goes over it is in `live-documents.ts`.
 
 import type {
   IncomingHttpHeaders,
@@ -15,6 +14,7 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 
 import { API_ROOT } from './api'
+import type { LiveDocuments } from './live-documents'
 
 export const LIVE_PATH = `${API_ROOT}/live`
 
@@ -41,10 +41,11 @@ const BEAT_MS = 30_000
 const CLOSE_WITHIN_MS = 1000
 
 interface LiveOptions {
-  /** @returns whether a page on `origin` may connect */
-  isTrusted: (origin: string) => Promise<boolean>
+  /** @returns whether a page may connect, going by the headers it sent */
+  isTrusted: (headers: IncomingHttpHeaders) => Promise<boolean>
   /** @returns whose session `headers` carry, or why there is none */
   userOf: (headers: IncomingHttpHeaders) => Promise<LiveUser>
+  documents: LiveDocuments
   /** Overrides {@link BEAT_MS}, for the tests. */
   beatMs?: number
 }
@@ -52,8 +53,8 @@ interface LiveOptions {
 export type LiveUser = { id: string } | 'signedOut' | 'unavailable'
 
 export interface LiveChannel {
-  /** Closes every socket. `server.close` waits for them. */
-  close: () => void
+  /** Stores every open file, then closes every socket. `server.close` waits for them. */
+  close: () => Promise<void>
 }
 
 /**
@@ -76,7 +77,7 @@ export const LIVE_SERVER_OPTIONS: ServerOptions & {
 /** Takes the WebSockets that `server` is asked for. */
 export function createLiveChannel(
   server: Server,
-  { isTrusted, userOf, beatMs = BEAT_MS }: LiveOptions,
+  { isTrusted, userOf, documents, beatMs = BEAT_MS }: LiveOptions,
 ): LiveChannel {
   const sockets = new WebSocketServer({
     noServer: true,
@@ -86,7 +87,7 @@ export function createLiveChannel(
   async function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     // A browser sends the cookie along from any page on a host beside this one,
     // and unlike with a request, that page could read what comes back.
-    if (!(await isTrusted(request.headers.origin ?? ''))) {
+    if (!(await isTrusted(request.headers))) {
       refuse(socket, '403 Forbidden')
       return
     }
@@ -104,8 +105,12 @@ export function createLiveChannel(
       ws.on('error', (error) => {
         console.error('Live socket failed:', error)
       })
-      if (typeof user === 'string') ws.close(CLOSED[user], user)
-      else watch(ws, request.headers)
+      if (typeof user === 'string') {
+        ws.close(CLOSED[user], user)
+      } else {
+        documents.connect(ws, user.id)
+        watch(ws, request.headers)
+      }
     })
   }
 
@@ -159,7 +164,8 @@ export function createLiveChannel(
   })
 
   return {
-    close() {
+    async close() {
+      await documents.stop()
       for (const ws of sockets.clients) {
         ws.close(CLOSED.stopping, 'stopping')
         setTimeout(() => {

@@ -36,6 +36,27 @@ CREATE TABLE IF NOT EXISTS files (
     ON DELETE CASCADE
 );
 
+-- The document that a file is edited through while pages have it open (#902), made
+-- when the first one does. `files.contents` always holds the same text, so all of
+-- this can be deleted while nobody has a file open: it is made again.
+CREATE TABLE IF NOT EXISTS documents (
+  file_id   BIGINT UNSIGNED PRIMARY KEY,
+  -- Random, and never used again. A page that still holds the edits of an older
+  -- document would double the text of a newer one if it could not tell them apart.
+  -- Compared to the letter, as the server does, and it would take an id with other
+  -- capitals or a space after it for a second document of the same file.
+  doc_id    CHAR(36)    COLLATE utf8mb4_nopad_bin NOT NULL,
+  -- What Yjs needs to merge edits: the text, and where each piece came from.
+  state     LONGBLOB    NOT NULL,
+  -- The same instant as `files.updated_at`, unless something else has written the
+  -- file since.
+  stored_at DATETIME(3) NOT NULL,
+
+  UNIQUE KEY uniq_doc (doc_id),
+  CONSTRAINT fk_doc_file FOREIGN KEY (file_id) REFERENCES files (id)
+    ON DELETE CASCADE
+);
+
 -- A file's save history, kept separate from `files` on purpose: a history
 -- outlives the file it belongs to, so a student can recover an accidental
 -- delete (#42). `deleted_at` is that tombstone, not a row-deletion marker.

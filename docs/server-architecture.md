@@ -31,9 +31,9 @@ ESLint enforces the split:
 - `src/` may not import from `server/src/` at all.
 - `server/` may import **types** from anywhere in `src/` (`import type`).
   Type-only imports are erased at compile time, so they add no runtime coupling.
-- `server/` may import **values** only from the two shared contracts: `src/fs/fs.ts` (the `FS` interface, `FileEntry`, and what counts as a user's own file) and `src/history/policy.ts` (when a save is worth recording).
+- `server/` may import **values** only from the three shared contracts: `src/fs/fs.ts` (the `FS` interface, `FileEntry`, and what counts as a user's own file), `src/history/policy.ts` (when a save is worth recording) and `src/live/text.ts` (what of a file's text a shared document holds).
 
-The rule is a list of forbidden directories rather than "all of `src/` except those two": these globs follow .gitignore semantics, where a pattern matches a path segment anywhere plus everything beneath it and negation does not re-admit a descendant.
+The rule is a list of forbidden directories rather than "all of `src/` except those three": these globs follow .gitignore semantics, where a pattern matches a path segment anywhere plus everything beneath it and negation does not re-admit a descendant.
 Add a line when `src/` grows a top-level directory.
 
 A second guard covers what lint cannot express: `server/tsconfig.json` omits the `DOM` lib, so importing a browser module such as `src/fs/opfs.ts` fails `npm run typecheck:server` with `Cannot find name 'navigator'`.
@@ -70,6 +70,19 @@ If one fails, it stops there and says so; doing the same again takes care of the
 (A page that closes in the middle of a file can leave that one in both folders, in browser storage only.)
 A new file cannot have the name of a folder, or be in a "folder" that is a file.
 Only the client checks that (`refuseNameClash` in `src/fs/fs.ts`), against the names that it has cached.
+
+**One owner of what a file of text holds** (#902).
+A file that is edited live is a Yjs document, which `server/src/documents.ts` keeps in memory while a page has it open, and stores within two seconds of an edit.
+Every way to read, save, rename or delete a file goes through there, so none can miss an edit that is not stored yet.
+There can be only one server process for that reason.
+
+- `files.contents` always has the file as plain text, stored together with the document (`documents` in `server/schema.sql`).
+  So listings, dumps and an older server need to know nothing of documents, and a file gets one only when a page opens it.
+- Something else can write a file too, like an older server after a rollback.
+  A store therefore only replaces the contents that it last saw, by checksum, and otherwise takes in what it finds as an edit.
+- A document is for good: edits made offline fit only the one that they were made to.
+  A file that is deleted or replaced by something that is not text loses its document, and a page with such edits is told so.
+- `server/src/live-documents.ts` passes the edits on and decides when to store, and is the only file that knows of Hocuspocus.
 
 **The server stamps snapshot times, not the client.**
 A history spans a student's machines, and a laptop running ten minutes fast would otherwise sort its snapshots above ones taken later elsewhere.

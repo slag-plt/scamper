@@ -1,5 +1,7 @@
 import { version } from '../package.json'
-import type { FileStore, HistoryStore, Stores } from './stores'
+import { isDocumentName } from '../../src/live/text'
+import type { FileName } from './documents'
+import type { HistoryStore, Stores } from './stores'
 
 /**
  * The prefix every route lives under.
@@ -94,8 +96,7 @@ export async function route(
   request: ApiRequest,
   stores: Stores,
 ): Promise<ApiResponse> {
-  const { method, path, body, ifMatch, now, userId } = request
-  const store = stores.files
+  const { method, path, body, now, userId } = request
 
   // Answered without a session: it says the server is up and which API this
   // is, and a client asks it before anyone has logged in.
@@ -136,7 +137,7 @@ export async function route(
 
   if (path === `${FS_ROOT}/files`) {
     if (method !== 'GET') return methodNotAllowed(method)
-    return { status: 200, body: { files: await store.list(userId) } }
+    return { status: 200, body: { files: await stores.files.list(userId) } }
   }
 
   if (path === `${FS_ROOT}/rename`) {
@@ -148,7 +149,7 @@ export async function route(
       return badRequest('rename needs string `from` and `to` fields')
     }
 
-    return (await store.rename(userId, from, to))
+    return (await stores.documents.rename({ owner: userId, name: from }, to))
       ? { status: 204 }
       : notFound(from)
   }
@@ -157,7 +158,20 @@ export async function route(
     // A filename is one percent-encoded path segment, so it round-trips names
     // holding slashes, spaces, or anything else a student types.
     const name = decodeURIComponent(path.slice(`${FS_ROOT}/files/`.length))
-    return routeFile(method, name, body, ifMatch, now, userId, store)
+    return routeFile(request, { owner: userId, name }, stores)
+  }
+
+  if (path === `${API_ROOT}/documents`) {
+    if (method !== 'POST') return methodNotAllowed(method)
+
+    const name = field(body, 'name')
+    if (name === undefined) return badRequest('opening needs a string `name` field')
+
+    const opened = await stores.documents.open({ owner: userId, name })
+    if (opened === undefined) return notFound(name)
+    return typeof opened === 'string'
+      ? { status: 409, body: { reason: opened } }
+      : { status: 200, body: opened }
   }
 
   return { status: 404, body: { error: `No such endpoint: ${path}` } }
@@ -165,17 +179,17 @@ export async function route(
 
 /** Dispatches the read/write/delete routes for a single named file. */
 async function routeFile(
-  method: string,
-  name: string,
-  body: unknown,
-  ifMatch: string | undefined,
-  now: Date,
-  userId: string,
-  store: FileStore,
+  request: ApiRequest,
+  file: FileName,
+  stores: Stores,
 ): Promise<ApiResponse> {
+  const { method, body, ifMatch, now } = request
+  const { documents } = stores
+  const { name } = file
+
   switch (method) {
     case 'GET': {
-      const contents = await store.read(userId, name)
+      const contents = await documents.read(file)
       return contents === undefined
         ? notFound(name)
         : { status: 200, bytes: contents }
@@ -194,25 +208,68 @@ async function routeFile(
         return badRequest('save needs an application/octet-stream body')
       }
 
-      const saved = await store.write(
-        userId,
-        name,
-        new Uint8Array(body.buffer, body.byteOffset, body.byteLength),
-        ifMatch?.replaceAll('"', ''),
-      )
+      const bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+      if (await isFromOldPage(request, file, stores)) {
+        await keepVersion(file, bytes, now, stores.history)
+        return { status: 401, body: { error: 'This page is too old to save with' } }
+      }
+
+      const saved = await documents.write(file, bytes, ifMatch?.replaceAll('"', ''))
       return saved
         ? { status: 204 }
         : { status: 412, body: { error: `${name} has changed` } }
     }
 
     case 'DELETE':
-      return (await store.remove(userId, name, now))
+      return (await documents.remove(file, now))
         ? { status: 204 }
         : notFound(name)
 
     default:
       return methodNotAllowed(method)
   }
+}
+
+/**
+ * @returns whether this saves over a file as Scamper 4.11.0 does and older ones,
+ *          without saying over what. Such a page saves its text every 3 seconds,
+ *          also when it was left open since last week.
+ *
+ * Where files are edited live, that would undo what everyone else types. The answer
+ * for it is 401: these pages then offer to sign in again, and both doing so and
+ * declining reload the page, into a version that knows better.
+ */
+async function isFromOldPage(
+  { client, ifMatch }: ApiRequest,
+  file: FileName,
+  { documents }: Stores,
+): Promise<boolean> {
+  return (
+    documents.isLive &&
+    client === undefined &&
+    ifMatch === undefined &&
+    isDocumentName(file.name) &&
+    (await documents.read(file)) !== undefined
+  )
+}
+
+/** Adds what was not saved to the history of `file`, once, unless it is not text. */
+async function keepVersion(
+  { owner, name }: FileName,
+  bytes: Uint8Array,
+  now: Date,
+  history: HistoryStore,
+): Promise<void> {
+  let contents: string
+  try {
+    contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return
+  }
+  // Any version, not only the newest: this text comes again and again, and would
+  // push all the others out.
+  if (await history.has(owner, name, contents)) return
+  await history.record(owner, name, contents, now, true)
 }
 
 /**

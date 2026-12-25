@@ -1,8 +1,23 @@
-// The text of a file as a shared document holds it (#902). Used by the editor,
-// and later by the server, which have to agree on all of this.
+// The text of a file as a shared document holds it (#902). Used by the editor and
+// by the server, which have to agree on all of this.
 
 import { diff } from '@codemirror/merge'
 import type * as Y from 'yjs'
+
+import { isBinaryName, isHiddenName } from '../fs/fs'
+
+/** What the text of a file is called in its document, which holds nothing else. */
+export const TEXT_NAME = 'contents'
+
+/** @returns the text of the file that `document` is of */
+export function textIn(document: Y.Doc): Y.Text {
+  return document.getText(TEXT_NAME)
+}
+
+/** @returns whether the file `name` is edited as a document, if its contents allow it */
+export function isDocumentName(name: string): boolean {
+  return !isHiddenName(name) && !isBinaryName(name)
+}
 
 /** `insert` in place of what is between `from` and `to`. */
 export interface Edit {
@@ -37,15 +52,20 @@ export function normalise(contents: string): string {
 }
 
 /**
+ * @param maxCompared replaces longer parts than this without comparing them
  * @returns what turns `current` into `next`, leaving alone what they have in
  *          common. The positions are those in `current`, in ascending order.
  */
-export function editsBetween(current: string, next: string): Edit[] {
+export function editsBetween(
+  current: string,
+  next: string,
+  maxCompared = MAX_COMPARED,
+): Edit[] {
   const { start, end } = commonEnds(current, next)
   const [from, to] = [start, current.length - end]
   const insert = next.slice(start, next.length - end)
   if (from === to && insert === '') return []
-  if (Math.min(to - from, insert.length) > MAX_COMPARED) return [{ from, to, insert }]
+  if (Math.min(to - from, insert.length) > maxCompared) return [{ from, to, insert }]
 
   return diff(current.slice(from, to), insert, DIFF_LIMITS).map((change) => ({
     from: from + change.fromA,
@@ -79,9 +99,9 @@ export const isLowHalf = (unit: string | undefined) =>
  * Edits `text` until it holds `contents`. What someone else is typing in a part
  * that stays the same is kept, and so are their cursors.
  */
-export function editTo(text: Y.Text, contents: string): void {
+export function editTo(text: Y.Text, contents: string, maxCompared?: number): void {
   // From the end, so that no edit moves the ones still to come.
-  const edits = editsBetween(text.toString(), normalise(contents)).reverse()
+  const edits = editsBetween(text.toString(), normalise(contents), maxCompared).reverse()
   const apply = () => {
     for (const { from, to, insert } of edits) {
       text.delete(from, to - from)

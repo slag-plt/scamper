@@ -101,6 +101,8 @@ services:
       # Optional, and empty in a real deployment. Lets one server accept
       # sign-ins from Vite's dev origin as well as its own.
       SCAMPER_TRUSTED_ORIGINS: ${SCAMPER_TRUSTED_ORIGINS:-}
+      # Whether files are edited live (#902).
+      SCAMPER_LIVE: ${SCAMPER_LIVE:-off}
       PORT: 3000
     ports:
       # Bound to the loopback interface: `web` reaches it over compose's private

@@ -83,7 +83,8 @@ test('a server that is stopped does not wait for connections that are kept busy'
 })
 
 test('a server that is stopped tells the pages that are connected', async () => {
-  const page = new WebSocket(url('live').replace('http', 'ws'))
+  // Without sign-in, only its own pages may connect.
+  const page = new WebSocket(url('live').replace('http', 'ws'), { origin: url('') })
   await once(page, 'open')
   server.kill('SIGTERM')
   const [code] = (await once(page, 'close')) as [number]
