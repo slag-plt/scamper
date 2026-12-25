@@ -1,4 +1,5 @@
 import { route, type Stores } from '../../server/src/api'
+import { CLIENT_HEADER } from '../../src/fs/unreachable'
 
 /** The API root the client under test is created with. */
 export const BASE_URL = 'https://files.example/api/v1'
@@ -24,12 +25,14 @@ export async function answer(
       : ArrayBuffer.isView(init.body)
         ? init.body
         : undefined
+  const headers = new Headers(init.headers)
   const reply = await route(
     {
       method: init.method ?? 'GET',
       path: new URL(input.toString()).pathname,
       body,
-      ifMatch: new Headers(init.headers).get('If-Match') ?? undefined,
+      ifMatch: headers.get('If-Match') ?? undefined,
+      client: headers.get(CLIENT_HEADER) ?? undefined,
       now,
       userId: USER,
     },

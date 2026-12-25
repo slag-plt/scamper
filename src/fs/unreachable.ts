@@ -43,8 +43,15 @@ export function isUnreachable(error: unknown): boolean {
 const UNREACHABLE_STATUSES = new Set([502, 503, 504])
 
 /**
- * `fetch`, with every way of not getting a usable answer raised as
- * `ServerUnreachableError`: no reply at all, or one of the statuses above.
+ * The header that says which version of Scamper a request comes from. Releases
+ * up to 4.11.0 send none, which is how the server can tell them apart (#902).
+ */
+export const CLIENT_HEADER = 'Scamper-Client'
+
+/**
+ * `fetch`, saying which version of Scamper is asking, and with every way of not
+ * getting a usable answer raised as `ServerUnreachableError`: no reply at all,
+ * or one of the statuses above.
  *
  * A 500 is deliberately *not* converted. That means the server answered and
  * something is wrong with it, which is a fault worth reporting as one rather
@@ -54,9 +61,12 @@ export async function fetchServer(
   url: string,
   init?: RequestInit,
 ): Promise<Response> {
+  const headers = new Headers(init?.headers)
+  headers.set(CLIENT_HEADER, APP_VERSION)
+
   let response: Response
   try {
-    response = await fetch(url, init)
+    response = await fetch(url, { ...init, headers })
   } catch {
     throw new ServerUnreachableError()
   }
