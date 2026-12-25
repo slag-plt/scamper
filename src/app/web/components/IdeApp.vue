@@ -103,6 +103,7 @@ import { isUnreachable } from '../../../fs/unreachable'
 import { describeImport, importLocalFiles, localFileNames } from '../local-import'
 import { bringBack, UnsavedEdits } from '../unsaved-edits'
 import type { History, HistoryFile, SnapshotRef } from '../../../history'
+import { newText } from '../../../live/document'
 import {
   compareVersions,
   NEXT_RELEASE,
@@ -1239,7 +1240,7 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
         stopRuns()
         releaseBinaryFile()
         currentFile.value = filename
-        editor().initializeDoc(src, {
+        editor().openDocument(newText(src), {
           readOnly: isHiddenName(filename),
           filename,
         })

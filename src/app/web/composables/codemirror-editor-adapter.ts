@@ -1,5 +1,4 @@
 import type { EditorView } from '@codemirror/view'
-import { diff } from '@codemirror/merge'
 import {
   redo,
   redoDepth,
@@ -10,11 +9,13 @@ import {
 import { foldAll, unfoldAll } from '@codemirror/language'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { findReferences, jumpToDefinition } from '@codemirror/lsp-client'
+import type * as Y from 'yjs'
 import { mkLoc, type Range, type ScamperError } from '../../../lpm'
 import {
   mkFreshEditorState,
   mkNoFileEditorState,
 } from '../codemirror/codemirror'
+import { replaceDocument } from '../codemirror/replace-document'
 import { modeFor, scamperMode, type EditorMode } from '../codemirror/modes'
 import {
   addCommentLayer,
@@ -29,6 +30,7 @@ import { addRuntimeError, clearRuntimeErrors, setLspFolder } from '../codemirror
 import { setExampleDecorations } from '../codemirror/extensions/examples'
 import type { ExampleOutcome } from '../../../scheme/examples'
 import { identifierAt } from '../../../scheme/token'
+import { editTo } from '../../../live/text'
 
 /** Cursor status reported when no code is under the cursor (top of document). */
 const TOP_LEVEL: CursorStatus = { line: 1, column: 1, path: [] }
@@ -39,6 +41,7 @@ export function createCodeMirrorEditorAdapter(
   onCursorChange?: (status: CursorStatus) => void,
 ) {
   let loaded = false
+  let openText: Y.Text | null = null
   // How the open file is edited. Kept here rather than read back off the
   // EditorState because the menus ask for it (`status()`) and an extension
   // list cannot be interrogated for what it left out.
@@ -54,7 +57,7 @@ export function createCodeMirrorEditorAdapter(
     },
 
     /**
-     * Loads `src` into the editor.
+     * Opens `text` in the editor, which from then on edits it.
      *
      * @param opts.readOnly opens it for looking at rather than editing -- what
      *        an internal file gets (#178), since writing one back would
@@ -65,16 +68,17 @@ export function createCodeMirrorEditorAdapter(
      *        LSP and the formatter, anything else gets a plain editor. Omitted
      *        means a Scamper program.
      */
-    initializeDoc(
-      src: string,
+    openDocument(
+      text: Y.Text,
       opts: { readOnly?: boolean; filename?: string } = {},
     ) {
       loaded = true
+      openText = text
       mode =
         opts.filename === undefined ? scamperMode : modeFor(opts.filename)
       setLspFolder(folderOf(opts.filename ?? ''))
       view.setState(
-        mkFreshEditorState(src, {
+        mkFreshEditorState(text, {
           dirtyAction,
           onCursorChange,
           isReadOnly: opts.readOnly ?? false,
@@ -88,38 +92,21 @@ export function createCodeMirrorEditorAdapter(
 
     initializeDummyDoc() {
       loaded = false
+      openText = null
       mode = scamperMode
       view.setState(mkNoFileEditorState(onCursorChange))
       onCursorChange?.(TOP_LEVEL)
     },
 
     /**
-     * Replaces the document with `text` as an ordinary edit rather than a fresh
-     * state: a minimal change set derived from a diff, so the cursor keeps its
-     * place, the change is undoable, and it marks the file dirty like any
-     * other. Used to restore a snapshot from the file's history, and to show a
-     * newer version from another computer.
+     * Turns the document into `contents`, as an edit that can be undone. Used to
+     * restore a snapshot from the file's history, and to show a newer version
+     * from another computer.
      */
-    replaceDoc(text: string) {
-      // With the editor's line breaks, or a file from Windows differs in each one.
-      const src = view.state.toText(text).toString()
-      const current = view.state.doc.toString()
-      if (current === src) return
-      const changes = diff(current, src).map((c) => ({
-        from: c.fromA,
-        to: c.toA,
-        insert: src.slice(c.fromB, c.toB),
-      }))
-      const changeSet = view.state.changes(changes)
-      const sel = view.state.selection.main
-      view.dispatch({
-        changes,
-        selection: {
-          anchor: changeSet.mapPos(sel.anchor, 1),
-          head: changeSet.mapPos(sel.head, 1),
-        },
-        scrollIntoView: true,
-      })
+    replaceDoc(contents: string) {
+      // An editor for looking only shows edits of the text, and takes none itself.
+      if (view.state.readOnly && openText !== null) editTo(openText, contents)
+      else replaceDocument(view, contents)
     },
 
     /**

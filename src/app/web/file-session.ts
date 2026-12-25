@@ -2,6 +2,7 @@ import type * as FS from '../../fs'
 import { fingerprint, isHiddenName } from '../../fs/fs'
 import type { History, Snapshot } from '../../history'
 import { addsNothing } from '../../history/policy'
+import { normalise } from '../../live/text'
 import { saveKeepingBoth } from './keep-both'
 import type { UnsavedEdits } from './unsaved-edits'
 
@@ -80,14 +81,6 @@ interface Known {
    * that someone else made.
    */
   sent: Set<string>
-}
-
-/**
- * @returns `contents` as the editor has them, which has just one kind of line
- *          break, whatever the file has
- */
-function inEditor(contents: string): string {
-  return contents.replace(/\r\n?/g, '\n')
 }
 
 /**
@@ -198,7 +191,7 @@ export class FileSession {
     const known = this.knownOpen()
     // With a save unanswered, the file may have that text instead.
     if (known?.sent.size !== 0) return false
-    return inEditor(known.contents) === this.editor.getDoc()
+    return normalise(known.contents) === this.editor.getDoc()
   }
 
   /** @returns whether the editor has edits that are not in the open file. */
@@ -284,7 +277,7 @@ export class FileSession {
       if (!unchanged && savedAs === filename && before?.isLoaded) {
         // The page that saved this version may have closed before it could record
         // it, and then keeps it as unsaved until it finds it here (#363).
-        await this.recordHistory(filename, inEditor(before.contents), true, false)
+        await this.recordHistory(filename, normalise(before.contents), true, false)
       }
       await this.recordHistory(savedAs, doc, force, unchanged)
     })
@@ -355,7 +348,7 @@ export class FileSession {
       if (unchanged && knownHead) {
         if (addsNothing(knownHead, contents, now, force)) return
         // Someone else's newer version must not be followed by this one.
-        if (inEditor(await this.fs.loadFile(filename)) !== contents) return
+        if (normalise(await this.fs.loadFile(filename)) !== contents) return
       }
       const { head } = await this.history.record(filename, contents, now, {
         force,

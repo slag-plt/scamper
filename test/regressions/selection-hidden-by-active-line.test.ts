@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { mkFreshEditorState } from '../../src/app/web/codemirror/codemirror'
 import { modeFor } from '../../src/app/web/codemirror/modes'
 import { initialize } from '../../src/scamper'
+import { newText } from '../../src/live/document'
 
 // #436: a student selected the second of two identical calls and watched the
 // *first* one light up instead. Selecting text appeared to highlight the wrong
@@ -42,7 +43,7 @@ function mountWithSecondOccurrenceSelected(): EditorView {
   const parent = document.createElement('div')
   document.body.appendChild(parent)
   const view = new EditorView({
-    state: mkFreshEditorState(DOC, {
+    state: mkFreshEditorState(newText(DOC), {
       dirtyAction: () => {
         /* nothing is saved here */
       },

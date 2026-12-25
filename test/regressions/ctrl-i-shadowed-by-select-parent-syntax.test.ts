@@ -7,6 +7,7 @@ import { mkFreshEditorState } from '../../src/app/web/codemirror/codemirror'
 import { scamperMode } from '../../src/app/web/codemirror/modes'
 import { reindentScamperDocument } from '../../src/app/web/codemirror/extensions/indentation'
 import { initialize } from '../../src/scamper'
+import { newText } from '../../src/live/document'
 
 // Regression test for https://github.com/slag-plt/scamper/issues/686.
 //
@@ -54,7 +55,7 @@ const PARSE_BUDGET_MS = 5_000
  * `mkFreshEditorState`; these are its steps inline.
  */
 function fileState(doc: string): EditorState {
-  const created = mkFreshEditorState(doc, {
+  const created = mkFreshEditorState(newText(doc), {
     dirtyAction: () => {
       /* nothing here tracks unsaved changes */
     },

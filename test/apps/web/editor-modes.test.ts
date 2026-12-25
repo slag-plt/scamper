@@ -5,13 +5,14 @@ import { language } from '@codemirror/language'
 import { ScamperLanguage } from '../../../src/app/web/codemirror/extensions/language'
 import { modeFor, scamperMode } from '../../../src/app/web/codemirror/modes'
 import { mkFreshEditorState } from '../../../src/app/web/codemirror/codemirror'
+import { newText } from '../../../src/live/document'
 
 // #385: the file's name decides how it is edited. A .scm file gets everything;
 // anything else gets a plain editor, with highlighting where we have it.
 
 /** Builds the state the editor would really open `filename` with. */
 function stateFor(filename: string, doc = ''): EditorState {
-  return mkFreshEditorState(doc, {
+  return mkFreshEditorState(newText(doc), {
     dirtyAction: () => {
       /* empty */
     },

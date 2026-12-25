@@ -11,6 +11,7 @@ import {
   formPathAt,
   type CursorStatus,
 } from '../../../src/app/web/codemirror/enclosing-form'
+import { newText } from '../../../src/live/document'
 
 // Cursor position is marked with a `|` placed strictly inside the target token
 // (so resolveInner's left-bias lands on that token, not an adjacent one). The
@@ -158,7 +159,7 @@ describe('onCursorChange wiring (codemirror.ts)', () => {
   function mountEditor(doc: string) {
     const calls: CursorStatus[] = []
     const view = new EditorView({
-      state: mkFreshEditorState(doc, {
+      state: mkFreshEditorState(newText(doc), {
         dirtyAction: () => {
           /* empty */
         },

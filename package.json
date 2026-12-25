@@ -100,7 +100,9 @@
     "jszip": "^3.10.1",
     "papaparse": "^5.7.1",
     "vue": "^3.5.32",
-    "webaudiofont": "^3.0.4"
+    "webaudiofont": "^3.0.4",
+    "y-codemirror.next": "0.3.6",
+    "yjs": "13.6.33"
   },
   "overrides": {
     "js-beautify": {

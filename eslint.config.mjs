@@ -260,6 +260,12 @@ export default defineConfig(
         'warn',
         { allowNumber: true, allowAny: false },
       ],
+      // `Y.Text.toString` is its text, which its types do not say. The others
+      // are the rule's own.
+      '@typescript-eslint/no-base-to-string': [
+        'warn',
+        { ignoredTypeNames: ['Error', 'RegExp', 'URL', 'URLSearchParams', 'YText'] },
+      ],
       quotes: ['warn', 'single', { avoidEscape: true }],
       semi: ['warn', 'never'],
       'lines-between-class-members': [
