@@ -93,6 +93,12 @@ const authHandler = auth === null ? null : toNodeHandler(auth)
  *
  * N.B., a byte body is returned even when it is empty, because an empty file is
  * a real thing to save. Only a JSON request treats "no bytes" as "no body".
+ *
+ * One that is too large is read to its end all the same, without keeping it. The
+ * proxy answers 502 if the server hangs up on it, which the IDE takes for a lost
+ * connection (#889).
+ *
+ * @throws if the body is too large
  */
 async function readBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = []
@@ -100,9 +106,9 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length
-    if (size > MAX_BODY_BYTES) throw new Error('Request body too large')
-    chunks.push(chunk)
+    if (size <= MAX_BODY_BYTES) chunks.push(chunk)
   }
+  if (size > MAX_BODY_BYTES) throw new Error('Request body too large')
 
   const raw = Buffer.concat(chunks)
 

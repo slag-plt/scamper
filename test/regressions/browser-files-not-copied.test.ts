@@ -1,0 +1,213 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { findByRole, fireEvent, getByRole, queryByRole } from '@testing-library/dom'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import IdeApp from '../../src/app/web/components/IdeApp.vue'
+import * as Connectivity from '../../src/app/web/connectivity'
+import * as FS from '../../src/fs'
+import OPFSFileSystem from '../../src/fs/opfs'
+import { ServerFileSystem } from '../../src/fs/server'
+import { ServerHistory } from '../../src/history/server'
+import { MemoryFileStore } from '../../server/src/store'
+import { MemoryHistoryStore } from '../../server/src/history-store'
+import { answer, BASE_URL, USER } from '../stubs/file-server'
+import { MockFileSystem } from '../stubs/mock-file-system'
+import { installMemoryStorage } from '../stubs/memory-storage'
+import { initialize } from '../../src/scamper'
+
+// Regression for issue #889: the first sign-in offers to copy the browser's
+// files into the account. A picture among them stopped that where it stood, and
+// the offer never came back.
+
+vi.mock('../../src/app/web/single-instance', () => ({
+  acquireLock: vi.fn(() => Promise.resolve(true)),
+  releaseLock: vi.fn(),
+  holdsLock: vi.fn(() => true),
+}))
+vi.mock(
+  '../../src/app/web/components/CodeMirrorEditor.vue',
+  () => import('../stubs/MockCodeMirrorEditor.vue'),
+)
+vi.mock(
+  '../../src/app/web/components/ResultsPane.vue',
+  () => import('../stubs/MockResultsPane.vue'),
+)
+vi.mock('../../src/app/web/server-session', () => ({
+  serverSession: () => ({
+    client: {},
+    methods: { password: true },
+    user: { id: 'u1', name: 'Ada', email: 'ada@example.edu' },
+  }),
+  usesServerFiles: () => true,
+  restart: vi.fn(),
+}))
+
+await initialize()
+
+const PICTURE = new Uint8Array([0x89, 0x50, 0xff, 0x00])
+
+let stores: { files: MemoryFileStore; history: MemoryHistoryStore }
+let browser: MockFileSystem
+/** Answers the save of a file in the server's place, if it returns something. */
+let refuse: (filename: string) => Response | Promise<never> | undefined
+const tooLarge = (name: string) =>
+  name === 'photo.png' ? new Response(null, { status: 413 }) : undefined
+const cutOff = (name: string) =>
+  name === 'photo.png' ? Promise.reject(new TypeError('Failed to fetch')) : undefined
+let unmount: () => void
+
+beforeEach(async () => {
+  installMemoryStorage()
+  stores = { files: new MemoryFileStore(), history: new MemoryHistoryStore() }
+  refuse = () => undefined
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+    (init?.method === 'PUT' ? refuse(input.split('/').pop() ?? '') : undefined) ??
+    answer(stores, input, init))
+  browser = new MockFileSystem()
+  vi.spyOn(OPFSFileSystem, 'create')
+    .mockResolvedValue(browser as unknown as OPFSFileSystem)
+  await browser.saveFile('a.scm', 'a')
+  await browser.saveBytes('photo.png', PICTURE)
+  await browser.saveFile('z.scm', 'z')
+})
+
+afterEach(() => {
+  unmount()
+  Connectivity.stop()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+})
+
+/** Loads the page, signed in. */
+async function loadPage() {
+  FS.setBackend({
+    fs: ServerFileSystem.create(BASE_URL),
+    history: ServerHistory.create(BASE_URL),
+  })
+  const ide = mount(IdeApp, { attachTo: document.body })
+  unmount = () => { ide.unmount() }
+  await findByRole(document.body, 'button', { name: 'Create file' })
+  await flushPromises()
+}
+
+const OFFER = 'Copy your files into your account?'
+const dialog = (name: string) => queryByRole(document.body, 'dialog', { name })
+
+async function click(name: string) {
+  getByRole(document.body, 'button', { name }).click()
+  await flushPromises()
+}
+
+async function inAccount(): Promise<Record<string, string>> {
+  const names = (await stores.files.list(USER)).map((file) => file.name).sort()
+  return Object.fromEntries(await Promise.all(names.map(async (name) =>
+    [name, new TextDecoder().decode((await stores.files.read(USER, name)) ?? undefined)] as const)))
+}
+
+test('a picture is copied, and so are the files after it', async () => {
+  await loadPage()
+  expect(dialog(OFFER)?.textContent).toContain('so they follow you')
+  await click('Copy')
+  expect(Object.keys(await inAccount())).toEqual(['a.scm', 'photo.png', 'z.scm'])
+  expect(await stores.files.read(USER, 'photo.png')).toEqual(PICTURE)
+  expect(queryByRole(document.body, 'dialog')).toBeNull()
+})
+
+test('a file that is refused is named, and does not stop the others', async () => {
+  refuse = tooLarge
+  await loadPage()
+  await click('Copy')
+  expect(await inAccount()).toEqual({ 'a.scm': 'a', 'z.scm': 'z' })
+  const message = dialog('Some files were not copied')?.textContent
+  expect(message).toContain('photo.png: The file is too large for the server.')
+  expect(message).toContain('still in this browser')
+  await click('OK')
+
+  // Trying it again would not help.
+  unmount()
+  await loadPage()
+  expect(dialog(OFFER)).toBeNull()
+})
+
+test('the copy is offered again after the connection was lost', async () => {
+  await stores.files.write(USER, 'a.scm', new TextEncoder().encode('from class'))
+  refuse = cutOff
+  await loadPage()
+  await click('Copy')
+  expect(await inAccount())
+    .toEqual({ 'a.scm': 'from class', 'a (from this browser).scm': 'a' })
+  expect(dialog('Scamper is offline')).not.toBeNull()
+  await click('OK')
+  // What did arrive is there to open.
+  getByRole(document.body, 'button', { name: 'Open a (from this browser).scm' })
+
+  refuse = () => undefined
+  unmount()
+  document.body.innerHTML = ''
+  await loadPage()
+  await click('Copy')
+  // What arrived the first time does not arrive twice.
+  expect(Object.keys(await inAccount()))
+    .toEqual(['a (from this browser).scm', 'a.scm', 'photo.png', 'z.scm'])
+  expect((await inAccount())['a.scm']).toBe('from class')
+  // Nobody has said yet where that one went.
+  expect(dialog('Some copies were renamed')?.textContent)
+    .toContain('a.scm -> a (from this browser).scm')
+  await click('OK')
+
+  unmount()
+  await loadPage()
+  expect(dialog(OFFER)).toBeNull()
+})
+
+test('a file made in the account while the copy runs is not replaced', async () => {
+  refuse = (name) => {
+    if (name === 'photo.png') {
+      void stores.files.write(USER, 'z.scm', new TextEncoder().encode('from home'))
+    }
+    return undefined
+  }
+  await loadPage()
+  await click('Copy')
+  const account = await inAccount()
+  expect(account['z.scm']).toBe('from home')
+  expect(account['z (from this browser).scm']).toBe('z')
+})
+
+test('a file that is refused is named even if the files cannot be listed then', async () => {
+  refuse = (name) => {
+    if (name === 'z.scm') {
+      vi.spyOn(ServerFileSystem.prototype, 'getFileList')
+        .mockRejectedValueOnce(new Error('500'))
+    }
+    return tooLarge(name)
+  }
+  await loadPage()
+  await click('Copy')
+  expect(dialog('Some files were not copied')?.textContent).toContain('photo.png')
+})
+
+// Uploads are refused in the same way, and that used to take the whole IDE.
+test('an upload that is refused says why in a message one can close', async () => {
+  refuse = tooLarge
+  await loadPage()
+  await click('Not now')
+  fireEvent.drop(getByRole(document.body, 'button', { name: 'Create file' }), {
+    dataTransfer: { files: [new File([PICTURE], 'photo.png')] },
+  })
+  await vi.waitFor(() => {
+    expect(dialog('Could not upload the file')?.textContent)
+      .toContain('photo.png: The file is too large for the server.')
+  })
+  await click('OK')
+  expect(queryByRole(document.body, 'dialog')).toBeNull()
+})
+
+test('saying no is remembered', async () => {
+  await loadPage()
+  await click('Not now')
+  unmount()
+  await loadPage()
+  expect(dialog(OFFER)).toBeNull()
+  expect(await inAccount()).toEqual({})
+})

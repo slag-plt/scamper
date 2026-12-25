@@ -251,6 +251,18 @@ jobs:
           exit 1
         fi
 
+        # A file over the limit is refused, and not by hanging up on the proxy,
+        # which would answer 502. That happened to some and not others (#889).
+        head -c 12000000 /dev/zero > /tmp/large.png
+        statuses="$(for _ in $(seq 10); do curl -sS -o /dev/null -w '%{http_code}\n' \
+          -b /tmp/cookies.txt -X PUT -H 'Content-Type: application/octet-stream' \
+          --data-binary @/tmp/large.png \
+          http://localhost:8080/api/v1/fs/files/large.png; done | sort | uniq -c | xargs)"
+        if [ "${statuses}" != "10 413" ]; then
+          echo "::error::saving a file over the limit 10 times answered ${statuses}"
+          exit 1
+        fi
+
     # The other half of the same guarantee: without the cookie these are
     # nobody's files. A server that answered this 200 would be serving one
     # student's work to another.
