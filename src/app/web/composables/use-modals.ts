@@ -11,7 +11,13 @@ import { computed, ref } from 'vue'
 // the app's root template. This module holds no DOM references, so it is unit
 // testable on its own.
 
-export type ModalKind = 'alert' | 'confirm' | 'prompt'
+export type ModalKind = 'alert' | 'confirm' | 'prompt' | 'choice'
+
+/** One of the things to choose from in a choice modal. */
+export interface Choice {
+  label: string
+  value: string
+}
 
 export interface ModalRequest {
   /** A unique, monotonic id; ModalHost keys the dialog on it so each request
@@ -30,6 +36,8 @@ export interface ModalRequest {
   placeholder?: string
   /** prompt only: see PromptOptions. */
   cursorAtStart?: boolean
+  /** choice only, and never empty. The first is chosen to begin with. */
+  choices?: Choice[]
   resolve: (value: boolean | string | null | undefined) => void
 }
 
@@ -64,7 +72,7 @@ export function resolveModal(value: boolean | string | null | undefined): void {
 export function dismissModal(): void {
   const current = dequeue()
   if (current === null) return
-  current.resolve(current.kind === 'prompt' ? null : false)
+  current.resolve(current.kind === 'prompt' || current.kind === 'choice' ? null : false)
 }
 
 export interface AlertOptions {
@@ -138,6 +146,31 @@ export function modalPrompt(opts: PromptOptions): Promise<string | null> {
       defaultValue: opts.defaultValue,
       placeholder: opts.placeholder,
       cursorAtStart: opts.cursorAtStart,
+      resolve: (value) => {
+        resolve(typeof value === 'string' ? value : null)
+      },
+    })
+  })
+}
+
+export interface ChoiceOptions {
+  message: string
+  choices: Choice[]
+  title?: string
+  confirmLabel?: string
+}
+
+/** Shows a list to choose from. Resolves the chosen value, or null if cancelled. */
+export function modalChoice(opts: ChoiceOptions): Promise<string | null> {
+  return new Promise((resolve) => {
+    enqueue({
+      kind: 'choice',
+      title: opts.title,
+      message: opts.message,
+      confirmLabel: opts.confirmLabel ?? 'OK',
+      cancelLabel: 'Cancel',
+      danger: false,
+      choices: opts.choices,
       resolve: (value) => {
         resolve(typeof value === 'string' ? value : null)
       },

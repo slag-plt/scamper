@@ -1,5 +1,5 @@
 import * as L from '../../lpm'
-import { readingText } from '../read-file.js'
+import { readingText } from '../program-files.js'
 
 ///// Blocking file read ///////////////////////////////////////////////////////
 

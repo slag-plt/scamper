@@ -1,9 +1,9 @@
-import { resolveName, type FS } from '../fs/fs.js'
+import { NameClashError, resolveName, type FS } from '../fs/fs.js'
 import * as L from '../lpm'
 import MessageRenderer from '../lpm/renderers/message.js'
 
-// Shared by `with-file`, `image-load` and the `file` library, so that they look
-// in the same place and say the same thing about a file they cannot read (#812).
+// Shared by `with-file`, the `image` library and the `file` library, so that they
+// look in the same place and say the same thing about a file they cannot use (#812).
 // It lives outside their folders for the reason browser.ts does: an export from
 // one becomes a Scamper binding.
 
@@ -59,4 +59,26 @@ export function readingFile<T>(
 /** As {@link readingFile}, for the text of the file. */
 export function readingText(filename: string): () => Promise<string> {
   return readingFile(filename, (fs, file) => fs.loadFile(file))
+}
+
+/**
+ * As {@link readingFile}, for a function that creates the file or overwrites it.
+ * @returns a function that saves the file as `write` says, by its full name
+ */
+export function writingFile(
+  filename: string,
+): (write: (fs: FS, file: string) => Promise<void>) => Promise<undefined> {
+  const file = fileOfProgram(filename)
+  return async (write) => {
+    const { getFS } = await import('../fs')
+    try {
+      await write(getFS(), file)
+      return undefined
+    } catch (e) {
+      if (e instanceof L.ScamperError) { throw e }
+      const reason = e instanceof NameClashError ? `: ${e.message}` : ''
+      throw new L.ScamperError(
+        'Runtime', `Could not write to the file ${MessageRenderer.render(filename)}${reason}`)
+    }
+  }
 }

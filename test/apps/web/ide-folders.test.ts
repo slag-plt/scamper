@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../../src/fs'
 import { ScamperLanguageServer } from '../../../src/app/web/codemirror/lsp/server'
+import { openFolders, setFoldersOpen } from '../../../src/app/web/file-prefs'
 import { setCheckExamples } from '../../../src/app/web/run-prefs'
 import { mkLoc, mkRange } from '../../../src/lpm'
 import Scamper, { initialize } from '../../../src/scamper'
@@ -45,6 +46,7 @@ beforeEach(async () => {
   FS.setBackend(FS.localBackend(fs))
   await fs.saveFile('labs/lab1.scm', PROGRAM)
   await fs.saveFile('notes.txt', 'notes')
+  setFoldersOpen(['labs'], true)
   mockEditorHandle.cursorPath = ['define']
   const wrapper = mount(IdeApp, { attachTo: document.body })
   unmount = () => { wrapper.unmount() }
@@ -54,6 +56,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   unmount()
+  setFoldersOpen([...openFolders.value], false)
   mockEditorHandle.cursorPath = []
   vi.restoreAllMocks()
   document.body.innerHTML = ''

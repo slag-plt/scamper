@@ -9,13 +9,21 @@ import {
 
 // Renders whichever modal request is currently active (see use-modals.ts) using
 // the generic AppModal. Drop a single <ModalHost /> into the app root; the
-// imperative modalAlert/modalConfirm/modalPrompt helpers drive it.
+// imperative modalAlert/modalConfirm/modalPrompt/modalChoice helpers drive it.
 
 const inputValue = ref('')
 const inputRef = ref<HTMLInputElement | null>(null)
+const chosen = ref('')
+const choiceRef = ref<HTMLSelectElement | null>(null)
 
-// When a prompt becomes active, seed its input and focus it.
+// When a prompt or a choice becomes active, seed its input and focus it.
 watch(activeModal, async (modal) => {
+  if (modal?.kind === 'choice') {
+    chosen.value = modal.choices?.[0].value ?? ''
+    await nextTick()
+    choiceRef.value?.focus()
+    return
+  }
   if (modal?.kind !== 'prompt') return
   inputValue.value = modal.defaultValue ?? ''
   await nextTick()
@@ -32,6 +40,8 @@ function onConfirm() {
   if (modal === null) return
   if (modal.kind === 'prompt') {
     resolveModal(inputValue.value)
+  } else if (modal.kind === 'choice') {
+    resolveModal(chosen.value)
   } else if (modal.kind === 'confirm') {
     resolveModal(true)
   } else {
@@ -66,6 +76,22 @@ function onCancel() {
         :placeholder="activeModal?.placeholder"
       />
     </form>
+    <div v-else-if="activeModal?.kind === 'choice'" class="modal-form">
+      <select
+        ref="choiceRef"
+        v-model="chosen"
+        class="modal-input"
+        :aria-label="activeModal.message"
+      >
+        <option
+          v-for="choice in activeModal.choices"
+          :key="choice.value"
+          :value="choice.value"
+        >
+          {{ choice.label }}
+        </option>
+      </select>
+    </div>
     <template #footer>
       <button
         v-if="activeModal?.cancelLabel"
@@ -79,7 +105,7 @@ function onCancel() {
         type="button"
         class="modal-button modal-button--primary"
         :class="{ 'modal-button--danger': activeModal?.danger }"
-        :autofocus="activeModal?.kind !== 'prompt'"
+        :autofocus="activeModal?.kind === 'alert' || activeModal?.kind === 'confirm'"
         @click="onConfirm"
       >
         {{ activeModal?.confirmLabel }}

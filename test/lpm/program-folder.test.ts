@@ -1,6 +1,7 @@
 import { LSPClient } from '@codemirror/lsp-client'
-import { beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { localBackend, setBackend } from '../../src/fs'
+import { NameClashError } from '../../src/fs/fs'
 import { useExampleChecks } from '../../src/app/web/composables/use-example-checks'
 import { useRepl } from '../../src/app/web/composables/use-repl'
 import { useValues } from '../../src/app/web/composables/use-values'
@@ -117,6 +118,14 @@ describe('a function that takes a file name', () => {
     await run('(import file)\n(string->file "hi" "notes/hello.txt")\n(lines->file (list "a") "b.txt")')
     expect(await fs.loadFile('labs/notes/hello.txt')).toBe('hi')
     expect(await fs.loadFile('labs/b.txt')).toBe('a\n')
+  })
+
+  test('says so if there is a folder of that name', async () => {
+    vi.spyOn(fs, 'saveBytes').mockRejectedValue(new NameClashError('There is a folder called labs/shapes'))
+    expect(await run('(import file)\n(string->file "x" "shapes")')).toEqual([
+      expect.stringContaining(
+        'Could not write to the file "shapes": There is a folder called labs/shapes'),
+    ])
   })
 
   test('cannot go out of it', async () => {

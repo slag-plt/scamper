@@ -8,11 +8,12 @@ import {
   folderOf,
   isHiddenName,
   nameIn,
+  refuseNameClash,
   resolveName,
 } from '../../src/fs/fs'
 import NodeFileSystem from '../../src/fs/node'
 import { fromStoredName, toStoredName } from '../../src/fs/opfs-names'
-import { isFolder, problemWithName } from '../../src/app/web/file-names'
+import { problemWithName } from '../../src/app/web/file-names'
 import { FlatFileHistory, fileOfHistory, historyFilename } from '../../src/history/flat-file'
 import { MockFileSystem } from '../stubs/mock-file-system'
 
@@ -87,18 +88,7 @@ describe('names that a student types', () => {
     expect(problemWithName('labs/lab1.scm')).toContain('slash')
     expect(problemWithName('..')).toContain('cannot be called')
     expect(problemWithName('lab1.scm')).toBeNull()
-  })
-
-  test('are not those of a folder', () => {
-    const files = ['labs/week 1/lab1.scm', 'notes.txt'].map((name) =>
-      ({ name, preview: null, isDirectory: false }))
-    expect(['labs', 'labs/week 1', 'lab', 'week 1', 'notes.txt'].filter((n) => isFolder(n, files)))
-      .toEqual(['labs', 'labs/week 1'])
-  })
-
-  test('may be those of a folder with only the history of a deleted file', () => {
-    const file = { name: 'labs/.lab1.scm.history', preview: null, isDirectory: false }
-    expect(isFolder('labs', [file])).toBe(false)
+    expect(problemWithName('a/b', 'folder')).toBe('A folder name cannot have a slash (/) in it.')
   })
 })
 
@@ -115,6 +105,26 @@ describe('the history of a file in a folder', () => {
     await history.rename('labs/lab1.scm', 'old/lab1.scm')
     expect((await history.list()).map((f) => f.filename)).toEqual(['old/lab1.scm'])
     expect((await history.index('old/lab1.scm')).snapshots).toHaveLength(1)
+  })
+})
+
+// The zip of all files could not be unpacked, nor a folder copied to a computer.
+describe('a new file cannot have a name', () => {
+  const names = ['labs/week 1/lab1.scm', 'notes.txt']
+
+  test.each(['labs', 'labs/week 1'])('that a folder has: %s', (name) => {
+    expect(() => { refuseNameClash(name, names) }).toThrow(`There is a folder called ${name}`)
+  })
+
+  test('in a folder that is a file', () => {
+    expect(() => { refuseNameClash('notes.txt/a/b.scm', names) })
+      .toThrow('notes.txt is a file, not a folder')
+  })
+
+  test('for any other reason', () => {
+    for (const name of ['lab', 'labs 2', 'labs/week', 'notes.txt', 'notes', 'labs/notes.txt']) {
+      expect(() => { refuseNameClash(name, names) }).not.toThrow()
+    }
   })
 })
 

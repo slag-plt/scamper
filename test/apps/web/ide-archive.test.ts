@@ -111,6 +111,21 @@ describe('IDE zip export', () => {
     }
   })
 
+  test('has the same folders as the drawer (#570)', async () => {
+    await fs.saveFile('labs/week 1/lab1.scm', '1')
+    await fs.saveFile('empty/.folder', '')
+    await fs.saveFile('old/.gone.scm.history', '{"version":1}')
+    const wrapper = await mountIde()
+    try {
+      await exportFiles()
+      const zip = await downloadedArchive()
+      expect(Object.keys(zip.files).sort())
+        .toEqual(['empty/', 'labs/', 'labs/week 1/', 'labs/week 1/lab1.scm'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('archives the edits still sitting in the editor', async () => {
     await fs.saveFile('hello.scm', '(display "hello")')
 

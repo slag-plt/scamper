@@ -2,6 +2,7 @@ import {
   FileChangedError,
   fingerprint,
   refuseBinary,
+  refuseNameClash,
   type Bytes,
   type FS,
   type FileEntry,
@@ -191,6 +192,7 @@ export class ServerFileSystem implements FS {
     bytes: Bytes,
     expected?: string,
   ): Promise<void> {
+    if (this.names?.has(filename) === false) refuseNameClash(filename, this.names)
     await this.request('PUT', `fs/files/${encode(filename)}`, bytes, expected)
     // Keep the cache consistent with our own writes, so a program that creates
     // a file and immediately asks whether it exists gets the right answer.

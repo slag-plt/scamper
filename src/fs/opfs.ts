@@ -1,4 +1,13 @@
-import { isBinaryName, isHiddenName, refuseBinary, type Bytes, type FS, type FileEntry } from './fs'
+import { fileOfHistory } from '../history/flat-file'
+import {
+  isBinaryName,
+  isHiddenName,
+  refuseBinary,
+  refuseNameClash,
+  type Bytes,
+  type FS,
+  type FileEntry,
+} from './fs'
 import { fromStoredName, toStoredName } from './opfs-names'
 import { opfsWriter } from './opfs-writer'
 
@@ -39,15 +48,26 @@ export class OPFSFileSystem implements FS {
     return ret
   }
 
-  /** @returns the handle of the file `filename`, which `create` makes if need be */
-  private handleOf(filename: string, create = false): Promise<FileSystemFileHandle> {
-    return this.dir.getFileHandle(toStoredName(filename), { create })
+  /** @returns the handle of the file `filename`, assumed to exist */
+  private handleOf(filename: string): Promise<FileSystemFileHandle> {
+    return this.dir.getFileHandle(toStoredName(filename))
   }
 
-  /** @return the list of files in the file system */
-  async getFileList(): Promise<FileEntry[]> {
-    const fileEntries: FileEntry[] = []
+  /** @returns the handle of the file `filename`, which is made if there is none */
+  private async handleToWrite(filename: string): Promise<FileSystemFileHandle> {
+    if (!(await this.fileExists(filename))) {
+      const names: string[] = []
+      for await (const [name] of this.entries()) {
+        // The history of a deleted file does not take up a name.
+        if (fileOfHistory(name) === null) names.push(name)
+      }
+      refuseNameClash(filename, names)
+    }
+    return this.dir.getFileHandle(toStoredName(filename), { create: true })
+  }
 
+  /** @returns what is stored, by name and in no order */
+  private async *entries(): AsyncIterable<[string, FileSystemHandle]> {
     // N.B., this.root doesn't have an entries field according to the type
     // checker... but it does! Declaring its shape here keeps the loop below
     // typed rather than spreading `any` through it.
@@ -63,9 +83,15 @@ export class OPFSFileSystem implements FS {
       // this backend, not a file anything above should ever be shown: without
       // this, one turns up in the file drawer and in an export of "all your
       // files", where reading it can also fail as it vanishes underneath.
-      if (stored.endsWith(SWAP_SUFFIX)) continue
+      if (!stored.endsWith(SWAP_SUFFIX)) yield [fromStoredName(stored), handle]
+    }
+  }
 
-      const name = fromStoredName(stored)
+  /** @return the list of files in the file system */
+  async getFileList(): Promise<FileEntry[]> {
+    const fileEntries: FileEntry[] = []
+
+    for await (const [name, handle] of this.entries()) {
       const isDirectory = handle.kind === 'directory'
       let preview: string | null = null
 
@@ -153,7 +179,7 @@ export class OPFSFileSystem implements FS {
    * user agent, so a Safari that has caught up takes the ordinary path.
    */
   private async write (filename: string, bytes: Bytes): Promise<void> {
-    const handle = await this.handleOf(filename, true)
+    const handle = await this.handleToWrite(filename)
     // The types describe a browser that has createWritable; the browsers this
     // fallback exists for do not, so the question is a real one. Asked of the
     // handle rather than of `FileSystemFileHandle.prototype` so that a test
@@ -186,7 +212,13 @@ export class OPFSFileSystem implements FS {
     if (await this.fileExists(to)) {
       await this.deleteFile(to)
     }
-    await this.saveBytes(to, bytes)
+    try {
+      await this.saveBytes(to, bytes)
+    } catch (e) {
+      // Without room for it an empty file is left, in the way of the next try.
+      await this.deleteFile(to).catch(() => undefined)
+      throw e
+    }
     await this.deleteFile(from)
   }
 }

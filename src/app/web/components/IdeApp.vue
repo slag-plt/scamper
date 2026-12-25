@@ -20,7 +20,7 @@ import {
 import PanelDock from './PanelDock.vue'
 import PanelFrame from './PanelFrame.vue'
 import IdeSidebar from './IdeSidebar.vue'
-import { showHiddenFiles } from '../file-prefs'
+import { openFolders, setFoldersOpen, showHiddenFiles } from '../file-prefs'
 import { formatMode } from '../editor-prefs'
 import { FormatModeKey } from '../../../scheme/ast-components/format-mode'
 import IdeMenuBar from './IdeMenuBar.vue'
@@ -55,7 +55,19 @@ import Scamper from '../../../scamper'
 import { ScamperError, type Range, type Value } from '../../../lpm'
 import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
 import * as FS from '../../../fs'
-import { isFolder, problemWithName } from '../file-names'
+import { problemWithName } from '../file-names'
+import {
+  FOLDER_FILE,
+  filesInside,
+  foldersOf,
+  isFolder,
+  isFolderFile,
+  isInside,
+  movedWith,
+  placesFor,
+  visibleFolders,
+  type DrawerItem,
+} from '../folders'
 import {
   FileEntry,
   baseName,
@@ -66,6 +78,7 @@ import {
   isImageName,
   isUserFile,
   nameIn,
+  refuseNameClash,
 } from '../../../fs/fs'
 import { findText } from '../file-search'
 import { FileSession, UnsavedEditsError } from '../file-session'
@@ -74,6 +87,7 @@ import { archiveFilename, buildArchive } from '../archive'
 import ModalHost from './ModalHost.vue'
 import {
   modalAlert,
+  modalChoice,
   modalConfirm,
   modalPrompt,
 } from '../composables/use-modals'
@@ -127,6 +141,9 @@ let stopWatchingConnection: (() => void) | null = null
 const currentFile = ref<string | null>(null)
 const isDirty = ref(false)
 const files = ref<FileEntry[]>([])
+const folders = ref<string[]>([])
+// Whether a folder is being moved or deleted, file by file.
+const isChangingFolder = ref(false)
 // Recently opened files that still exist and aren't the one already open.
 const recentFiles = ref<string[]>([])
 const isSidebarVisible = ref(true)
@@ -754,6 +771,7 @@ async function populateFileDrawer(): Promise<FileEntry[]> {
   files.value = showHiddenFiles.value
     ? allFiles.filter((entry) => !entry.isDirectory)
     : allFiles.filter(isUserFile)
+  folders.value = showHiddenFiles.value ? foldersOf(allFiles) : visibleFolders(allFiles)
   syncRecentFiles()
   return allFiles
 }
@@ -1406,19 +1424,24 @@ async function refuseTakenName(filename: string): Promise<boolean> {
   return taken !== null
 }
 
-/** Says so if a file cannot be called `name`. @returns whether that is so */
-async function refuseBadName(name: string): Promise<boolean> {
-  const problem = problemWithName(name)
+/** Says so if a `kind` cannot be called `name`. @returns whether that is so */
+async function refuseBadName(
+  name: string,
+  kind: DrawerItem['kind'] = 'file',
+): Promise<boolean> {
+  const problem = problemWithName(name, kind)
   if (problem !== null) await modalAlert({ message: problem })
   return problem !== null
 }
 
-async function handleCreate() {
+/** @param folder the folder to make it in */
+async function handleCreate(folder = '') {
   if (!(await requireServer('Creating a file'))) return
   const typed = await modalPrompt({
     title: 'New file',
     message:
-      'Enter a file name for your new program. Without a suffix, it gets .scm.',
+      `Enter a file name for your new program${folder && ` in ${folder}`}. ` +
+      'Without a suffix, it gets .scm.',
     defaultValue: '.scm',
     cursorAtStart: true,
   })
@@ -1430,7 +1453,7 @@ async function handleCreate() {
     return
   }
   if (await refuseBadName(name)) return
-  const filename = name.includes('.') ? name : `${name}.scm`
+  const filename = nameIn(folder, name.includes('.') ? name : `${name}.scm`)
   if (isBinaryName(filename)) {
     // There is nothing sensible to put in an empty PNG, and the editor could
     // not open it afterwards. Uploading one is the way to get one (#385).
@@ -1445,7 +1468,7 @@ async function handleCreate() {
     // empty rather than with a stray semicolon (#385).
     await fs?.saveFile(
       filename,
-      fileKindOf(filename) === 'scamper' ? `; ${filename}` : '',
+      fileKindOf(filename) === 'scamper' ? `; ${baseName(filename)}` : '',
     )
   } catch (e) {
     // Often just a name that the file system does not take, such as a very long
@@ -1454,6 +1477,28 @@ async function handleCreate() {
     return
   }
   await switchToFile(filename)
+}
+
+/** @param parent the folder to make it in */
+async function handleCreateFolder(parent = '') {
+  if (!fs) return
+  if (!(await requireServer('Creating a folder'))) return
+  const typed = await modalPrompt({
+    title: 'New folder',
+    message: `Enter a name for the new folder${parent && ` in ${parent}`}`,
+  })
+  const base = typed?.trim() ?? ''
+  if (base === '' || (await refuseBadName(base, 'folder'))) return
+  const folder = nameIn(parent, base)
+  try {
+    if (await refuseTakenName(folder)) return
+    await fs.saveFile(nameIn(folder, FOLDER_FILE), '')
+  } catch (e) {
+    reportError(e, `Could not create ${folder}`)
+    return
+  }
+  setFoldersOpen(parent === '' ? [folder] : [parent, folder], true)
+  await refreshFileDrawer()
 }
 
 /**
@@ -1471,10 +1516,10 @@ async function writeUpload(target: FS.t, filename: string, file: File) {
   }
 }
 
-/** Uploads `file` and opens it, asking first if that replaces another one. */
-async function uploadFile(file: File) {
+/** Uploads `file` to `folder` and opens it, asking first if that replaces another one. */
+async function uploadFile(file: File, folder: string) {
   if (!fs || !fileSession) return
-  const filename = file.name
+  const filename = nameIn(folder, file.name)
   try {
     const taken = await whatIsCalled(filename)
     if (taken === 'Folder') {
@@ -1509,25 +1554,26 @@ async function uploadFile(file: File) {
  * Asks for a file and uploads it. The picker is made here rather than kept in
  * the markup because two places offer an upload -- the drawer and the File
  * menu -- and one transient input is simpler than a hidden one per caller.
+ * @param folder the folder to upload it to
  */
-function handlePickUpload() {
+function handlePickUpload(folder = '') {
   const input = document.createElement('input')
   input.type = 'file'
   input.addEventListener('change', () => {
     const file = input.files?.[0]
-    if (file) void handleUploadFile(file)
+    if (file) void handleUploadFile(file, folder)
   })
   input.click()
 }
 
-async function handleUploadFile(file: File) {
+async function handleUploadFile(file: File, folder: string) {
   if (!(await requireServer('Uploading a file'))) return
-  await uploadFile(file)
+  await uploadFile(file, folder)
 }
 
 async function handleFileDrop(droppedFiles: FileList) {
   if (!(await requireServer('Uploading files'))) return
-  for (const file of droppedFiles) await uploadFile(file)
+  for (const file of droppedFiles) await uploadFile(file, '')
 }
 
 /**
@@ -1562,13 +1608,67 @@ async function confirmDiscardingHistory(name: string): Promise<boolean> {
     message:
       `A deleted file named "${name}" still has ${existing.snapshots.length.toString()} ` +
       'saved versions you could recover. Using that name discards them.',
-    confirmLabel: 'Rename anyway',
+    confirmLabel: 'Discard them',
     danger: true,
   })
 }
 
+/**
+ * Gives files other names, one after the other. The history of each comes along,
+ * and the open file stays open.
+ * @param moves the old name of each file and its new one, which has to be free
+ * @returns how many were done, and why it stopped if that is not all of them
+ */
+async function moveFiles(
+  moves: readonly (readonly [from: string, to: string])[],
+): Promise<{ done: number; error?: unknown }> {
+  if (!fileSession) return { done: 0 }
+  const result: { done: number; error?: unknown } = { done: 0 }
+  isChangingFolder.value = moves.length > 1
+  try {
+    for (const [from, to] of moves) {
+      // N.B., renaming closes the fs worker's handle to the file, so an open
+      // one is loaded fresh afterwards. The session saves it and serializes
+      // against any in-flight save first.
+      await fileSession.renameFile(from, to)
+      result.done++
+    }
+  } catch (error) {
+    result.error = error
+  }
+  const open = fileSession.getCurrentFile()
+  const isMoved = open !== null && moves.some(([, to]) => to === open)
+  if (isMoved) currentFile.value = open
+  await refreshFileDrawer()
+  isChangingFolder.value = false
+  // The renames stopped autosave to serialize against an in-flight save. This
+  // starts it again too, but is not for when the student has picked another file
+  // meanwhile, which is loading.
+  if (isMoved && !isLoadingFile) await switchToFile(open)
+  else startAutosaving()
+  return result
+}
+
+/** Gives a file another name, after checking that it is free. */
+async function moveFile(from: string, to: string, problem: string) {
+  try {
+    // A deleted file's history is kept under its old name so it can be
+    // recovered (#42), and renaming onto that name overwrites it. Ask first,
+    // the way an upload asks before overwriting a file -- silently discarding
+    // the one thing that made a deleted file recoverable is the worst
+    // outcome here.
+    if (!(await confirmDiscardingHistory(to))) return
+    // Last, since that question can stay open for a while.
+    if (await refuseTakenName(to)) return
+  } catch (e) {
+    reportError(e, problem)
+    return
+  }
+  const { error } = await moveFiles([[from, to]])
+  if (error !== undefined) reportError(error, problem)
+}
+
 async function handleRename(from: string) {
-  if (!fileSession) return
   if (!(await requireServer('Renaming a file'))) return
   const typed = await modalPrompt({
     title: 'Rename file',
@@ -1579,35 +1679,178 @@ async function handleRename(from: string) {
   const newBase = typed?.trim() ?? ''
   if (newBase === '' || newBase === baseName(from)) return
   if (await refuseBadName(newBase)) return
-  const newName = nameIn(folderOf(from), newBase)
+  await moveFile(from, nameIn(folderOf(from), newBase), `Could not rename ${from}`)
+}
+
+/** Asks for a folder to move `item` to, and does that. */
+async function handleMove(item: DrawerItem) {
+  if (!(await requireServer(`Moving a ${item.kind}`))) return
+  const places = placesFor(item, folders.value)
+  if (places.length === 0) return
+  const folder = await modalChoice({
+    title: `Move ${item.kind}`,
+    message: `Choose a folder for ${baseName(item.name)}`,
+    choices: places.map((name) => ({ value: name, label: name || '(No folder)' })),
+    confirmLabel: 'Move',
+  })
+  if (folder === null) return
+  const to = nameIn(folder, baseName(item.name))
+  const problem = `Could not move ${item.name}`
+  if (item.kind === 'file') await moveFile(item.name, to, problem)
+  else await moveFolder(item.name, to, problem)
+}
+
+async function handleRenameFolder(from: string) {
+  if (!(await requireServer('Renaming a folder'))) return
+  const typed = await modalPrompt({
+    title: 'Rename folder',
+    message: `Enter a new name for the folder ${from}`,
+    defaultValue: baseName(from),
+  })
+  const newBase = typed?.trim() ?? ''
+  if (newBase === '' || newBase === baseName(from)) return
+  if (await refuseBadName(newBase, 'folder')) return
+  await moveFolder(from, nameIn(folderOf(from), newBase), `Could not rename ${from}`)
+}
+
+/**
+ * {@link confirmDiscardingHistory} for the files of a folder: asks once, however
+ * many of the names in `to` belong to deleted files.
+ */
+async function confirmDiscardingHistories(to: ReadonlySet<string>): Promise<boolean> {
+  const histories = await fileHistory?.list() ?? []
+  const deleted = histories.filter((h) => h.deletedAt !== undefined && to.has(h.filename))
+  if (deleted.length === 0) return true
+  return modalConfirm({
+    title: 'Discard saved history',
+    message:
+      'Deleted files with these names still have saved versions you could ' +
+      'recover. Using the names discards them.\n\n' +
+      deleted.map((h) => h.filename).join('\n'),
+    confirmLabel: 'Discard them',
+    danger: true,
+  })
+}
+
+/** Says so if nothing is in `folder` any more, or only the history of deleted files. */
+async function refuseNoFiles(folder: string, inside: readonly FileEntry[]): Promise<boolean> {
+  if (inside.length > 0) return false
+  await modalAlert({ message: `There are no files in ${folder}.` })
+  return true
+}
+
+/**
+ * Gives a folder another name, which is to give one to each of its files. If there
+ * is a folder of that name already, they are put together, which is also how a move
+ * that was interrupted is finished.
+ */
+async function moveFolder(from: string, to: string, problem: string) {
+  if (!fileSession) return
+  let moves: [from: string, to: string][]
   try {
-    // A deleted file's history is kept under its old name so it can be
-    // recovered (#42), and renaming onto that name overwrites it. Ask first,
-    // the way an upload asks before overwriting a file -- silently discarding
-    // the one thing that made a deleted file recoverable is the worst
-    // outcome here.
-    if (!(await confirmDiscardingHistory(newName))) return
-    // Last, since that question can stay open for a while.
-    if (await refuseTakenName(newName)) return
-    // N.B., renaming closes the fs worker's handle to the file, so an open
-    // one is loaded fresh afterwards. The session saves it and serializes
-    // against any in-flight save first.
-    await fileSession.renameFile(from, newName)
+    const movesNow = (allFiles: readonly FileEntry[]) =>
+      filesInside(from, allFiles).map(({ name }): [string, string] => [
+        name,
+        movedWith(name, from, to),
+      ])
+
+    const before = await populateFileDrawer()
+    if (await refuseNoFiles(from, filesInside(from, before))) return
+    if (isFolder(to, before)) {
+      const ok = await modalConfirm({
+        title: 'Put folders together',
+        message:
+          `There is a folder ${to} already. Do you want to move the files of ${from} into it?`,
+        confirmLabel: 'Move',
+      })
+      if (!ok) return
+    }
+    const newNames = movesNow(before).map(([, name]) => name)
+    if (!(await confirmDiscardingHistories(new Set(newNames)))) return
+
+    // If the open file cannot be saved, then nothing has moved yet. If it is saved
+    // as a copy, then that has to be in the list below.
+    const open = currentFile.value
+    if (open !== null && isInside(open, from)) await fileSession.finishOpenFile()
+
+    // Last, since those questions can stay open for a while. The files that move
+    // count too: labs/labs/a.scm goes to labs/a.scm, but labs/labs/labs/a.scm
+    // would go to labs/labs/a.scm, and replace it if it is still there.
+    const allFiles = await populateFileDrawer()
+    moves = movesNow(allFiles)
+    const names = new Set(filesInside('', allFiles).map((f) => f.name))
+    for (const [, name] of moves) refuseNameClash(name, names)
+    const taken = moves.map(([, name]) => name)
+      .filter((name) => names.has(name) && !isFolderFile(name))
+    if (taken.length > 0) {
+      await modalAlert({
+        title: problem,
+        message: `There are files with these names already:\n\n${taken.join('\n')}`,
+      })
+      return
+    }
   } catch (e) {
-    reportError(e, `Could not rename ${from}`)
-    startAutosaving()
+    reportError(e, problem)
     return
   }
-  if (fileSession.getCurrentFile() === newName) currentFile.value = newName
-  // Not if the student has picked another file meanwhile, which is loading.
-  if (currentFile.value === newName && !isLoadingFile) {
-    await switchToFile(newName)
-  } else {
-    await refreshFileDrawer()
-    // The rename stopped autosave to serialize against an in-flight save;
-    // nothing about the open file changed, so put it back.
-    startAutosaving()
+
+  const wereOpen = [...openFolders.value].filter((f) => f === from || isInside(f, from))
+  setFoldersOpen(wereOpen.map((f) => (f === from ? to : movedWith(f, from, to))), true)
+  const { done, error } = await moveFiles(moves)
+  if (error === undefined) {
+    setFoldersOpen(wereOpen, false)
+    return
   }
+  reportError(error, problem)
+  if (done > 0) {
+    await modalAlert({
+      title: problem,
+      message:
+        `Some of the files are in ${to} now, and the others are still in ${from}. ` +
+        'Nothing is lost. To move the others as well, do the same again.',
+    })
+  }
+}
+
+async function handleDeleteFolder(folder: string) {
+  if (!fileSession) return
+  if (!(await requireServer('Deleting a folder'))) return
+  const problem = `Could not delete ${folder}`
+  let done = 0
+  try {
+    const files = filesInside(folder, await populateFileDrawer())
+    if (await refuseNoFiles(folder, files)) return
+    const inside = files.map((file) => file.name)
+    const count = inside.filter((name) => !isFolderFile(name)).length
+    const what = count === 0 ? '' : ` and the ${count === 1 ? 'file' : `${count.toString()} files`} in it`
+    const ok = await modalConfirm({
+      title: 'Delete folder',
+      message: `Are you sure you want to delete the folder ${folder}${what}?`,
+      confirmLabel: 'Delete',
+      danger: true,
+    })
+    if (!ok) return
+    isChangingFolder.value = true
+    for (const name of inside) {
+      await fileSession.deleteFile(name)
+      done++
+      // As in handleDelete.
+      if (name === currentFile.value) closeOpenFile()
+    }
+    setFoldersOpen([folder], false)
+  } catch (e) {
+    reportError(e, problem)
+    if (done > 0) {
+      await modalAlert({
+        title: problem,
+        message:
+          'Some of the files in it are deleted. To delete the others as well, do the same again.',
+      })
+    }
+  }
+  await refreshFileDrawer()
+  isChangingFolder.value = false
+  startAutosaving()
 }
 
 async function handleDelete(target: string) {
@@ -2278,6 +2521,8 @@ onUnmounted(() => {
     <aside v-show="isSidebarVisible" class="sidebar-wrapper" aria-label="Files">
       <IdeSidebar
         :files="files"
+        :folders="folders"
+        :is-busy="isChangingFolder"
         :current-file="currentFile"
         :has-server="hasServer"
         :can-sign-in="canSignIn"
@@ -2287,6 +2532,10 @@ onUnmounted(() => {
         :sign-in="openSignIn"
         :sign-out="handleSignOut"
         :create="handleCreate"
+        :create-folder="handleCreateFolder"
+        :move="handleMove"
+        :rename-folder="handleRenameFolder"
+        :delete-folder="handleDeleteFolder"
         :rename="handleRename"
         :duplicate="handleDuplicate"
         :delete-file="handleDelete"
@@ -2308,7 +2557,10 @@ onUnmounted(() => {
         :signed-in-as="signedInAs"
         :is-sidebar-visible="isSidebarVisible"
         :recent-files="recentFiles"
+        :folders="folders"
         :create="handleCreate"
+        :create-folder="handleCreateFolder"
+        :move="handleMove"
         :upload="handlePickUpload"
         :save="handleSave"
         :save-as="handleSaveAs"

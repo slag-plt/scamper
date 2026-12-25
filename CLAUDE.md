@@ -113,6 +113,7 @@ request has to decide which release it belongs to.
     - `src/app/search/` — Only `search.html`, a redirect. Search was its own app until #403 folded it into the docs page; the URL stays so older links keep working.
     - `src/app/web/` — Browser-facing UI: the IDE and its Vue components.
       - `src/app/web/embed/` — The transcript widget a reading embeds (#375): a `.scamper-transcript` block becomes its code interleaved with its output. See `docs/embedding.md`.
+      - The file drawer's folders (#570) are only parts of the files' names: `folders.ts` finds them there, and `FolderContents.vue` draws them. See `docs/server-architecture.md`.
       - The syntax tree panel is a snapshot of the open file's AST, retaken on Refresh: `src/scheme/ast-tree.ts` gives each node a label and a spoken name, and `AstWindow.vue` draws it as an outline a screen reader can walk with the arrow keys, with a prose description, or as a diagram. Ported from the 2025 viewer at commit 9bc46ae3.
       - The Values panel (#373) shows every value the highlighted expression took, one row per call: `src/scheme/query.ts` rewrites the program to report to the recorder in `recorder.ts`, `composables/use-values.ts` runs one of the function's `@example`s, and `ValuesWindow.vue` draws the table.
       - The Debug Console (#784) holds the text of each value passed to `probe`, a prelude function that returns its argument. It gets there by the run's `debug` output (`RunHandle` in `src/lpm/spawn.ts`), which the CLI sends to standard error and a reading to the browser's console.

@@ -6,7 +6,7 @@ import { canvasOf } from '../scene/paint.js'
 import { pictureToScene, Scene } from '../scene/scene.js'
 import { imageToCanvas, imageToScene, loadImage } from './decode.js'
 import { requireBrowser } from '../browser.js'
-import { fileOfProgram, readingFile } from '../read-file.js'
+import { readingFile, writingFile } from '../program-files.js'
 
 /***** Image loading **********************************************************/
 
@@ -169,7 +169,7 @@ export function image_imageSave(
   scene: Scene, filename: string,
 ): L.Value {
   requireBrowser()
-  const file = fileOfProgram(filename)
+  const write = writingFile(filename)
   throw new L.SuspendSignal(async () => {
     const type = savedImageMimeTypeOf(filename)
     const blob = await new Promise<Blob | null>((resolve) => {
@@ -181,16 +181,8 @@ export function image_imageSave(
         `Could not encode the image to save it to ${MessageRenderer.render(filename)}`,
       )
     }
-    const { getFS } = await import('../../fs')
-    try {
-      await getFS().saveBytes(file, new Uint8Array(await blob.arrayBuffer()))
-    } catch (e) {
-      if (e instanceof L.ScamperError) { throw e }
-      throw new L.ScamperError(
-        'Runtime',
-        `Could not write the image to ${MessageRenderer.render(filename)}`,
-      )
-    }
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    await write((fs, file) => fs.saveBytes(file, bytes))
     return undefined
   })
 }

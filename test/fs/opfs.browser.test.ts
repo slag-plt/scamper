@@ -1,3 +1,4 @@
+import { cdp } from 'vitest/browser'
 import { beforeEach, describe, expect, test } from 'vitest'
 import OPFSFileSystem from '../../src/fs/opfs'
 
@@ -94,6 +95,24 @@ describe('OPFSFileSystem against real storage', () => {
       '(display "hello")\nmore\n',
     )
     expect(entries.find((e) => e.name === '.scamper.config')?.preview).toBeNull()
+  })
+
+  test('leaves nothing in the way when there is no room to move a file (#570)', async () => {
+    const fs = await OPFSFileSystem.create()
+    await fs.saveBytes('labs/a.png', new Uint8Array(100_000))
+    const limit = (quotaSize?: number) =>
+      cdp().send('Storage.overrideQuotaForOrigin', { origin: location.origin, quotaSize })
+    // Enough to make the file, but not for what is in it.
+    await limit(((await navigator.storage.estimate()).usage ?? 0) + 50_000)
+    try {
+      await expect(fs.renameFile('labs/a.png', 'old/a.png')).rejects.toThrow(/quota/i)
+      expect(await fs.fileExists('old/a.png')).toBe(false)
+      expect(await fs.loadBytes('labs/a.png')).toHaveLength(100_000)
+    } finally {
+      await limit()
+    }
+    await fs.renameFile('labs/a.png', 'old/a.png')
+    expect((await fs.getFileList()).map((f) => f.name)).toEqual(['old/a.png'])
   })
 
   test('renames and deletes', async () => {

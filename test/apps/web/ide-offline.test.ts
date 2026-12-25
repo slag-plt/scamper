@@ -113,6 +113,21 @@ describe('IDE offline behaviour', () => {
     }
   })
 
+  test.each(['New Folder…', 'Rename…', 'Move to…', 'Delete'])(
+    'a folder cannot be changed without the server: %s', async (action) => {
+      await fs.saveFile('labs/a.scm', '1')
+      await fs.saveFile('old/b.scm', '1')
+      const wrapper = await mountIde()
+      try {
+        Connectivity.reportUnreachable()
+        await flushPromises()
+        await fileMenu('labs', action)
+        expect(getByRole(document.body, 'dialog').textContent).toContain('Scamper is offline')
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
   test('an operation that needs the server is refused in a modal that closes', async () => {
     const wrapper = await mountIde()
     try {

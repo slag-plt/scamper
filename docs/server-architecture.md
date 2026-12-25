@@ -60,6 +60,12 @@ Until a save has worked, the edits are in `localStorage` too, and the next page 
 **A folder is a part of its files' names** (#570).
 `labs/lab1.scm` is the file `lab1.scm` in the folder `labs`, and the server neither knows nor stores more than that.
 It has always taken such names, so releases from before there were folders list these files by their full names.
+The IDE finds the folders in the names (`src/app/web/folders.ts`), so an empty one needs a file: New Folder makes the hidden `labs/.folder`.
+To rename, move or delete a folder, it does that to each of its files, one request after the other.
+If one fails, it stops there and says so; doing the same again takes care of the rest.
+(A page that closes in the middle of a file can leave that one in both folders, in browser storage only.)
+A new file cannot have the name of a folder, or be in a "folder" that is a file.
+Only the client checks that (`refuseNameClash` in `src/fs/fs.ts`), against the names that it has cached.
 
 **The server stamps snapshot times, not the client.**
 A history spans a student's machines, and a laptop running ten minutes fast would otherwise sort its snapshots above ones taken later elsewhere.

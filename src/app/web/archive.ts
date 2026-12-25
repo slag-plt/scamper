@@ -1,5 +1,6 @@
 import type * as FS from '../../fs'
 import { isBinaryName, isUserFile } from '../../fs/fs'
+import { visibleFolders } from './folders'
 
 // Bundles the user's files into a single zip so a student can take their work
 // with them (issue #42). Internal dotfiles are left out regardless of whether
@@ -33,7 +34,10 @@ export async function buildArchive(
   // it is fetched on first use rather than bundled into the IDE's initial load.
   const { default: JSZip } = await import('jszip')
   const zip = new JSZip()
-  const entries = (await fs.getFileList()).filter(isUserFile)
+  const allFiles = await fs.getFileList()
+  const entries = allFiles.filter(isUserFile)
+  // Also the folders without files.
+  for (const folder of visibleFolders(allFiles)) zip.folder(folder)
   for (const entry of entries) {
     try {
       // Bytes for a binary file, text for everything else. JSZip takes either,

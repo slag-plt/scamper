@@ -42,3 +42,32 @@ export function setShowHiddenFiles(on: boolean): void {
 export function toggleShowHiddenFiles(): void {
   setShowHiddenFiles(!showHiddenFiles.value)
 }
+
+const OPEN_FOLDERS_KEY = 'scamper.files.openFolders'
+
+/** The folders that are open in the drawer, by their full names (#570). */
+export const openFolders = ref<ReadonlySet<string>>(
+  (() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(OPEN_FOLDERS_KEY) ?? '[]')
+      return new Set(Array.isArray(stored) ? (stored as string[]) : [])
+    } catch {
+      return new Set<string>() // no storage, or nothing sensible in it
+    }
+  })(),
+)
+
+/** Opens the folders `names`, or closes them. */
+export function setFoldersOpen(names: readonly string[], open: boolean): void {
+  const folders = new Set(openFolders.value)
+  for (const name of names) {
+    if (open) folders.add(name)
+    else folders.delete(name)
+  }
+  openFolders.value = folders
+  try {
+    localStorage.setItem(OPEN_FOLDERS_KEY, JSON.stringify([...folders]))
+  } catch {
+    // As above.
+  }
+}

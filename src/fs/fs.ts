@@ -163,6 +163,30 @@ export function refuseBinary(filename: string): void {
   }
 }
 
+/** A file cannot have a name, since a folder has it, or a file that would be its folder. */
+export class NameClashError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NameClashError'
+  }
+}
+
+/**
+ * Refuses a new file whose name does not go with the `names` of the others
+ * (#570). Storage would take it, but the zip of them all could not be unpacked.
+ * @throws NameClashError if so
+ */
+export function refuseNameClash(name: string, names: Iterable<string>): void {
+  for (const other of names) {
+    if (other.startsWith(`${name}/`)) {
+      throw new NameClashError(`There is a folder called ${name}`)
+    }
+    if (name.startsWith(`${other}/`)) {
+      throw new NameClashError(`${other} is a file, not a folder`)
+    }
+  }
+}
+
 /** A save was refused, since the file has been changed by someone else. */
 export class FileChangedError extends Error {
   constructor() {
@@ -236,6 +260,8 @@ export interface FS {
    *        save made while the page closes.
    * @throws Error if the file is a binary one -- see {@link refuseBinary}
    * @throws FileChangedError if the server's file does not hold `expected`
+   * @throws NameClashError if it is a new file and there is a folder of that name,
+   *         as far as is known without a request
    */
   saveFile(filename: string, contents: string, expected?: string): Promise<void>
 

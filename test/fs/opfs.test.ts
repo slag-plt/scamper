@@ -100,6 +100,33 @@ describe('OPFSFileSystem.fileExists', () => {
   })
 })
 
+describe('a new file whose name does not go with the others (#570)', () => {
+  beforeEach(() => {
+    root.files.set('labs%2Flab1.scm', '')
+    root.files.set('old%2F.gone.scm.history', '')
+  })
+
+  test('is refused, without a look into any file', async () => {
+    const fs = await mkFS()
+    await expect(fs.saveFile('labs', '1')).rejects.toThrow('There is a folder called labs')
+    await expect(fs.saveBytes('labs/lab1.scm/a.png', new Uint8Array()))
+      .rejects.toThrow('labs/lab1.scm is a file, not a folder')
+    expect(root.reads).toEqual([])
+  })
+
+  test('is not looked for when the file is there already, as in every autosave', async () => {
+    const fs = await mkFS()
+    // The fake cannot write, so what is asked is all there is to see.
+    await fs.saveFile('labs/lab1.scm', '1').catch(() => undefined)
+    expect(root.entriesCalls).toBe(0)
+  })
+
+  test('may be that of a folder with only the history of a deleted file', async () => {
+    const fs = await mkFS()
+    await expect(fs.saveFile('old', '1')).rejects.not.toThrow('There is a folder')
+  })
+})
+
 describe('OPFSFileSystem.getFileList', () => {
   test('reads the user\'s files to preview them, but not internal dotfiles', async () => {
     root.files.set('hello.scm', '(display "hello")')
