@@ -152,14 +152,14 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`    | `/api/v1/fs/files`                | `{ files: FileEntry[] }`, previews included |
 | `GET`    | `/api/v1/fs/files/{name}`         | the file's bytes, or 404                    |
 | `PUT`    | `/api/v1/fs/files/{name}`         | save the bytes sent, creating if needed     |
-| `DELETE` | `/api/v1/fs/files/{name}`         | delete, or 404                              |
-| `POST`   | `/api/v1/fs/rename`               | `{ from, to }`, overwriting `to`            |
+| `DELETE` | `/api/v1/fs/files/{name}`         | delete, and mark its history; or 404        |
+| `POST`   | `/api/v1/fs/rename`               | `{ from, to }`, overwriting `to`; its history moves along |
 | `GET`    | `/api/v1/history/files`           | files with a history, and deletion marks    |
 | `GET`    | `/api/v1/history/files/{name}`    | snapshot **times**, newest first            |
 | `GET`    | `/api/v1/history/files/{name}/{id}` | one version's `{ contents }`, or 404      |
 | `POST`   | `/api/v1/history/files/{name}`    | record `{ contents, force }`                |
-| `DELETE` | `/api/v1/history/files/{name}`    | mark deleted, keeping the snapshots         |
-| `POST`   | `/api/v1/history/rename`          | `{ from, to }`                              |
+| `DELETE` | `/api/v1/history/files/{name}`    | nothing: deleting the file marks it         |
+| `POST`   | `/api/v1/history/rename`          | nothing: renaming the file moves it         |
 | `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
 
@@ -169,6 +169,9 @@ The header is the `fingerprint` (`src/fs/fs.ts`) of that text, and without one t
 Every request for files or history says which version of Scamper it comes from in a `Scamper-Client` header, which releases up to 4.11.0 do not send.
 Nothing depends on it yet; a script that saves files should send one too, saying anything at all.
 `rename` is one route rather than a copy-then-delete pair, so an interruption cannot leave a user with two copies or none.
+It and `DELETE` change the file and its history in one transaction.
+Clients ask for the change to the history separately as well, since servers up to 4.11.0 need that.
+Here those two requests do nothing, since someone may have saved another file under the old name by then.
 
 The live channel (`server/src/live.ts`) will carry the edits of open files, for #902.
 So far it only connects: a page of this site with a session keeps its socket until the session ends or the server stops, and the close code says which.

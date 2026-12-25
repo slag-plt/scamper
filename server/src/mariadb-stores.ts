@@ -121,8 +121,8 @@ async function retrying<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Runs `work` in a transaction, which stands only if it answers true. It may run
- * more than once: see {@link retrying}.
+ * Runs `work` in a transaction, which stands unless it answers false or
+ * 'overtaken'. It may run more than once: see {@link retrying}.
  * @returns what `work` answered
  */
 function transact<T>(
@@ -140,7 +140,8 @@ async function transactOnce<T>(
   try {
     await connection.beginTransaction()
     const answer = await work(connection)
-    await (answer === true ? connection.commit() : connection.rollback())
+    const stands = answer !== false && answer !== 'overtaken'
+    await (stands ? connection.commit() : connection.rollback())
     return answer
   } catch (error) {
     await connection.rollback()
@@ -262,12 +263,16 @@ export class MariaDbFileStore implements FileStore {
     })
   }
 
-  async remove(userId: string, name: string): Promise<boolean> {
-    const [result] = await this.sql.query<ResultSetHeader>(
-      'DELETE FROM files WHERE user_id = ? AND name = ?',
-      [userId, name],
-    )
-    return result.affectedRows > 0
+  async remove(userId: string, name: string, now: Date): Promise<boolean> {
+    return transact(this.sql, async (connection) => {
+      const [result] = await connection.query<ResultSetHeader>(
+        'DELETE FROM files WHERE user_id = ? AND name = ?',
+        [userId, name],
+      )
+      if (result.affectedRows === 0) return false
+      await markDeleted(connection, userId, name, now)
+      return true
+    })
   }
 
   async rename(userId: string, from: string, to: string): Promise<boolean> {
@@ -286,9 +291,145 @@ export class MariaDbFileStore implements FileStore {
       // If there was no `from` to move, the delete above must not stand --
       // otherwise renaming a file that is already gone destroys whatever
       // happened to be sitting at the destination.
-      return result.affectedRows > 0
+      if (result.affectedRows === 0) return false
+      await moveHistory(connection, userId, from, to)
+      return true
     })
   }
+}
+
+// ---------- history, also as a part of what is done to a file ----------
+
+/** What a query can be sent to: the pool, or the connection of a transaction. */
+type Sql = SqlPool | PoolConnection
+
+/** @returns the history row for `filename`, or null if there is none yet. */
+async function findHistory(
+  sql: Sql,
+  userId: string,
+  filename: string,
+): Promise<{ id: number; deletedAt: Date | string | null } | null> {
+  const [rows] = await sql.query<RowDataPacket[]>(
+    'SELECT id, deleted_at FROM histories WHERE user_id = ? AND filename = ?',
+    [userId, filename],
+  )
+  return rows.length === 0
+    ? null
+    : {
+        id: rows[0].id as number,
+        deletedAt: rows[0].deleted_at as Date | string | null,
+      }
+}
+
+/** @returns the newest snapshot, with contents, or null if there are none. */
+async function headOf(
+  connection: PoolConnection,
+  historyId: number,
+): Promise<Snapshot | null> {
+  const [rows] = await connection.query<RowDataPacket[]>(
+    `SELECT id, taken_at, contents FROM snapshots WHERE history_id = ?
+      ORDER BY taken_at DESC, id DESC LIMIT 1`,
+    [historyId],
+  )
+  if (rows.length === 0) return null
+  return {
+    id: String(rows[0].id),
+    time: fromSql(rows[0].taken_at as Date | string),
+    contents: rows[0].contents as string,
+  }
+}
+
+/**
+ * Adds `contents` to a history, unless that adds nothing.
+ * @returns 'overtaken' if the history is gone by now
+ */
+async function addSnapshot(
+  connection: PoolConnection,
+  historyId: number,
+  contents: string,
+  now: Date,
+  force: boolean,
+): Promise<RecordOutcome | 'overtaken'> {
+  // A save that adds nothing clears a deletion mark too: the file is plainly
+  // back, and nothing else would clear it. Being first, this also locks the
+  // history, so that of two saves at once the second sees the first's snapshot.
+  const [result] = await connection.query<ResultSetHeader>(
+    'UPDATE histories SET deleted_at = NULL WHERE id = ?',
+    [historyId],
+  )
+  if (result.affectedRows === 0) return 'overtaken'
+
+  const head = await headOf(connection, historyId)
+  if (addsNothing(head, contents, now, force)) return { recorded: false, head }
+
+  await connection.query(
+    'INSERT INTO snapshots (history_id, taken_at, contents) VALUES (?, ?, ?)',
+    [historyId, toSql(now), contents],
+  )
+  // One insert plus a trim, rather than rewriting every version -- the reason
+  // a row-per-snapshot store exists. MAX_SNAPSHOTS comes from the module the
+  // client applies too, so the two cannot drift.
+  await connection.query(
+    `DELETE FROM snapshots WHERE history_id = ? AND id NOT IN (
+       SELECT id FROM (
+         SELECT id FROM snapshots WHERE history_id = ?
+          ORDER BY taken_at DESC, id DESC LIMIT ?
+       ) AS keep
+     )`,
+    [historyId, historyId, MAX_SNAPSHOTS],
+  )
+  return { recorded: true, head: await headOf(connection, historyId) }
+}
+
+/** Moves `from`'s history onto `to`, as `FileStore.rename` describes. */
+async function moveHistory(
+  connection: PoolConnection,
+  userId: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  if (isHiddenName(from) || isHiddenName(to)) return
+
+  // Locked, or it could go before the update, but after `to`'s has made way.
+  // Not one with nothing in it, as a version that failed to be added leaves.
+  const [rows] = await connection.query<RowDataPacket[]>(
+    `SELECT id FROM histories WHERE user_id = ? AND filename = ?
+        AND EXISTS (SELECT 1 FROM snapshots WHERE history_id = histories.id)
+        FOR UPDATE`,
+    [userId, from],
+  )
+  if (rows.length === 0) return
+  await connection.query('DELETE FROM histories WHERE user_id = ? AND filename = ?', [
+    userId,
+    to,
+  ])
+  await connection.query('UPDATE histories SET filename = ? WHERE id = ?', [to, rows[0].id])
+}
+
+/** Marks a file's history deleted, as `FileStore.remove` describes. */
+async function markDeleted(
+  connection: PoolConnection,
+  userId: string,
+  filename: string,
+  now: Date,
+): Promise<void> {
+  const history = await findHistory(connection, userId, filename)
+  if (history === null) return
+
+  // Only marks a history that has something in it: deleting a file that was
+  // never recorded shouldn't leave a tombstone behind. Asked as its own
+  // query rather than a correlated subquery inside the UPDATE, because
+  // MariaDB cannot see the updated table's alias from inside a derived one.
+  const [rows] = await connection.query<RowDataPacket[]>(
+    'SELECT 1 FROM snapshots WHERE history_id = ? LIMIT 1',
+    [history.id],
+  )
+  if (rows.length === 0) return
+
+  await connection.query('UPDATE histories SET deleted_at = ? WHERE id = ?', [
+    toSql(now),
+    history.id,
+  ])
 }
 
 export class MariaDbHistoryStore implements HistoryStore {
@@ -315,7 +456,7 @@ export class MariaDbHistoryStore implements HistoryStore {
   }
 
   async index(userId: string, filename: string): Promise<HistoryIndex> {
-    const history = await this.find(userId, filename)
+    const history = await findHistory(this.sql, userId, filename)
     if (history === null) return { snapshots: [] }
 
     const [rows] = await this.sql.query<RowDataPacket[]>(
@@ -340,7 +481,7 @@ export class MariaDbHistoryStore implements HistoryStore {
   ): Promise<string | null> {
     // Scoped by history_id as well as id, so a guessed snapshot id from another
     // user's history reads as absent rather than as their file.
-    const history = await this.find(userId, filename)
+    const history = await findHistory(this.sql, userId, filename)
     if (history === null) return null
 
     const [rows] = await this.sql.query<RowDataPacket[]>(
@@ -360,123 +501,27 @@ export class MariaDbHistoryStore implements HistoryStore {
     // No history of the IDE's own state, matching the flat-file backend.
     if (isHiddenName(filename)) return { recorded: false, head: null }
 
-    const historyId = await this.findOrCreate(userId, filename)
-    const head = await this.head(historyId)
-
-    if (addsNothing(head, contents, now, force)) {
-      // A skipped save still clears a deletion mark: the file is plainly back,
-      // and nothing else would clear it.
-      await this.sql.query(
-        'UPDATE histories SET deleted_at = NULL WHERE id = ?',
-        [historyId],
-      )
-      return { recorded: false, head }
+    for (let tries = 1; tries <= MAX_TRIES; tries++) {
+      const historyId = await this.findOrCreate(userId, filename)
+      const outcome = await transact(this.sql, (connection) =>
+        addSnapshot(connection, historyId, contents, now, force))
+      if (outcome !== 'overtaken') return outcome
     }
-
-    await this.sql.query(
-      'INSERT INTO snapshots (history_id, taken_at, contents) VALUES (?, ?, ?)',
-      [historyId, toSql(now), contents],
-    )
-    await this.sql.query('UPDATE histories SET deleted_at = NULL WHERE id = ?', [
-      historyId,
-    ])
-    // One insert plus a trim, rather than rewriting every version -- the reason
-    // a row-per-snapshot store exists. MAX_SNAPSHOTS comes from the module the
-    // client applies too, so the two cannot drift.
-    await this.sql.query(
-      `DELETE FROM snapshots WHERE history_id = ? AND id NOT IN (
-         SELECT id FROM (
-           SELECT id FROM snapshots WHERE history_id = ?
-            ORDER BY taken_at DESC, id DESC LIMIT ?
-         ) AS keep
-       )`,
-      [historyId, historyId, MAX_SNAPSHOTS],
-    )
-
-    return { recorded: true, head: await this.head(historyId) }
-  }
-
-  async rename(userId: string, from: string, to: string): Promise<boolean> {
-    if (isHiddenName(from) || isHiddenName(to)) return false
-
-    return transact(this.sql, async (connection) => {
-      await connection.query(
-        'DELETE FROM histories WHERE user_id = ? AND filename = ?',
-        [userId, to],
-      )
-      const [result] = await connection.query<ResultSetHeader>(
-        'UPDATE histories SET filename = ? WHERE user_id = ? AND filename = ?',
-        [to, userId, from],
-      )
-      // With nothing to move, keep `to`'s history: a file whose own history is
-      // still inside the merge window has none of its own yet, and renaming
-      // it would otherwise wipe out weeks of the destination's.
-      return result.affectedRows > 0
-    })
-  }
-
-  async markDeleted(userId: string, filename: string, now: Date): Promise<void> {
-    const history = await this.find(userId, filename)
-    if (history === null) return
-
-    // Only marks a history that has something in it: deleting a file that was
-    // never recorded shouldn't leave a tombstone behind. Asked as its own
-    // query rather than a correlated subquery inside the UPDATE, because
-    // MariaDB cannot see the updated table's alias from inside a derived one.
-    const [rows] = await this.sql.query<RowDataPacket[]>(
-      'SELECT 1 FROM snapshots WHERE history_id = ? LIMIT 1',
-      [history.id],
-    )
-    if (rows.length === 0) return
-
-    await this.sql.query('UPDATE histories SET deleted_at = ? WHERE id = ?', [
-      toSql(now),
-      history.id,
-    ])
-  }
-
-  /** @returns the history row for `filename`, or null if there is none yet. */
-  private async find(
-    userId: string,
-    filename: string,
-  ): Promise<{ id: number; deletedAt: Date | string | null } | null> {
-    const [rows] = await this.sql.query<RowDataPacket[]>(
-      'SELECT id, deleted_at FROM histories WHERE user_id = ? AND filename = ?',
-      [userId, filename],
-    )
-    return rows.length === 0
-      ? null
-      : {
-          id: rows[0].id as number,
-          deletedAt: rows[0].deleted_at as Date | string | null,
-        }
+    throw new Error(`The history of ${filename} went each time that it was to be added to`)
   }
 
   /** @returns the history row's id for `filename`, creating the row if absent. */
   private async findOrCreate(userId: string, filename: string): Promise<number> {
-    const existing = await this.find(userId, filename)
+    const existing = await findHistory(this.sql, userId, filename)
     if (existing !== null) return existing.id
 
-    const [result] = await this.sql.query<ResultSetHeader>(
-      `INSERT INTO histories (user_id, filename, deleted_at) VALUES (?, ?, NULL)
-       ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
-      [userId, filename],
+    const [result] = await retrying(() =>
+      this.sql.query<ResultSetHeader>(
+        `INSERT INTO histories (user_id, filename, deleted_at) VALUES (?, ?, NULL)
+         ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
+        [userId, filename],
+      ),
     )
     return result.insertId
-  }
-
-  /** @returns the newest snapshot, with contents, or null if there are none. */
-  private async head(historyId: number): Promise<Snapshot | null> {
-    const [rows] = await this.sql.query<RowDataPacket[]>(
-      `SELECT id, taken_at, contents FROM snapshots WHERE history_id = ?
-        ORDER BY taken_at DESC, id DESC LIMIT 1`,
-      [historyId],
-    )
-    if (rows.length === 0) return null
-    return {
-      id: String(rows[0].id),
-      time: fromSql(rows[0].taken_at as Date | string),
-      contents: rows[0].contents as string,
-    }
   }
 }

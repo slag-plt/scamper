@@ -2,8 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { FileSession } from '../../src/app/web/file-session'
 import { serverBackend } from '../../src/fs'
 import { editTo } from '../../src/live/text'
-import { MemoryFileStore } from '../../server/src/store'
-import { MemoryHistoryStore } from '../../server/src/history-store'
+import { memoryStores } from '../../server/src/store'
 import { answer, BASE_URL, USER } from '../stubs/file-server'
 import { required } from '../dom'
 
@@ -11,7 +10,7 @@ import { required } from '../dom'
 // newer version from another. Autosave wrote it every few seconds whether or not
 // it had changed, and the server took whatever it was sent.
 
-const stores = { files: new MemoryFileStore(), history: new MemoryHistoryStore() }
+const stores = memoryStores()
 
 /** A computer with `lab.scm` open. */
 class Computer {
@@ -52,7 +51,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
     answer(stores, input, init))
   for (const { name } of await stores.files.list(USER)) {
-    await stores.files.remove(USER, name)
+    await stores.files.remove(USER, name, new Date())
   }
   await stores.files.write(USER, 'lab.scm', new TextEncoder().encode('start'))
 })

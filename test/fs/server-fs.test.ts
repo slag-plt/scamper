@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { serverBackend } from '../../src/fs'
-import { MemoryFileStore } from '../../server/src/store'
-import { MemoryHistoryStore } from '../../server/src/history-store'
+import { memoryStores } from '../../server/src/store'
 import { answer, BASE_URL, USER } from '../stubs/file-server'
 
 /** One request the client made, as the fake server saw it. */
@@ -14,9 +13,7 @@ interface Seen {
   headers: Headers
 }
 
-let store: MemoryFileStore
-let history: MemoryHistoryStore
-
+let stores: ReturnType<typeof memoryStores>
 let seen: Seen[]
 
 /** Puts the server's own routes behind `fetch`, noting each request. */
@@ -28,7 +25,7 @@ function installFakeServer(): void {
       credentials: init?.credentials,
       headers: new Headers(init?.headers),
     })
-    return answer({ files: store, history }, input, init)
+    return answer(stores, input, init)
   })
 }
 
@@ -43,8 +40,7 @@ function requestCount(): number {
 }
 
 beforeEach(() => {
-  store = new MemoryFileStore()
-  history = new MemoryHistoryStore()
+  stores = memoryStores()
   seen = []
   installFakeServer()
 })
@@ -188,7 +184,7 @@ describe('fileExists stays off the network', () => {
 
   test('concurrent cold lookups collapse into one request', async () => {
     const fs = ServerFileSystem.create(BASE_URL)
-    await store.write(USER, 'a.scm', bytes('x'))
+    await stores.files.write(USER, 'a.scm', bytes('x'))
 
     const answers = await Promise.all([
       fs.fileExists('a.scm'),
@@ -238,7 +234,7 @@ describe('fileExists stays off the network', () => {
     await fs.fileExists('elsewhere.scm')
 
     // Something outside this tab writes a file.
-    await store.write(USER, 'elsewhere.scm', bytes('x'))
+    await stores.files.write(USER, 'elsewhere.scm', bytes('x'))
 
     expect(await fs.fileExists('elsewhere.scm')).toBe(false)
     await fs.getFileList()
@@ -327,7 +323,7 @@ describe('failures surface rather than corrupt', () => {
 
     // Once the network returns, the next lookup must retry rather than answer
     // from a cache that was never filled.
-    await store.write(USER, 'a.scm', bytes('x'))
+    await stores.files.write(USER, 'a.scm', bytes('x'))
     installFakeServer()
     expect(await fs.fileExists('a.scm')).toBe(true)
   })

@@ -6,8 +6,7 @@ import * as Connectivity from '../../src/app/web/connectivity'
 import * as FS from '../../src/fs'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerHistory } from '../../src/history/server'
-import { MemoryFileStore } from '../../server/src/store'
-import { MemoryHistoryStore } from '../../server/src/history-store'
+import { memoryStores } from '../../server/src/store'
 import { answer, BASE_URL, USER } from '../stubs/file-server'
 import { initialize } from '../../src/scamper'
 
@@ -31,7 +30,7 @@ vi.mock(
 
 await initialize()
 
-let stores: { files: MemoryFileStore; history: MemoryHistoryStore }
+let stores: ReturnType<typeof memoryStores>
 let unmount: () => void
 
 const write = (filename: string, text: string) =>
@@ -43,7 +42,7 @@ async function onServer(filename: string): Promise<string> {
 
 // The IDE has lab.scm open, and then new.scm is made on another computer.
 beforeEach(async () => {
-  stores = { files: new MemoryFileStore(), history: new MemoryHistoryStore() }
+  stores = memoryStores()
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
     answer(stores, input, init))
   await write('lab.scm', 'lab')
@@ -132,8 +131,9 @@ test.each(naming)('%s ignores spaces around the name', async (_, item) => {
 // The question about the history of a deleted file can stay open for long.
 test.each(naming)('%s notices a file made while it asks something', async (_, item) => {
   const history = ServerHistory.create(BASE_URL)
+  await write('old.scm', 'old')
   await history.record('old.scm', 'old', new Date(), { force: true })
-  await history.markDeleted('old.scm')
+  await ServerFileSystem.create(BASE_URL).deleteFile('old.scm')
   await click('button', 'Actions for lab.scm')
   await click('menuitem', item)
   await enterName('old.scm')

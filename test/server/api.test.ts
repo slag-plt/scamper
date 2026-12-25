@@ -1,19 +1,16 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { API_ROOT, route, type ApiResponse, type Stores } from '../../server/src/api'
 import { fingerprint } from '../../src/fs/fs'
-import { MemoryFileStore } from '../../server/src/store'
-import { MemoryHistoryStore } from '../../server/src/history-store'
+import type { HistoryIndex } from '../../src/history/history'
+import { memoryStores } from '../../server/src/store'
 
-let stores: { files: MemoryFileStore; history: MemoryHistoryStore }
+let stores: ReturnType<typeof memoryStores>
 
 /** Every request in this file is signed in as the same user unless stated. */
 const USER = 'user-1'
 
 beforeEach(() => {
-  stores = {
-    files: new MemoryFileStore(),
-    history: new MemoryHistoryStore(),
-  }
+  stores = memoryStores()
 })
 
 /** Issues one request against the current stores. */
@@ -34,6 +31,11 @@ function fs(
   body?: unknown,
 ): Promise<ApiResponse> {
   return call(method, `${API_ROOT}/fs${suffix}`, body)
+}
+
+/** Issues a request against a path below the history root. */
+function history(method: string, suffix: string, body?: unknown): Promise<ApiResponse> {
+  return call(method, `${API_ROOT}/history${suffix}`, body)
 }
 
 /**
@@ -177,6 +179,15 @@ describe('file routes', () => {
     expect((await fs('GET', '/files/a.scm')).status).toBe(404)
   })
 
+  test('deleting marks its history, which can still be read', async () => {
+    await fs('PUT', '/files/a.scm', bytes('x'))
+    await history('POST', '/files/a.scm', { contents: 'x' })
+    await fs('DELETE', '/files/a.scm')
+    expect((await history('GET', '/files')).body).toEqual({
+      files: [{ filename: 'a.scm', deletedAt: '2026-08-07T14:00:00.000Z' }],
+    })
+  })
+
   test('deleting a missing file is a 404', async () => {
     expect((await fs('DELETE', '/files/ghost.scm')).status).toBe(404)
   })
@@ -241,6 +252,33 @@ describe('rename', () => {
 
   test('renaming a missing file is a 404', async () => {
     expect((await fs('POST', '/rename', { from: 'ghost.scm', to: 'x.scm' })).status).toBe(404)
+  })
+
+  // The connection can fail before the request that moves the history.
+  test('takes the history along', async () => {
+    await fs('PUT', '/files/old.scm', bytes('x'))
+    await history('POST', '/files/old.scm', { contents: 'x' })
+    await fs('POST', '/rename', { from: 'old.scm', to: 'new.scm' })
+    expect((await history('GET', '/files')).body).toEqual({ files: [{ filename: 'new.scm' }] })
+
+  })
+
+  // Clients ask for the history separately too. By then, another computer that has
+  // the file open may have saved it under its old name again.
+  test('and a later request to do so leaves every history alone', async () => {
+    await fs('PUT', '/files/old.scm', bytes('x'))
+    await history('POST', '/files/old.scm', { contents: 'x' })
+    await fs('POST', '/rename', { from: 'old.scm', to: 'new.scm' })
+    await history('POST', '/files/old.scm', { contents: 'typed there' })
+
+    expect((await history('POST', '/rename', { from: 'old.scm', to: 'new.scm' })).status).toBe(204)
+    expect((await history('DELETE', '/files/new.scm')).status).toBe(204)
+    expect((await history('GET', '/files')).body).toEqual({
+      files: [{ filename: 'new.scm' }, { filename: 'old.scm' }],
+    })
+    const { snapshots } = (await history('GET', '/files/new.scm')).body as HistoryIndex
+    expect((await history('GET', `/files/new.scm/${snapshots[0].id}`)).body)
+      .toEqual({ contents: 'x' })
   })
 
   test('a rename missing a field is a 400', async () => {
