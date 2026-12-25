@@ -4,6 +4,8 @@
 // expansion.ts/scope.ts/codegen.ts stay untouched: they only ever see the
 // ast.ts contract, never the parser that produced it.
 import type { SyntaxNode, Tree } from '@lezer/common'
+import { resolveName } from '../fs/fs.js'
+import MessageRenderer from '../lpm/renderers/message.js'
 import * as A from './ast.js'
 import { parser } from './generated/parser.js'
 import * as L from '../lpm/index.js'
@@ -59,6 +61,8 @@ class Ctx {
     public diagnostics: ScamperDiagnostic[],
     // See ParseOptions.allowInternalNames.
     public allowInternalNames = false,
+    /** See ParseOptions.folder. */
+    public readonly folder?: string,
   ) {}
 
   // N.B., reader.ts's ranges are inclusive on the end position (it points at
@@ -808,9 +812,17 @@ function importFromNode(ctx: Ctx, node: SyntaxNode): A.Stmt {
   if (aliasNode !== undefined && alias === undefined) return malformed
   if (target.type.name === 'String') {
     const filename = literal(ctx, target, A.mkLit)
-    return filename.tag === 'unknown'
-      ? malformed
-      : A.mkImport(filename.value as string, 'file', range, alias)
+    if (filename.tag === 'unknown') return malformed
+    const written = filename.value as string
+    const file = ctx.folder === undefined ? written : resolveName(ctx.folder, written)
+    if (file === null) {
+      ctx.report(
+        target,
+        `Cannot import ${MessageRenderer.render(written)}: it is outside of this file's folder`,
+      )
+      return malformed
+    }
+    return A.mkImport(file, 'file', range, alias)
   }
   const name = ctx.text(target)
   if (A.isQualifiedName(name)) {
@@ -877,6 +889,13 @@ function stmtFromNode(ctx: Ctx, node: SyntaxNode): A.Stmt {
 
 /** Knobs for {@link parseProgramFromSource}. */
 export interface ParseOptions {
+  /**
+   * The folder that this file is in, where the files are that it imports. Each
+   * import then has the file's full name, so that a file has one name wherever it
+   * is imported (#570). Omitted, it has the name as it is written, which is what
+   * the formatter needs.
+   */
+  folder?: string
   /**
    * Whether internal `##...##` names may be written at all -- bound or
    * referenced. Set only for src/lib/runtime.scm, the interop layer that
@@ -980,7 +999,7 @@ export function parseProgramFromSource(
   const found: ScamperDiagnostic[] = []
   const read = (stretch: Stretch, tree: Tree) =>
     progFromTree(
-      new Ctx(src, lineStarts, stretch, found, opts.allowInternalNames),
+      new Ctx(src, lineStarts, stretch, found, opts.allowInternalNames, opts.folder),
       tree,
       stretch,
     )

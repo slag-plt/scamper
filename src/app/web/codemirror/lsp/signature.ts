@@ -11,18 +11,20 @@ import { lookupFunctionDoc } from './docs'
 /**
  * Builds signature help for the call enclosing [offset]: the callee's
  * signature with the active argument highlighted.
+ * @param folder the folder that the program is in
  * @returns the signature help, or null when the cursor isn't in a call to a
  *          documented function
  */
 export async function signatureHelpAt(
   src: string,
   offset: number,
+  folder = '',
 ): Promise<SignatureHelp | null> {
   const call = enclosingCallAt(src, offset)
   if (call === undefined) {
     return null
   }
-  const found = await lookupFunctionDoc(src, call.name, call.from)
+  const found = await lookupFunctionDoc(src, call.name, call.from, folder)
   if (found === undefined) {
     return null
   }

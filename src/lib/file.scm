@@ -1,8 +1,8 @@
-;;; Functions for handling files
+;;; Functions for handling files. The name of a file starts from the folder that the program is in, as `"data.csv"` or, for one in a folder inside it, `"data/scores.csv"`. A program can only use files in its folder and the folders inside it.
 
 ;;; (file-exists? fname) -> boolean?
 ;;;  fname : string?
-;;; Returns `#t` if `fname` names something in storage and `#f` otherwise. Note that a directory counts as existing, so a `#t` here does not guarantee that `file->string` will succeed.
+;;; Returns `#t` if there is a file named `fname` and `#f` otherwise. A folder is not a file.
 ;;; @category file, file->string, file->lines, string->file, lines->file
 (define-export file-exists? (js-var "file_fileExistsQ"))
 

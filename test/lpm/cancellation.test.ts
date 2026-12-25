@@ -28,6 +28,7 @@ beforeEach(() => {
       onComplete?.(true, false)
     },
     signal: controller.signal,
+    folder: '',
   }))
 })
 

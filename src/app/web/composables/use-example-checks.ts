@@ -46,9 +46,12 @@ export function useExampleChecks(options: ExampleChecksOptions = {}) {
   let generation = 0
 
   /** Runs one example, giving up on it after `limitMs`. */
-  async function runOne(example: CompiledExample): Promise<ExampleOutcome> {
-    const reported = await Scamper.getInstance().runAside(example.prog, limitMs)
-      .done
+  async function runOne(
+    example: CompiledExample,
+    folder: string,
+  ): Promise<ExampleOutcome> {
+    const reported = await Scamper.getInstance()
+      .runAside(example.prog, limitMs, folder).done
     return reported === 'timeout'
       ? { range: example.range, status: 'timeout' }
       : { range: example.range, ...classifyExampleRun(reported) }
@@ -60,15 +63,16 @@ export function useExampleChecks(options: ExampleChecksOptions = {}) {
    *
    * A no-op beyond clearing the marks when the preference is off, or when the
    * file has no examples.
+   * @param folder the folder that the program is in
    */
-  async function runChecks(src: string): Promise<void> {
+  async function runChecks(src: string, folder: string): Promise<void> {
     const started = ++generation
     outcomes.value = []
     if (!checkExamples.value) return
-    const { examples } = compileExamples(src)
+    const { examples } = compileExamples(src, folder)
     const found: ExampleOutcome[] = []
     for (const example of examples) {
-      const outcome = await runOne(example)
+      const outcome = await runOne(example, folder)
       // Superseded while that example ran: these findings are about a document
       // that has been replaced, so publishing them would mark the wrong lines.
       if (started !== generation) return

@@ -216,6 +216,12 @@ MODULE.NAME</pre>
         before the program runs, each file once, and the program does not run
         if one of them cannot be loaded.
       </p>
+      <p>
+        A file is looked up in the folder of the file that imports it, or in a
+        folder inside that one, as in
+        <code>(import "shapes/house.scm")</code>. A file outside of that folder
+        cannot be imported.
+      </p>
       <pre class="example">(import image)
 (import music mus)</pre>
     </section>

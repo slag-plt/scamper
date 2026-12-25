@@ -16,6 +16,44 @@ export interface FileEntry {
   isDirectory: boolean
 }
 
+/*
+ * A folder is a part of the names of its files (#570): `labs/lab1.scm` is the
+ * file `lab1.scm` in the folder `labs`. Nothing else says that there is a folder.
+ */
+
+/** @returns the folder that the file `name` is in, or '' if it is in none */
+export function folderOf(name: string): string {
+  return name.slice(0, Math.max(name.lastIndexOf('/'), 0))
+}
+
+/** @returns `name` without its folder */
+export function baseName(name: string): string {
+  return name.slice(name.lastIndexOf('/') + 1)
+}
+
+/** @returns the full name of the file that is called `base` in `folder` */
+export function nameIn(folder: string, base: string): string {
+  return folder === '' ? base : `${folder}/${base}`
+}
+
+/**
+ * @returns the full name of the file that a program in `folder` calls `name`, or
+ *          null if it is outside of that folder, where a program may not go. For
+ *          the folder itself, as `.` is, it is the name of the folder.
+ */
+export function resolveName(folder: string, name: string): string | null {
+  if (name.startsWith('/')) return null
+  const parts: string[] = []
+  for (const part of name.split('/')) {
+    if (part === '..') {
+      if (parts.pop() === undefined) return null
+    } else if (part !== '' && part !== '.') {
+      parts.push(part)
+    }
+  }
+  return parts.length === 0 ? folder : nameIn(folder, parts.join('/'))
+}
+
 /**
  * @returns true iff `name` belongs to a file an app keeps for itself rather
  *          than one of the user's own. By convention a dotted name marks
@@ -23,7 +61,7 @@ export interface FileEntry {
  *          older build -- and the file drawer hides them.
  */
 export function isHiddenName(name: string): boolean {
-  return name.startsWith('.')
+  return baseName(name).startsWith('.')
 }
 
 /**
@@ -82,8 +120,9 @@ const IMAGE_EXTENSIONS = new Set([
  *          `history`.
  */
 export function extensionOf(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot <= 0 ? '' : name.slice(dot + 1).toLowerCase()
+  const base = baseName(name)
+  const dot = base.lastIndexOf('.')
+  return dot <= 0 ? '' : base.slice(dot + 1).toLowerCase()
 }
 
 /** @returns the kind of file `name` denotes. See {@link FileKind}. */
@@ -168,11 +207,14 @@ export interface FS {
 
   /**
    * @returns a promise that resolves to the list of files found in the file
-   *          system
+   *          system, those in folders included, by their full names
    */
   getFileList(): Promise<FileEntry[]>
 
-  /** @returns a promise that resolves to true iff the given file exists */
+  /**
+   * @returns a promise that resolves to true iff the given file exists. A folder
+   *          is not a file.
+   */
   fileExists(filename: string): Promise<boolean>
 
   /**

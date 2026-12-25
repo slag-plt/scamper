@@ -6,6 +6,7 @@ import type {
   OutputChannel,
   Value,
 } from '../../../lpm'
+import { folderOf } from '../../../fs/fs'
 import type { ScamperError } from '../../../lpm/error'
 import type { ProgramRenderers } from '../../../lpm/program-renderers'
 import { snapshot } from '../../../lpm/util'
@@ -84,6 +85,8 @@ export interface Repl {
    * file or from an earlier entry is in scope while it is being typed.
    */
   readonly context: Ref<string>
+  /** The folder of the file it was seeded from, where the session stays. */
+  readonly folder: Ref<string>
   /**
    * What has been typed at the prompt, oldest first.
    *
@@ -129,6 +132,7 @@ export function useRepl(debug?: DebugOutput): Repl {
   // away with it, while this is the person's. Shallow and replaced wholesale
   // too -- a list of strings nobody edits in place needs nothing deeper.
   const history = shallowRef<string[]>([])
+  const folder = ref('')
   // What the session was seeded from, kept for the context above.
   const seedSource = ref('')
   const context = computed(() =>
@@ -213,9 +217,11 @@ export function useRepl(debug?: DebugOutput): Repl {
   async function open(fileName: string | null, src: string): Promise<void> {
     close()
     const mine = ++generation
+    folder.value = folderOf(fileName ?? '')
     const repl = Scamper.getInstance().startRepl({
       out: channel,
       err: channel,
+      folder: folder.value,
       debug,
     })
     session.value = repl
@@ -321,6 +327,7 @@ export function useRepl(debug?: DebugOutput): Repl {
     isBusy,
     isStale,
     context,
+    folder,
     history,
     open,
     submit,

@@ -1,6 +1,6 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
-import { readFile } from '../read-file.js'
+import { fileOfProgram, readingText } from '../read-file.js'
 
 // The `file` library's blocking primitives (issue #315). Each suspends the
 // current fiber, hands the scheduler an async filesystem action, and resumes
@@ -13,11 +13,14 @@ import { readFile } from '../read-file.js'
 // eagerly importing src/fs there would grab the real OPFS out from under tests
 // that mock it.
 
-/** Writes `contents` to `filename`, creating or overwriting it. See read-file.ts. */
-async function writeFile(filename: string, contents: string): Promise<void> {
+/**
+ * Writes `contents` to `file`, creating or overwriting it. See read-file.ts.
+ * @param filename what the program calls the file
+ */
+async function writeFile(file: string, filename: string, contents: string): Promise<void> {
   const { getFS } = await import('../../fs')
   try {
-    await getFS().saveFile(filename, contents)
+    await getFS().saveFile(file, contents)
   } catch (e) {
     if (e instanceof L.ScamperError) { throw e }
     throw new L.ScamperError('Runtime', `Could not write to the file ${MessageRenderer.render(filename)}`)
@@ -43,30 +46,32 @@ function splitLines(contents: string): string[] {
 }
 
 export function file_fileExistsQ(filename: string): L.Value {
+  const file = fileOfProgram(filename)
   throw new L.SuspendSignal(async () => {
     const { getFS } = await import('../../fs')
-    return getFS().fileExists(filename)
+    return getFS().fileExists(file)
   })
 }
 
 export function file_fileToString(filename: string): L.Value {
-  throw new L.SuspendSignal(async () => readFile(filename))
+  throw new L.SuspendSignal(readingText(filename))
 }
 
 export function file_fileToLines(filename: string): L.Value {
-  throw new L.SuspendSignal(async () =>
-    L.vectorToList(splitLines(await readFile(filename))),
-  )
+  const read = readingText(filename)
+  throw new L.SuspendSignal(async () => L.vectorToList(splitLines(await read())))
 }
 
 export function file_stringToFile(contents: string, filename: string): L.Value {
+  const file = fileOfProgram(filename)
   throw new L.SuspendSignal(async () => {
-    await writeFile(filename, contents)
+    await writeFile(file, filename, contents)
     return undefined
   })
 }
 
 export function file_linesToFile(lines: L.List, filename: string): L.Value {
+  const file = fileOfProgram(filename)
   throw new L.SuspendSignal(async () => {
     // Checked here rather than by a docstring contract: `list?` cannot say
     // "list *of strings*", and a non-string element would otherwise be
@@ -84,7 +89,7 @@ export function file_linesToFile(lines: L.List, filename: string): L.Value {
     // Joined with "\n" plus a trailing newline, so the file ends in a newline
     // and file->lines recovers exactly `lines`. An empty list writes an empty
     // file rather than a lone newline.
-    await writeFile(filename, strs.length === 0 ? '' : `${strs.join('\n')}\n`)
+    await writeFile(file, filename, strs.length === 0 ? '' : `${strs.join('\n')}\n`)
     return undefined
   })
 }

@@ -24,7 +24,8 @@ import { formatScamperDocument } from '../codemirror/extensions/reformat'
 import { lineColumnAt, type CursorStatus } from '../codemirror/enclosing-form'
 import { errorMark } from '../codemirror/extensions/error-mark'
 import { queriedMark, queriedRange } from '../codemirror/extensions/query'
-import { addRuntimeError, clearRuntimeErrors } from '../codemirror/lsp'
+import { folderOf } from '../../../fs/fs'
+import { addRuntimeError, clearRuntimeErrors, setLspFolder } from '../codemirror/lsp'
 import { setExampleDecorations } from '../codemirror/extensions/examples'
 import type { ExampleOutcome } from '../../../scheme/examples'
 import { identifierAt } from '../../../scheme/token'
@@ -58,8 +59,9 @@ export function createCodeMirrorEditorAdapter(
      * @param opts.readOnly opens it for looking at rather than editing -- what
      *        an internal file gets (#178), since writing one back would
      *        destroy Scamper's own state.
-     * @param opts.filename the name the contents came from, which decides how
-     *        the file is edited (#385): a `.scm` file gets the language, the
+     * @param opts.filename the name the contents came from, which decides
+     *        where its imports are looked up (#570) and how the file is
+     *        edited (#385): a `.scm` file gets the language, the
      *        LSP and the formatter, anything else gets a plain editor. Omitted
      *        means a Scamper program.
      */
@@ -70,6 +72,7 @@ export function createCodeMirrorEditorAdapter(
       loaded = true
       mode =
         opts.filename === undefined ? scamperMode : modeFor(opts.filename)
+      setLspFolder(folderOf(opts.filename ?? ''))
       view.setState(
         mkFreshEditorState(src, {
           dirtyAction,

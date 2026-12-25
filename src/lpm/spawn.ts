@@ -47,6 +47,8 @@ export interface RunHandle {
    * itself down with the run that made it rather than leaking into the next.
    */
   readonly signal: AbortSignal | undefined
+  /** The program's folder, where the files are that it names (#570). */
+  readonly folder: string
   /** Prints to the run's debug console, if anyone is reading it (#784). */
   debug?: DebugOutput
 }
@@ -82,11 +84,12 @@ export function setRunResolver(fn: RunResolver): void {
 }
 
 /** A handle that drops what it is given, for when no program is running. */
-const NO_RUN: RunHandle = {
+export const NO_RUN: RunHandle = {
   spawn: () => {
     /* nothing to run the callback in */
   },
   signal: undefined,
+  folder: '',
 }
 
 /**

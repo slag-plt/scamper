@@ -412,6 +412,20 @@ describe('image-load, image-save!', () => {
 `)).toEqual(['4'])
   })
 
+  test('start from the folder of the program (#570)', async () => {
+    L.setRunResolver(() => ({ ...L.NO_RUN, folder: 'labs' }))
+    try {
+      expect(await runProgram(`
+(import image)
+(image-save! (drawing->scene (solid-rectangle 4 3 "red")) "r.png")
+(scene-width (image-load "r.png"))
+`)).toEqual(['void', '4'])
+    } finally {
+      L.setRunResolver(() => undefined)
+    }
+    expect((await fs.getFileList()).map((f) => f.name)).toEqual(['labs/r.png'])
+  })
+
   test('reads an svg, which is what the typed blob buys over createImageBitmap', async () => {
     await fs.saveBytes(
       'dot.svg',

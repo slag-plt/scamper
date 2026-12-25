@@ -56,6 +56,14 @@ describe('OPFS writes in a browser without createWritable', () => {
     expect(await fs.fileExists(file)).toBe(true)
   })
 
+  test('saves a file that is in a folder', async () => {
+    const fs = await OPFSFileSystem.create()
+    const file = scratch('labs/hello.scm')
+    await fs.saveFile(file, '1')
+
+    expect(await fs.loadFile(file)).toBe('1')
+  })
+
   test('leaves nothing of a longer previous version behind', async () => {
     const fs = await OPFSFileSystem.create()
     const file = scratch('hello.scm')

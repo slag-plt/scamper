@@ -1,7 +1,7 @@
 import { markdown } from '@codemirror/lang-markdown'
 import { StreamLanguage } from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
-import { fileKindOf } from '../../../fs/fs'
+import { extensionOf, fileKindOf } from '../../../fs/fs'
 import { ScamperSupport } from './extensions/language'
 
 /**
@@ -62,12 +62,6 @@ const LANGUAGES: Record<string, () => Extension> = {
   markdown: markdown,
   csv: () => csvLanguage,
   tsv: () => csvLanguage,
-}
-
-/** @returns `name`'s lower-cased extension without its dot, or ''. */
-function extensionOf(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot <= 0 ? '' : name.slice(dot + 1).toLowerCase()
 }
 
 /**

@@ -57,6 +57,10 @@ Releases from before this send no such header and still replace anything.
 Until a save has worked, the edits are in `localStorage` too, and the next page load or reconnection saves them by the same rule (#363, `src/app/web/unsaved-edits.ts`).
 `fingerprint` in `src/fs/fs.ts` may never change, since a released client and the server have to agree on it.
 
+**A folder is a part of its files' names** (#570).
+`labs/lab1.scm` is the file `lab1.scm` in the folder `labs`, and the server neither knows nor stores more than that.
+It has always taken such names, so releases from before there were folders list these files by their full names.
+
 **The server stamps snapshot times, not the client.**
 A history spans a student's machines, and a laptop running ten minutes fast would otherwise sort its snapshots above ones taken later elsewhere.
 

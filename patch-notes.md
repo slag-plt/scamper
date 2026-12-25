@@ -62,6 +62,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - rotate no longer adds empty space around a drawing, so rotated shapes sit closer to their neighbors and may move a little in pictures you already have.
 - list-take, list-drop and list-tail now report a count that is negative or more than the length of the list, instead of using what is there, so write (list-take l (min 10 (length l))) for at most ten elements.
 - Error messages now show values as Scamper code, ex. (pair 1 2) when you call a pair as a procedure, and cut long ones short.
+- Files can now be in folders: a program can save a file such as notes/hello.txt and read it back, and an import is looked up next to the file that it is in.
 - The notebook view is gone; every file now opens as its source with the output beside it.
 - A function from a file you import now uses the libraries and files that its own file imports, rather than the ones your program does, so each file must import everything it uses.
 - When something goes wrong with a file, Scamper now tells you in a message you can close instead of covering the whole page, and the sidebar shows when your changes are not saved.

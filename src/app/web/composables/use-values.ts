@@ -93,8 +93,9 @@ export interface Values {
   /**
    * Records the values of the smallest expression in `src` covering `range`,
    * in place of whatever was on show.
+   * @param folder the folder that the program is in
    */
-  take: (src: string, range: Range) => Promise<void>
+  take: (src: string, range: Range, folder: string) => Promise<void>
   /** Records the same expression again, in another of its examples. */
   chooseExample: (example: number) => Promise<void>
   /** Notes that the file changed under the values on show. */
@@ -110,14 +111,14 @@ export interface Values {
 export function useValues(limitMs = VALUES_LIMIT_MS): Values {
   const snapshot = shallowRef<ValuesSnapshot | null>(null)
   const isStale = ref(false)
-  let asked: { src: string; range: Range } | null = null
+  let asked: { src: string; range: Range; folder: string } | null = null
   let abandon: () => void = () => undefined
 
   async function record(example: number): Promise<void> {
     if (asked === null) return
     abandon()
-    const { src, range } = asked
-    const { recording, diagnostics } = compileRecording(src, range, example)
+    const { src, range, folder } = asked
+    const { recording, diagnostics } = compileRecording(src, range, example, folder)
     if (recording === undefined) {
       snapshot.value = {
         kind: 'message',
@@ -141,7 +142,7 @@ export function useValues(limitMs = VALUES_LIMIT_MS): Values {
       }
     }
     show(null)
-    const run = Scamper.getInstance().runAside(prog, limitMs)
+    const run = Scamper.getInstance().runAside(prog, limitMs, folder)
     abandon = run.cancel
     // Never settles once abandoned, so an old recording cannot replace a newer.
     show(classifyRecordingRun(recorder, await run.done), run.renderers())
@@ -150,8 +151,8 @@ export function useValues(limitMs = VALUES_LIMIT_MS): Values {
   return {
     snapshot,
     isStale,
-    take: (src, range) => {
-      asked = { src, range }
+    take: (src, range, folder) => {
+      asked = { src, range, folder }
       isStale.value = false
       return record(0)
     },

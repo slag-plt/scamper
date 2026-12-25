@@ -44,6 +44,7 @@ export function stubRun(fibers: Fiber[]): AbortController {
       })
     },
     signal: controller.signal,
+    folder: '',
   }))
   return controller
 }

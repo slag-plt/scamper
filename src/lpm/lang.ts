@@ -87,6 +87,11 @@ export class Env {
    * entry does, does not load them again.
    */
   readonly files: ReadonlyMap<string, Module>
+  /**
+   * The folder of the program, where the functions that it calls look for files.
+   * It is the same in a file that it imports, whichever folder that is in.
+   */
+  readonly folder: string
 
   /** Constructs a new environemnt from the given maps */
   constructor(
@@ -95,12 +100,14 @@ export class Env {
     scope: Scope | undefined,
     renderers: readonly ProgramRenderer[] = [],
     files: ReadonlyMap<string, Module> = new Map<string, Module>(),
+    folder = '',
   ) {
     this.imported = imported
     this.own = own
     this.scope = scope
     this.renderers = renderers
     this.files = files
+    this.folder = folder
   }
 
   /** The empty environment */
@@ -230,12 +237,17 @@ export class Env {
    *   place of the one it has (a callee's, or a closure's, for raising it).
    */
   withScope(scope: Scope | undefined): Env {
-    return new Env(this.imported, this.own, scope, this.renderers, this.files)
+    return new Env(this.imported, this.own, scope, this.renderers, this.files, this.folder)
   }
 
   /** @returns this environment with `files` as the ones loaded. */
   withFiles(files: ReadonlyMap<string, Module>): Env {
-    return new Env(this.imported, this.own, this.scope, this.renderers, files)
+    return new Env(this.imported, this.own, this.scope, this.renderers, files, this.folder)
+  }
+
+  /** @returns this environment for a program in `folder`. */
+  withFolder(folder: string): Env {
+    return new Env(this.imported, this.own, this.scope, this.renderers, this.files, folder)
   }
 
   /**
@@ -274,6 +286,7 @@ export class Env {
       this.scope,
       this.importRenderers(lib),
       this.files,
+      this.folder,
     )
   }
 
@@ -284,6 +297,7 @@ export class Env {
       this.scope,
       this.renderers,
       this.files,
+      this.folder,
     )
   }
 
@@ -295,6 +309,7 @@ export class Env {
       this.scope,
       [renderer, ...this.renderers],
       this.files,
+      this.folder,
     )
   }
 

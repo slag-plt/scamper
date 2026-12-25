@@ -55,13 +55,15 @@ function howToGet(name: string, libraries: string[], program: A.Prog): string {
  * @returns the documentation of what `name` means at `offset` in `src`. If it
  *   means nothing there, that of a library which has it, since the program may
  *   be missing the import (#881).
+ * @param folder the folder that the program is in
  */
 export async function lookupFunctionDoc(
   src: string,
   name: string,
   offset: number,
+  folder = '',
 ): Promise<DocLookup | undefined> {
-  const program = parseProgramFromSource([], src)
+  const program = parseProgramFromSource([], src, { folder })
   // Also reads the files that the program imports, which both cases need.
   const tree = await makeScopeTreeFromProgram(program)
   if (A.isQualifiedName(name)) {

@@ -1,4 +1,5 @@
 import type { Bytes } from '../../fs/fs'
+import { fromStoredName, toStoredName } from '../../fs/opfs-names'
 import { opfsWriter } from '../../fs/opfs-writer'
 import type JSZip from 'jszip'
 
@@ -21,6 +22,9 @@ import type JSZip from 'jszip'
  *    here.
  *  + `deleteFile` (opfs.ts:178-180) calls `removeEntry` without
  *    `{ recursive: true }`, so it cannot remove a non-empty directory.
+ *
+ * It does share the way that a name with a folder is stored (`opfs-names.ts`):
+ * every name here is a file's full name, as the student knows it.
  *
  * Staying off `src/fs/index.ts` also keeps this page's import graph tiny,
  * which is the point: it has to load on a Scamper whose IDE will not.
@@ -104,7 +108,8 @@ export async function list(
   dir: FileSystemDirectoryHandle,
 ): Promise<StorageEntry[]> {
   const entries: StorageEntry[] = []
-  for await (const [name, handle] of iterate(dir)) {
+  for await (const [stored, handle] of iterate(dir)) {
+    const name = fromStoredName(stored)
     if (handle.kind === 'directory') {
       entries.push({
         name,
@@ -140,7 +145,7 @@ export async function readBlob(
   dir: FileSystemDirectoryHandle,
   name: string,
 ): Promise<Blob> {
-  const handle = await dir.getFileHandle(name)
+  const handle = await dir.getFileHandle(toStoredName(name))
   return handle.getFile()
 }
 
@@ -154,7 +159,7 @@ export async function readBytes(
   dir: FileSystemDirectoryHandle,
   name: string,
 ): Promise<Bytes> {
-  const handle = await dir.getFileHandle(name)
+  const handle = await dir.getFileHandle(toStoredName(name))
   const file = await handle.getFile()
   return new Uint8Array(await file.arrayBuffer())
 }
@@ -170,7 +175,7 @@ export async function remove(
   dir: FileSystemDirectoryHandle,
   name: string,
 ): Promise<void> {
-  await dir.removeEntry(name, { recursive: true })
+  await dir.removeEntry(toStoredName(name), { recursive: true })
 }
 
 /** A file handle in a browser that can rename in place. */
@@ -192,10 +197,10 @@ export async function rename(
   from: string,
   to: string,
 ): Promise<void> {
-  const handle = await dir.getFileHandle(from)
+  const handle = await dir.getFileHandle(toStoredName(from))
   const movable = handle as Partial<MovableFileHandle>
   if (typeof movable.move === 'function') {
-    await movable.move(to)
+    await movable.move(toStoredName(to))
     return
   }
   await opfsWriter.write(to, await readBytes(dir, from))
@@ -209,7 +214,7 @@ async function addAll(
   prefix: string,
 ): Promise<void> {
   for await (const [name, handle] of iterate(dir)) {
-    const path = prefix + name
+    const path = prefix + fromStoredName(name)
     if (handle.kind === 'directory') {
       await addAll(zip, handle as FileSystemDirectoryHandle, `${path}/`)
     } else {

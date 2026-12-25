@@ -2,6 +2,7 @@ import builtinLibs from '../lib'
 import type { Struct } from '../lib/structs'
 import * as A from './ast'
 import { Range, behindContracts, isFunction } from '../lpm'
+import { folderOf } from '../fs/fs'
 import { ScamperDiagnostic } from './diagnostic.js'
 import { parseProgramFromSource } from './lezer-bridge'
 
@@ -59,7 +60,7 @@ async function parseFile(filename: string): Promise<{ prog: A.Prog; parses: bool
   const { getFS } = await import('../fs')
   const src = await getFS().loadFile(filename)
   const diagnostics: ScamperDiagnostic[] = []
-  const prog = parseProgramFromSource(diagnostics, src)
+  const prog = parseProgramFromSource(diagnostics, src, { folder: folderOf(filename) })
   return { prog, parses: diagnostics.length === 0 }
 }
 

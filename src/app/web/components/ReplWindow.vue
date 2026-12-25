@@ -38,6 +38,8 @@ const props = defineProps<{
    * the language server to analyse it inside.
    */
   context?: string
+  /** The folder that the file is in. */
+  folder?: string
   /** The commands typed so far, oldest first, for Up and Down to walk. */
   history?: string[]
 }>()
@@ -248,6 +250,7 @@ defineExpose({
           ref="promptRef"
           :lsp-uri="PROMPT_URI"
           :context="context"
+          :folder="folder"
           @submit="onSubmit"
           @history="onHistory"
         />

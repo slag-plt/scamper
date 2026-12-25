@@ -49,6 +49,8 @@ export function tokenizeAndParse(
 
 /** Knobs for {@link compile}. */
 export interface CompileOptions extends ParseOptions {
+  /** The folder that this file is in, where the files are that it imports; none if omitted. */
+  folder?: string
   /** Whether to wrap documented definitions in runtime contract checks. */
   insertContracts?: boolean
   /** Whether to run the (optional) scope-check pass, collecting its diagnostics. */
@@ -74,10 +76,9 @@ export async function compile(
   const {
     insertContracts = false,
     scopeCheck = false,
-    allowInternalNames = false,
   } = opts
 
-  const parsed = tokenizeAndParse(src, { allowInternalNames })
+  const parsed = tokenizeAndParse(src, { folder: '', ...opts })
   const diagnostics = [...parsed.diagnostics]
   if (parsed.program === undefined) {
     return { diagnostics }
@@ -107,14 +108,16 @@ export type CompiledRecording = Omit<Recording, 'prog'> & { prog: S.Prog }
  * covering `range`; see `recordingProgram`. Like {@link compileExamples}, it
  * inserts no contracts, so what is recorded is what the Run button runs.
  * @param example which of the function's `@example`s to run
+ * @param folder the folder that the program is in
  * @returns the recording, or the diagnostics saying why there is none
  */
 export function compileRecording(
   src: string,
   range: Range,
   example = 0,
+  folder = '',
 ): { recording?: CompiledRecording; diagnostics: ScamperDiagnostic[] } {
-  const { program, diagnostics } = tokenizeAndParse(src)
+  const { program, diagnostics } = tokenizeAndParse(src, { folder })
   if (program === undefined) return { diagnostics }
   const result = recordingProgram(program, range, example)
   if (!result.ok) return { diagnostics: result.diagnostics }
@@ -136,14 +139,15 @@ export interface CompiledExample {
  * Separate from {@link compile} rather than an option on it: compiling gives
  * one program back and this gives N. Contracts are deliberately not inserted,
  * so an example is checked against the same code the Run button runs.
+ * @param folder the folder that the program is in
  * @returns a program per example (none if `src` does not parse) and the parse
  *          diagnostics
  */
-export function compileExamples(src: string): {
+export function compileExamples(src: string, folder = ''): {
   examples: CompiledExample[]
   diagnostics: ScamperDiagnostic[]
 } {
-  const { program, diagnostics } = tokenizeAndParse(src)
+  const { program, diagnostics } = tokenizeAndParse(src, { folder })
   if (program === undefined) {
     return { examples: [], diagnostics }
   }

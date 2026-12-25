@@ -47,6 +47,8 @@ interface TrackedDoc {
    * it, `(sq 5)` is an unbound name rather than a call.
    */
   context: string
+  /** The folder that the program is in, where its imports are looked up (#570). */
+  folder: string
   /** What analysing the text found, once it has been asked for. */
   found?: Promise<Diagnostic[]>
 }
@@ -93,6 +95,9 @@ export class ScamperLanguageServer {
    */
   private readonly contexts = new Map<string, string>()
 
+  /** The folder of each document, by URI, kept apart for the same reason. */
+  private readonly folders = new Map<string, string>()
+
   /**
    * What running each document last reported, by URI: the source that ran, and
    * its errors by place, so that a repeating error is kept once.
@@ -136,6 +141,15 @@ export class ScamperLanguageServer {
         })
       }
     }
+  }
+
+  /** Sets the folder that `uri` is in. Called in process, as setContext is. */
+  setFolder(uri: string, folder: string): void {
+    this.folders.set(uri, folder)
+    const doc = this.docs.get(uri)
+    if (doc === undefined || doc.folder === folder) return
+    this.docs.set(uri, { ...doc, folder, found: undefined })
+    this.publishDiagnostics(uri)
   }
 
   /**
@@ -268,7 +282,7 @@ export class ScamperLanguageServer {
     }
     const f = frame(doc)
     const offset = positionToOffset(params.position, doc.lineStarts, doc.text.length)
-    const result = await hoverAt(f.src, f.in(offset))
+    const result = await hoverAt(f.src, f.in(offset), f.folder)
     if (result === null) {
       return null
     }
@@ -285,7 +299,7 @@ export class ScamperLanguageServer {
     }
     const f = frame(doc)
     const offset = positionToOffset(params.position, doc.lineStarts, doc.text.length)
-    return completionsFor(f.src, f.in(offset), f.range)
+    return completionsFor(f.src, f.in(offset), f.range, f.folder)
   }
 
   private async signatureHelp(params: SignatureHelpParams): Promise<SignatureHelp | null> {
@@ -304,7 +318,7 @@ export class ScamperLanguageServer {
     }
     const f = frame(doc)
     const offset = positionToOffset(params.position, doc.lineStarts, doc.text.length)
-    return signatureHelpAt(f.src, f.in(offset))
+    return signatureHelpAt(f.src, f.in(offset), f.folder)
   }
 
   private async definition(params: DefinitionParams): Promise<Location | null> {
@@ -314,7 +328,7 @@ export class ScamperLanguageServer {
     }
     const f = frame(doc)
     const offset = positionToOffset(params.position, doc.lineStarts, doc.text.length)
-    const span = await definitionAt(f.src, f.in(offset))
+    const span = await definitionAt(f.src, f.in(offset), f.folder)
     // A definition in the context is real but unreachable: it lives in a
     // document the client does not have open, so there is nowhere to jump to.
     if (span === null || f.inContext(span.from)) {
@@ -333,7 +347,7 @@ export class ScamperLanguageServer {
     }
     const f = frame(doc)
     const offset = positionToOffset(params.position, doc.lineStarts, doc.text.length)
-    const spans = await referencesAt(f.src, f.in(offset))
+    const spans = await referencesAt(f.src, f.in(offset), f.folder)
     return spans
       .filter((span) => !f.inContext(span.from))
       .map((span) => ({
@@ -351,7 +365,7 @@ export class ScamperLanguageServer {
     }
     const f = frame(doc)
     const offset = positionToOffset(params.position, doc.lineStarts, doc.text.length)
-    const highlights = await documentHighlightsAt(f.src, f.in(offset))
+    const highlights = await documentHighlightsAt(f.src, f.in(offset), f.folder)
     return highlights
       .filter((h) => !f.inContext(h.from))
       .map((h) => ({
@@ -363,7 +377,10 @@ export class ScamperLanguageServer {
 
   private didOpen(params: DidOpenTextDocumentParams): void {
     const { uri, text, version } = params.textDocument
-    this.docs.set(uri, track(text, version, this.contexts.get(uri) ?? ''))
+    this.docs.set(
+      uri,
+      track(text, version, this.contexts.get(uri) ?? '', this.folders.get(uri) ?? ''),
+    )
     this.publishDiagnostics(uri)
   }
 
@@ -378,7 +395,7 @@ export class ScamperLanguageServer {
     }
     this.docs.set(
       params.textDocument.uri,
-      track(text, params.textDocument.version, existing.context),
+      track(text, params.textDocument.version, existing.context, existing.folder),
     )
     this.publishDiagnostics(params.textDocument.uri)
   }
@@ -401,8 +418,8 @@ export class ScamperLanguageServer {
     if (this.contexts.has(uri)) {
       return
     }
-    const { text, lineStarts, version } = doc
-    doc.found ??= computeDiagnostics(text, lineStarts)
+    const { text, lineStarts, version, folder } = doc
+    doc.found ??= computeDiagnostics(text, lineStarts, folder)
     void doc.found.then((found) => {
       // Read here rather than above, so that the last to be sent is up to date.
       const run = this.runs.get(uri)
@@ -458,8 +475,8 @@ function isSameRange(a: Diagnostic['range'], b: Diagnostic['range']): boolean {
   )
 }
 
-function track(text: string, version: number, context: string): TrackedDoc {
-  return { version, text, lineStarts: computeLineStarts(text), context }
+function track(text: string, version: number, context: string, folder: string): TrackedDoc {
+  return { version, text, lineStarts: computeLineStarts(text), context, folder }
 }
 
 /**
@@ -475,6 +492,7 @@ function frame(doc: TrackedDoc) {
   return {
     /** What the analysis sees: the context, then the document. */
     src: doc.context + doc.text,
+    folder: doc.folder,
     /** A document offset, as the analysis sees it. */
     in: (offset: number) => offset + shift,
     /** Whether an analysed offset lands in the context rather than here. */

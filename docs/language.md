@@ -74,6 +74,9 @@ The error carries the hole's own range even when the hole is reached from inside
 A file's imports come before everything else in it; one after another statement is a parse error.
 Before a program's first statement runs, `src/lpm/load.ts` reads and runs every file it imports, itself or through another file, each of them once.
 If one is missing, does not parse, has an error as it runs, or imports a file that imports it, that is reported and the program does not run.
+A file is looked up in the folder of the file that imports it, and one outside of that folder is a parse error (#570).
+The parser puts its full name in the `import`, so a file has one name wherever it is imported.
+Library functions that take a file name, such as `file->string`, start from the folder of the program instead (`Env.folder`), also when an imported file calls them.
 An environment holds the files loaded so far (`Env.files`), so a REPL entry, or a reading that continues another, shares those of the program before it.
 
 A one-argument `import` injects a module's exported names into the current scope.

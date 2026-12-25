@@ -32,15 +32,31 @@ describe('OPFSFileSystem against real storage', () => {
     expect(await fs.fileExists('nope.scm')).toBe(false)
   })
 
-  test('says a directory exists', async () => {
-    // getFileHandle throws TypeMismatchError for a directory, so fileExists
-    // has to fall back to a directory lookup. `file-exists?` is documented to
-    // answer #t here, and the old listing-based implementation did.
+  test('does not take a directory for a file', async () => {
     const fs = await OPFSFileSystem.create()
     const root = await navigator.storage.getDirectory()
     await root.getDirectoryHandle('assets', { create: true })
 
-    expect(await fs.fileExists('assets')).toBe(true)
+    expect(await fs.fileExists('assets')).toBe(false)
+  })
+
+  test('keeps a file in a folder, among the others', async () => {
+    const fs = await OPFSFileSystem.create()
+    await fs.saveFile('lab1.scm', 'top')
+    await fs.saveFile('labs/week 1/lab1.scm', 'in a folder')
+    await fs.saveFile('odd%2Fname.scm', 'odd')
+
+    expect(await fs.loadFile('labs/week 1/lab1.scm')).toBe('in a folder')
+    expect(await fs.loadFile('lab1.scm')).toBe('top')
+    expect(await fs.fileExists('labs')).toBe(false)
+    await fs.renameFile('labs/week 1/lab1.scm', 'old/lab1.scm')
+    expect((await fs.getFileList()).map((f) => [f.name, f.preview])).toEqual([
+      ['lab1.scm', 'top'],
+      ['odd%2Fname.scm', 'odd'],
+      ['old/lab1.scm', 'in a folder'],
+    ])
+    await fs.deleteFile('old/lab1.scm')
+    expect(await fs.fileExists('old/lab1.scm')).toBe(false)
   })
 
   test('hides the swap file backing an open write', async () => {

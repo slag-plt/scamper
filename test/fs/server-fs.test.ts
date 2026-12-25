@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
+import { serverBackend } from '../../src/fs'
 import { MemoryFileStore } from '../../server/src/store'
 import { MemoryHistoryStore } from '../../server/src/history-store'
 import { answer, BASE_URL, USER } from '../stubs/file-server'
@@ -109,6 +110,23 @@ describe('ServerFileSystem', () => {
     await fs.saveFile(name, 'x')
     expect(await fs.loadFile(name)).toBe('x')
     expect((await fs.getFileList())[0].name).toBe(name)
+  })
+
+  // #570: a folder is a part of the name, which stays one segment of the path.
+  test('keeps a file in a folder, and its history when it moves', async () => {
+    const { fs, history: saves } = serverBackend(BASE_URL)
+    await fs.saveFile('labs/week 1/lab1.scm', 'x')
+    await saves.record('labs/week 1/lab1.scm', 'x', new Date(), { force: true })
+    expect(await fs.loadFile('labs/week 1/lab1.scm')).toBe('x')
+    expect(await fs.fileExists('labs')).toBe(false)
+
+    await fs.renameFile('labs/week 1/lab1.scm', 'old/lab1.scm')
+    await saves.rename('labs/week 1/lab1.scm', 'old/lab1.scm')
+    expect((await fs.getFileList()).map((f) => f.name)).toEqual(['old/lab1.scm'])
+    expect((await saves.index('old/lab1.scm')).snapshots).toHaveLength(1)
+
+    await fs.deleteFile('old/lab1.scm')
+    expect(await fs.getFileList()).toEqual([])
   })
 })
 

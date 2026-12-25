@@ -1,11 +1,13 @@
 // The load phase: before a program's first statement runs, every file that it
 // imports, itself or through another file, is read and run, each of them once.
 // Its import statements then only bind the names of modules that are ready.
-// A file is known by the name in the import.
+// A file is known by its full name, folder included, which the parser gives
+// each import.
 
 import { ErrorChannel, Module, ScamperError } from '.'
 import { builtinLibs } from './builtin-registry.js'
 import { Fiber } from './fiber.js'
+import { folderOf } from '../fs/fs'
 import * as S from '../scheme'
 import { diagnosticToError } from '../scheme/diagnostic'
 
@@ -32,6 +34,7 @@ export async function loadImports(
   ctx: LoadContext,
   files: Files = new Map(fiber.topLevelEnv.files),
 ): Promise<boolean> {
+  const { folder } = fiber.topLevelEnv
   let allLoaded = true
   for (const { name, kind, range } of fiber.imports()) {
     const fail = (message: string) => {
@@ -48,7 +51,7 @@ export async function loadImports(
     }
     if (!files.has(name)) {
       files.set(name, 'loading')
-      files.set(name, await loadFile(name, ctx, files) ?? 'failed')
+      files.set(name, await loadFile(name, folder, ctx, files) ?? 'failed')
       if (ctx.cancelled()) return false
     }
     // N.B., a file that failed was reported when it did.
@@ -60,22 +63,26 @@ export async function loadImports(
   return allLoaded
 }
 
-/** @returns the file `name` once it has run, or undefined, having said why not. */
+/**
+ * @param folder the folder of the whole program
+ * @returns the file `name` once it has run, or undefined, having said why not.
+ */
 async function loadFile(
   name: string,
+  folder: string,
   ctx: LoadContext,
   files: Files,
 ): Promise<Module | undefined> {
   try {
     const src = await readSource(name, ctx)
     if (src === undefined || ctx.cancelled()) return undefined
-    const { prog, diagnostics } = await S.compile(src)
+    const { prog, diagnostics } = await S.compile(src, { folder: folderOf(name) })
     // Each range is an offset into the module, so it says which file (#557).
     diagnostics.forEach((d) => { ctx.err.report(diagnosticToError({ ...d, modName: name })) })
     if (prog === undefined) return undefined
     // Its functions are stepped over in a trace, but it is still the student's
     // own code, so its calls keep their contract checks (see CodeOrigin).
-    const fiber = new Fiber(prog, S.mkInitialEnv(), 'import', name)
+    const fiber = new Fiber(prog, S.mkInitialEnv().withFolder(folder), 'import', name)
     if (!(await loadImports(fiber, ctx, files))) return undefined
     // An empty file has nothing to run, and cannot be scheduled (#366).
     const ran = fiber.isDone() || await ctx.run(fiber)
@@ -99,7 +106,7 @@ async function readSource(name: string, ctx: LoadContext): Promise<string | unde
   try {
     exists = await getFS().fileExists(name)
   } catch (e) {
-    // The host may refuse the name, such as one outside the folder (#340).
+    // What the host has to say is worded for a student already.
     throw e instanceof ScamperError ? e : importError(name, 'could not be read!')
   }
   if (!exists) throw importError(name, 'does not exist!')
