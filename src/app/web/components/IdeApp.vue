@@ -1303,6 +1303,19 @@ function toggleSidebar() {
 
 // ---------- sidebar event handlers ----------
 
+/**
+ * @returns whether there is a file called `filename`, including one just made on
+ *          another computer
+ *
+ * `FS.fileExists` alone can miss that one (#887). It has to be quick for programs
+ * that call it in a loop, so for the server it goes by the last listing.
+ */
+async function isTaken(filename: string): Promise<boolean> {
+  if (!fs) throw new Error('FileSystem not initialized')
+  await populateFileDrawer()
+  return fs.fileExists(filename)
+}
+
 async function handleCreate() {
   if (!(await requireServer('Creating a file'))) return
   const typed = await modalPrompt({
@@ -1320,23 +1333,39 @@ async function handleCreate() {
     return
   }
   const filename = name.includes('.') ? name : `${name}.scm`
-  if (await fs?.fileExists(filename)) {
-    await modalAlert({ message: `File ${filename} already exists!` })
-  } else if (isBinaryName(filename)) {
+  if (isBinaryName(filename)) {
     // There is nothing sensible to put in an empty PNG, and the editor could
     // not open it afterwards. Uploading one is the way to get one (#385).
     await modalAlert({
       message: `Scamper cannot create ${filename}: files of that kind have to be uploaded.`,
     })
-  } else {
+    return
+  }
+  try {
+    if (await isTaken(filename)) {
+      await modalAlert({ message: `File ${filename} already exists!` })
+      return
+    }
     // A Scheme comment only makes sense in a Scheme file; anything else starts
     // empty rather than with a stray semicolon (#385).
     await fs?.saveFile(
       filename,
       fileKindOf(filename) === 'scamper' ? `; ${filename}` : '',
     )
-    await switchToFile(filename)
+  } catch (e) {
+    if (isNotSignedIn(e) || isUnreachable(e)) {
+      reportError(e, (message) => message)
+    } else {
+      // Often just a name that the file system does not take, such as one with a
+      // slash, so not worth the error screen.
+      await modalAlert({
+        title: 'Could not create the file',
+        message: `${filename}: ${e instanceof Error ? e.message : String(e)}`,
+      })
+    }
+    return
   }
+  await switchToFile(filename)
 }
 
 /**
@@ -1359,7 +1388,7 @@ async function uploadFile(file: File) {
   if (!fs || !fileSession) return
   const filename = file.name
   try {
-    if (await fs.fileExists(filename)) {
+    if (await isTaken(filename)) {
       const ok = await modalConfirm({
         title: 'Overwrite file',
         message: `File "${filename}" already exists. Do you want to overwrite it?`,
@@ -1445,41 +1474,44 @@ async function confirmDiscardingHistory(name: string): Promise<boolean> {
 async function handleRename(from: string) {
   if (!fileSession) return
   if (!(await requireServer('Renaming a file'))) return
-  const newName = await modalPrompt({
+  const typed = await modalPrompt({
     title: 'Rename file',
     message: `Enter a new filename for ${from}`,
     defaultValue: from,
   })
-  if (newName === null || newName === from) return
-  if (await fs?.fileExists(newName)) {
-    await modalAlert({ message: `File ${newName} already exists!` })
-  } else {
+  // The database takes a name with a space after it for the one without.
+  const newName = typed?.trim() ?? ''
+  if (newName === '' || newName === from) return
+  try {
     // A deleted file's history is kept under its old name so it can be
     // recovered (#42), and renaming onto that name overwrites it. Ask first,
     // the way an upload asks before overwriting a file -- silently discarding
     // the one thing that made a deleted file recoverable is the worst
     // outcome here.
     if (!(await confirmDiscardingHistory(newName))) return
-    try {
-      // N.B., renaming closes the fs worker's handle to the file, so an open
-      // one is loaded fresh afterwards. The session saves it and serializes
-      // against any in-flight save first.
-      await fileSession.renameFile(from, newName)
-    } catch (e) {
-      reportError(e, (message) => message)
-      startAutosaving()
+    // Last, since that question can stay open for a while.
+    if (await isTaken(newName)) {
+      await modalAlert({ message: `File ${newName} already exists!` })
       return
     }
-    if (fileSession.getCurrentFile() === newName) currentFile.value = newName
-    // Not if the student has picked another file meanwhile, which is loading.
-    if (currentFile.value === newName && !isLoadingFile) {
-      await switchToFile(newName)
-    } else {
-      await refreshFileDrawer()
-      // The rename stopped autosave to serialize against an in-flight save;
-      // nothing about the open file changed, so put it back.
-      startAutosaving()
-    }
+    // N.B., renaming closes the fs worker's handle to the file, so an open
+    // one is loaded fresh afterwards. The session saves it and serializes
+    // against any in-flight save first.
+    await fileSession.renameFile(from, newName)
+  } catch (e) {
+    reportError(e, (message) => message)
+    startAutosaving()
+    return
+  }
+  if (fileSession.getCurrentFile() === newName) currentFile.value = newName
+  // Not if the student has picked another file meanwhile, which is loading.
+  if (currentFile.value === newName && !isLoadingFile) {
+    await switchToFile(newName)
+  } else {
+    await refreshFileDrawer()
+    // The rename stopped autosave to serialize against an in-flight save;
+    // nothing about the open file changed, so put it back.
+    startAutosaving()
   }
 }
 
@@ -1580,21 +1612,23 @@ async function copyFileTo(
       ? editor().getDoc()
       : await fs.loadFile(source)
 
-  const newName = await modalPrompt({
+  const typed = await modalPrompt({
     title: options.title,
     message: `Enter a name for the copy of ${source}`,
     defaultValue: suggestCopyName(source),
   })
-  if (newName === null || newName === source) return
-  if (await fs.fileExists(newName)) {
-    await modalAlert({ message: `File ${newName} already exists!` })
-    return
-  }
-  // Writing over a deleted file's name discards the history that made it
-  // recoverable, the same way a rename onto it would (#42).
-  if (!(await confirmDiscardingHistory(newName))) return
-
+  // As for a rename.
+  const newName = typed?.trim() ?? ''
+  if (newName === '' || newName === source) return
   try {
+    // Writing over a deleted file's name discards the history that made it
+    // recoverable, the same way a rename onto it would (#42).
+    if (!(await confirmDiscardingHistory(newName))) return
+    if (await isTaken(newName)) {
+      await modalAlert({ message: `File ${newName} already exists!` })
+      return
+    }
+
     if (typeof contents === 'string') {
       await fs.saveFile(newName, contents)
     } else {
@@ -1862,7 +1896,7 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
       // does. A save inside the merge window reaches disk without becoming a
       // snapshot, so without this the overwrite could take those contents off
       // both disk and timeline. A deleted file has nothing to pin.
-      if (await fs.fileExists(filename)) {
+      if (await isTaken(filename)) {
         await fileHistory.record(filename, await fs.loadFile(filename), new Date(), {
           force: true,
         })
