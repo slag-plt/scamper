@@ -39,7 +39,7 @@ export function addsNothing(
 ): boolean {
   if (head === null) return false
   // Autosave asks every few seconds whether or not the document changed (see
-  // file-session.ts), so identical contents must never become an entry.
+  // whole-file-document.ts), so identical contents must never become an entry.
   if (head.contents === contents) return true
   // Measured from when the head was *created*, deliberately: a window that slid
   // forward on each edit would stay open for as long as the student kept

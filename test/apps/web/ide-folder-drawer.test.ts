@@ -511,7 +511,7 @@ describe('a folder', () => {
   })
 
   describe('and then autosave still works', () => {
-    // Autosave stops while a file is renamed or deleted, also one that is not open.
+    // Saving waits while a file is renamed or deleted, also one that is not open.
     const actions: [string, () => Promise<void>][] = [
       ['after a folder is renamed', async () => {
         await pick('labs', 'Rename…')
@@ -531,9 +531,9 @@ describe('a folder', () => {
 
     test.each(actions)('%s', async (_, act) => {
       await mountLabs()
-      await click('Open z.scm')
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
       try {
+        await click('Open z.scm')
         await act()
         edit('; edited')
         await vi.advanceTimersByTimeAsync(10_000)

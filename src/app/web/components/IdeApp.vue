@@ -103,7 +103,6 @@ import { isUnreachable } from '../../../fs/unreachable'
 import { describeImport, importLocalFiles, localFileNames } from '../local-import'
 import { bringBack, UnsavedEdits } from '../unsaved-edits'
 import type { History, HistoryFile, SnapshotRef } from '../../../history'
-import { newText } from '../../../live/document'
 import {
   compareVersions,
   NEXT_RELEASE,
@@ -1041,16 +1040,6 @@ function handlePatchNotesClose() {
   patchNotesToShow.value = []
 }
 
-// ---------- autosave ----------
-
-function startAutosaving() {
-  fileSession?.startAutosave()
-}
-
-function stopAutosaving() {
-  fileSession?.stopAutosave()
-}
-
 // ---------- dirty tracking ----------
 
 function makeDirty() {
@@ -1079,7 +1068,7 @@ function isEditorLoaded(): boolean {
 }
 
 async function saveCurrentFile() {
-  await fileSession?.save()
+  await fileSession?.getOpenFile()?.settled()
 }
 
 /**
@@ -1087,10 +1076,9 @@ async function saveCurrentFile() {
  * on another computer, unless there are edits here that are not saved (#884).
  */
 async function takeNewerVersion() {
-  if (!fileSession || isLoadingFile) return
+  if (isLoadingFile) return
   try {
-    const newer = await fileSession.takeNewer()
-    if (newer !== null) editor().replaceDoc(newer)
+    await fileSession?.getOpenFile()?.refresh()
   } catch (e) {
     // Nobody asked for this, so a file that is gone or cannot be read is only
     // worth an error once there is something to save.
@@ -1148,13 +1136,11 @@ async function bringBackEdits() {
   await refreshFileDrawer()
 }
 
-// Keeps the reactive `currentFile` ref (read by the template) in sync with the
-// file session's notion of the open file (used by its race-safe save/delete).
-// Whatever kept the last one from being saved is over.
-function setCurrentFile(filename: string | null) {
-  currentFile.value = filename
+/** Lets go of the open file, and of whatever kept it from being saved. */
+function discardOpenFile() {
+  fileSession?.discardOpenFile()
+  currentFile.value = null
   saveProblem.value = null
-  fileSession?.setCurrentFile(filename)
 }
 
 /**
@@ -1185,19 +1171,18 @@ function releaseBinaryFile() {
  * the editor (#385).
  *
  * `initializeDummyDoc` leaves the editor reporting itself unloaded, and that is
- * already the guard everything needs -- `FileSession.save` bails on it, so
- * autosave cannot write a decoded image back over the original, and `canRun`
- * checks it too. No new guards, and no way to forget one.
+ * already the guard everything needs, `canRun` for one. Nothing can write a
+ * decoded image back over the original, since the session has no text for it.
  */
 async function openBinaryFile(filename: string) {
   if (!fs || !fileSession) return
   // Saves and closes whatever was open, exactly as a switch to a text file
   // does -- but without loading this one, which has no text to load.
-  await fileSession.leaveCurrentFile()
+  await fileSession.switchToBinary(filename)
   stopRuns()
   editor().initializeDummyDoc()
   releaseBinaryFile()
-  setCurrentFile(filename)
+  currentFile.value = filename
   isDirty.value = false
 
   let url: string | null = null
@@ -1236,14 +1221,11 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
     } else {
       // Forces a save of the outgoing file before loading the new one so a
       // quick edit is never lost on switch (issue #238).
-      await fileSession.switchTo(filename, (src) => {
+      await fileSession.switchTo(filename, ({ text, access }) => {
         stopRuns()
         releaseBinaryFile()
         currentFile.value = filename
-        editor().openDocument(newText(src), {
-          readOnly: isHiddenName(filename),
-          filename,
-        })
+        editor().openDocument(text, { readOnly: access === 'view', filename })
       })
       if (find !== undefined) {
         selectText(find)
@@ -1258,7 +1240,6 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
     void refreshFileDrawer()
     return
   } finally {
-    startAutosaving()
     isLoadingFile = false
   }
   // At once, not after the listing below: until then it would show the old
@@ -1551,14 +1532,13 @@ async function uploadFile(file: File, folder: string) {
     const target = fs
     await fileSession.replaceFile(filename, () => writeUpload(target, filename, file))
   } catch (e) {
-    startAutosaving()
     // Often just a photo that is too large.
     reportError(e, `Could not upload ${filename}`)
     return
   }
   // The editor has the text that was just replaced.
   if (filename === currentFile.value) {
-    setCurrentFile(null)
+    discardOpenFile()
     editor().initializeDummyDoc()
   }
   await switchToFile(filename)
@@ -1601,7 +1581,7 @@ async function handleFileDrop(droppedFiles: readonly File[], folder: string) {
 async function handleSave() {
   if (!fileSession || currentFile.value === null) return
   if (!(await requireServer('Saving a file'))) return
-  await fileSession.save({ force: true })
+  await fileSession.getOpenFile()?.pin()
   // Said again, since autosave may have said it a while ago.
   await announceSaveProblem()
 }
@@ -1655,11 +1635,8 @@ async function moveFiles(
   if (isMoved) currentFile.value = open
   await refreshFileDrawer()
   isChangingFolder.value = false
-  // The renames stopped autosave to serialize against an in-flight save. This
-  // starts it again too, but is not for when the student has picked another file
-  // meanwhile, which is loading.
+  // Not when the student has picked another file meanwhile, which is loading.
   if (isMoved && !isLoadingFile) await switchToFile(open)
-  else startAutosaving()
   return result
 }
 
@@ -1892,7 +1869,6 @@ async function handleDeleteFolder(folder: string) {
   }
   await refreshFileDrawer()
   isChangingFolder.value = false
-  startAutosaving()
 }
 
 async function handleDelete(target: string) {
@@ -1906,14 +1882,13 @@ async function handleDelete(target: string) {
   })
   if (!ok) return
   try {
-    // The session stops autosave and awaits any in-flight save before removing
-    // the file, so an open OPFS writable can't block the delete (issue #184).
+    // The session awaits any in-flight save before removing the file, so an open
+    // OPFS writable can't block the delete (issue #184).
     await fileSession.deleteFile(target)
   } catch (e) {
     reportError(e, `Could not delete ${target}`)
     // It may be gone already.
     await refreshFileDrawer()
-    startAutosaving()
     return
   }
   // Deleting some other file leaves the editor alone: what is open is still
@@ -1921,7 +1896,6 @@ async function handleDelete(target: string) {
   // student can have opened another one meanwhile.
   if (target === currentFile.value) closeOpenFile()
   await refreshFileDrawer()
-  startAutosaving()
 }
 
 /**
@@ -1930,7 +1904,7 @@ async function handleDelete(target: string) {
  * which differ only in whether the file itself survives.
  */
 function closeOpenFile() {
-  setCurrentFile(null)
+  discardOpenFile()
   releaseBinaryFile()
   editor().initializeDummyDoc()
   config.lastOpenedFilename = null
@@ -2129,11 +2103,8 @@ async function handleArchive() {
   if (!ok) return
   isArchiving = true
   try {
-    // Pause autosave and let any in-flight write settle before reading every
-    // file, the same way the other file operations serialize against the
-    // session (see file-session.ts). The open file is read from the editor,
-    // whose edits may be ones that cannot be saved.
-    stopAutosaving()
+    // The open file is read from the editor, whose edits may be ones that cannot
+    // be saved. Autosave writes no other file that is read here.
     await saveCurrentFile()
     const url = URL.createObjectURL(await buildArchive(fs, handleReadFile))
     startDownload(archiveFilename(), url)
@@ -2150,7 +2121,6 @@ async function handleArchive() {
     })
   } finally {
     isArchiving = false
-    startAutosaving()
   }
 }
 
@@ -2283,22 +2253,24 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
       }
       await fs.saveFile(filename, contents)
       await switchToFile(filename)
-      await fileSession.save({ force: true })
+      await fileSession.getOpenFile()?.pin()
       return
     }
 
-    if (!isEditorLoaded()) return
-    await fileSession.save({ force: true })
+    const openFile = fileSession.getOpenFile()
+    if (openFile === null) return
+    await openFile.pin()
     // That pin is what makes a restore safe to undo, and offline it does not
-    // happen: `save` declines silently when there is nowhere to write (see
-    // file-session.ts). Replacing the document anyway would trade the student's
-    // unsaved work for an old version that cannot be written back either, so
-    // check again in the gap the save just opened.
+    // happen. Replacing the document anyway would trade the student's unsaved
+    // work for an old version that cannot be written back either, so check again
+    // in the gap the save just opened.
     if (!(await requireServer('Restoring a saved version'))) return
     // Nor if the save was refused, and then this throws.
     await fileSession.finishOpenFile()
+    // The student may have opened another file meanwhile.
+    if (fileSession.getOpenFile() !== openFile) return
     editor().replaceDoc(contents)
-    await fileSession.save({ force: true })
+    await openFile.pin()
   } catch (e) {
     // Reaches here when the server goes away mid-restore, which reportError
     // turns into the offline notice.
@@ -2357,7 +2329,8 @@ async function handlePageShow(e: PageTransitionEvent) {
 
 function handleBeforeUnload(e: BeforeUnloadEvent) {
   // Asked before any await, since the browser only heeds an answer given at once.
-  const isUnsaved = saveProblem.value !== null || fileSession?.hasStrandedEdits()
+  const isUnsaved =
+    saveProblem.value !== null || fileSession?.getOpenFile()?.state === 'kept'
   if (isUnsaved && !isRestarting) e.preventDefault()
   void saveCurrentFile()
   saveConfig()
@@ -2421,9 +2394,7 @@ onMounted(async () => {
   fs = FS.getFS()
   fileHistory = FS.getHistory()
   fileSession = new FileSession(
-    fs,
-    fileHistory,
-    { getDoc: () => editor().getDoc(), isEditorLoaded },
+    { fs, history: fileHistory },
     {
       onSaveError: (error) => {
         if (reportServerError(error)) return
@@ -2535,7 +2506,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   paneObserver?.disconnect()
-  stopAutosaving()
+  fileSession?.getOpenFile()?.close()
   stopWatchingConnection?.()
   Connectivity.stop()
   session.stopRun()
