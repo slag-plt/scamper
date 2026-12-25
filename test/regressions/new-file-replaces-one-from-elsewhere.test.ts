@@ -149,7 +149,7 @@ test('a new file that cannot be made says why in a message one can close', async
     .mockRejectedValueOnce(new Error('Name is not allowed'))
   await click('button', 'Create file')
   await enterName('hw/1.scm')
-  const message = getByRole(document.body, 'dialog', { name: 'Could not create the file' })
+  const message = getByRole(document.body, 'dialog', { name: 'Could not create hw/1.scm' })
   expect(message.textContent).toContain('Name is not allowed')
   getByRole(message, 'button', { name: 'OK' }).click()
   await flushPromises()

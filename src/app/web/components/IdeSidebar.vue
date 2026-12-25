@@ -17,6 +17,8 @@ const props = defineProps<{
   signedInAs?: string | null
   /** Whether the server is answering. */
   connection?: 'online' | 'offline'
+  /** The open file, if it has changes that could not be saved. */
+  unsavedFile?: string
   signIn?: () => void
   signOut?: () => void
   create?: () => void
@@ -182,6 +184,9 @@ async function handleDrop(event: DragEvent) {
         }}
       </p>
     </div>
+    <p v-if="unsavedFile !== undefined" class="sidebar-problem" role="status">
+      {{ unsavedFile }} is not saved. Your changes are only in the editor.
+    </p>
     <!-- Only the operations that are about the drawer as a whole. Anything
          about one file lives in that file's own menu, below. -->
     <div class="sidebar-actions">
@@ -375,6 +380,15 @@ async function handleDrop(event: DragEvent) {
   margin: 0.25em 0 0;
   font-size: 0.9em;
   opacity: 0.8;
+}
+
+/* The color is beside the text, which would be hard to read in it when dark. */
+.sidebar-problem {
+  margin: var(--space-xs) var(--space-md);
+  padding-left: var(--space-xs);
+  border-left: 3px solid var(--danger);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
 }
 
 .sidebar-actions {
