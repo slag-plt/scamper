@@ -106,6 +106,11 @@ export class ServerFileSystem implements FS {
     // Not a fault either: the save was refused to keep someone else's (#884).
     if (response.status === 412) throw new FileChangedError()
 
+    // Said to a student as it is, such as about a photo they upload.
+    if (response.status === 413) {
+      throw new Error('The file is too large for the server.')
+    }
+
     if (!response.ok) {
       throw new Error(
         `File server ${method} ${path} failed: ${response.status.toString()} ${response.statusText}`,
@@ -172,8 +177,12 @@ export class ServerFileSystem implements FS {
   }
 
   /** Saves `bytes` to the given file, creating it if it does not exist */
-  async saveBytes(filename: string, bytes: Bytes): Promise<void> {
-    await this.write(filename, bytes)
+  async saveBytes(
+    filename: string,
+    bytes: Bytes,
+    expected?: string,
+  ): Promise<void> {
+    await this.write(filename, bytes, expected)
   }
 
   /** Sends `bytes` as the whole of the given file. See `FS.saveFile`. */

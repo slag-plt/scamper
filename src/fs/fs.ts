@@ -210,8 +210,9 @@ export interface FS {
   /**
    * Saves `bytes` to the given file, creating it if it doesn't already exist.
    * The counterpart to {@link loadBytes}.
+   * @param expected as for {@link saveFile}
    */
-  saveBytes(filename: string, bytes: Bytes): Promise<void>
+  saveBytes(filename: string, bytes: Bytes, expected?: string): Promise<void>
 
   /**
    * Deletes the specified file from the file system.

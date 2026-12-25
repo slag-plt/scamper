@@ -82,7 +82,7 @@ import { signInWithPassword, signOut } from '../auth-client'
 import * as Connectivity from '../connectivity'
 import { isNotSignedIn } from '../../../fs/session'
 import { isUnreachable } from '../../../fs/unreachable'
-import { importLocalFiles, localFileNames } from '../local-import'
+import { describeImport, importLocalFiles, localFileNames } from '../local-import'
 import type { History, HistoryFile, SnapshotRef } from '../../../history'
 import {
   compareVersions,
@@ -899,7 +899,8 @@ async function handleSignInPassword(email: string, password: string) {
  * Signing in swaps the file system, so anything saved here before there was an
  * account stops being listed -- which reads as loss even though nothing was
  * lost. Asked once and remembered either way: a student who says no should not
- * be asked again every time they open Scamper.
+ * be asked again every time they open Scamper. Only a copy that did not get to
+ * the end is offered again (#889).
  */
 async function offerLocalFiles() {
   if (fileServer?.user == null || config.localFilesOffered || !fs) return
@@ -915,37 +916,29 @@ async function offerLocalFiles() {
 
   const count = names.length.toString()
   const them = names.length === 1 ? 'it' : 'them'
+  const theyFollow = names.length === 1 ? 'it follows' : 'they follow'
   const files = names.length === 1 ? 'file' : 'files'
   const wanted = await modalConfirm({
     title: 'Copy your files into your account?',
     message:
       `You have ${count} ${files} saved in this browser from before you ` +
-      `signed in. Copy ${them} into your account so ${them} follow you ` +
+      `signed in. Copy ${them} into your account so ${theyFollow} you ` +
       `between computers?\n\nThe ${files} in this browser stay where they are.`,
     confirmLabel: 'Copy',
     cancelLabel: 'Not now',
   })
 
-  // Recorded before the copy: if it fails, the answer to a repeated prompt on
-  // every load is no better, and the files are still in the browser either way.
-  config.localFilesOffered = true
-  saveConfig()
-  if (!wanted) return
-
   try {
-    const result = await importLocalFiles(fs)
-    await populateFileDrawer()
-    if (result.renamed.length > 0) {
-      const renamed = result.renamed
-        .map((entry) => `${entry.from} -> ${entry.to}`)
-        .join('\n')
-      await modalAlert({
-        title: 'Some copies were renamed',
-        message:
-          `Copied ${result.copied.length.toString()} files. Your account ` +
-          `already had these names, so the copies came in as:\n\n${renamed}`,
-      })
-    }
+    // The drawer shows what was copied, even if that is not everything.
+    const result = wanted
+      ? await importLocalFiles(fs, names).finally(refreshFileDrawer)
+      : null
+    config.localFilesOffered = true
+    saveConfig()
+    if (result === null) return
+
+    const message = describeImport(result)
+    if (message !== null) await modalAlert(message)
   } catch (e) {
     reportError(e, (message) => `Could not copy your browser's files: ${message}`)
   }
@@ -1240,6 +1233,19 @@ function reportError(error: unknown, describe: (message: string) => string): boo
   return false
 }
 
+/**
+ * Reports a problem with just one file, which is not worth the error screen: in a
+ * message one can close.
+ */
+async function reportFileError(error: unknown, title: string, filename: string) {
+  if (error instanceof UnsavedEditsError || isNotSignedIn(error) || isUnreachable(error)) {
+    reportError(error, (message) => message)
+    return
+  }
+  const reason = error instanceof Error ? error.message : String(error)
+  await modalAlert({ title, message: `${filename}: ${reason}` })
+}
+
 // Set while the offline notice is on screen, so a burst of failures -- an
 // autosave and a file listing landing together -- produces one dismissable
 // modal rather than a queue of identical ones.
@@ -1353,16 +1359,9 @@ async function handleCreate() {
       fileKindOf(filename) === 'scamper' ? `; ${filename}` : '',
     )
   } catch (e) {
-    if (isNotSignedIn(e) || isUnreachable(e)) {
-      reportError(e, (message) => message)
-    } else {
-      // Often just a name that the file system does not take, such as one with a
-      // slash, so not worth the error screen.
-      await modalAlert({
-        title: 'Could not create the file',
-        message: `${filename}: ${e instanceof Error ? e.message : String(e)}`,
-      })
-    }
+    // Often just a name that the file system does not take, such as one with a
+    // slash.
+    await reportFileError(e, 'Could not create the file', filename)
     return
   }
   await switchToFile(filename)
@@ -1399,8 +1398,9 @@ async function uploadFile(file: File) {
     const target = fs
     await fileSession.replaceFile(filename, () => writeUpload(target, filename, file))
   } catch (e) {
-    reportError(e, (message) => `Failed to upload file "${filename}": ${message}`)
     startAutosaving()
+    // Often just a photo that is too large.
+    await reportFileError(e, 'Could not upload the file', filename)
     return
   }
   // The editor has the text that was just replaced.
