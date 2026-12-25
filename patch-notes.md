@@ -86,6 +86,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - If your connection fails while you rename or delete a file, its saved versions are no longer left behind.
 - A program that reads or writes the file it is in now works with the text in your editor.
 - If you are signed in, the top of the page now says whether your changes are saved, still being saved, or not saved yet.
+- If you are signed in, you can now have the same file open on several computers at once, and each shows what you type on the others as you type it.
 
 # 4.11.0
 

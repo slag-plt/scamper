@@ -41,11 +41,8 @@ const OCTET_STREAM = 'application/octet-stream'
 /** Where BetterAuth's own routes live. Its handler owns everything below it. */
 const AUTH_ROOT = '/api/auth'
 
-/**
- * Whether files are edited live (#902). Off while the IDE cannot do that yet: it
- * would only turn away the pages of older releases.
- */
-const IS_LIVE = process.env.SCAMPER_LIVE === 'on'
+/** Whether files are edited live (#902), rather than saved as wholes: `false` is off too. */
+const IS_LIVE = (process.env.SCAMPER_LIVE ?? 'on') === 'on'
 
 /**
  * The id every request is attributed to when the server runs without a

@@ -44,32 +44,48 @@ export class LiveFiles {
     turns: Turns,
     options: LiveOptions,
   ): Promise<LiveDocument | 'off' | 'not-a-document'> {
-    // It goes on trying in the background, and once it gets through, so do we.
-    if (this.isCutOff && (this.socket?.status as string) !== 'connected') return 'off'
     for (let tries = 0; tries < MAX_TRIES; tries++) {
       const answer = await this.ask(name)
       if (typeof answer === 'string') return answer
-
-      const client = await import('./live-document').catch(() => null)
-      if (client === null) return 'off'
-      this.socket ??= client.openSocket(this.liveUrl(), this.onSignedOut)
-      const file = new client.LiveDocument(
-        name, answer.docId, this.socket, this.backend, turns, options)
-      const how = await within(OPEN_WITHIN_MS, file.ready)
-      if (how === 'ready') {
-        this.isCutOff = false
-        return file
-      }
-      file.close()
-      if (how === 'off') return 'off'
-      if (how === 'unavailable') throw new Error('The server cannot open it at the moment.')
-      if (how === undefined) {
-        // The server takes whole files too, and shows them to whoever has them open.
-        this.isCutOff = true
-        return 'off'
-      }
+      const file = await this.connect(name, answer.docId, turns, options)
+      if (file !== 'replaced') return file
     }
     throw new Error('The server keeps replacing it.')
+  }
+
+  /**
+   * Opens the document `docId` again, which was that of the file `name`, and may have
+   * another name now.
+   * @returns the file with its text, or why not: 'off' if it has to be saved as a
+   *          whole, and 'replaced' if there is no such document any more
+   */
+  async connect(
+    name: string,
+    docId: string,
+    turns: Turns,
+    options: LiveOptions,
+  ): Promise<LiveDocument | 'off' | 'replaced'> {
+    // It goes on trying in the background, and once it gets through, so do we.
+    if (this.isCutOff && (this.socket?.status as string) !== 'connected') return 'off'
+    const client = await import('./live-document').catch(() => null)
+    if (client === null) return 'off'
+    this.socket ??= client.openSocket(this.liveUrl(), this.onSignedOut)
+    const file = new client.LiveDocument(
+      name, docId, this.socket, this.backend, turns, options)
+    const how = await within(OPEN_WITHIN_MS, file.ready)
+    if (how === 'ready') {
+      this.isCutOff = false
+      return file
+    }
+    file.close()
+    if (how === 'off') return 'off'
+    if (how === 'unavailable') throw new Error('The server cannot open it at the moment.')
+    if (how === undefined) {
+      // The server takes whole files too, and shows them to whoever has them open.
+      this.isCutOff = true
+      return 'off'
+    }
+    return 'replaced'
   }
 
   /** Connects again at once, for when the server is known to be back. */

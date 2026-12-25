@@ -71,7 +71,8 @@ describe('bringBack', () => {
     ['was changed elsewhere', 'theirs', 'a (from this browser).scm'],
   ])('saves the edits if the file %s', async (_, contents, savedAs) => {
     const { fs, history } = await server(contents)
-    expect(await bringBack(fs, history, edits('three', 'one', 'two'))).toBe(savedAs)
+    expect(await bringBack({ fs, history }, null, edits('three', 'one', 'two')))
+      .toEqual({ filename: 'a.scm', copy: savedAs === 'a.scm' ? null : savedAs })
     expect(await fs.loadFile(savedAs)).toBe('three')
     const { snapshots } = await history.index(savedAs)
     expect(await history.read(savedAs, snapshots[0].id)).toBe('three')
@@ -80,7 +81,7 @@ describe('bringBack', () => {
   test('does nothing if the file has them already', async () => {
     const { fs, history } = await server('three')
     const save = vi.spyOn(fs, 'saveFile')
-    expect(await bringBack(fs, history, edits('three', 'one'))).toBeNull()
+    expect(await bringBack({ fs, history }, null, edits('three', 'one'))).toBeNull()
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -92,7 +93,7 @@ describe('bringBack', () => {
       await history.record('a.scm', 'three', new Date())
       if (contents === undefined) await fs.deleteFile('a.scm')
       else await fs.saveFile('a.scm', contents)
-      expect(await bringBack(fs, history, edits('three', 'one'))).toBeNull()
+      expect(await bringBack({ fs, history }, null, edits('three', 'one'))).toBeNull()
       expect(await fs.fileExists('a (from this browser).scm')).toBe(false)
       expect(await fs.fileExists('a.scm')).toBe(contents !== undefined)
     })
@@ -100,7 +101,8 @@ describe('bringBack', () => {
   test('undoing to an older version is an edit like any other', async () => {
     const { fs, history } = await server('two')
     await history.record('a.scm', 'one', new Date())
-    expect(await bringBack(fs, history, edits('one', 'two'))).toBe('a.scm')
+    expect(await bringBack({ fs, history }, null, edits('one', 'two')))
+      .toEqual({ filename: 'a.scm', copy: null })
     expect(await fs.loadFile('a.scm')).toBe('one')
   })
 })

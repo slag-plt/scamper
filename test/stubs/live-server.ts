@@ -5,6 +5,7 @@ import { vi } from 'vitest'
 import { WebSocket, type ClientOptions } from 'ws'
 
 import { API_ROOT } from '../../server/src/api'
+import { Documents } from '../../server/src/documents'
 import {
   createLiveChannel,
   LIVE_SERVER_OPTIONS,
@@ -83,6 +84,15 @@ export class LiveServer {
     await this.live?.close()
     await stopped
     this.server = null
+  }
+
+  /** Stops it at once, so that what it has not stored is gone. */
+  async kill(): Promise<void> {
+    const { files, history, documentStore, documents } = this.stores
+    vi.spyOn(console, 'error').mockReturnValue()
+    vi.spyOn(documents, 'store').mockRejectedValue(new Error('killed'))
+    await this.stop()
+    this.stores.documents = new Documents({ files, history, documents: documentStore }, true)
   }
 
   /** Starts it again with live editing switched off, and the same files. */

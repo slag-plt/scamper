@@ -138,7 +138,6 @@ jobs:
         SCAMPER_TAG=smoke
         WEB_PORT=8080
         SERVER_PORT=3000
-        SCAMPER_LIVE=on
         ENV
 
     - name: Bring the stack up

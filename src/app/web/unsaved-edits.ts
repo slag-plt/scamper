@@ -2,6 +2,9 @@ import type * as FS from '../../fs'
 import { fingerprint } from '../../fs/fs'
 import type { History } from '../../history'
 import { saveKeepingBoth } from './keep-both'
+import type { LiveDocument } from './live-document'
+import type { LiveFiles } from './live-files'
+import { Turns } from './turns'
 
 /**
  * Edits that may not have reached the server, kept in this browser until they
@@ -18,6 +21,8 @@ export interface Edits {
   contents: string
   /** Fingerprints of what the file can have in it if nobody else changed it. */
   seen: string[]
+  /** For a file that was edited live, its document and what was not stored of it. */
+  live?: { docId: string; update: Uint8Array }
 }
 
 /** Edits from an earlier visit. */
@@ -45,7 +50,7 @@ export class UnsavedEdits {
   /** Keeps `edits` in place of what this visit has kept so far. */
   keep(edits: Edits): void {
     try {
-      localStorage.setItem(this.key, JSON.stringify(edits))
+      localStorage.setItem(this.key, serialize(edits))
     } catch {
       // No room, or not allowed. They are still in the editor.
     }
@@ -66,23 +71,54 @@ export class UnsavedEdits {
       return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
         .filter((key) => key.startsWith(this.prefix) && key !== this.key)
         .sort()
-        .map((key) => ({ ...(JSON.parse(localStorage.getItem(key) ?? '') as Edits), key }))
+        .map((key) => ({ ...parse(localStorage.getItem(key) ?? ''), key }))
     } catch {
       return []
     }
   }
 }
 
+function serialize({ live, ...edits }: Edits): string {
+  if (live === undefined) return JSON.stringify(edits)
+  // JSON would have a name for every single byte.
+  const update = Array.from(live.update, (byte) => String.fromCharCode(byte)).join('')
+  return JSON.stringify({ ...edits, live: { ...live, update: btoa(update) } })
+}
+
+function parse(json: string): Edits {
+  const { live, ...edits } = JSON.parse(json) as Edits & {
+    live?: { docId: string; update: string }
+  }
+  if (live === undefined) return edits
+  const update = Uint8Array.from(atob(live.update), (c) => c.charCodeAt(0))
+  return { ...edits, live: { ...live, update } }
+}
+
+/** Where edits from an earlier visit were saved. */
+export interface BroughtBack {
+  /** The file that they were made to, by the name that it has now. */
+  filename: string
+  /** The file that has them instead, if somebody else has changed that one since. */
+  copy: string | null
+}
+
 /**
  * Saves `edits` to the server, unless they are there already. If someone else has
  * changed the file meanwhile, they go to a copy.
- * @returns the name of the file they were saved in, or null if there was no need
+ * @returns where they were saved, or null if there was no need
  */
 export async function bringBack(
-  fs: FS.t,
-  history: History,
-  { filename, contents, seen }: Edits,
-): Promise<string | null> {
+  backend: FS.Backend,
+  liveFiles: LiveFiles | null,
+  { filename, contents, seen, live }: Edits,
+): Promise<BroughtBack | null> {
+  const { fs, history } = backend
+  if (liveFiles !== null && live !== undefined) {
+    const file = await liveFiles.connect(filename, live.docId, new Turns(), {})
+    // Otherwise there is no such document any more, and the text is all there is.
+    if (typeof file !== 'string') return addTo(file, backend, live.update, contents)
+  }
+
   const files = await fs.getFileList()
   const found = files.some((file) => file.name === filename)
     ? await fs.loadFile(filename)
@@ -90,14 +126,44 @@ export async function bringBack(
   if (found === contents) return null
   const isUnchanged = found !== null && seen.includes(fingerprint(found))
   if (!isUnchanged && (await isRecorded(history, filename, contents))) return null
+  return save(backend, filename, contents, seen)
+}
 
-  const savedAs = await saveKeepingBoth(fs, filename, contents, new Set(seen))
+/** Adds edits to the live document that they were made to, as `bringBack` does. */
+async function addTo(
+  file: LiveDocument,
+  backend: FS.Backend,
+  update: Uint8Array,
+  contents: string,
+): Promise<BroughtBack | null> {
   try {
-    await history.record(savedAs, contents, new Date(), { force: true })
+    const outcome = file.addEarlier(update, contents)
+    // To a copy even if somebody has emptied the file, which is a change like any other.
+    if (outcome === 'changed') return await save(backend, file.name, contents, [], contents)
+    if (file.state !== 'saved' && !(await file.pin())) {
+      throw new Error('The server cannot store them at the moment.')
+    }
+    return outcome === 'there' ? null : { filename: file.name, copy: null }
+  } finally {
+    file.close()
+  }
+}
+
+/** Saves `contents` with a version, to a copy unless the file has one of `seen`. */
+async function save(
+  { fs, history }: FS.Backend,
+  filename: string,
+  contents: string,
+  seen: string[],
+  expected?: string,
+): Promise<BroughtBack> {
+  const name = await saveKeepingBoth(fs, filename, contents, new Set(seen), expected)
+  try {
+    await history.record(name, contents, new Date(), { force: true })
   } catch {
     // A history is a convenience; the edits are saved.
   }
-  return savedAs
+  return { filename, copy: name === filename ? null : name }
 }
 
 /**

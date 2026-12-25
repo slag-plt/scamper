@@ -27,6 +27,9 @@ const RETRY_MS = 3000
 const LOOK_MS = 5000
 const MAX_MISSES = 3
 
+/** How long after an edit to keep it in the browser, if it is not stored by then. */
+const KEEP_AFTER_MS = 1000
+
 /** How often to store again what changes while it is being stored. */
 const MAX_ROUNDS = 5
 
@@ -74,6 +77,7 @@ export interface LiveOptions extends SavingOptions {
 export class LiveDocument implements OpenFile {
   readonly text: Y.Text
   readonly access = 'edit'
+  private readonly docId: string
   private filename: string
   private readonly provider: HocuspocusProvider
   private readonly backend: Backend
@@ -81,6 +85,8 @@ export class LiveDocument implements OpenFile {
   private readonly options: LiveOptions
   /** The edits made here that are not in the database yet, as far as is known. */
   private unstored: Uint8Array[] = []
+  /** What was in the database when the server last said so. */
+  private stored = Y.emptySnapshot
   /**
    * Fingerprints of the texts that the database can have: the one it is known to, and
    * each that came after it.
@@ -98,6 +104,9 @@ export class LiveDocument implements OpenFile {
   private readonly looking: ReturnType<typeof setInterval>
   private misses = 0
   private retry: ReturnType<typeof setTimeout> | undefined
+  /** Runs while there are edits to keep in the browser. */
+  private keeping: ReturnType<typeof setTimeout> | undefined
+  private hasKept = false
   /** What is asked of the server, by its number, to be told whether it was done. */
   private readonly asked = new Map<number, (isStored: boolean) => void>()
   private lastAsked = 0
@@ -119,6 +128,7 @@ export class LiveDocument implements OpenFile {
     turns: Turns,
     options: LiveOptions,
   ) {
+    this.docId = docId
     this.filename = name
     this.backend = backend
     this.turns = turns
@@ -127,12 +137,17 @@ export class LiveDocument implements OpenFile {
 
     const document = new Y.Doc()
     this.text = textIn(document)
-    document.on('update', (update: Uint8Array, _origin, _document, { local }: Y.Transaction) => {
+    document.on('update', (update: Uint8Array, origin: unknown) => {
       this.noteText()
-      if (!local) return
-      this.unstored.push(update)
-      this.isDeleted = false
-      this.changed()
+      if (origin !== this.provider) {
+        this.unstored.push(update)
+        this.isDeleted = false
+        this.changed()
+      }
+      // Also after what others typed, which is part of what is kept.
+      if (this.unstored.length > 0) {
+        this.keeping ??= setTimeout(() => { this.keepEdits() }, KEEP_AFTER_MS)
+      }
     })
 
     this.provider = new HocuspocusProvider({
@@ -189,6 +204,28 @@ export class LiveDocument implements OpenFile {
     this.options.onChange?.()
   }
 
+  /** Keeps the edits in the browser, for as long as they are not stored. */
+  private keepEdits() {
+    clearTimeout(this.keeping)
+    this.keeping = undefined
+    if (this.phase !== 'open' || this.whole !== null) return
+    const { filename, docId, provider, stored, prints, options } = this
+    const contents = this.text.toJSON()
+    const print = fingerprint(contents)
+    // Edits that were undone are nothing to keep, unless the database can have them.
+    if (this.unstored.length > 0 && [...prints].some((each) => each !== print)) {
+      // All that is not stored, whoever typed it, as `contents` has all of it too.
+      const update = Y.encodeStateAsUpdate(
+        provider.document, Y.encodeStateVector(stored.sv))
+      options.unsavedEdits?.keep(
+        { filename, contents, seen: [...prints], live: { docId, update } })
+      this.hasKept = true
+    } else if (this.hasKept) {
+      options.unsavedEdits?.drop()
+      this.hasKept = false
+    }
+  }
+
   // ---------- what the server says ----------
 
   private receive(message: ServerMessage) {
@@ -198,9 +235,13 @@ export class LiveDocument implements OpenFile {
         const snapshot = Y.decodeSnapshot(bytes)
         this.unstored = this.unstored.filter(
           (update) => !Y.snapshotContainsUpdate(snapshot, update))
+        this.stored = snapshot
         if (this.unstored.length === 0) this.prints.clear()
         this.prints.add(message.fingerprint)
-        if (this.state === 'saved') this.options.onSaved?.()
+        if (this.state === 'saved') {
+          this.keepEdits()
+          this.options.onSaved?.()
+        }
         break
       }
       case 'unstored':
@@ -276,6 +317,8 @@ export class LiveDocument implements OpenFile {
 
   private async store(version: PageMessage['version']): Promise<boolean> {
     if (version === 'due' && this.state === 'saved') return true
+    // The page may be about to close.
+    this.keepEdits()
     // Again if more was typed meanwhile, but not on and on, as a program can change
     // the file for as long as it runs.
     for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -307,6 +350,26 @@ export class LiveDocument implements OpenFile {
     }
   }
 
+  /**
+   * Adds the edits of an earlier visit, unless somebody has changed the file since:
+   * then the text would not be `contents`, as it was there.
+   * @param update everything that was not stored then
+   * @returns 'there' if the file has them already. They may not be stored yet.
+   */
+  addEarlier(update: Uint8Array, contents: string): 'added' | 'there' | 'changed' {
+    const { document } = this.provider
+    if (Y.snapshotContainsUpdate(Y.snapshot(document), update)) {
+      if (!Y.snapshotContainsUpdate(this.stored, update)) this.unstored.push(update)
+      return 'there'
+    }
+    const copy = new Y.Doc()
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(document))
+    Y.applyUpdate(copy, update)
+    if (textIn(copy).toJSON() !== contents) return 'changed'
+    Y.applyUpdate(document, update)
+    return 'added'
+  }
+
   // ---------- the rest ----------
 
   // The server sends what others change as they do.
@@ -334,6 +397,7 @@ export class LiveDocument implements OpenFile {
 
   private end() {
     if (this.phase === 'closed') return
+    this.keepEdits()
     this.phase = 'closed'
     this.settleReady('unavailable')
     this.disconnected()

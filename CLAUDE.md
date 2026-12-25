@@ -65,7 +65,7 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 + `npm run account -- <command>`: the same account commands, for a database reachable from the host (i.e. no Docker). Against the compose stack its port is deliberately unpublished, so use the scripts above
 + `npm run start:server`: runs the back end without watching, as the container does
 + CI (`.github/workflows/node.js.yml`) builds `scamper-{web,server,migrate}` and pushes them to ghcr.io from every green main, tagged `latest` and by commit; a commit that changes `package.json`'s version is also tagged with it and moves `release`. `SCAMPER_TAG` in `.env` chooses which a host follows — `release` (the default) deploys on version bumps only, `latest` on every merge, a version pins. Compose still builds any service whose tag is missing locally, so development is unaffected
-+ `SCAMPER_LIVE` in `.env`: `on` lets pages edit files live (#902). Off by default, since a page does not keep yet what it could not send before it was closed
++ `SCAMPER_LIVE` in `.env`: `off` has pages save whole files again instead of editing them live (#902)
 + `SCAMPER_TRUSTED_ORIGINS` in `.env`: further origins allowed to sign in, comma-separated. Empty in a real deployment; locally it lets `npm run dev -- --mode server` on :5173 sign in to the compose stack without editing `BETTER_AUTH_URL`
 
 ### Validation
@@ -75,7 +75,7 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 + `npm run typecheck`: runs the typechecker 
 + `npm run typecheck:server`: runs the typechecker over the `server/` workspace
 + `npm run typecheck:test`: runs the typechecker over `test/`, under the same `strict` settings as `src/`. Blocking in `npm run validate` since #509, so a fixture that has drifted from the interface it is testing fails the build -- including one in a browser spec, which nothing else in `validate` runs. Run it alone only after `npm run generate`, which `validate` has already done by this point
-+ `npm run test:e2e`: two computers of one student in real browsers, against a compose stack with `SCAMPER_LIVE=on`. Part of the `server-smoke` job, and not of `validate`; see `docs/testing.md`
++ `npm run test:e2e`: two computers of one student in real browsers, against the compose stack. Part of the `server-smoke` job, and not of `validate`; see `docs/testing.md`
 + `npm run lint`: runs the linter. **It fails on a single warning** (`--max-warnings 0`): every rule here is a warning by design, since `eslint-plugin-only-warn` is what the config loads, so this is what makes any of them binding. A warning that is genuinely wanted -- a guard the types cannot see, a deliberate `any` at a boundary -- is disabled on the line with the reason beside it, never left to accumulate
 + `npm run lint:fix`: automatically fixes simple linter errors
 + **`npm run validate` must be clean before a pull request is *opened*.** CI runs exactly it (`npm ci && npm run validate`), and `build (22.x)` is a required check, so a pull request opened red cannot merge. Pushing a branch is free -- the workflow triggers only on a pull request and on main, so a branch with no pull request runs no CI at all. Open one when the work is ready, not to store it

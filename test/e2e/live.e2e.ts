@@ -1,6 +1,6 @@
 // One student at two computers, with the same file open on both (#902).
 //
-// Needs the compose stack with `SCAMPER_LIVE=on`, and an account in it:
+// Needs the compose stack, and an account in it:
 // SCAMPER_URL, SCAMPER_EMAIL and SCAMPER_PASSWORD. Stops and starts its server with
 // `docker compose`, so the variables that name the stack have to be set as well, if it
 // is not the one of this folder.
@@ -22,6 +22,20 @@ const BROWSERS = (process.env.SCAMPER_BROWSERS ?? 'chromium firefox webkit').spl
 
 const compose = (...args: string[]) =>
   execFileSync('docker', ['compose', ...args], { stdio: 'pipe' })
+
+/** Starts the server again with live editing `on` or `off`. */
+const setLive = (live: 'on' | 'off') =>
+  execFileSync('docker', ['compose', 'up', '-d', '--no-build', '--no-deps', 'server'], {
+    stdio: 'pipe',
+    env: { ...process.env, SCAMPER_LIVE: live },
+  })
+
+/** Waits until the server answers, after it was started. */
+const isUp = () =>
+  expect.poll(() => fetch(`${SCAMPER_URL}/api/v1/health`).then(({ ok }) => ok, () => false),
+    { timeout: 60_000 }).toBe(true)
+
+const COPY = 'lab (from this browser).scm'
 
 describe.each(BROWSERS)('two computers with %s', (name) => {
   let browser: Browser
@@ -52,9 +66,15 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
     return context.newPage()
   }
 
+  /** Opens Scamper on `page`, and waits until it has the files. */
+  async function start(page: Page) {
+    await page.goto(SCAMPER_URL)
+    await page.getByRole('button', { name: 'Sign out' }).waitFor()
+    await page.locator('.loading').waitFor({ state: 'hidden' })
+  }
+
   /** Closes whatever dialog is up. */
   async function dismiss(page: Page) {
-    await page.locator('.loading').waitFor({ state: 'hidden' })
     if (await page.locator('dialog[open]').count() > 0) await page.keyboard.press('Escape')
   }
 
@@ -74,6 +94,24 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
     expect(await response.text()).toBe(expected)
   }
 
+  const storedIn = async (name: string) => {
+    const response = await there.request.get(`${FILES_URL}/${encodeURIComponent(name)}`)
+    return response.ok() ? response.text() : null
+  }
+
+  /** Types here while the server is down, and closes the page for a new one. */
+  async function typeAndLeave(text: string) {
+    compose('kill', 'server')
+    await type(here, 1, text)
+    await expect.poll(() => saveState(here)).toBe('Not saved yet')
+    await expect.poll(() => here.evaluate(() => JSON.stringify(localStorage))).toContain(text)
+    const context = here.context()
+    await here.close()
+    here = await context.newPage()
+    compose('start', 'server')
+    await isUp()
+  }
+
   /** Types at the end of the `line`th line, from 1. */
   async function type(page: Page, line: number, text: string) {
     await page.locator('.cm-line').nth(line - 1).click()
@@ -84,15 +122,16 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
   beforeEach(async () => {
     const { request } = here
     const headers = { 'Content-Type': 'application/octet-stream', 'Scamper-Client': 'e2e' }
-    await request.delete(`${FILES_URL}/${encodeURIComponent('moved/lab.scm')}`)
+    for (const name of [COPY, 'moved/lab.scm']) {
+      await request.delete(`${FILES_URL}/${encodeURIComponent(name)}`)
+    }
     for (const [file, data] of [['lab.scm', '; one\n; two\n; three'], ['other.scm', '']]) {
       await request.delete(`${FILES_URL}/${file}`)
       const saved = await request.put(`${FILES_URL}/${file}`, { headers, data })
       expect(saved.status()).toBe(204)
     }
     for (const page of [here, there]) {
-      await page.goto(SCAMPER_URL)
-      await page.getByRole('button', { name: 'Sign out' }).waitFor()
+      await start(page)
       await dismiss(page)
       await page.getByRole('button', { name: 'Open lab.scm' }).click()
       await expect.poll(() => textOf(page)).toBe('; one\n; two\n; three')
@@ -133,6 +172,47 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
     await typing
     await expect.poll(() => saveState(here)).toBe('Saved')
     expect(await textOf(here)).toBe(`; one${letters}\n; two\n; three`)
+  })
+
+  test('edits are saved that a page could not send before it was closed', async () => {
+    await typeAndLeave(' kept')
+    await start(here)
+    await here.getByRole('dialog', { name: 'Your changes are saved' }).waitFor()
+    await dismiss(here)
+    await here.getByRole('button', { name: 'Open lab.scm' }).click()
+    await bothSaved('; one kept\n; two\n; three')
+  })
+
+  test('they go to a copy if the file was changed meanwhile', async () => {
+    await typeAndLeave(' kept')
+    await type(there, 3, ' typed there')
+    const others = '; one\n; two\n; three typed there'
+    await expect.poll(() => storedIn('lab.scm'), { timeout: 60_000 }).toBe(others)
+    await start(here)
+    await here.getByRole('dialog', { name: 'Changed in two places' }).waitFor()
+    expect(await storedIn(COPY)).toBe('; one kept\n; two\n; three')
+    expect(await storedIn('lab.scm')).toBe(others)
+  })
+
+  test('live editing is switched off and on, and one can go on typing', async () => {
+    try {
+      setLive('off')
+      await type(here, 1, ' as a whole')
+      const expected = '; one as a whole\n; two\n; three'
+      await expect.poll(() => storedIn('lab.scm'), { timeout: 60_000 }).toBe(expected)
+      await expect.poll(() => saveState(here)).toBe('Saved')
+      expect([await textOf(here), await storedIn(COPY)]).toEqual([expected, null])
+    } finally {
+      setLive('on')
+    }
+    await isUp()
+    for (const page of [here, there]) {
+      await start(page)
+      await dismiss(page)
+      await page.getByRole('button', { name: 'Open lab.scm' }).click()
+    }
+    await type(here, 2, ' live')
+    await bothSaved('; one as a whole\n; two live\n; three')
   })
 
   test('an edit made just before opening another file is saved', async () => {

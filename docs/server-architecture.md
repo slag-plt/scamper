@@ -59,6 +59,8 @@ The student then keeps both versions, with the editor's under a new name (`src/a
 Everything else on the page, programs included, reads and writes the open file as it is in the editor (`src/app/web/with-open-file.ts`).
 Releases from before this send no such header and still replace anything.
 Until a save has worked, the edits are in `localStorage` too, and the next page load or reconnection saves them by the same rule (#363, `src/app/web/unsaved-edits.ts`).
+Of a file that is edited live, what is kept is the edits themselves and the text they made.
+A page that stayed open merges its edits into whatever others have typed since; those of a page that was closed are added only if that gives the text they were made for, and go to a copy otherwise.
 `fingerprint` in `src/fs/fs.ts` may never change, since a released client and the server have to agree on it.
 
 **A folder is a part of its files' names** (#570).
@@ -89,6 +91,13 @@ A history spans a student's machines, and a laptop running ten minutes fast woul
 
 **`fileExists` is a hot path**, as `src/fs/opfs.ts` documents: module resolution, import steps, and the `file-exists?` primitive a student can call in a loop.
 `src/fs/server.ts` caches file names, refreshing them on each listing and updating them on its own writes, so a warm `fileExists` makes no request.
+
+**Only files of up to a million characters are edited live, for now.**
+Larger ones, and those that are not all text, open read-only, with an offer to download them; uploading them and reading them in a program work as for any file.
+A file that is being edited may grow to two million, so that two people near the limit do not shut each other out.
+The limits are there because the one server process has the whole document in memory while a file is open, and stores all of it again up to every two seconds.
+They are a judgement (`MAX_NEW_LENGTH` and `MAX_LENGTH` in `server/src/documents.ts`), to be looked at again if students need to edit larger data files.
+A higher limit would have to be measured with a class of students, and the database holds no document whose state is over 16 MB.
 
 ## Where the client half lives
 

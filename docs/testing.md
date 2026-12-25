@@ -105,7 +105,7 @@ Operational notes:
 `test/e2e/live.e2e.ts` (#902) has the same student at two computers, each a real browser, against the compose stack.
 Both type into one file, also while the server is killed and started again.
 CI's `server-smoke` job runs it in Chromium, Firefox and WebKit.
-To run it here, start the stack with `SCAMPER_LIVE=on` in `.env`, make an account with `scripts/server/user-add`, and then:
+To run it here, start the stack, make an account with `scripts/server/user-add`, and then:
 
 ```console
 SCAMPER_URL=http://localhost:8080 SCAMPER_EMAIL=... SCAMPER_PASSWORD=... SCAMPER_BROWSERS=chromium npm run test:e2e
