@@ -166,7 +166,7 @@ The listing carries each file's preview.
 A `PUT` with an `If-Match` header is refused with a 412 if the file holds other text than the client expects.
 The header is the `fingerprint` (`src/fs/fs.ts`) of that text, and without one the save replaces anything.
 Every request for files or history says which version of Scamper it comes from in a `Scamper-Client` header, which releases up to 4.11.0 do not send.
-Nothing depends on it yet; a script that saves files should send one too, with any value.
+Nothing depends on it yet; a script that saves files should send one too, saying anything at all.
 `rename` is one route rather than a copy-then-delete pair, so an interruption cannot leave a user with two copies or none.
 
 The history routes do **not** mirror the file routes.

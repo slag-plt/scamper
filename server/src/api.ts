@@ -51,6 +51,8 @@ export interface ApiRequest {
   /**
    * The `Scamper-Client` header: the version of Scamper that is asking, or
    * undefined for 4.11.0 and older, and for a script that does not say (#902).
+   * Only whether it is there tells: what is on main before the next release
+   * also calls itself 4.11.0.
    */
   client?: string
   /**
