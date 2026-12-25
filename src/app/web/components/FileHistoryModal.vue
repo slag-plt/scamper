@@ -321,7 +321,7 @@ function restoreSelected() {
   cursor: pointer;
 }
 
-.modal-button:hover:not(:disabled) {
+.modal-button:hover:not(:disabled, .modal-button--primary) {
   background-color: var(--surface-hover);
 }
 
@@ -334,5 +334,9 @@ function restoreSelected() {
   border-color: var(--accent);
   background-color: var(--accent);
   color: var(--accent-fg);
+}
+
+.modal-button--primary:hover:not(:disabled) {
+  filter: brightness(1.05);
 }
 </style>
