@@ -105,7 +105,7 @@ test('a file cannot have the name of a folder', async () => {
   await click('button', 'OK')
 
   fireEvent.drop(getByRole(document.body, 'button', { name: 'Open notes.txt' }), {
-    dataTransfer: { files: [new File(['uploaded'], 'labs')] },
+    dataTransfer: { types: ['Files'], files: [new File(['uploaded'], 'labs')] },
   })
   await flushPromises()
   expect(document.body.textContent).toContain('Folder labs already exists!')

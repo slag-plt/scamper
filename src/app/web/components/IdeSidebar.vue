@@ -5,6 +5,7 @@ import DrawerRow from './DrawerRow.vue'
 import FolderContents from './FolderContents.vue'
 import PopupMenu from './PopupMenu.vue'
 import type { MenuItem } from '../menu'
+import { useDrawerDrag } from '../composables/use-drawer-drag'
 import { useFileSearch } from '../composables/use-file-search'
 import { allModalsAnswered } from '../composables/use-modals'
 import type { FileMatch } from '../file-search'
@@ -37,10 +38,12 @@ const props = defineProps<{
   upload?: (folder?: string) => void
   archive?: () => void
   /**
-   * Moves a file or a folder to another folder. This and the two that rename return the
-   * new name, if there is one.
+   * Moves a file or a folder to another folder. This and the next two, and `rename`,
+   * return the new name, if there is one.
    */
   move?: (item: DrawerItem) => Promise<string | undefined>
+  /** Moves a file that was dropped on `folder`. */
+  moveDrop?: (filename: string, folder: string) => Promise<string | undefined>
   renameFolder?: (folder: string) => Promise<string | undefined>
   deleteFolder?: (folder: string) => Promise<void>
   /** The file operations, each naming the file it acts on. */
@@ -54,7 +57,8 @@ const props = defineProps<{
   selectFile?: (filename: string, find?: string) => void
   /** Reads a file for the search, as it is in the editor if it is open. */
   readFile?: (filename: string) => Promise<string>
-  fileDrop?: (files: FileList) => Promise<void>
+  /** Uploads files that were dropped on `folder`. */
+  fileDrop?: (files: readonly File[], folder: string) => Promise<void>
 }>()
 
 const {
@@ -116,13 +120,15 @@ function nameButtons(): HTMLElement[] {
 }
 
 /**
- * Does something to `item` from its menu. If its row then goes, and the focus with it,
- * the focus is put on its new row, or else on the nearest one that is left (#898).
+ * Does something to `item`, from its menu or by dragging it. If its row then goes, and
+ * the focus with it, the focus is put on its new row, or else on the nearest one that is
+ * left (#898).
  * @param action returns the new name of `item`, if it has one
  */
 async function keepingFocus(
   item: DrawerItem,
   action: () => Promise<string | undefined> | Promise<void> | undefined,
+  options?: FocusOptions,
 ): Promise<void> {
   const before = nameButtons().map((row) => row.title)
   const index = before.indexOf(item.name)
@@ -137,10 +143,25 @@ async function keepingFocus(
   const wanted = to === undefined ? nearest : [to, ...foldersAround(to), ...nearest]
   const name = wanted.find((n) => rows.has(n))
   const target = name === undefined ? createButton.value : rows.get(name)
-  target?.focus()
+  target?.focus(options)
 }
 
-const isDragOver = ref(false)
+const { dropFolder, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd } =
+  useDrawerDrag({
+    folders: () => props.folders ?? [],
+    isBusy: () => props.isBusy,
+    moveFile: (name, folder) => {
+      // Someone who sorts files wants to see the next one, not where this one went.
+      void keepingFocus(
+        { kind: 'file', name },
+        () => props.moveDrop?.(name, folder),
+        { preventScroll: true },
+      )
+    },
+    upload: (files, folder) => {
+      void props.fileDrop?.(files, folder)
+    },
+  })
 
 // What has its menu open, and where to draw that.
 const menuFor = ref<DrawerItem | null>(null)
@@ -202,38 +223,18 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
   menuPos.value = { x: rect.left, y: rect.bottom + 2 }
   menuFor.value = item
 }
-
-function handleDragOver(event: DragEvent) {
-  event.preventDefault()
-  if (event.dataTransfer) {
-    event.dataTransfer.dropEffect = 'copy'
-  }
-  isDragOver.value = true
-}
-
-function handleDragLeave(event: DragEvent) {
-  event.preventDefault()
-  isDragOver.value = false
-}
-
-async function handleDrop(event: DragEvent) {
-  event.preventDefault()
-  isDragOver.value = false
-  const droppedFiles = event.dataTransfer?.files
-  if (droppedFiles && droppedFiles.length > 0) {
-    await props.fileDrop?.(droppedFiles)
-  }
-}
 </script>
 
 <template>
   <div
     ref="root"
     class="ide-sidebar"
-    :class="{ 'drag-over': isDragOver }"
-    @dragover="handleDragOver"
-    @dragleave="handleDragLeave"
-    @drop="handleDrop"
+    :class="{ 'drag-over': dropFolder === '' }"
+    @dragstart="(event) => { menuFor = null; onDragStart(event) }"
+    @dragover="onDragOver"
+    @dragleave="onDragLeave"
+    @drop="onDrop"
+    @dragend="onDragEnd"
   >
     <!-- Above the file buttons rather than in the status bar: the server is the
          difference between files that survive this browser and files that do
@@ -364,6 +365,7 @@ async function handleDrop(event: DragEvent) {
         :folder="tree"
         :current-file="props.currentFile"
         :menu-item="menuFor"
+        :drop-folder="dropFolder"
         @select="(file) => props.selectFile?.(file.name)"
         @menu="toggleMenu"
       />

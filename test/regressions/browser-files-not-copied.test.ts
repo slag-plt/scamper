@@ -193,7 +193,7 @@ test('an upload that is refused says why in a message one can close', async () =
   await loadPage()
   await click('Not now')
   fireEvent.drop(getByRole(document.body, 'button', { name: 'Create file' }), {
-    dataTransfer: { files: [new File([PICTURE], 'photo.png')] },
+    dataTransfer: { types: ['Files'], files: [new File([PICTURE], 'photo.png')] },
   })
   await vi.waitFor(() => {
     expect(dialog('Could not upload photo.png')?.textContent)

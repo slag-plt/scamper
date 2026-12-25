@@ -93,7 +93,9 @@ async function closeFile() {
 
 function upload(filename: string, text: string) {
   const drawer = getByRole(document.body, 'button', { name: 'Open lab.scm' })
-  fireEvent.drop(drawer, { dataTransfer: { files: [new File([text], filename)] } })
+  fireEvent.drop(drawer, {
+    dataTransfer: { types: ['Files'], files: [new File([text], filename)] },
+  })
 }
 
 /** Answers the dialog on screen, which has to be called `title`. */

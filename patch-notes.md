@@ -60,6 +60,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - with-handler now accepts a library procedure such as string-length as its handler, and a handler that cannot take the message is reported as an ordinary error instead of ending your program.
 - sort and equal? now work on very long lists, which used to stop with a call stack error.
 - equal? now gives an answer for values that contain themselves, and a map keeps the key "__proto__" whichever procedure puts it there.
+- You can drag a file onto a folder in the file drawer to move it there, and drop files from your computer onto a folder to upload them into it.
 - The image library is now four, and importing image still gives you all of them: color, drawing, scene, and image for what works on any image; image-width, image-height, image-color, image-recolor, image-description and describe-image are gone, so use drawing-width, drawing-height, drawing-color, drawing-recolor and drawing-description instead.
 - rotate no longer adds empty space around a drawing, so rotated shapes sit closer to their neighbors and may move a little in pictures you already have.
 - list-take, list-drop and list-tail now report a count that is negative or more than the length of the list, instead of using what is there, so write (list-take l (min 10 (length l))) for at most ten elements.

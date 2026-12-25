@@ -104,7 +104,7 @@ const actions: Record<string, () => Promise<void>> = {
   upload: async () => {
     const drawer = getByRole(document.body, 'button', { name: 'Open lab.scm' })
     fireEvent.drop(drawer, {
-      dataTransfer: { files: [new File(['uploaded'], 'new.scm')] },
+      dataTransfer: { types: ['Files'], files: [new File(['uploaded'], 'new.scm')] },
     })
     await flushPromises()
   },
