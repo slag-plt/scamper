@@ -23,6 +23,9 @@ export const webSocketOf = (options: ClientOptions) =>
   class extends WebSocket {
     constructor(url: string) {
       super(url, options)
+      // Nor does the browser's throw what nobody listens for, such as when a page is
+      // closed while it is still connecting.
+      this.on('error', () => undefined)
     }
   }
 
