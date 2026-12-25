@@ -121,6 +121,68 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
       expect(decode(await files.read(ADA, 'a.scm'))).toBe(saves.indexOf(true).toString())
     })
 
+    // A save that expects something used to lock the row before it made it,
+    // and several at once then waited for each other (#901). Each case runs
+    // many times, since not every round of them met.
+    describe('creating files at the same moment', () => {
+      /** Saves a new file for each of `who`, all at once, 20 times over. */
+      const createAtOnce = async (who: (round: number) => [string, string][]) => {
+        for (let round = 0; round < 20; round++) {
+          const saves = await Promise.all(who(round).map(([user, name]) =>
+            files.write(user, name, bytes(user + name), fingerprint(''))))
+          expect(saves).not.toContain(false)
+        }
+      }
+
+      test('for one user', async () => {
+        await createAtOnce((round) =>
+          [0, 1, 2, 3].map((n) => [ADA, `lab${round.toString()}-${n.toString()}.scm`]))
+        expect(await files.list(ADA)).toHaveLength(80)
+      })
+
+      test('for a class that makes the same file', async () => {
+        const students = Array.from({ length: 30 }, (_, n) => `student-${n.toString()}`)
+        await createAtOnce((round) =>
+          students.map((student) => [student, `lab${round.toString()}.scm`]))
+        for (const student of students) {
+          expect(await files.list(student)).toHaveLength(20)
+          expect(decode(await files.read(student, 'lab0.scm'))).toBe(`${student}lab0.scm`)
+        }
+      })
+
+      test('lets one through if it is the same file', async () => {
+        for (let round = 0; round < 20; round++) {
+          const name = `lab${round.toString()}.scm`
+          const saves = await Promise.all([0, 1, 2, 3].map((n) =>
+            files.write(ADA, name, bytes(n.toString()), fingerprint(''))))
+          expect(saves.filter((saved) => saved)).toHaveLength(1)
+          expect(decode(await files.read(ADA, name))).toBe(saves.indexOf(true).toString())
+        }
+      })
+    })
+
+    test('saves as the file is deleted replace it or make it again', async () => {
+      for (let round = 0; round < 50; round++) {
+        await files.write(ADA, 'a.scm', bytes('one'))
+        const [, ...saves] = await Promise.all([
+          files.remove(ADA, 'a.scm'),
+          ...['two', 'three', 'four', 'five'].map(async (text) =>
+            (await files.write(ADA, 'a.scm', bytes(text), fingerprint('one'))) ? text : null),
+        ])
+        const saved = saves.filter((text) => text !== null)
+        expect(saved).not.toEqual([])
+        expect([undefined, ...saved]).toContain(decode(await files.read(ADA, 'a.scm')))
+      }
+    })
+
+    test('does not save a file whose name is too long', async () => {
+      // Rather than say that it did, under a name that was cut short.
+      const name = `${'a'.repeat(300)}.scm`
+      await expect(files.write(ADA, name, bytes('x'), fingerprint(''))).rejects.toThrow()
+      await expect(files.write(ADA, name, bytes('x'))).rejects.toThrow()
+      expect(await files.list(ADA)).toEqual([])
+    })
+
     test('keeps one user out of another\'s files', async () => {
       await files.write(ADA, 'hello.scm', bytes('ada'))
       expect(await files.list(GRACE)).toEqual([])
