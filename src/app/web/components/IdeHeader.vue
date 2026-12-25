@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useScamperSession } from '../composables/use-scamper-session'
+import type { OpenFile } from '../../../live/open-file'
 import type { MenuItem } from '../menu'
 import type { LiveStatus } from '../composables/use-live-evaluation'
 import { toggleLiveEvaluation } from '../run-prefs'
@@ -25,11 +26,13 @@ const props = withDefaults(
     canRun?: boolean
     /** True when the REPL is on screen, so that its button reloads it. */
     isReplInView?: boolean
+    /** What became of the open file's edits, or null to say nothing of it. */
+    saveState?: OpenFile['state'] | null
   }>(),
   // `canRun` defaults true rather than being left absent: Vue casts a missing
   // boolean prop to false, which would disable Run for every caller that does
   // not pass it.
-  { liveStatus: 'off', canRun: true },
+  { liveStatus: 'off', canRun: true, saveState: null },
 )
 
 const emit = defineEmits<{
@@ -124,6 +127,13 @@ function toggleRunMenu(e: MouseEvent) {
   }
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   runMenuAt.value = { x: rect.left, y: rect.bottom }
+}
+
+/** What the header says of the open file's edits. */
+const SAVE_LABELS: Record<OpenFile['state'], string> = {
+  saved: 'Saved',
+  saving: 'Saving…',
+  kept: 'Not saved yet',
 }
 
 const search = ref('')
@@ -266,6 +276,9 @@ function searchOpenWindow(searchTerm: string) {
       />
     </div>
     <div class="header-right">
+      <span v-if="saveState !== null" class="save-state">
+        {{ SAVE_LABELS[saveState] }}
+      </span>
       <ThemeToggle />
       <ShortcutsHelp />
     </div>
@@ -304,6 +317,14 @@ function searchOpenWindow(searchTerm: string) {
 
 .header-right {
   flex-shrink: 0;
+}
+
+/* Of one width, or the row would move with each edit. */
+.save-state {
+  min-width: 6.5em;
+  text-align: right;
+  font-size: var(--text-sm);
+  opacity: 0.85;
 }
 
 /*

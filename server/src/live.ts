@@ -83,6 +83,8 @@ export function createLiveChannel(
     noServer: true,
     maxPayload: MAX_MESSAGE_BYTES,
   })
+  /** What each page sent along to connect, which its session goes by. */
+  const sessions = new Map<WebSocket, IncomingHttpHeaders>()
 
   async function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     // A browser sends the cookie along from any page on a host beside this one,
@@ -109,47 +111,57 @@ export function createLiveChannel(
         ws.close(CLOSED[user], user)
       } else {
         documents.connect(ws, user.id)
-        watch(ws, request.headers)
+        watch(ws)
+        sessions.set(ws, request.headers)
       }
     })
   }
 
-  /** Closes `ws` once the page no longer answers, or its session has ended. */
-  function watch(ws: WebSocket, headers: IncomingHttpHeaders) {
+  /** Closes `ws` once the page no longer answers. */
+  function watch(ws: WebSocket) {
     let answered = true
-    let isAsking = false
     ws.on('pong', () => {
       answered = true
     })
-
-    const beat = async () => {
+    const timer = setInterval(() => {
       if (!answered) {
         ws.terminate()
         return
       }
       answered = false
       ws.ping()
-      // One at a time, or they pile up behind a database that hangs.
-      if (isAsking) return
-      isAsking = true
+    }, beatMs)
+    ws.on('close', () => {
+      clearInterval(timer)
+      sessions.delete(ws)
+    })
+  }
+
+  /**
+   * Closes every socket whose session has ended. It asks about one after the other:
+   * all at once, they would hold up everything else while the database hangs.
+   */
+  async function checkSessions() {
+    for (const [ws, headers] of sessions) {
       try {
         // While the database does not answer, whoever is here may stay.
         if ((await userOf(headers)) === 'signedOut') {
           ws.close(CLOSED.signedOut, 'signedOut')
         }
-      } finally {
-        isAsking = false
+      } catch (error) {
+        console.error('Could not check a live socket:', error)
       }
     }
-    const timer = setInterval(() => {
-      beat().catch((error: unknown) => {
-        console.error('Could not check a live socket:', error)
-      })
-    }, beatMs)
-    ws.on('close', () => {
-      clearInterval(timer)
-    })
   }
+
+  let isChecking = false
+  const checking = setInterval(() => {
+    if (isChecking) return
+    isChecking = true
+    void checkSessions().finally(() => {
+      isChecking = false
+    })
+  }, beatMs).unref()
 
   server.on('upgrade', (request, socket, head) => {
     // Nobody listens for these until it is a WebSocket, and one that nobody
@@ -165,6 +177,7 @@ export function createLiveChannel(
 
   return {
     async close() {
+      clearInterval(checking)
       await documents.stop()
       for (const ws of sockets.clients) {
         ws.close(CLOSED.stopping, 'stopping')

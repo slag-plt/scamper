@@ -94,12 +94,19 @@ export function createLiveDocuments(
         .catch(unavailable)
     },
 
-    // The page may still hold edits that were stored just as its connection broke.
+    // What the page may have missed: a new name, and that its edits were stored just
+    // as its connection broke. The name goes first, since it is ready after the other.
     connected({ documentName: id, connection }) {
-      const stored = documents.storedOf(id)
-      // It can have ended while the page was on its way in.
-      if (stored === undefined) connection.close({ code: 4404, reason: 'replaced' })
-      else connection.sendStateless(JSON.stringify(storedMessage(stored)))
+      const status = documents.statusOf(id)
+      if (status === undefined) {
+        // It can have ended while the page was on its way in.
+        connection.close({ code: 4404, reason: 'replaced' })
+      } else {
+        const { name, stored } = status
+        const renamed: ServerMessage = { is: 'renamed', name }
+        connection.sendStateless(JSON.stringify(renamed))
+        connection.sendStateless(JSON.stringify(storedMessage(stored)))
+      }
       return Promise.resolve()
     },
 

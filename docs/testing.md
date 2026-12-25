@@ -55,7 +55,7 @@ Paths in the tree below are relative to `test/`.
       Measured by recording every closure carrying `contractTarget` that `applyFn` enters, which is exactly "a contract ran": 54 of the 421 distinct contracted names (12.8%) were never entered before this test, 6 (1.4%) after.
     - `contract-parity.test.ts` (#734) — every contracted binding called through its native check and through its Scheme wrapper, with a stub in place of its implementation, giving the same values and errors; it also pins which bindings are checked natively
 + `apps/` — end-to-end tests for the applications
-    - `web/` — the IDE end to end; `embed-widget.test.ts` covers the reading widget (#375): several programs on one page, chained environments, and each widget's callbacks staying its own
+    - `web/` — the IDE end to end; `ide-server-files.test.ts` and `live-files.test.ts` (#902) have the server's own code at the other end of a real socket (`stubs/live-server.ts`); `embed-widget.test.ts` covers the reading widget (#375): several programs on one page, chained environments, and each widget's callbacks staying its own
     - `cli/` — the command-line runner against fixture programs
     - `files/` — the browser-storage rescue page (#130): its OPFS layer, its pure formatting helpers, and the page itself over a fake root
     - `docs/` and `search/` are not yet covered
@@ -99,6 +99,19 @@ Operational notes:
 + On a bare Linux box that binary needs system libraries that are not installed alongside it.
   The symptom is a startup failure naming a missing shared object, such as `error while loading shared libraries: libatk-1.0.so.0`.
   Install them once with `npx playwright install --with-deps chromium`, which requires root and is what CI's `browser-tests` job runs.
+
+## Tests of the whole stack
+
+`test/e2e/live.e2e.ts` (#902) has the same student at two computers, each a real browser, against the compose stack.
+Both type into one file, also while the server is killed and started again.
+CI's `server-smoke` job runs it in Chromium, Firefox and WebKit.
+To run it here, start the stack with `SCAMPER_LIVE=on` in `.env`, make an account with `scripts/server/user-add`, and then:
+
+```console
+SCAMPER_URL=http://localhost:8080 SCAMPER_EMAIL=... SCAMPER_PASSWORD=... SCAMPER_BROWSERS=chromium npm run test:e2e
+```
+
+It replaces the files `lab.scm`, `other.scm` and `moved/lab.scm` of that account.
 
 ## Style
 

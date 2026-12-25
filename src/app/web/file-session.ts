@@ -1,7 +1,10 @@
 import type * as FS from '../../fs'
+import { isHiddenName } from '../../fs/fs'
 import type { OpenFile } from '../../live/open-file'
+import type { LiveOptions } from './live-document'
+import type { LiveFiles } from './live-files'
 import { Turns } from './turns'
-import { WholeFileDocument, type SavingOptions } from './whole-file-document'
+import { WholeFileDocument } from './whole-file-document'
 
 /**
  * The open file has edits that could not be saved, so it is still open. What
@@ -12,6 +15,11 @@ export class UnsavedEditsError extends Error {
     super('The open file has changes that could not be saved')
     this.name = 'UnsavedEditsError'
   }
+}
+
+export interface FileSessionOptions extends LiveOptions {
+  /** Opens files that are edited live, if there is a server for that. */
+  liveFiles?: LiveFiles | null
 }
 
 /**
@@ -26,15 +34,17 @@ export class UnsavedEditsError extends Error {
  */
 export class FileSession {
   private readonly backend: FS.Backend
-  private readonly options: SavingOptions
+  private readonly options: FileSessionOptions
   // Deleting, renaming and replacing files take turns with the saves, so that no
   // save goes to a file that is gone, or to a name that is about to change.
   private readonly turns = new Turns()
   private document: OpenFile | null = null
+  // How many edits were made here, in any file.
+  private edits = 0
   // The open file instead, if it has no text, like a picture (#385).
   private binaryFile: string | null = null
 
-  constructor(backend: FS.Backend, options: SavingOptions = {}) {
+  constructor(backend: FS.Backend, options: FileSessionOptions = {}) {
     this.backend = backend
     this.options = options
   }
@@ -73,20 +83,46 @@ export class FileSession {
   async switchTo(filename: string, show: (file: OpenFile) => void): Promise<void> {
     for (;;) {
       await this.finishOpenFile()
-      const saved = this.document?.text.toString()
-      const contents = await this.backend.fs.loadFile(filename)
+      const { edits } = this
+      const next = await this.load(filename)
       // Again if something was typed while that loaded, whether autosave has saved
       // it already, or saved it before it was undone.
-      if (this.document?.text.toString() !== saved) continue
-      if (this.document !== null && this.document.state !== 'saved') continue
+      if (edits !== this.edits) {
+        next.close()
+        continue
+      }
 
       this.document?.close()
       this.binaryFile = null
-      this.document = new WholeFileDocument(
-        filename, contents, this.backend, this.turns, this.options)
-      show(this.document)
+      this.document = next
+      next.text.observe((_, { local }) => {
+        if (local) this.edits++
+      })
+      show(next)
       return
     }
+  }
+
+  /** Opens `filename` in whichever way it can be, beside the file that is open. */
+  private async load(filename: string): Promise<OpenFile> {
+    const { backend, options, turns } = this
+    const file = await options.liveFiles?.open(filename, turns, {
+      ...options,
+      onEnded: (ended) => {
+        // Often it was this page that deleted or replaced it.
+        void turns.idle().then(() => {
+          if (this.document === ended) options.onEnded?.(ended)
+        })
+      },
+    })
+    if (typeof file === 'object') return file
+
+    const contents = await backend.fs.loadFile(filename)
+    // An internal file is viewable but never written back (#178). These hold
+    // Scamper's own state -- a file's saved history above all.
+    const isViewOnly = file === 'not-a-document' || isHiddenName(filename)
+    return new WholeFileDocument(
+      filename, contents, isViewOnly ? 'view' : 'edit', backend, turns, options)
   }
 
   /**
@@ -157,6 +193,9 @@ export class FileSession {
       await write(fs)
       return
     }
+    // What was typed last can still be on its way to the server, which would merge it
+    // into the new text.
+    await this.document?.settled()
     await this.turns.take(async () => {
       await write(fs)
       if (this.getCurrentFile() === filename) this.discardOpenFile()

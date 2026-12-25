@@ -20,6 +20,8 @@ export type { FS as t } from './fs'
 export interface Backend {
   fs: FS
   history: History
+  /** The address of the server's API, if the files are on one. */
+  serverUrl?: string
 }
 
 let current: Backend | undefined = undefined
@@ -44,6 +46,7 @@ export function serverBackend(baseUrl: string): Backend {
   return {
     fs: ServerFileSystem.create(baseUrl),
     history: ServerHistory.create(baseUrl),
+    serverUrl: baseUrl,
   }
 }
 
@@ -68,23 +71,22 @@ export function setBackend(backend: Backend): void {
 }
 
 /**
- * @returns a handle to the global file system, assumes that it has already
- *          been successfully initialized
+ * @returns the global backend, assumes that it has already been successfully
+ *          initialized
  */
-export function getFS(): FS {
+export function getBackend(): Backend {
   if (!current) {
     throw new Error('File system not initialized')
   }
-  return current.fs
+  return current
 }
 
-/**
- * @returns the history that belongs to the current file system, assumes that
- *          it has already been successfully initialized
- */
+/** @returns the file system of the global backend */
+export function getFS(): FS {
+  return getBackend().fs
+}
+
+/** @returns the history that belongs to the current file system */
 export function getHistory(): History {
-  if (!current) {
-    throw new Error('File system not initialized')
-  }
-  return current.history
+  return getBackend().history
 }

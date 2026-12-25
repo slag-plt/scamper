@@ -1,5 +1,6 @@
 import type * as FS from '../../fs'
 import { FileChangedError, fingerprint, type Bytes } from '../../fs/fs'
+import { normalise } from '../../live/text'
 import { uniqueName } from './unique-name'
 
 function sameBytes(a: Bytes, b: Bytes): boolean {
@@ -12,8 +13,8 @@ function sameBytes(a: Bytes, b: Bytes): boolean {
  * file can change at any moment.
  *
  * @param ours fingerprints of the text that may be replaced, since it is from here
- * @param expected what the file most likely has in it, which saves a request. A new
- *        or empty one is fine too.
+ * @param expected what the file most likely has in it, which may be replaced too, as
+ *        may nothing at all
  * @returns the name of the file that has `contents` in it. It may have had them
  *          already, from a save whose reply was lost.
  */
@@ -39,7 +40,10 @@ export async function saveKeepingBoth(
     const found = await fs.loadBytes(name)
     if (sameBytes(found, bytes)) return name
     const text = new TextDecoder().decode(found)
-    if (name === filename && ours.has(fingerprint(text))) {
+    // An open file has the line breaks of its text changed.
+    const isOurs = normalise(text) === normalise(expected) ||
+      [text, normalise(text)].some((t) => ours.has(fingerprint(t)))
+    if (name === filename && isOurs) {
       expected = text
     } else {
       taken.add(name)

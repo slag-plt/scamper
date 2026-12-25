@@ -37,7 +37,7 @@ const TOP_LEVEL: CursorStatus = { line: 1, column: 1, path: [] }
 
 export function createCodeMirrorEditorAdapter(
   view: EditorView,
-  dirtyAction: () => void,
+  dirtyAction: (isFromElsewhere: boolean) => void,
   onCursorChange?: (status: CursorStatus) => void,
 ) {
   let loaded = false
@@ -67,11 +67,14 @@ export function createCodeMirrorEditorAdapter(
      *        edited (#385): a `.scm` file gets the language, the
      *        LSP and the formatter, anything else gets a plain editor. Omitted
      *        means a Scamper program.
+     * @param opts.isAgain that it is the file that is open already, so the cursor
+     *        stays where it is: someone may be typing.
      */
     openDocument(
       text: Y.Text,
-      opts: { readOnly?: boolean; filename?: string } = {},
+      opts: { readOnly?: boolean; filename?: string; isAgain?: boolean } = {},
     ) {
+      const { anchor, head } = view.state.selection.main
       loaded = true
       openText = text
       mode =
@@ -88,6 +91,7 @@ export function createCodeMirrorEditorAdapter(
       // setState doesn't fire update listeners; the cursor resets to the top of
       // the document, so report the top-level status.
       onCursorChange?.(TOP_LEVEL)
+      if (opts.isAgain) this.selectRange(anchor, head)
     },
 
     initializeDummyDoc() {

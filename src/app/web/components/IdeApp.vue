@@ -54,6 +54,9 @@ import type { PanelId } from '../panel-layout'
 import Scamper from '../../../scamper'
 import { ScamperError, type Range, type Value } from '../../../lpm'
 import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
+import type { OpenFile } from '../../../live/open-file'
+import type { LiveDocument } from '../live-document'
+import { LiveFiles } from '../live-files'
 import * as FS from '../../../fs'
 import { problemWithName } from '../file-names'
 import {
@@ -71,6 +74,7 @@ import {
 import {
   FileEntry,
   baseName,
+  extensionOf,
   fileKindOf,
   folderOf,
   isBinaryName,
@@ -99,7 +103,7 @@ import SignInModal from './SignInModal.vue'
 import { restart, serverSession, usesServerFiles } from '../server-session'
 import { signInWithPassword, signOut } from '../auth-client'
 import * as Connectivity from '../connectivity'
-import { isNotSignedIn } from '../../../fs/session'
+import { isNotSignedIn, NotSignedInError } from '../../../fs/session'
 import { isUnreachable } from '../../../fs/unreachable'
 import { describeImport, importLocalFiles, localFileNames } from '../local-import'
 import { bringBack, UnsavedEdits } from '../unsaved-edits'
@@ -213,6 +217,10 @@ const sessionLapsed = ref(false)
 // Why the last save of the open file failed, other than the two errors that
 // `reportServerError` deals with. Null once a save has worked.
 const saveProblem = ref<{ filename: string; reason: string } | null>(null)
+// How the open file is doing, as far as it has text.
+const fileStatus = ref<Pick<OpenFile, 'access' | 'state'> | null>(null)
+// The files of the server, edited live (#902).
+let liveFiles: LiveFiles | null = null
 // Edits that are not on the server yet, kept in this browser too (#363).
 const unsavedEdits = filesOnServer
   ? new UnsavedEdits(fileServer?.user?.id ?? '')
@@ -801,12 +809,16 @@ watch(showHiddenFiles, () => {
 })
 
 /**
- * Whether the open file is one Scamper keeps for itself, and so is shown
- * rather than edited (#178).
+ * Whether the open file is shown rather than edited: one Scamper keeps for itself
+ * (#178), or one that the server cannot edit as text.
  */
-const isCurrentFileReadOnly = computed(
-  () => currentFile.value !== null && isHiddenName(currentFile.value),
-)
+const isCurrentFileReadOnly = computed(() => fileStatus.value?.access === 'view')
+
+/** What became of the open file's edits. Only said of those that go to a server. */
+const saveState = computed(() => {
+  if (!filesOnServer || fileStatus.value?.access !== 'edit') return null
+  return saveProblem.value === null ? fileStatus.value.state : 'kept'
+})
 
 /** Moves `filename` to the front of the recent list, trimming it to length. */
 function noteRecentFile(filename: string) {
@@ -1061,10 +1073,16 @@ function writeToOpenFile(contents: string) {
   }
 }
 
-function makeDirty() {
+/**
+ * Notes that the open file's text has changed.
+ * @param isFromElsewhere whether that was on another page that has it open. Somebody
+ *        else's typing makes no program run here.
+ */
+function makeDirty(isFromElsewhere = false) {
   isDirty.value = true
+  showFileStatus()
   // A program that changes the file it is in would otherwise run on and on.
-  if (!isProgramWriting) {
+  if (!isProgramWriting && !isFromElsewhere) {
     live.noteEdit()
     hasMissedEdit = isCollectingTrace.value
   }
@@ -1109,14 +1127,54 @@ async function takeNewerVersion() {
   }
 }
 
+function showFileStatus() {
+  const file = fileSession?.getOpenFile() ?? null
+  fileStatus.value = file && { access: file.access, state: file.state }
+}
+
+/** Shows the open file as it is now, which can have been renamed somewhere else. */
+function showOpenFile() {
+  showFileStatus()
+  const name = fileSession?.getOpenFile()?.name
+  const before = currentFile.value
+  if (name === undefined || before === null || name === before) return
+  currentFile.value = name
+  // The editor goes by these, for colours and imports.
+  const isEditedAlike =
+    extensionOf(name) === extensionOf(before) && folderOf(name) === folderOf(before)
+  if (!isEditedAlike && !isLoadingFile) {
+    void switchToFile(name)
+    return
+  }
+  config.lastOpenedFilename = name
+  noteRecentFile(name)
+  void refreshFileDrawer()
+}
+
+/** Opens a file again that has another document, or lets go of it if it is gone. */
+async function handleEnded(file: LiveDocument) {
+  // Then it is about to be left anyway. If not, `takeNewerVersion` gets here again.
+  if (isLoadingFile) return
+  if (!file.isDeleted) {
+    await switchToFile(file.name)
+    return
+  }
+  closeOpenFile()
+  await refreshFileDrawer()
+  await modalAlert({
+    title: `${file.name} was deleted`,
+    message:
+      `${file.name} was deleted somewhere else, such as on another computer, so ` +
+      'Scamper closed it here too.',
+  })
+}
+
 /**
  * Follows the editor's text to `copy`, where it was saved because `filename`
  * was changed somewhere else too (#884), and tells the student.
  */
 async function handleKeptBoth(filename: string, copy: string) {
-  currentFile.value = copy
-  config.lastOpenedFilename = copy
-  noteRecentFile(copy)
+  showOpenFile()
   await announceKeptBoth(filename, copy)
 }
 
@@ -1165,6 +1223,7 @@ function discardOpenFile() {
   fileSession?.discardOpenFile()
   currentFile.value = null
   saveProblem.value = null
+  showFileStatus()
 }
 
 /**
@@ -1203,6 +1262,7 @@ async function openBinaryFile(filename: string) {
   // Saves and closes whatever was open, exactly as a switch to a text file
   // does -- but without loading this one, which has no text to load.
   await fileSession.switchToBinary(filename)
+  showFileStatus()
   stopRuns()
   editor().initializeDummyDoc()
   releaseBinaryFile()
@@ -1249,12 +1309,19 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
     } else {
       // Forces a save of the outgoing file before loading the new one so a
       // quick edit is never lost on switch (issue #238).
-      await fileSession.switchTo(filename, ({ text, access }) => {
+      // It can have been given another name just now.
+      await fileSession.switchTo(filename, ({ name, text, access }) => {
         stopRuns()
         releaseBinaryFile()
-        currentFile.value = filename
-        editor().openDocument(text, { readOnly: access === 'view', filename })
+        const isAgain = name === currentFile.value
+        currentFile.value = name
+        showFileStatus()
+        editor().openDocument(
+          text, { readOnly: access === 'view', filename: name, isAgain })
       })
+      if (isCurrentFileReadOnly.value && !isHiddenName(filename)) {
+        void offerDownload(filename)
+      }
       if (find !== undefined) {
         selectText(find)
         // Loading takes a while on a slow connection. Someone who has moved on
@@ -1288,6 +1355,19 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
   await live.runNow()
 }
 
+/** Says why nothing can be typed into `filename`, and what to do instead. */
+async function offerDownload(filename: string): Promise<void> {
+  const isWanted = await modalConfirm({
+    title: `${filename} cannot be edited here`,
+    message:
+      'Scamper can only show it, since it is too large or not all of it is text. ' +
+      'You can download it to edit it in another program.',
+    confirmLabel: 'Download',
+    cancelLabel: 'Close',
+  })
+  if (isWanted) await handleDownload(filename)
+}
+
 /**
  * Deals with the two errors that are not about what was attempted.
  *
@@ -1302,7 +1382,7 @@ function reportServerError(error: unknown): boolean {
   if (isNotSignedIn(error)) {
     sessionLapsed.value = true
     signInError.value =
-      'Your session ended, so that save did not reach the server. Your changes ' +
+      'Your session ended, so nothing more is saved to your account. Your changes ' +
       'are kept in this browser. Sign in to carry on.'
     showSignIn.value = true
     return true
@@ -1336,14 +1416,22 @@ function reportError(error: unknown, title: string): void {
 // saved can say so, without saying it twice.
 let saveProblemAnnounced = false
 
-/** Says why the open file cannot be saved, if there is a reason. */
+/** Says why the open file cannot be saved. */
 async function announceSaveProblem(): Promise<void> {
-  if (saveProblem.value === null || saveProblemAnnounced) return
+  if (saveProblemAnnounced) return
+  if (saveProblem.value === null) {
+    // Those two have a message of their own.
+    if (sessionLapsed.value || connection.value === 'offline') return
+  }
+  const { filename, reason } = saveProblem.value ?? {
+    filename: currentFile.value ?? 'The open file',
+    reason: 'The server does not answer.',
+  }
   saveProblemAnnounced = true
   await modalAlert({
-    title: `Could not save ${saveProblem.value.filename}`,
+    title: `Could not save ${filename}`,
     message:
-      `${saveProblem.value.reason}\n\nYour changes are still in the editor. ` +
+      `${reason}\n\nYour changes are still in the editor. ` +
       'Scamper keeps trying to save them, but until that works, keep this tab open.',
   })
   saveProblemAnnounced = false
@@ -1608,7 +1696,9 @@ async function handleFileDrop(droppedFiles: readonly File[], folder: string) {
 async function handleSave() {
   if (!fileSession || currentFile.value === null) return
   if (!(await requireServer('Saving a file'))) return
-  await fileSession.getOpenFile()?.pin()
+  const isSaved = (await fileSession.getOpenFile()?.pin()) ?? true
+  // Or all is well, but more was typed than could be saved so far.
+  if (isSaved || saveState.value === 'saving') return
   // Said again, since autosave may have said it a while ago.
   await announceSaveProblem()
 }
@@ -2087,8 +2177,9 @@ function startTextDownload(filename: string, contents: string) {
 async function handleDownload(target: string) {
   // A binary file is never in the editor, so it always comes from storage --
   // and as bytes, since encoding one into a text data: URL would hand over a
-  // broken file (#385).
-  if (isBinaryName(target)) {
+  // broken file (#385). So would the editor, if not all of a file is text.
+  const isOnlyShown = target === currentFile.value && isCurrentFileReadOnly.value
+  if (isBinaryName(target) || isOnlyShown) {
     if (!fs) return
     if (!(await requireServer('Downloading a file'))) return
     try {
@@ -2422,11 +2513,16 @@ const focusWrapper = () => {
 
 onMounted(async () => {
   await FS.initialize()
-  backend = { fs: FS.getFS(), history: FS.getHistory() }
+  backend = FS.getBackend()
   fileHistory = backend.history
   fs = withOpenFile(backend.fs, () => fileSession?.getOpenFile() ?? null, writeToOpenFile)
   // Programs use this one too.
-  FS.setBackend({ fs, history: fileHistory })
+  FS.setBackend({ ...backend, fs })
+  if (backend.serverUrl !== undefined) {
+    liveFiles = new LiveFiles(backend.serverUrl, backend, () => {
+      reportServerError(new NotSignedInError())
+    })
+  }
   fileSession = new FileSession(
     backend,
     {
@@ -2439,7 +2535,11 @@ onMounted(async () => {
       },
       onSaved: () => {
         saveProblem.value = null
+        showFileStatus()
       },
+      onChange: showOpenFile,
+      onEnded: (file) => { void handleEnded(file) },
+      liveFiles,
       onKeptBoth: (filename, copy) => {
         void handleKeptBoth(filename, copy)
         void refreshFileDrawer()
@@ -2457,8 +2557,10 @@ onMounted(async () => {
   // A reconnect is the moment the editor's contents and the server's copy
   // diverge the most, so save at once rather than waiting for the next tick.
   stopWatchingConnection = Connectivity.onConnectionChange((state) => {
+    showFileStatus()
     if (state !== 'online') return
     offlineAnnounced = false
+    liveFiles?.reconnect()
     void saveCurrentFile()
       // Not while starting, which does it too, nor behind another tab, whose edits
       // they may be.
@@ -2541,6 +2643,7 @@ onMounted(() => {
 onUnmounted(() => {
   paneObserver?.disconnect()
   fileSession?.getOpenFile()?.close()
+  liveFiles?.close()
   if (backend !== null) FS.setBackend(backend)
   stopWatchingConnection?.()
   Connectivity.stop()
@@ -2642,6 +2745,7 @@ onUnmounted(() => {
         :live-status="liveStatus"
         :can-run="isRunnableFile"
         :is-repl-in-view="isReplInView"
+        :save-state="saveState"
         @toggle-sidebar="toggleSidebar"
         @step-statement="handleStepStatement"
         @open-repl="handleOpenRepl"

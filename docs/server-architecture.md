@@ -97,6 +97,9 @@ A history spans a student's machines, and a laptop running ten minutes fast woul
 - `src/fs/server.ts` is `ServerFileSystem`, the `FS` implementation that talks to these routes.
 - `src/history/server.ts` is `ServerHistory`, the `History` implementation that talks to the history routes.
   `src/history/flat-file.ts` is the OPFS/CLI one.
+- `src/app/web/live-files.ts` opens files to edit them live, over one socket for all of them, and `live-document.ts` is such a file.
+  The latter is the only one that uses Hocuspocus's client, and the browser loads it only if there is a server.
+  `file-session.ts` falls back to whole files where the server does not offer live editing, or no socket gets through; the server shows what is saved that way to everyone who has the file open live.
 - `src/app/web/ide-config.ts` holds the IDE's own settings — which file was open, which patch notes have been seen — and is **not** an `FS` client.
   It is per-machine state about a browsing session and lives in `localStorage`.
   Not to be confused with `src/fs/config.ts`, which reads the deployment's `/config.json`.
