@@ -138,7 +138,7 @@ test.each(naming)('%s notices a file made while it asks something', async (_, it
   await click('menuitem', item)
   await enterName('old.scm')
   await write('old.scm', 'from home')
-  await click('button', 'Rename anyway')
+  await click('button', 'Discard them')
   expect(document.body.textContent).toContain('already exists')
   expect(await onServer('old.scm')).toBe('from home')
 })

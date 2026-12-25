@@ -6,6 +6,7 @@ import {
   activeModal,
   dismissModal,
   modalAlert,
+  modalChoice,
   modalConfirm,
   modalPrompt,
   resolveModal,
@@ -149,6 +150,35 @@ describe('ModalHost + AppModal integration', () => {
     await buttons[0].trigger('click')
     await expect(done).resolves.toBeUndefined()
     wrapper.unmount()
+  })
+})
+
+describe('a modal with a choice (#570)', () => {
+  const choices = [{ label: '(No folder)', value: '' }, { label: 'labs', value: 'labs' }]
+
+  test('has a named list, with the first chosen, and resolves what is chosen', async () => {
+    const wrapper = mount(ModalHost, { attachTo: document.body })
+    const first = modalChoice({ message: 'Which folder?', choices, confirmLabel: 'Move' })
+    await flushPromises()
+    const list = wrapper.find('select')
+    expect(list.attributes('aria-label')).toBe('Which folder?')
+    expect(document.activeElement).toBe(list.element)
+    expect(list.findAll('option').map((o) => o.text())).toEqual(['(No folder)', 'labs'])
+    await wrapper.find('.modal-button--primary').trigger('click')
+    expect(await first).toBe('')
+
+    const second = modalChoice({ message: 'Which folder?', choices })
+    await flushPromises()
+    await wrapper.find('select').setValue('labs')
+    await wrapper.find('.modal-button--primary').trigger('click')
+    expect(await second).toBe('labs')
+    wrapper.unmount()
+  })
+
+  test('resolves null when dismissed, which is not the choice of no folder', async () => {
+    const chosen = modalChoice({ message: 'Which folder?', choices })
+    dismissModal()
+    expect(await chosen).toBeNull()
   })
 })
 

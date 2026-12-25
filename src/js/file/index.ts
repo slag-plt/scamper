@@ -1,6 +1,6 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
-import { fileOfProgram, readingText } from '../read-file.js'
+import { fileOfProgram, readingText, writingFile } from '../program-files.js'
 
 // The `file` library's blocking primitives (issue #315). Each suspends the
 // current fiber, hands the scheduler an async filesystem action, and resumes
@@ -12,20 +12,6 @@ import { fileOfProgram, readingText } from '../read-file.js'
 // load: this module is pulled in during test setup (library registration), and
 // eagerly importing src/fs there would grab the real OPFS out from under tests
 // that mock it.
-
-/**
- * Writes `contents` to `file`, creating or overwriting it. See read-file.ts.
- * @param filename what the program calls the file
- */
-async function writeFile(file: string, filename: string, contents: string): Promise<void> {
-  const { getFS } = await import('../../fs')
-  try {
-    await getFS().saveFile(file, contents)
-  } catch (e) {
-    if (e instanceof L.ScamperError) { throw e }
-    throw new L.ScamperError('Runtime', `Could not write to the file ${MessageRenderer.render(filename)}`)
-  }
-}
 
 /**
  * Splits file contents into lines, dropping the single empty element a trailing
@@ -63,15 +49,12 @@ export function file_fileToLines(filename: string): L.Value {
 }
 
 export function file_stringToFile(contents: string, filename: string): L.Value {
-  const file = fileOfProgram(filename)
-  throw new L.SuspendSignal(async () => {
-    await writeFile(file, filename, contents)
-    return undefined
-  })
+  const write = writingFile(filename)
+  throw new L.SuspendSignal(() => write((fs, file) => fs.saveFile(file, contents)))
 }
 
 export function file_linesToFile(lines: L.List, filename: string): L.Value {
-  const file = fileOfProgram(filename)
+  const write = writingFile(filename)
   throw new L.SuspendSignal(async () => {
     // Checked here rather than by a docstring contract: `list?` cannot say
     // "list *of strings*", and a non-string element would otherwise be
@@ -89,7 +72,7 @@ export function file_linesToFile(lines: L.List, filename: string): L.Value {
     // Joined with "\n" plus a trailing newline, so the file ends in a newline
     // and file->lines recovers exactly `lines`. An empty list writes an empty
     // file rather than a lone newline.
-    await writeFile(file, filename, strs.length === 0 ? '' : `${strs.join('\n')}\n`)
-    return undefined
+    const contents = strs.length === 0 ? '' : `${strs.join('\n')}\n`
+    return write((fs, file) => fs.saveFile(file, contents))
   })
 }

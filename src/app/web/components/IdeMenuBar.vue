@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import PopupMenu from './PopupMenu.vue'
 import type { MenuItem } from '../menu'
+import { placesFor, type DrawerItem } from '../folders'
 import { useScamperSession } from '../composables/use-scamper-session'
 import { useEditor } from '../composables/editor-context'
 import type { CodeMirrorEditorAdapter } from '../composables/codemirror-editor-adapter'
@@ -61,7 +62,11 @@ const props = defineProps<{
   isSidebarVisible: boolean
   /** Files to offer under "Recent", newest first, already filtered. */
   recentFiles?: string[]
+  /** The full names of the folders, for Move to…. */
+  folders?: string[]
   create?: () => void
+  createFolder?: () => void
+  move?: (item: DrawerItem) => void
   upload?: () => void
   save?: () => void
   saveAs?: () => void
@@ -160,8 +165,10 @@ function openPage(url: string) {
 
 const fileMenu = computed<MenuItem[]>(() => {
   const file = props.currentFile ?? null
+  const open: DrawerItem | null = file === null ? null : { kind: 'file', name: file }
   const items: MenuItem[] = [
     { label: 'New File…', run: () => props.create?.() },
+    { label: 'New Folder…', run: () => props.createFolder?.() },
     { label: 'Upload File…', run: () => props.upload?.() },
     { separator: true },
     { label: 'Save', kbd: appShortcut.save, disabled: file === null, run: () => props.save?.() },
@@ -171,6 +178,13 @@ const fileMenu = computed<MenuItem[]>(() => {
       disabled: file === null,
       run: () => {
         if (file !== null) props.rename?.(file)
+      },
+    },
+    {
+      label: 'Move to…',
+      disabled: open === null || placesFor(open, props.folders ?? []).length === 0,
+      run: () => {
+        if (open !== null) props.move?.(open)
       },
     },
     {

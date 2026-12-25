@@ -130,6 +130,18 @@ describe('ServerFileSystem', () => {
   })
 })
 
+test('refuses a new file with the name of a folder, or in a file (#570)', async () => {
+  const fs = ServerFileSystem.create(BASE_URL)
+  await fs.saveFile('labs/lab1.scm', '1')
+  // Not known before the first listing, and then the server takes the file.
+  await fs.getFileList()
+  await expect(fs.saveFile('labs', '1')).rejects.toThrow('There is a folder called labs')
+  await expect(fs.saveBytes('labs/lab1.scm/a.png', new Uint8Array([1])))
+    .rejects.toThrow('labs/lab1.scm is a file, not a folder')
+  await fs.saveFile('labs/lab1.scm', '2')
+  expect((await fs.getFileList()).map((f) => f.name)).toEqual(['labs/lab1.scm'])
+})
+
 describe('fileExists stays off the network', () => {
   // src/fs/opfs.ts documents fileExists as a hot path: module resolution,
   // import steps, and the `file-exists?` primitive a student can call in a

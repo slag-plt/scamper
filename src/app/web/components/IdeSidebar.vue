@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { FileEntry } from '../../../fs/fs'
+import DrawerRow from './DrawerRow.vue'
+import FolderContents from './FolderContents.vue'
 import PopupMenu from './PopupMenu.vue'
 import type { MenuItem } from '../menu'
 import { useFileSearch } from '../composables/use-file-search'
 import type { FileMatch } from '../file-search'
+import { setFoldersOpen } from '../file-prefs'
+import { foldersAround, placesFor, treeOf, type DrawerItem } from '../folders'
 
 const props = defineProps<{
   files?: FileEntry[]
+  /** The full names of the folders, those without files included. */
+  folders?: string[]
+  /** Whether the files are changing, so that what is shown may not be there. */
+  isBusy?: boolean
   currentFile?: string | null
   /** Whether this deployment has a file server at all; hides the account block. */
   hasServer?: boolean
@@ -21,10 +29,16 @@ const props = defineProps<{
   unsavedFile?: string
   signIn?: () => void
   signOut?: () => void
-  create?: () => void
+  /** Makes a file or a folder, in `folder` if one is named. */
+  create?: (folder?: string) => void
+  createFolder?: (folder?: string) => void
   /** Asks for a file to upload; the app owns the picker (see IdeApp). */
-  upload?: () => void
+  upload?: (folder?: string) => void
   archive?: () => void
+  /** Moves a file or a folder to another folder. */
+  move?: (item: DrawerItem) => void
+  renameFolder?: (folder: string) => void
+  deleteFolder?: (folder: string) => void
   /** The file operations, each naming the file it acts on. */
   rename?: (filename: string) => void
   duplicate?: (filename: string) => void
@@ -78,17 +92,48 @@ function openFile({ file, line }: FileMatch) {
   if (file.name === props.currentFile) refreshSearch(file.name)
 }
 
+const tree = computed(() => treeOf(props.files ?? [], props.folders ?? []))
+
+// A file that is opened some other way, or moved, should not stay out of sight.
+watch(
+  () => props.currentFile,
+  (filename) => {
+    if (filename != null) setFoldersOpen(foldersAround(filename), true)
+  },
+  { immediate: true },
+)
+
 const isDragOver = ref(false)
 
-// The file whose menu is open, and where to draw it.
-const menuFile = ref<string | null>(null)
+// What has its menu open, and where to draw that.
+const menuFor = ref<DrawerItem | null>(null)
 const menuPos = ref({ x: 0, y: 0 })
 
 const menuItems = computed<MenuItem[]>(() => {
-  const filename = menuFile.value
-  if (filename === null) return []
+  if (menuFor.value === null) return []
+  const item = menuFor.value
+  const move: MenuItem = {
+    label: 'Move to…',
+    disabled: placesFor(item, props.folders ?? []).length === 0,
+    run: () => props.move?.(item),
+  }
+  if (item.kind === 'folder') {
+    const folder = item.name
+    return [
+      { label: 'New File…', run: () => props.create?.(folder) },
+      { label: 'New Folder…', run: () => props.createFolder?.(folder) },
+      { label: 'Upload File…', run: () => props.upload?.(folder) },
+      { separator: true },
+      { label: 'Rename…', run: () => props.renameFolder?.(folder) },
+      move,
+      { separator: true },
+      { label: 'Delete', danger: true, run: () => props.deleteFolder?.(folder) },
+    ]
+  }
+  const filename = item.name
   return [
     { label: 'Rename…', run: () => props.rename?.(filename) },
+    move,
     { label: 'Duplicate…', run: () => props.duplicate?.(filename) },
     { label: 'Download', run: () => props.download?.(filename) },
     { label: 'History…', run: () => props.history?.(filename) },
@@ -98,19 +143,19 @@ const menuItems = computed<MenuItem[]>(() => {
 })
 
 /**
- * Toggles the menu below the ⋯ button, so it points at the file it acts on
+ * Toggles the menu below the ⋯ button, so it points at what it acts on
  * rather than at wherever the pointer happened to be. The button swallows its
  * own mousedown, which is what the menu closes on -- otherwise a second click
  * on the same button would close and immediately reopen it.
  */
-function toggleFileMenu(filename: string, event: MouseEvent) {
-  if (menuFile.value === filename) {
-    menuFile.value = null
+function toggleMenu(item: DrawerItem, event: MouseEvent) {
+  if (menuFor.value?.kind === item.kind && menuFor.value.name === item.name) {
+    menuFor.value = null
     return
   }
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
   menuPos.value = { x: rect.left, y: rect.bottom + 2 }
-  menuFile.value = filename
+  menuFor.value = item
 }
 
 function handleDragOver(event: DragEvent) {
@@ -188,7 +233,7 @@ async function handleDrop(event: DragEvent) {
       {{ unsavedFile }} is not saved. Your changes are only in this browser.
     </p>
     <!-- Only the operations that are about the drawer as a whole. Anything
-         about one file lives in that file's own menu, below. -->
+         about one file or folder lives in its own menu, below. -->
     <div class="sidebar-actions">
       <button
         type="button"
@@ -196,6 +241,13 @@ async function handleDrop(event: DragEvent) {
         title="Create file"
         aria-label="Create file"
         @click="create?.()"
+      ></button>
+      <button
+        type="button"
+        class="icon-button fa-solid fa-folder-plus"
+        title="Create folder"
+        aria-label="Create folder"
+        @click="createFolder?.()"
       ></button>
       <button
         type="button"
@@ -259,26 +311,30 @@ async function handleDrop(event: DragEvent) {
         </div>
       </div>
     </div>
-    <div class="file-drawer">
-      <div
-        v-for="{ file, line } in matches"
-        :key="file.name"
-        class="file"
-        :class="{ selected: file.name === props.currentFile }"
-      >
-        <!-- The name and the ⋯ are each their own button rather than one
-             clickable row holding another button, which no screen reader
-             makes sense of. -->
-        <button
-          type="button"
-          class="file-name"
-          :title="file.name"
-          :aria-label="
+    <div class="file-drawer" :inert="isBusy" :aria-busy="isBusy">
+      <FolderContents
+        v-if="!isSearching"
+        :folder="tree"
+        :current-file="props.currentFile"
+        :menu-item="menuFor"
+        @select="(file) => props.selectFile?.(file.name)"
+        @menu="toggleMenu"
+      />
+      <!-- What a search finds is in one list, so with the folders in the names. -->
+      <template v-else>
+        <DrawerRow
+          v-for="{ file, line } in matches"
+          :key="file.name"
+          :name="file.name"
+          :label="
             line === undefined
               ? `Open ${file.name}`
               : `Open ${file.name} at line ${line.number}: ${line.before}${line.found}${line.after}`
           "
-          @click="openFile({ file, line })"
+          :selected="file.name === props.currentFile"
+          :is-menu-open="menuFor?.kind === 'file' && menuFor.name === file.name"
+          @pick="openFile({ file, line })"
+          @menu="(event) => { toggleMenu({ kind: 'file', name: file.name }, event) }"
         >
           {{ file.name }}
           <span v-if="line !== undefined" class="file-line">
@@ -288,26 +344,15 @@ async function handleDrop(event: DragEvent) {
               >{{ line.after }}</code
             >
           </span>
-        </button>
-        <button
-          class="file-menu-button fa-solid fa-ellipsis-vertical"
-          :class="{ open: menuFile === file.name }"
-          type="button"
-          :title="`Actions for ${file.name}`"
-          :aria-label="`Actions for ${file.name}`"
-          aria-haspopup="menu"
-          :aria-expanded="menuFile === file.name"
-          @mousedown.stop
-          @click.stop="toggleFileMenu(file.name, $event)"
-        ></button>
-      </div>
+        </DrawerRow>
+      </template>
     </div>
     <PopupMenu
-      v-if="menuFile !== null"
+      v-if="menuFor !== null"
       :x="menuPos.x"
       :y="menuPos.y"
       :items="menuItems"
-      @close="menuFile = null"
+      @close="menuFor = null"
     />
   </div>
 </template>
@@ -470,47 +515,10 @@ async function handleDrop(event: DragEvent) {
   overflow-y: auto;
 }
 
-.file {
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius-md);
-  /* Reserved so the selected row's rule does not shift the name sideways. */
-  box-shadow: inset 2px 0 0 transparent;
-}
-
-.file:hover:not(.selected) {
-  background: var(--surface-hover);
-}
-
-/* A tint and a rule rather than a saturated fill. The full-bleed --accent bar
-   made the open file the loudest thing on the screen and read as a banner. */
-.file.selected {
-  background: var(--selected-bg);
-  color: var(--selected-fg);
-  box-shadow: inset 2px 0 0 var(--brand);
-}
-
-/* Takes the whole row bar the ⋯, so clicking a file still means clicking
-   anywhere along it. Long names truncate rather than pushing the ⋯ out. */
-.file-name {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  background: none;
-  padding: var(--space-xs) var(--space-md);
-  font: inherit;
-  font-size: var(--text-md);
-  color: inherit;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-  border-radius: var(--radius-md);
-}
-
-.file.selected .file-name {
-  font-weight: 600;
+/* Only if it takes a while, since most folders are done in no time. */
+.file-drawer[inert] {
+  opacity: 0.5;
+  transition: opacity 0.2s 0.3s;
 }
 
 /* The line a search found, under the name of the file it is in. */
@@ -532,35 +540,5 @@ async function handleDrop(event: DragEvent) {
   color: inherit;
   background: color-mix(in srgb, var(--brand) 30%, transparent);
   border-radius: 2px;
-}
-
-/* Only the open file carries one, the way Overleaf does it: a column of ⋯ down
-   every entry is noise, and the operations are about the file you are working
-   on. `visibility` rather than `display` keeps the space reserved, so names
-   don't shift as the selection moves -- and unlike `opacity` it also takes the
-   hidden buttons out of the tab order and off the accessibility tree, which is
-   what a control that isn't really there should do. */
-.file-menu-button {
-  flex-shrink: 0;
-  visibility: hidden;
-  border: none;
-  background: none;
-  padding: var(--space-xs) var(--space-sm);
-  font-size: var(--text-md);
-  line-height: 1;
-  color: inherit;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-
-.file.selected .file-menu-button {
-  visibility: visible;
-}
-
-/* Tinted with the row's own text colour, since the row it sits on is the
-   selected one rather than the plain sidebar. */
-.file-menu-button:hover,
-.file-menu-button.open {
-  background: color-mix(in srgb, currentColor 18%, transparent);
 }
 </style>
