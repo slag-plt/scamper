@@ -185,6 +185,9 @@ const signInError = ref<string | null>(null)
 // Dismissing then has to restart, because the file system this tab is holding
 // answers 401 to everything and there is no way back to it without a session.
 const sessionLapsed = ref(false)
+// Why the last save of the open file failed, other than the two errors that
+// `reportServerError` deals with. Null once a save has worked.
+const saveProblem = ref<{ filename: string; reason: string } | null>(null)
 
 // ---------- editor context + child component refs ----------
 
@@ -475,7 +478,7 @@ async function handleStepStatement() {
     traceIndex.value = 0
     panels.reveal('trace')
   } catch (e) {
-    reportError(e, (message) => `Could not step that statement: ${message}`)
+    reportError(e, 'Could not step that statement')
   } finally {
     isCollectingTrace.value = false
   }
@@ -516,7 +519,7 @@ async function handleStepReplEntry(entry: ReplEntry) {
     traceIndex.value = 0
     panels.reveal('trace')
   } catch (e) {
-    reportError(e, (message) => `Could not step that statement: ${message}`)
+    reportError(e, 'Could not step that statement')
   } finally {
     isCollectingTrace.value = false
   }
@@ -558,7 +561,7 @@ async function handleOpenRepl() {
   try {
     await repl.open(currentFile.value, editor().getDoc())
   } catch (e) {
-    reportError(e, (message) => `Could not open a REPL: ${message}`)
+    reportError(e, 'Could not open a REPL')
     repl.close()
   }
 }
@@ -572,7 +575,7 @@ async function handleReplRestart() {
   try {
     await repl.open(currentFile.value, editor().getDoc())
   } catch (e) {
-    reportError(e, (message) => `Could not restart the REPL: ${message}`)
+    reportError(e, 'Could not restart the REPL')
     repl.close()
   }
 }
@@ -745,7 +748,7 @@ async function refreshFileDrawer() {
   try {
     await populateFileDrawer()
   } catch (e) {
-    if (isNotSignedIn(e) || isUnreachable(e)) reportError(e, (message) => message)
+    reportServerError(e)
   }
 }
 
@@ -859,6 +862,8 @@ function showPatchNotesIfNeeded() {
 async function handleSignOut() {
   if (fileServer === null) return
   if (!(await finishOpenFile('Sign out'))) return
+  // Edits given up on must not make the browser ask as well when this restarts.
+  closeOpenFile()
   await signOut(fileServer.client)
   restart()
 }
@@ -940,7 +945,7 @@ async function offerLocalFiles() {
     const message = describeImport(result)
     if (message !== null) await modalAlert(message)
   } catch (e) {
-    reportError(e, (message) => `Could not copy your browser's files: ${message}`)
+    reportError(e, "Could not copy your browser's files")
   }
 }
 
@@ -1044,7 +1049,7 @@ async function takeNewerVersion() {
   } catch (e) {
     // Nobody asked for this, so a file that is gone or cannot be read is only
     // worth an error once there is something to save.
-    if (isNotSignedIn(e) || isUnreachable(e)) reportError(e, (message) => message)
+    reportServerError(e)
   }
 }
 
@@ -1067,8 +1072,10 @@ async function handleKeptBoth(filename: string, copy: string) {
 
 // Keeps the reactive `currentFile` ref (read by the template) in sync with the
 // file session's notion of the open file (used by its race-safe save/delete).
+// Whatever kept the last one from being saved is over.
 function setCurrentFile(filename: string | null) {
   currentFile.value = filename
+  saveProblem.value = null
   fileSession?.setCurrentFile(filename)
 }
 
@@ -1121,7 +1128,7 @@ async function openBinaryFile(filename: string) {
       const bytes = await fs.loadBytes(filename)
       url = URL.createObjectURL(new Blob([bytes]))
     } catch (e) {
-      reportError(e, (message) => `Could not open ${filename}: ${message}`)
+      reportError(e, `Could not open ${filename}`)
     }
   }
   binaryFile.value = { name: filename, url }
@@ -1170,7 +1177,7 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
       }
     }
   } catch (e) {
-    reportError(e, (message) => `${message}\n\n${e instanceof Error ? (e.stack ?? '') : ''}`)
+    reportError(e, `Could not open ${filename}`)
     // Whatever wanted to open a file may have just made or renamed it.
     void refreshFileDrawer()
     return
@@ -1197,21 +1204,16 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
 }
 
 /**
- * Reports an error to the person, telling the two recoverable ones apart from a
- * fault.
+ * Deals with the two errors that are not about what was attempted.
  *
  * A session can end mid-edit -- it expires, or an administrator resets the
- * password -- and the answer to that is to sign in again, not an error screen
- * over the editor. A server that cannot be reached is the same kind of thing:
- * wifi drops, laptops sleep, servers restart during a deploy, and none of that
- * is a reason to take the editor away from someone who is in the middle of
- * writing a program.
+ * password -- and the answer to that is to sign in again. A server that cannot be
+ * reached is the same kind of thing: wifi drops, laptops sleep, servers restart
+ * during a deploy.
  *
- * @returns true iff the error was handled here
+ * @returns whether `error` is one of them
  */
-function reportError(error: unknown, describe: (message: string) => string): boolean {
-  // The save that failed has reported why.
-  if (error instanceof UnsavedEditsError) return true
+function reportServerError(error: unknown): boolean {
   if (isNotSignedIn(error)) {
     sessionLapsed.value = true
     signInError.value =
@@ -1226,24 +1228,39 @@ function reportError(error: unknown, describe: (message: string) => string): boo
     void announceOffline()
     return true
   }
-  if (error instanceof Error) {
-    displayError(describe(error.message))
-    return true
-  }
   return false
 }
 
 /**
- * Reports a problem with just one file, which is not worth the error screen: in a
- * message one can close.
+ * Reports an error in a message one can close. None is a reason to take the editor
+ * away from someone in the middle of writing a program (#890).
+ * @param title what could not be done, such as "Could not delete lab.scm"
  */
-async function reportFileError(error: unknown, title: string, filename: string) {
-  if (error instanceof UnsavedEditsError || isNotSignedIn(error) || isUnreachable(error)) {
-    reportError(error, (message) => message)
+function reportError(error: unknown, title: string): void {
+  if (reportServerError(error)) return
+  if (error instanceof UnsavedEditsError) {
+    void announceSaveProblem()
     return
   }
-  const reason = error instanceof Error ? error.message : String(error)
-  await modalAlert({ title, message: `${filename}: ${reason}` })
+  const message = error instanceof Error ? error.message : String(error)
+  void modalAlert({ title, message })
+}
+
+// Set while the message below is on screen, so that whatever finds the file not
+// saved can say so, without saying it twice.
+let saveProblemAnnounced = false
+
+/** Says why the open file cannot be saved, if there is a reason. */
+async function announceSaveProblem(): Promise<void> {
+  if (saveProblem.value === null || saveProblemAnnounced) return
+  saveProblemAnnounced = true
+  await modalAlert({
+    title: `Could not save ${saveProblem.value.filename}`,
+    message:
+      `${saveProblem.value.reason}\n\nYour changes are still in the editor. ` +
+      'Scamper keeps trying to save them, but until that works, keep this tab open.',
+  })
+  saveProblemAnnounced = false
 }
 
 // Set while the offline notice is on screen, so a burst of failures -- an
@@ -1296,6 +1313,7 @@ async function requireServer(action: string): Promise<boolean> {
   return false
 }
 
+/** Covers the IDE with `error`, for when there is nothing to work with. */
 function displayError(error: string) {
   loadingContent.value = error
   isLoading.value = true
@@ -1361,7 +1379,7 @@ async function handleCreate() {
   } catch (e) {
     // Often just a name that the file system does not take, such as one with a
     // slash.
-    await reportFileError(e, 'Could not create the file', filename)
+    reportError(e, `Could not create ${filename}`)
     return
   }
   await switchToFile(filename)
@@ -1400,7 +1418,7 @@ async function uploadFile(file: File) {
   } catch (e) {
     startAutosaving()
     // Often just a photo that is too large.
-    await reportFileError(e, 'Could not upload the file', filename)
+    reportError(e, `Could not upload ${filename}`)
     return
   }
   // The editor has the text that was just replaced.
@@ -1448,6 +1466,8 @@ async function handleSave() {
   if (!fileSession || currentFile.value === null) return
   if (!(await requireServer('Saving a file'))) return
   await fileSession.save({ force: true })
+  // Said again, since autosave may have said it a while ago.
+  await announceSaveProblem()
 }
 
 /**
@@ -1499,7 +1519,7 @@ async function handleRename(from: string) {
     // against any in-flight save first.
     await fileSession.renameFile(from, newName)
   } catch (e) {
-    reportError(e, (message) => message)
+    reportError(e, `Could not rename ${from}`)
     startAutosaving()
     return
   }
@@ -1530,7 +1550,9 @@ async function handleDelete(target: string) {
     // the file, so an open OPFS writable can't block the delete (issue #184).
     await fileSession.deleteFile(target)
   } catch (e) {
-    reportError(e, (message) => `Failed to delete ${target}: ${message}`)
+    reportError(e, `Could not delete ${target}`)
+    // It may be gone already.
+    void refreshFileDrawer()
     startAutosaving()
     return
   }
@@ -1603,15 +1625,6 @@ async function copyFileTo(
 ) {
   if (!fs || !fileSession) return
   if (!(await requireServer(options.title))) return
-  // The editor holds the newest contents of the open file; any other file is
-  // read from storage. A binary file is never in the editor, so it is always
-  // copied byte for byte (#385).
-  const contents = isBinaryName(source)
-    ? await fs.loadBytes(source)
-    : source === currentFile.value && isEditorLoaded()
-      ? editor().getDoc()
-      : await fs.loadFile(source)
-
   const typed = await modalPrompt({
     title: options.title,
     message: `Enter a name for the copy of ${source}`,
@@ -1629,13 +1642,15 @@ async function copyFileTo(
       return
     }
 
-    if (typeof contents === 'string') {
-      await fs.saveFile(newName, contents)
+    // A binary file is never in the editor, so it is always copied byte for byte
+    // (#385).
+    if (isBinaryName(source)) {
+      await fs.saveBytes(newName, await fs.loadBytes(source))
     } else {
-      await fs.saveBytes(newName, contents)
+      await fs.saveFile(newName, await handleReadFile(source))
     }
   } catch (e) {
-    reportError(e, (message) => `Could not copy ${source}: ${message}`)
+    reportError(e, `Could not copy ${source}`)
     return
   }
   if (options.open) {
@@ -1718,7 +1733,7 @@ async function handleDownload(target: string) {
       // click has been serviced would cancel the download it names.
       setTimeout(() => { URL.revokeObjectURL(url) }, 0)
     } catch (e) {
-      reportError(e, (message) => `Could not download ${target}: ${message}`)
+      reportError(e, `Could not download ${target}`)
     }
     return
   }
@@ -1729,7 +1744,7 @@ async function handleDownload(target: string) {
     try {
       startTextDownload(target, await fs.loadFile(target))
     } catch (e) {
-      reportError(e, (message) => `Could not download ${target}: ${message}`)
+      reportError(e, `Could not download ${target}`)
     }
     return
   }
@@ -1757,11 +1772,11 @@ async function handleArchive() {
   try {
     // Pause autosave and let any in-flight write settle before reading every
     // file, the same way the other file operations serialize against the
-    // session (see file-session.ts). Saving first also puts the edits still
-    // sitting in the editor into the archive.
+    // session (see file-session.ts). The open file is read from the editor,
+    // whose edits may be ones that cannot be saved.
     stopAutosaving()
     await saveCurrentFile()
-    const url = URL.createObjectURL(await buildArchive(fs))
+    const url = URL.createObjectURL(await buildArchive(fs, handleReadFile))
     startDownload(archiveFilename(), url)
     // The browser takes its own reference to the blob shortly after the click,
     // not during it, so revoking immediately can cancel the download. Hold the
@@ -1787,7 +1802,13 @@ async function handleArchive() {
 async function handleHistory(target?: string) {
   if (!fileHistory) return
   if (!(await requireServer('Browsing file history'))) return
-  const histories = await fileHistory.list()
+  let histories: HistoryFile[]
+  try {
+    histories = await fileHistory.list()
+  } catch (e) {
+    reportError(e, 'Could not open the file history')
+    return
+  }
   // A named file is the one whose menu this was opened from; otherwise the
   // toolbar button opens on whatever is being edited.
   const focus = target ?? currentFile.value
@@ -1915,12 +1936,14 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
     // unsaved work for an old version that cannot be written back either, so
     // check again in the gap the save just opened.
     if (!(await requireServer('Restoring a saved version'))) return
+    // Nor if the save was refused, and then this throws.
+    await fileSession.finishOpenFile()
     editor().replaceDoc(contents)
     await fileSession.save({ force: true })
   } catch (e) {
     // Reaches here when the server goes away mid-restore, which reportError
-    // turns into the dismissable offline notice rather than an error screen.
-    reportError(e, (message) => `Could not restore that version: ${message}`)
+    // turns into the offline notice.
+    reportError(e, 'Could not restore that version')
   }
 }
 
@@ -1975,7 +1998,7 @@ async function handlePageShow(e: PageTransitionEvent) {
 
 function handleBeforeUnload(e: BeforeUnloadEvent) {
   // Asked before any await, since the browser only heeds an answer given at once.
-  if (fileSession?.hasStrandedEdits()) e.preventDefault()
+  if (saveProblem.value !== null || fileSession?.hasStrandedEdits()) e.preventDefault()
   void saveCurrentFile()
   saveConfig()
 }
@@ -2043,7 +2066,14 @@ onMounted(async () => {
     { getDoc: () => editor().getDoc(), isEditorLoaded },
     {
       onSaveError: (error) => {
-        reportError(error, (message) => message)
+        if (reportServerError(error)) return
+        // Only the first time, since autosave tries again every few seconds.
+        const isNew = saveProblem.value === null
+        saveProblem.value = { filename: currentFile.value ?? '', reason: error.message }
+        if (isNew) void announceSaveProblem()
+      },
+      onSaved: () => {
+        saveProblem.value = null
       },
       onKeptBoth: (filename, copy) => {
         void handleKeptBoth(filename, copy)
@@ -2099,11 +2129,13 @@ onMounted(async () => {
       }
     }
   } catch (e) {
-    reportError(e, (message) => `Could not list your files: ${message}`)
+    if (!reportServerError(e)) {
+      displayError(`Could not list your files: ${e instanceof Error ? e.message : String(e)}`)
+    }
     // An unreachable server is not a fault: fall through, open the IDE, and let
     // the heartbeat pick things up when it returns. Anything else is real, and
-    // `displayError` has put it on the loading screen -- so stop here rather
-    // than clearing that screen on the next line.
+    // is on the loading screen -- so stop here rather than clearing that screen
+    // on the next line.
     if (!isUnreachable(e)) return
   }
 
@@ -2166,6 +2198,7 @@ onUnmounted(() => {
         :can-sign-in="canSignIn"
         :signed-in-as="signedInAs"
         :connection="connection"
+        :unsaved-file="saveProblem?.filename"
         :sign-in="openSignIn"
         :sign-out="handleSignOut"
         :create="handleCreate"

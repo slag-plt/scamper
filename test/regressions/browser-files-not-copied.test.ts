@@ -196,8 +196,8 @@ test('an upload that is refused says why in a message one can close', async () =
     dataTransfer: { files: [new File([PICTURE], 'photo.png')] },
   })
   await vi.waitFor(() => {
-    expect(dialog('Could not upload the file')?.textContent)
-      .toContain('photo.png: The file is too large for the server.')
+    expect(dialog('Could not upload photo.png')?.textContent)
+      .toContain('The file is too large for the server.')
   })
   await click('OK')
   expect(queryByRole(document.body, 'dialog')).toBeNull()

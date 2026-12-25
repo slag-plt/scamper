@@ -43,6 +43,8 @@ export interface FileSessionOptions {
   autosaveIntervalMs?: number
   /** Called when a save fails so the host can surface the error. */
   onSaveError?: (error: Error) => void
+  /** Called when a save worked, or there was nothing left to save. */
+  onSaved?: () => void
   /**
    * Called when `filename` was changed somewhere else as well as in the editor,
    * whose text is now saved as `copy`. That is the open file from then on.
@@ -99,6 +101,7 @@ export class FileSession {
   private editor: EditorHooks
   private autosaveIntervalMs: number
   private onSaveError?: (error: Error) => void
+  private onSaved?: () => void
   private onKeptBoth?: (filename: string, copy: string) => void
   private canSave: () => boolean
 
@@ -128,6 +131,7 @@ export class FileSession {
     this.autosaveIntervalMs =
       options.autosaveIntervalMs ?? DEFAULT_AUTOSAVE_INTERVAL_MS
     this.onSaveError = options.onSaveError
+    this.onSaved = options.onSaved
     this.onKeptBoth = options.onKeptBoth
     this.canSave = options.canSave ?? (() => true)
   }
@@ -241,10 +245,12 @@ export class FileSession {
       try {
         savedAs = unchanged ? filename : await this.write(filename, doc)
       } catch (e) {
-        if (e instanceof Error) this.onSaveError?.(e)
+        // Unless the student has closed the file meanwhile, edits and all.
+        if (e instanceof Error && this.currentFile === filename) this.onSaveError?.(e)
         // A save that failed is not history.
         return
       }
+      this.onSaved?.()
       await this.recordHistory(savedAs, doc, force, unchanged)
     })
   }

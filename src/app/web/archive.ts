@@ -21,10 +21,14 @@ export function archiveFilename(now: Date = new Date()): string {
 
 /**
  * Builds a zip archive of every user file in `fs`.
+ * @param readText reads a file that is not binary, by default from `fs`
  * @returns a promise that resolves to the archive's contents
  * @throws if a listed file cannot be read
  */
-export async function buildArchive(fs: FS.t): Promise<Blob> {
+export async function buildArchive(
+  fs: FS.t,
+  readText = (filename: string) => fs.loadFile(filename),
+): Promise<Blob> {
   // JSZip is 96KB (28KB gzipped) and exporting is a rare, deliberate action, so
   // it is fetched on first use rather than bundled into the IDE's initial load.
   const { default: JSZip } = await import('jszip')
@@ -39,7 +43,7 @@ export async function buildArchive(fs: FS.t): Promise<Blob> {
         entry.name,
         isBinaryName(entry.name)
           ? await fs.loadBytes(entry.name)
-          : await fs.loadFile(entry.name),
+          : await readText(entry.name),
       )
     } catch (e) {
       // A file can vanish between the listing and the read. Name it, since the

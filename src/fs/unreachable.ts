@@ -37,8 +37,8 @@ export function isUnreachable(error: unknown): boolean {
  *
  * These are exactly the ones `connectivity.ts` treats as offline when it
  * probes, and the two layers have to agree: a heartbeat that says offline while
- * a save reports a hard error would put an undismissable error screen over an
- * editor whose sidebar reads "offline".
+ * a save reports a hard error would announce a problem with the file in an IDE
+ * whose sidebar reads "offline".
  */
 const UNREACHABLE_STATUSES = new Set([502, 503, 504])
 
