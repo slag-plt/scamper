@@ -205,7 +205,7 @@ describe('pinning', () => {
       page.provider.sendStateless(payload)
       page.type('two')
       await toldStored(page)
-      expect(page.said.every(({ is }) => is === 'stored')).toBe(true)
+      expect(new Set(page.said.map(({ is }) => is))).toEqual(new Set(['renamed', 'stored']))
     })
 })
 
@@ -375,7 +375,7 @@ describe('while the database is away', () => {
     await vi.waitFor(async () => { expect(await stored('a.scm')).toBe('two') })
     // And then it is let go of.
     const id = await idOf('a.scm')
-    await vi.waitFor(() => { expect(stores.documents.storedOf(id)).toBeUndefined() })
+    await vi.waitFor(() => { expect(stores.documents.statusOf(id)).toBeUndefined() })
   })
 })
 
@@ -386,7 +386,7 @@ test('a file is stored and let go of once nobody has it open', async () => {
   page.type('two')
   await vi.waitFor(() => { expect(page.provider.hasUnsyncedChanges).toBe(false) })
   page.provider.destroy()
-  await vi.waitFor(() => { expect(stores.documents.storedOf(id)).toBeUndefined() })
+  await vi.waitFor(() => { expect(stores.documents.statusOf(id)).toBeUndefined() })
   expect(await stored('a.scm')).toBe('two')
 })
 

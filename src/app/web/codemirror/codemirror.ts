@@ -48,7 +48,7 @@ import { lintGutter, lintKeymap } from '@codemirror/lint'
 import { unifiedMergeView } from '@codemirror/merge'
 import { vim } from '@replit/codemirror-vim'
 import type * as Y from 'yjs'
-import { boundTo, viewOnly } from './binding'
+import { boundTo, isFromElsewhere, viewOnly } from './binding'
 import { ScamperSupport } from './extensions/language'
 import { scamperMode, type EditorMode } from './modes'
 import { CommentExtension } from './extensions/comment'
@@ -203,7 +203,8 @@ export function vimExtension(on: boolean): Extension {
 }
 
 export interface EditorStateConfig {
-  dirtyAction: () => void
+  /** Told of each edit, and whether it was made in this editor or elsewhere. */
+  dirtyAction: (isFromElsewhere: boolean) => void
   /** Notified with the cursor's status whenever the cursor moves or edits. */
   onCursorChange?: (status: CursorStatus) => void
   isReadOnly: boolean
@@ -259,7 +260,8 @@ function mkExtensions(config: EditorStateConfig): Extension {
     config.mode.language,
     EditorView.updateListener.of((update) => {
       if (update.docChanged) {
-        config.dirtyAction()
+        const edits = update.transactions.filter((tr) => tr.docChanged)
+        config.dirtyAction(edits.every(isFromElsewhere))
       }
       if (notifyCursor && (update.selectionSet || update.docChanged)) {
         notifyCursor(cursorStatus(update.state))

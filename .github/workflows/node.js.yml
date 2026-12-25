@@ -138,6 +138,7 @@ jobs:
         SCAMPER_TAG=smoke
         WEB_PORT=8080
         SERVER_PORT=3000
+        SCAMPER_LIVE=on
         ENV
 
     - name: Bring the stack up
@@ -232,7 +233,7 @@ jobs:
       run: |
         printf '(+ 1 2)\n' > /tmp/smoke.scm
 
-        curl -fsS -b /tmp/cookies.txt -X PUT \
+        curl -fsS -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' \
           -H 'Content-Type: application/octet-stream' \
           --data-binary @/tmp/smoke.scm \
           http://localhost:8080/api/v1/fs/files/smoke.scm
@@ -246,7 +247,7 @@ jobs:
 
         # A save that expects something else in the file (#884).
         status="$(curl -sS -o /dev/null -w '%{http_code}' -b /tmp/cookies.txt \
-          -X PUT -H 'Content-Type: application/octet-stream' \
+          -X PUT -H 'Scamper-Client: smoke' -H 'Content-Type: application/octet-stream' \
           -H 'If-Match: "not-what-it-holds"' --data-binary 'other' \
           http://localhost:8080/api/v1/fs/files/smoke.scm)"
         if [ "${status}" != "412" ]; then
@@ -256,7 +257,7 @@ jobs:
 
         # New files at the same moment, as when a class starts a lab (#901).
         statuses="$(seq 30 | xargs -P 30 -I{} curl -sS -o /dev/null -w '%{http_code}\n' \
-          -b /tmp/cookies.txt -X PUT -H 'Content-Type: application/octet-stream' \
+          -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' -H 'Content-Type: application/octet-stream' \
           -H 'If-Match: "nothing-yet"' --data-binary 'new' \
           http://localhost:8080/api/v1/fs/files/lab{}.scm | sort | uniq -c | xargs)"
         if [ "${statuses}" != "30 204" ]; then
@@ -268,7 +269,7 @@ jobs:
         # which would answer 502. That happened to some and not others (#889).
         head -c 12000000 /dev/zero > /tmp/large.png
         statuses="$(for _ in $(seq 10); do curl -sS -o /dev/null -w '%{http_code}\n' \
-          -b /tmp/cookies.txt -X PUT -H 'Content-Type: application/octet-stream' \
+          -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' -H 'Content-Type: application/octet-stream' \
           --data-binary @/tmp/large.png \
           http://localhost:8080/api/v1/fs/files/large.png; done | sort | uniq -c | xargs)"
         if [ "${statuses}" != "10 413" ]; then
@@ -281,6 +282,19 @@ jobs:
       run: |
         echo "${SMOKE_PASSWORD}" \
           | scripts/server/live-check http://localhost:8080 smoke@example.edu 0.7
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22.x
+        cache: 'npm'
+    - run: npm ci
+    - run: npx playwright install --with-deps chromium firefox webkit
+    - name: Edit a file on two computers
+      run: npm run test:e2e
+      env:
+        SCAMPER_URL: http://localhost:8080
+        SCAMPER_EMAIL: smoke@example.edu
+        SCAMPER_PASSWORD: ${{ env.SMOKE_PASSWORD }}
 
     - name: Check the files for live editing
       run: |
@@ -300,7 +314,7 @@ jobs:
       run: |
         scripts/server/server-dump /tmp/smoke.sql
         head -n -1 /tmp/smoke.sql > /tmp/cut.sql
-        curl -fsS -b /tmp/cookies.txt -X PUT \
+        curl -fsS -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' \
           -H 'Content-Type: application/octet-stream' --data-binary 'after the dump' \
           http://localhost:8080/api/v1/fs/files/smoke.scm
 

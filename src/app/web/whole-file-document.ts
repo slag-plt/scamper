@@ -1,6 +1,6 @@
 import type * as Y from 'yjs'
 import type { Backend } from '../../fs'
-import { fingerprint, isHiddenName } from '../../fs/fs'
+import { fingerprint } from '../../fs/fs'
 import type { Snapshot } from '../../history'
 import { addsNothing } from '../../history/policy'
 import { newText } from '../../live/document'
@@ -80,22 +80,31 @@ export class WholeFileDocument implements OpenFile {
 
   /**
    * @param contents what the file has in it
+   * @param access with 'view', the file is never written
    * @param turns shared with whatever deletes, renames or replaces files. On OPFS a
    *        save holds a lock on its file, and deleting it then fails (issue #184).
+   * @param text what to edit, if it is open already
+   * @param prints fingerprints of what the file can have in it, if its contents are
+   *        not known. They are '' then.
    */
   constructor(
     filename: string,
     contents: string,
+    access: OpenFile['access'],
     backend: Backend,
     turns: Turns,
     options: SavingOptions,
+    text = newText(contents),
+    prints?: ReadonlySet<string>,
   ) {
     this.filename = filename
-    this.text = newText(contents)
-    // An internal file is viewable but never written back (#178). These hold
-    // Scamper's own state -- a file's saved history above all.
-    this.access = isHiddenName(filename) ? 'view' : 'edit'
-    this.known = { contents, isLoaded: true, sent: new Set() }
+    this.text = text
+    this.access = access
+    this.known = {
+      contents,
+      isLoaded: prints === undefined,
+      sent: new Set(prints),
+    }
     this.backend = backend
     this.turns = turns
     this.options = options

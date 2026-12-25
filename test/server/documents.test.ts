@@ -751,7 +751,7 @@ describe.each([
       const file = await open('a.scm')
       file.type('never stored')
       file.document.destroy()
-      expect(server.storedOf(file.docId)).toBeUndefined()
+      expect(server.statusOf(file.docId)).toBeUndefined()
       expect(decode(await server.read({ owner: ADA, name: 'a.scm' }))).toBe('one')
       expect((await open('a.scm')).text()).toBe('one')
     })

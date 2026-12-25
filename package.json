@@ -36,6 +36,7 @@
     "coverage": "vitest run --coverage",
     "test:browser": "vitest run --config test/vitest.browser.config.ts",
     "coverage:browser": "vitest run --config test/vitest.browser.config.ts --coverage",
+    "test:e2e": "vitest run --config test/vitest.e2e.config.ts",
     "playwright:install": "playwright install chromium",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",

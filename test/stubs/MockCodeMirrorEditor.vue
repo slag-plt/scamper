@@ -13,7 +13,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  dirty: []
+  dirty: [isFromElsewhere: boolean]
   cursorChange: [status: { line: number; column: number; path: string[] }]
 }>()
 
@@ -32,9 +32,9 @@ const src = ref('')
 let open: Y.Text | null = null
 
 /** Shows what is in it now, whoever changed that. */
-const showChange = () => {
+const showChange = (_: Y.YTextEvent, { local }: Y.Transaction) => {
   src.value = open?.toString() ?? ''
-  emit('dirty')
+  emit('dirty', !local)
 }
 
 /** Binds to another text, or to none. */
@@ -131,7 +131,7 @@ function onInput(event: Event): void {
     return
   }
   src.value = value
-  emit('dirty')
+  emit('dirty', false)
 }
 </script>
 

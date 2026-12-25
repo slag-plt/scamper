@@ -33,7 +33,8 @@ import type { MenuItem } from '../menu'
 import PopupMenu from './PopupMenu.vue'
 
 const emit = defineEmits<{
-  dirty: []
+  /** For each edit, and whether it was made elsewhere rather than here. */
+  dirty: [isFromElsewhere: boolean]
   cursorChange: [status: CursorStatus]
   /** Vim's `:w`, which means what Ctrl+S does. */
   save: []
@@ -115,8 +116,8 @@ onMounted(() => {
   })
   adapter = createCodeMirrorEditorAdapter(
     editorView,
-    () => {
-      emit('dirty')
+    (isFromElsewhere) => {
+      emit('dirty', isFromElsewhere)
     },
     emitCursorChange,
   )

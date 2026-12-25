@@ -300,9 +300,9 @@ export class Documents {
     if (this.loaded.get(docId)?.edits !== 0) await this.store(docId, 'forced')
   }
 
-  /** @returns what the database holds of a document, or undefined if it is not loaded */
-  storedOf(docId: string): Stored | undefined {
-    return this.loaded.get(docId)?.stored
+  /** @returns the file's name and what is stored of it, or undefined if it is not loaded */
+  statusOf(docId: string): { name: string; stored: Stored } | undefined {
+    return this.loaded.get(docId)
   }
 
   // ---------- what follows is only done in a turn ----------

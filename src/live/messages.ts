@@ -8,6 +8,7 @@ export type ServerMessage =
   | { is: 'stored'; snapshot: string; fingerprint: string }
   /** What was edited could not be stored. The server goes on trying. */
   | { is: 'unstored' }
+  /** What the file is called now. Also said to each page that comes, or comes back. */
   | { is: 'renamed'; name: string }
   /**
    * To the page that asked with number `n`: whether all that the server has is stored.

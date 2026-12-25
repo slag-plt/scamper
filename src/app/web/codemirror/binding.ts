@@ -12,7 +12,7 @@ import type * as Y from 'yjs'
 import { isHighHalf, isLowHalf, normalise } from '../../../live/text'
 
 /** @returns true iff `tr` shows an edit made elsewhere, not one made here */
-function isFromElsewhere(tr: Transaction): boolean {
+export function isFromElsewhere(tr: Transaction): boolean {
   return tr.annotation(ySyncAnnotation) !== undefined
 }
 

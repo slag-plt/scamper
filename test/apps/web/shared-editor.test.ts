@@ -25,12 +25,16 @@ afterEach(() => {
 function openEditor(text: Y.Text, opts: { readOnly?: boolean; filename?: string } = {}) {
   const view = new EditorView({ parent: document.body })
   views.push(view)
-  const editor = createCodeMirrorEditorAdapter(view, () => undefined)
+  /** Of each edit, whose it was. */
+  const edits: ('mine' | 'theirs')[] = []
+  const editor = createCodeMirrorEditorAdapter(view, (isFromElsewhere) => {
+    edits.push(isFromElsewhere ? 'theirs' : 'mine')
+  })
   editor.openDocument(text, opts)
   const type = (at: number, insert: string) => {
     view.dispatch({ changes: { from: at, insert }, userEvent: 'input.type' })
   }
-  return { view, editor, text, type }
+  return { view, editor, text, type, edits }
 }
 
 type Person = ReturnType<typeof openEditor>
@@ -55,7 +59,7 @@ function openForTwo(contents: string, { partnerLooksOnly = false } = {}) {
 }
 
 /** Checks that everyone has `contents`, on screen and in the document. */
-function expectAll(people: Person[], contents: string) {
+function expectAll(people: Omit<Person, 'edits'>[], contents: string) {
   for (const { editor, text } of people) {
     expect(editor.getDoc()).toBe(contents)
     expect(text.toString()).toBe(contents)
@@ -73,6 +77,19 @@ describe('two people in one file', () => {
     partner.type('(+ 1 2)\n'.length, '; theirs\n')
     sync()
     expectAll([me, partner], '; mine\n(+ 1 2)\n; theirs\n')
+  })
+
+  // Nobody's program runs again because of what someone else types.
+  test('can tell whose edit it was, also when it is undone', () => {
+    const { me, partner, sync } = openForTwo('(+ 1 2)\n')
+    partner.type(0, '; theirs\n')
+    sync()
+    me.type(0, '; mine\n')
+    sync()
+    me.editor.undo()
+    sync()
+    expect(me.edits).toEqual(['theirs', 'mine', 'mine'])
+    expect(partner.edits).toEqual(['mine', 'theirs', 'theirs'])
   })
 
   test('each undo their own edits only', () => {
@@ -219,6 +236,20 @@ test('a file that was left no longer reaches the editor, nor the editor it', () 
   type(0, 'the ')
   expect(second.toString()).toBe('the second')
   expect(first.toString()).toBe('the first')
+})
+
+test('a file that is opened again has the cursor where it was', () => {
+  const { view, editor, text, type } = openEditor(newText('one two'))
+  view.dispatch({ selection: { anchor: 3 } })
+  editor.openDocument(text, { isAgain: true })
+  type(view.state.selection.main.head, ',')
+  expectAll([{ view, editor, text, type }], 'one, two')
+
+  // Which can be shorter by then.
+  editor.openDocument(newText('one'), { isAgain: true })
+  expect(view.state.selection.main.head).toBe(3)
+  editor.openDocument(newText('another'))
+  expect(view.state.selection.main.head).toBe(0)
 })
 
 describe('a file that is for looking only', () => {
