@@ -3,36 +3,22 @@
 // The server as a process of its own, started as its container starts it, since
 // what is tested is what it does with a signal.
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { Agent, request } from 'node:http'
-import { createServer, type AddressInfo } from 'node:net'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { WebSocket } from 'ws'
 
+import { freePort, startServer } from './server-process'
+
 let port: number
 let server: ChildProcess
-
-/** @returns a port that nothing listens on */
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0)
-  await once(probe, 'listening')
-  const { port: free } = probe.address() as AddressInfo
-  probe.close()
-  await once(probe, 'close')
-  return free
-}
 
 const url = (path: string) => `http://127.0.0.1:${port.toString()}/api/v1/${path}`
 
 beforeEach(async () => {
   port = await freePort()
-  server = spawn(process.execPath, ['--import', 'tsx', 'server/src/index.ts'], {
-    env: { ...process.env, SCAMPER_STUB: '1', DATABASE_URL: '', PORT: port.toString() },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  })
-  if (server.stdout === null) throw new Error('The server has no output')
-  await once(server.stdout, 'data')
+  server = await startServer(port, { SCAMPER_STUB: '1', DATABASE_URL: '' })
 })
 
 afterEach(() => {

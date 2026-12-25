@@ -77,7 +77,9 @@ jobs:
         node-version: 22.x
         cache: 'npm'
     - run: npm ci
-    - run: npx vitest run test/server/mariadb-stores.test.ts test/server/documents.test.ts
+    - run: >-
+        npx vitest run test/server/mariadb-stores.test.ts
+        test/server/documents.test.ts test/server/upgrade.test.ts
       env:
         SCAMPER_TEST_DATABASE_URL: mysql://root:test@127.0.0.1:3306/scamper_test
         # Deliberately not UTC. DATETIME carries no zone, so a server whose
@@ -280,8 +282,20 @@ jobs:
         echo "${SMOKE_PASSWORD}" \
           | scripts/server/live-check http://localhost:8080 smoke@example.edu 0.7
 
+    - name: Check the files for live editing
+      run: |
+        scripts/server/doc-check
+        docker compose exec -T db mariadb -uscamper -psmoketestpassword scamper -e "
+          INSERT INTO documents (file_id, doc_id, state, stored_at)
+          SELECT id, 'broken', '', updated_at FROM files WHERE name = 'smoke.scm'"
+        if scripts/server/doc-check; then
+          echo "::error::a broken document was not found"
+          exit 1
+        fi
+
     # Over a database that went on being used, and not from a dump cut short,
-    # which looks like any other until its last line.
+    # which looks like any other until its last line. The broken document is in the
+    # dump, and none may be brought back.
     - name: Restore a dump
       run: |
         scripts/server/server-dump /tmp/smoke.sql
@@ -311,6 +325,7 @@ jobs:
           http://localhost:8080/api/auth/sign-in/email
         curl -fsS -b /tmp/cookies.txt \
           http://localhost:8080/api/v1/fs/files/smoke.scm | diff /tmp/smoke.scm -
+        scripts/server/doc-check
 
     # The other half of the same guarantee: without the cookie these are
     # nobody's files. A server that answered this 200 would be serving one

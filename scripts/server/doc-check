@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+# Checks every file for live editing (#902), and changes nothing: whether those that
+# are edited live still have the same text in both places that keep it, and whether
+# the others would survive it. Fails if any does not, or if it cannot tell.
+#
+#   scripts/server/doc-check
+
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 0 ] || usage "$0"
+
+require_server
+compose exec -T server node_modules/.bin/tsx server/src/doc-check.ts < /dev/null
