@@ -16,14 +16,16 @@ const SEVERITY_WARNING = 2
  * results as LSP diagnostics, pushed to the editor via publishDiagnostics.
  * This is the sole diagnostics source (it replaced the CodeMirror linter). A
  * syntax error does not hide what is wrong with the rest of the program.
+ * @param folder the folder that the program is in
  */
 export async function computeDiagnostics(
   src: string,
   lineStarts: number[],
+  folder = '',
 ): Promise<Diagnostic[]> {
   const diagnostics: ScamperDiagnostic[] = []
   try {
-    const program = parseProgramFromSource(diagnostics, src)
+    const program = parseProgramFromSource(diagnostics, src, { folder })
     await scopeCheckProgram(diagnostics, expandProgram(program))
   } catch (e) {
     if (e instanceof LPM.ScamperError) {

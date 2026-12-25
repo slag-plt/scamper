@@ -480,9 +480,9 @@ async function resolveImport(
   try {
     exists = await getFS().fileExists(s.module)
   } catch (e) {
-    // The host can refuse a name outright -- notably one that reaches outside
-    // the working directory (#340). Report its complaint as a diagnostic rather
-    // than letting it abort the whole check.
+    // The host may not be able to say, such as a server that cannot be reached.
+    // Report its complaint as a diagnostic rather than letting it abort the
+    // whole check.
     diagnostics.push(
       mkDiagnostic(
         'Scope',

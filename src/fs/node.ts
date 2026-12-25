@@ -41,18 +41,31 @@ export class NodeFileSystem implements FS {
     if (target !== this.root && !target.startsWith(this.root + path.sep)) {
       throw new ScamperError(
         'Runtime',
-        `Cannot access ${MessageRenderer.render(filename)}: the file is outside the working directory`,
+        `Cannot access ${MessageRenderer.render(filename)}: the file is outside of the program's folder`,
       )
     }
     return target
   }
 
-  /** @return the list of files found at the root of the file system */
+  /**
+   * Makes the folder that `filename` is in, if there is none.
+   * @returns the path to `filename`
+   */
+  private async makeFolderOf(filename: string): Promise<string> {
+    const target = this.resolve(filename)
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    return target
+  }
+
+  /** @return the list of files under the root, and of the directories */
   async getFileList(): Promise<FileEntry[]> {
-    const entries = await fs.readdir(this.root, { withFileTypes: true })
+    const entries = await fs.readdir(this.root, { withFileTypes: true, recursive: true })
     const fileEntries: FileEntry[] = []
 
     for (const entry of entries) {
+      const name = path
+        .relative(this.root, path.join(entry.parentPath, entry.name))
+        .replaceAll(path.sep, '/')
       const isDirectory = entry.isDirectory()
       let preview: string | null = null
 
@@ -60,19 +73,15 @@ export class NodeFileSystem implements FS {
       // worth it: a per-file history holds every saved version of its file.
       // (The drawer can now show dotted names -- see #178 -- it just does not
       // preview them.)
-      if (!isDirectory && !isHiddenName(entry.name) && !isBinaryName(entry.name)) {
+      if (!isDirectory && !isHiddenName(name) && !isBinaryName(name)) {
         try {
-          preview = await this.getFilePreview(entry.name)
+          preview = await this.getFilePreview(name)
         } catch {
           preview = null
         }
       }
 
-      fileEntries.push({
-        name: entry.name,
-        preview,
-        isDirectory,
-      })
+      fileEntries.push({ name, preview, isDirectory })
     }
 
     return fileEntries.sort((a, b) => {
@@ -95,11 +104,10 @@ export class NodeFileSystem implements FS {
   /** @return true iff the given file exists */
   async fileExists(filename: string): Promise<boolean> {
     // N.B., resolve() is called outside the try: a name we refuse to service is
-    // an error, not a #f. Only the access() failure means "no such file".
+    // an error, not a #f. Only the stat() failure means "no such file".
     const target = this.resolve(filename)
     try {
-      await fs.access(target)
-      return true
+      return (await fs.stat(target)).isFile()
     } catch {
       return false
     }
@@ -114,7 +122,7 @@ export class NodeFileSystem implements FS {
   /** Saves `contents` to the given file, creating it if it doesn't already exist */
   async saveFile(filename: string, contents: string): Promise<void> {
     refuseBinary(filename)
-    await fs.writeFile(this.resolve(filename), contents, 'utf-8')
+    await fs.writeFile(await this.makeFolderOf(filename), contents, 'utf-8')
   }
 
   /** @return the bytes of the given file, assumed to exist */
@@ -128,7 +136,7 @@ export class NodeFileSystem implements FS {
 
   /** Saves `bytes` to the given file, creating it if it doesn't already exist */
   async saveBytes(filename: string, bytes: Bytes): Promise<void> {
-    await fs.writeFile(this.resolve(filename), bytes)
+    await fs.writeFile(await this.makeFolderOf(filename), bytes)
   }
 
   async deleteFile(filename: string): Promise<void> {
@@ -137,7 +145,7 @@ export class NodeFileSystem implements FS {
 
   /** Renames the `from` file to the `to`, overwriting `to` if it exists. */
   async renameFile(from: string, to: string): Promise<void> {
-    await fs.rename(this.resolve(from), this.resolve(to))
+    await fs.rename(this.resolve(from), await this.makeFolderOf(to))
   }
 }
 

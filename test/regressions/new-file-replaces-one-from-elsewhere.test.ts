@@ -143,13 +143,13 @@ test.each(naming)('%s notices a file made while it asks something', async (_, it
   expect(await onServer('old.scm')).toBe('from home')
 })
 
-// Browser storage refuses some names, such as ones with a slash.
+// The server and the browser refuse some names, such as very long ones.
 test('a new file that cannot be made says why in a message one can close', async () => {
   vi.spyOn(ServerFileSystem.prototype, 'saveFile')
     .mockRejectedValueOnce(new Error('Name is not allowed'))
   await click('button', 'Create file')
-  await enterName('hw/1.scm')
-  const message = getByRole(document.body, 'dialog', { name: 'Could not create hw/1.scm' })
+  await enterName('long.scm')
+  const message = getByRole(document.body, 'dialog', { name: 'Could not create long.scm' })
   expect(message.textContent).toContain('Name is not allowed')
   getByRole(message, 'button', { name: 'OK' }).click()
   await flushPromises()

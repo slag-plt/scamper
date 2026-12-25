@@ -1,9 +1,10 @@
 import type { Bytes } from './fs'
+import { toStoredName } from './opfs-names'
 
-/** A write asked of the worker: `filename`'s contents become `bytes`. */
+/** A write asked of the worker: what is `stored` under that name becomes `bytes`. */
 export interface WriteRequest {
   id: number
-  filename: string
+  stored: string
   bytes: Bytes
 }
 
@@ -47,7 +48,7 @@ class OPFSWriter {
     const id = this.nextId++
     return new Promise<void>((resolve, reject) => {
       this.pending.set(id, { filename, resolve, reject })
-      const request: WriteRequest = { id, filename, bytes }
+      const request: WriteRequest = { id, stored: toStoredName(filename), bytes }
       void this.channel()
         .then((worker) => { worker.postMessage(request) })
         // Nothing will answer a request that was never posted -- a worker that

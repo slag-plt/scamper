@@ -16,10 +16,15 @@ export interface HoverResult {
 
 /**
  * Builds hover documentation for the identifier at [offset], if any.
+ * @param folder the folder that the program is in
  * @returns the rendered docs and the identifier's span, or null when the
  *          offset isn't on a documented identifier
  */
-export async function hoverAt(src: string, offset: number): Promise<HoverResult | null> {
+export async function hoverAt(
+  src: string,
+  offset: number,
+  folder = '',
+): Promise<HoverResult | null> {
   const ident = identifierAt(src, offset)
   if (ident === undefined) {
     return null
@@ -35,7 +40,7 @@ export async function hoverAt(src: string, offset: number): Promise<HoverResult 
       to: ident.to,
     }
   }
-  const found = await lookupFunctionDoc(src, ident.name, ident.from)
+  const found = await lookupFunctionDoc(src, ident.name, ident.from, folder)
   if (found === undefined) {
     return null
   }

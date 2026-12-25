@@ -40,4 +40,10 @@ describe('naming a file carried in from the browser', () => {
       '.hidden (from this browser)',
     )
   })
+
+  test('keeps the copy in the folder of the file', () => {
+    expect(uniqueName('labs.v2/notes', new Set(['labs.v2/notes']))).toBe(
+      'labs.v2/notes (from this browser)',
+    )
+  })
 })

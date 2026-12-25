@@ -14,16 +14,18 @@ export interface Highlight extends Span {
  * binding, with the binder's own site flagged `write`. Respects scope and
  * shadowing. Builtins/imports have no in-buffer binder, so all their
  * occurrences are `read`.
+ * @param folder the folder that the program is in
  */
 export async function documentHighlightsAt(
   src: string,
   offset: number,
+  folder = '',
 ): Promise<Highlight[]> {
   const ident = identifierAt(src, offset)
   if (ident === undefined) {
     return []
   }
-  const tree = await makeScopeTreeFromProgram(parseProgramFromSource([], src))
+  const tree = await makeScopeTreeFromProgram(parseProgramFromSource([], src, { folder }))
   const target = resolveBinder(tree, ident.name, ident.from)
   if (target === undefined) {
     return []

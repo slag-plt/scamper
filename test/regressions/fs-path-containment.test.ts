@@ -38,30 +38,30 @@ describe('#340: the Node file system contains names to its root', () => {
   test('a name that climbs out of the root is rejected', async () => {
     const fs = await NodeFileSystem.create(root)
     await expect(fs.loadFile('../secret.txt')).rejects.toThrow(
-      /outside the working directory/,
+      /outside of the program's folder/,
     )
     await expect(fs.fileExists('../secret.txt')).rejects.toThrow(
-      /outside the working directory/,
+      /outside of the program's folder/,
     )
     await expect(fs.deleteFile('../secret.txt')).rejects.toThrow(
-      /outside the working directory/,
+      /outside of the program's folder/,
     )
     await expect(fs.renameFile('../secret.txt', 'mine.txt')).rejects.toThrow(
-      /outside the working directory/,
+      /outside of the program's folder/,
     )
   })
 
   test('a line break in the name does not break the message', async () => {
     const fs = await NodeFileSystem.create(root)
     await expect(fs.loadFile('../a\nb')).rejects.toThrow(
-      'Cannot access "../a\\nb": the file is outside the working directory',
+      'Cannot access "../a\\nb": the file is outside of the program\'s folder',
     )
   })
 
   test('a write that climbs out of the root is rejected and creates nothing', async () => {
     const fs = await NodeFileSystem.create(root)
     await expect(fs.saveFile('../escaped.txt', 'PWNED')).rejects.toThrow(
-      /outside the working directory/,
+      /outside of the program's folder/,
     )
     expect(existsSync(path.join(base, 'escaped.txt'))).toBe(false)
   })
@@ -69,7 +69,7 @@ describe('#340: the Node file system contains names to its root', () => {
   test('an absolute name is rejected', async () => {
     const fs = await NodeFileSystem.create(root)
     await expect(fs.loadFile(path.join(base, 'secret.txt'))).rejects.toThrow(
-      /outside the working directory/,
+      /outside of the program's folder/,
     )
   })
 
@@ -85,13 +85,13 @@ describe('#340: the Node file system contains names to its root', () => {
   })
 })
 
-describe('#340: a program cannot reach outside the working directory', () => {
+describe('#340: a program cannot reach outside of its folder', () => {
   test('a write outside the root reports an error and creates nothing', async () => {
     const output = await runProgram(`
 (import file)
 (string->file "PWNED" "../escaped.txt")
 `)
-    expect(output.join('\n')).toMatch(/outside the working directory/)
+    expect(output.join('\n')).toMatch(/outside of the program's folder/)
     expect(existsSync(path.join(base, 'escaped.txt'))).toBe(false)
   })
 
@@ -100,20 +100,20 @@ describe('#340: a program cannot reach outside the working directory', () => {
 (import file)
 (file->string "../secret.txt")
 `)
-    expect(output.join('\n')).toMatch(/outside the working directory/)
+    expect(output.join('\n')).toMatch(/outside of the program's folder/)
   })
 
-  test('an import from outside the root is a scope diagnostic, not a crash', async () => {
+  test('an import from outside the root is a diagnostic, not a crash', async () => {
     const { diagnostics } = await compile('(import "../outside.scm")\n(display x)', {
       scopeCheck: true,
     })
     expect(diagnostics.map((d) => d.message).join('\n')).toMatch(
-      /outside the working directory/,
+      /outside of this file's folder/,
     )
   })
 
   test('an import from outside the root reports an error and the program finishes', async () => {
     const output = await runProgram('(import "../outside.scm")\n(display 1)')
-    expect(output.join('\n')).toMatch(/outside the working directory/)
+    expect(output.join('\n')).toMatch(/outside of this file's folder/)
   })
 })

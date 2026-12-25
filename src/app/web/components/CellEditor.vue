@@ -39,6 +39,8 @@ const props = defineProps<{
    * `lspUri`.
    */
   context?: string
+  /** The folder that this program is in, which its imports start from. */
+  folder?: string
 }>()
 
 const emit = defineEmits<{
@@ -55,7 +57,7 @@ onMounted(() => {
   // Before the editor exists, so the first analysis -- which the client asks
   // for as it opens the document -- already knows what this cell continues.
   if (props.lspUri !== undefined) {
-    setLspContext(props.lspUri, props.context ?? '')
+    setLspContext(props.lspUri, props.context ?? '', props.folder ?? '')
   }
   view = new EditorView({
     state: mkCellEditorState(props.source ?? '', {
@@ -83,9 +85,9 @@ onUnmounted(() => {
 
 // Each entry that runs adds to what the next one continues.
 watch(
-  () => props.context,
-  (context) => {
-    if (props.lspUri !== undefined) setLspContext(props.lspUri, context ?? '')
+  () => [props.context, props.folder],
+  ([context, folder]) => {
+    if (props.lspUri !== undefined) setLspContext(props.lspUri, context ?? '', folder ?? '')
   },
 )
 

@@ -67,15 +67,12 @@ describe('NodeFileSystem.fileExists', () => {
     expect(await fs.fileExists('nope.scm')).toBe(false)
   })
 
-  test('is true for a directory', async () => {
-    // file-exists? is documented to say #t for a directory, so both file
-    // systems have to agree on that.
+  test('is false for a folder, as in the other file systems', async () => {
     const fs = await NodeFileSystem.create(root)
     await mkdir(path.join(root, 'assets'))
 
-    expect(await fs.fileExists('assets')).toBe(true)
+    expect(await fs.fileExists('assets')).toBe(false)
   })
-
 })
 
 describe('NodeFileSystem bytes (#385)', () => {

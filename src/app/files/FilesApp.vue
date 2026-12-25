@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import ThemeToggle from '../shared/ThemeToggle.vue'
+import { baseName, folderOf, nameIn } from '../../fs/fs'
 import { archiveFilename } from '../web/archive'
+import { problemWithName } from '../web/file-names'
 import {
   describe,
   formatSize,
@@ -146,7 +148,7 @@ function startDownload(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = filename
+  anchor.download = baseName(filename)
   anchor.click()
   // The browser takes its own reference to the blob shortly after the click,
   // not during it, so revoking immediately can cancel the download. Hold the
@@ -169,8 +171,14 @@ function handleDownloadAll() {
 }
 
 function handleRename(entry: StorageEntry) {
-  const to = window.prompt(`Rename ${entry.name} to:`, entry.name)?.trim()
-  if (to === undefined || to === '' || to === entry.name) return
+  const base = window.prompt(`Rename ${entry.name} to:`, baseName(entry.name))?.trim()
+  if (base === undefined || base === '' || base === baseName(entry.name)) return
+  const problem = problemWithName(base)
+  if (problem !== null) {
+    window.alert(problem)
+    return
+  }
+  const to = nameIn(folderOf(entry.name), base)
   // Renaming onto a name already in use replaces it. Every candidate name is
   // listed right above the prompt, so a mistyped one is easy, and this is the
   // page a student reaches when they are already close to losing work.

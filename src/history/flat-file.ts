@@ -1,4 +1,4 @@
-import { isHiddenName } from '../fs/fs'
+import { baseName, folderOf, isHiddenName, nameIn } from '../fs/fs'
 import type * as FS from '../fs'
 import { addsNothing, MAX_SNAPSHOTS } from './policy'
 import type {
@@ -11,9 +11,9 @@ import type {
 } from './history'
 
 /**
- * A history kept beside each file as `.{filename}.history`, so it works on any
- * backing file system that stores bytes under a name -- OPFS in the browser,
- * a directory on the CLI.
+ * A history kept beside each file as `.{filename}.history`, in the same folder,
+ * so it works on any backing file system that stores bytes under a name -- OPFS
+ * in the browser, a directory on the CLI.
  *
  * Snapshots hold whole contents rather than diffs: a student's program is a
  * couple of KB, a torn write costs one entry instead of every entry older than
@@ -44,15 +44,15 @@ interface StoredHistory {
  *          `History` interface and `src/history/index.ts` does not re-export it.
  */
 export function historyFilename(filename: string): string {
-  return `.${filename}.history`
+  return nameIn(folderOf(filename), `.${baseName(filename)}.history`)
 }
 
 /** @returns the file a history file belongs to, or null if it isn't one. */
 export function fileOfHistory(historyName: string): string | null {
   const suffix = '.history'
-  if (!historyName.startsWith('.') || !historyName.endsWith(suffix)) return null
-  const filename = historyName.slice(1, -suffix.length)
-  return filename.length > 0 ? filename : null
+  if (!isHiddenName(historyName) || !historyName.endsWith(suffix)) return null
+  const base = baseName(historyName).slice(1, -suffix.length)
+  return base.length > 0 ? nameIn(folderOf(historyName), base) : null
 }
 
 /**

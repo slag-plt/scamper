@@ -24,7 +24,7 @@ const realFactorial = '(if (zero? n) 1 (* n (fact (- n 1))))'
 
 async function check(src: string, limitMs?: number): Promise<readonly ExampleOutcome[]> {
   const checks = useExampleChecks(limitMs === undefined ? {} : { limitMs })
-  await checks.runChecks(src)
+  await checks.runChecks(src, '')
   return checks.outcomes.value
 }
 
@@ -100,7 +100,7 @@ describe('example checks', () => {
 
   test('cancel drops the marks', async () => {
     const checks = useExampleChecks()
-    await checks.runChecks(documented(realFactorial, '(fact 5) -> 120'))
+    await checks.runChecks(documented(realFactorial, '(fact 5) -> 120'), '')
     expect(checks.outcomes.value).toHaveLength(1)
     checks.cancel()
     expect(checks.outcomes.value).toStrictEqual([])
@@ -110,6 +110,7 @@ describe('example checks', () => {
     const checks = useExampleChecks()
     const sweep = checks.runChecks(
       documented(realFactorial, '(fact 5) -> 120'),
+      '',
     )
     checks.cancel()
     await sweep

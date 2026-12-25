@@ -41,7 +41,7 @@ interface SyncAccessHandle {
 let queue: Promise<void> = Promise.resolve()
 
 /**
- * Replaces `filename`'s contents with `bytes`, creating it if need be.
+ * Replaces the contents of the file `stored` with `bytes`, creating it if need be.
  *
  * Not atomic, unlike the writable stream this stands in for: that one fills a
  * swap file and swaps it in at the end, whereas a sync access handle edits the
@@ -50,9 +50,9 @@ let queue: Promise<void> = Promise.resolve()
  * no rename to build one from (see `renameFile` in opfs.ts) -- so a failure
  * here is reported to the student rather than hidden.
  */
-async function write({ filename, bytes }: WriteRequest): Promise<void> {
+async function write({ stored, bytes }: WriteRequest): Promise<void> {
   const root = await navigator.storage.getDirectory()
-  const handle = await root.getFileHandle(filename, { create: true })
+  const handle = await root.getFileHandle(stored, { create: true })
   const access: SyncAccessHandle = await handle.createSyncAccessHandle()
   try {
     // Truncate first: without it a shorter save leaves the tail of the longer

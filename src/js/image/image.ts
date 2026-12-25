@@ -6,6 +6,7 @@ import { canvasOf } from '../scene/paint.js'
 import { pictureToScene, Scene } from '../scene/scene.js'
 import { imageToCanvas, imageToScene, loadImage } from './decode.js'
 import { requireBrowser } from '../browser.js'
+import { fileOfProgram, readingFile } from '../read-file.js'
 
 /***** Image loading **********************************************************/
 
@@ -142,25 +143,12 @@ export function image_blockOnFetchImage(url: string): L.Value {
  */
 export function image_imageLoad(filename: string): L.Value {
   requireBrowser()
+  const read = readingFile(filename, (fs, file) => fs.loadBytes(file))
   throw new L.SuspendSignal(async () => {
     // Before the read, so a name that is not an image says so rather than
     // failing later as an undecodable file.
     const type = imageMimeTypeOf(filename)
-    const { getFS } = await import('../../fs')
-    const fs = getFS()
-    if (!(await fs.fileExists(filename))) {
-      throw new L.ScamperError('Runtime', `File ${MessageRenderer.render(filename)} does not exist`)
-    }
-    let bytes
-    try {
-      bytes = await fs.loadBytes(filename)
-    } catch (e) {
-      // A ScamperError from the host is already worded for a student and says
-      // something more specific than this can (e.g. a name reaching outside the
-      // working directory, #340), so it passes through untouched.
-      if (e instanceof L.ScamperError) { throw e }
-      throw new L.ScamperError('Runtime', `Could not read the file ${MessageRenderer.render(filename)}`)
-    }
+    const bytes = await read()
     // The type comes from the name: a blob URL is served with its blob's own
     // type, and an empty one leaves the decoder to guess.
     const url = URL.createObjectURL(new Blob([bytes], { type }))
@@ -181,6 +169,7 @@ export function image_imageSave(
   scene: Scene, filename: string,
 ): L.Value {
   requireBrowser()
+  const file = fileOfProgram(filename)
   throw new L.SuspendSignal(async () => {
     const type = savedImageMimeTypeOf(filename)
     const blob = await new Promise<Blob | null>((resolve) => {
@@ -194,7 +183,7 @@ export function image_imageSave(
     }
     const { getFS } = await import('../../fs')
     try {
-      await getFS().saveBytes(filename, new Uint8Array(await blob.arrayBuffer()))
+      await getFS().saveBytes(file, new Uint8Array(await blob.arrayBuffer()))
     } catch (e) {
       if (e instanceof L.ScamperError) { throw e }
       throw new L.ScamperError(

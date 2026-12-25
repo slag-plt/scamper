@@ -54,7 +54,7 @@ function makePane(): ResultsPaneType {
 }
 
 function mountSession(
-  options: Omit<ScamperSessionOptions, 'editor'> = {},
+  options: Omit<ScamperSessionOptions, 'editor' | 'folder'> = {},
   pane: ResultsPaneType | null = makePane(),
 ): ScamperSession {
   let session!: ScamperSession
@@ -63,7 +63,7 @@ function mountSession(
   const Host = defineComponent({
     setup() {
       const paneRef = shallowRef<ResultsPaneType | null>(pane)
-      session = provideScamperSession(paneRef, { ...options, editor })
+      session = provideScamperSession(paneRef, { ...options, editor, folder: () => '' })
       return () => null
     },
     template: '<div/>',
@@ -322,7 +322,7 @@ describe('useScamperSession', () => {
       setup() {
         const paneRef = shallowRef<ResultsPaneType | null>(makePane())
         const editor: EditorAccessor = () => makeMockCodeMirrorEditorAdapter()
-        provideScamperSession(paneRef, { editor })
+        provideScamperSession(paneRef, { editor, folder: () => '' })
       },
       template: "<IdeHeader currentFile='null' />",
     })
@@ -354,7 +354,7 @@ describe('useScamperSession', () => {
       setup() {
         const paneRef = shallowRef<ResultsPaneType | null>(makePane())
         const editor: EditorAccessor = () => makeMockCodeMirrorEditorAdapter()
-        provideScamperSession(paneRef, { editor })
+        provideScamperSession(paneRef, { editor, folder: () => '' })
       },
       template: "<IdeHeader currentFile='null' />",
     })

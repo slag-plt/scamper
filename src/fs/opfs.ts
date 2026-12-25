@@ -1,18 +1,9 @@
 import { isBinaryName, isHiddenName, refuseBinary, type Bytes, type FS, type FileEntry } from './fs'
+import { fromStoredName, toStoredName } from './opfs-names'
 import { opfsWriter } from './opfs-writer'
 
 /** The suffix Chromium gives the swap file backing an open writable. */
 const SWAP_SUFFIX = '.crswap'
-
-/** @returns true iff `get` resolves, i.e. an entry of that kind is present. */
-async function entryExists(get: () => Promise<unknown>): Promise<boolean> {
-  try {
-    await get()
-    return true
-  } catch {
-    return false
-  }
-}
 
 /**
  * A wrapper around the OPFS API that simplifies access to files with a
@@ -48,7 +39,12 @@ export class OPFSFileSystem implements FS {
     return ret
   }
 
-  /** @return the list of files found at the root of the file system */
+  /** @returns the handle of the file `filename`, which `create` makes if need be */
+  private handleOf(filename: string, create = false): Promise<FileSystemFileHandle> {
+    return this.dir.getFileHandle(toStoredName(filename), { create })
+  }
+
+  /** @return the list of files in the file system */
   async getFileList(): Promise<FileEntry[]> {
     const fileEntries: FileEntry[] = []
 
@@ -60,15 +56,16 @@ export class OPFSFileSystem implements FS {
       entries: () => AsyncIterable<[string, FileSystemHandle]>
     }
 
-    for await (const [name, handle] of root.entries()) {
+    for await (const [stored, handle] of root.entries()) {
       // Chromium implements createWritable() with a sibling `<name>.crswap`
       // file, which a listing sees while a write is in flight -- and which a
       // tab that died mid-save leaves behind for good. It is an artifact of
       // this backend, not a file anything above should ever be shown: without
       // this, one turns up in the file drawer and in an export of "all your
       // files", where reading it can also fail as it vanishes underneath.
-      if (name.endsWith(SWAP_SUFFIX)) continue
+      if (stored.endsWith(SWAP_SUFFIX)) continue
 
+      const name = fromStoredName(stored)
       const isDirectory = handle.kind === 'directory'
       let preview: string | null = null
 
@@ -112,20 +109,18 @@ export class OPFSFileSystem implements FS {
     // every file in the root to build its previews. This runs on hot paths --
     // module resolution, import steps, and the `file-exists?` primitive a
     // student can call in a loop -- so it has to stay O(1) in the file count.
-    //
-    // A directory counts as existing: `file-exists?` is documented to say #t
-    // for one, so a missed file lookup falls back to a directory lookup.
-    return (
-      (await entryExists(() => this.dir.getFileHandle(filename))) ||
-      (await entryExists(() => this.dir.getDirectoryHandle(filename)))
-    )
+    try {
+      await this.handleOf(filename)
+      return true
+    } catch {
+      return false
+    }
   }
-
 
   /** @return the contents of the given file, assumed to exist */
   async loadFile (filename: string): Promise<string> {
     refuseBinary(filename)
-    const handle = await this.dir.getFileHandle(filename)
+    const handle = await this.handleOf(filename)
     const file = await handle.getFile()
     return await file.text()
   }
@@ -138,7 +133,7 @@ export class OPFSFileSystem implements FS {
 
   /** @return the bytes of the given file, assumed to exist */
   async loadBytes (filename: string): Promise<Bytes> {
-    const handle = await this.dir.getFileHandle(filename)
+    const handle = await this.handleOf(filename)
     const file = await handle.getFile()
     return new Uint8Array(await file.arrayBuffer())
   }
@@ -158,7 +153,7 @@ export class OPFSFileSystem implements FS {
    * user agent, so a Safari that has caught up takes the ordinary path.
    */
   private async write (filename: string, bytes: Bytes): Promise<void> {
-    const handle = await this.dir.getFileHandle(filename, { create: true })
+    const handle = await this.handleOf(filename, true)
     // The types describe a browser that has createWritable; the browsers this
     // fallback exists for do not, so the question is a real one. Asked of the
     // handle rather than of `FileSystemFileHandle.prototype` so that a test
@@ -176,7 +171,7 @@ export class OPFSFileSystem implements FS {
   }
 
   async deleteFile (filename: string): Promise<void> {
-    await this.dir.removeEntry(filename)
+    await this.dir.removeEntry(toStoredName(filename))
   }
 
   /**

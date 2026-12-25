@@ -81,10 +81,18 @@ export function scamperLspExtensions(uri = SCAMPER_DOC_URI): Extension {
  *
  * A document with a context is not linted -- see the server's
  * publishDiagnostics.
+ * @param folder the folder that the program is in
  */
-export function setLspContext(uri: string, context: string): void {
+export function setLspContext(uri: string, context: string, folder: string): void {
   getClient()
+  server?.setFolder(uri, folder)
   server?.setContext(uri, context)
+}
+
+/** Sets the folder that the file being edited is in, which its imports start from. */
+export function setLspFolder(folder: string): void {
+  getClient()
+  server?.setFolder(SCAMPER_DOC_URI, folder)
 }
 
 /**

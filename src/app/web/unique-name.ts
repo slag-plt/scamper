@@ -1,3 +1,5 @@
+import { baseName, folderOf, nameIn } from '../../fs/fs'
+
 /** The marker added to a name that is already in use. */
 const SUFFIX = 'from this browser'
 
@@ -12,9 +14,10 @@ const SUFFIX = 'from this browser'
 export function uniqueName(name: string, taken: ReadonlySet<string>): string {
   if (!taken.has(name)) return name
 
-  const dot = name.lastIndexOf('.')
-  const stem = dot <= 0 ? name : name.slice(0, dot)
-  const extension = dot <= 0 ? '' : name.slice(dot)
+  const base = baseName(name)
+  const dot = base.lastIndexOf('.')
+  const stem = nameIn(folderOf(name), dot <= 0 ? base : base.slice(0, dot))
+  const extension = dot <= 0 ? '' : base.slice(dot)
 
   const first = `${stem} (${SUFFIX})${extension}`
   if (!taken.has(first)) return first

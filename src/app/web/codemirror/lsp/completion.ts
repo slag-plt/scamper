@@ -33,14 +33,16 @@ const TRAILING_TOKEN = /[^\s()[\]{}'";&]*$/
  * @param toRange maps an offset span in `src` to a range in the document, for
  *        the edits a completion carries. Defaults to treating `src` as the
  *        document, which it is unless the caller is analysing inside a context.
+ * @param folder the folder that the program is in
  */
 export async function completionsFor(
   src: string,
   offset: number,
   toRange: RangeMapper = (from, to) =>
     rangeFromOffsets(from, to, computeLineStarts(src)),
+  folder = '',
 ): Promise<CompletionItem[]> {
-  const program = parseProgramFromSource([], src)
+  const program = parseProgramFromSource([], src, { folder })
   // Make sure imported file modules are in the symbol DB before we resolve
   // either qualified members or the flat scope tree (both read from it).
   await SymbolDB.loadTransitiveImports(program)

@@ -43,8 +43,10 @@ the URL too.
   It touches no files and leaves the light/dark choice alone.
 
 It shows only the root directory.
-Nothing in Scamper creates a directory, so a breadcrumb stack would be
-untested dead code; a directory can still be deleted whole.
+Nothing in Scamper creates a directory: a folder is a part of its files' names,
+and `src/fs/opfs-names.ts` says how those are stored (#570).
+So a breadcrumb stack would be untested dead code; a directory can still be
+deleted whole.
 
 ## How it is built
 

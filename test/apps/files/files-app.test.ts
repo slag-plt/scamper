@@ -220,6 +220,26 @@ describe('the browser-files page', () => {
     expect(root.files.has('backup.scm')).toBe(false)
   })
 
+  test('renames a file inside its folder, and takes no slash', async () => {
+    root.files.set('labs%2Flab1.scm', { contents: '1', lastModified: 1 })
+    await mountPage()
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('old/lab1.scm')
+    const alert = vi.spyOn(window, 'alert').mockReturnValue(undefined)
+    getByRole(document.body, 'button', { name: 'Rename labs/lab1.scm' }).click()
+    await flushPromises()
+    expect(prompt).toHaveBeenCalledWith('Rename labs/lab1.scm to:', 'lab1.scm')
+    expect(alert).toHaveBeenCalledWith('A file name cannot have a slash (/) in it.')
+
+    prompt.mockReturnValue('lab2.scm')
+    getByRole(document.body, 'button', { name: 'Rename labs/lab1.scm' }).click()
+    await flushPromises()
+    expect([...root.files.keys()]).toEqual(['labs%2Flab2.scm'])
+
+    getByRole(document.body, 'button', { name: 'Download labs/lab2.scm' }).click()
+    await flushPromises()
+    expect(downloads.map((d) => d.name)).toEqual(['lab2.scm'])
+  })
+
   test('renames onto an unused name without asking', async () => {
     root.files.set('hello.scm', { contents: '(display 1)', lastModified: 1 })
     await mountPage()

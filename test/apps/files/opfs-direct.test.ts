@@ -224,6 +224,27 @@ describe('rename', () => {
   })
 })
 
+// A slash is stored as %2F, which is for no student to see (#570).
+describe('a file in a folder', () => {
+  beforeEach(() => {
+    root.files.set('labs%2Flab1.scm', { contents: 'contents', lastModified: 0 })
+  })
+
+  test('has its own name everywhere on this page', async () => {
+    expect((await list(dir())).map((e) => e.name)).toEqual(['labs/lab1.scm'])
+    expect(await (await readBlob(dir(), 'labs/lab1.scm')).text()).toBe('contents')
+    const zip = await JSZip.loadAsync(await zipAll(dir()))
+    expect(await zip.file('labs/lab1.scm')?.async('string')).toBe('contents')
+  })
+
+  test('can be renamed and deleted', async () => {
+    await rename(dir(), 'labs/lab1.scm', 'labs/lab2.scm')
+    expect(root.moves).toEqual([['labs%2Flab1.scm', 'labs%2Flab2.scm']])
+    await remove(dir(), 'labs/lab2.scm')
+    expect(root.removals.map((r) => r.name)).toEqual(['labs%2Flab2.scm'])
+  })
+})
+
 describe('readBlob and readBytes', () => {
   test('read a file back', async () => {
     root.files.set('a.scm', { contents: 'contents', lastModified: 0 })

@@ -1,5 +1,5 @@
 import * as L from '../../lpm'
-import { readFile } from '../read-file.js'
+import { readingText } from '../read-file.js'
 
 ///// Blocking file read ///////////////////////////////////////////////////////
 
@@ -10,7 +10,7 @@ import { readFile } from '../read-file.js'
 // the Scheme `with-file` wrapper -- a JS function can no longer call the user's
 // callback.
 export function prelude_blockOnReadFile(filename: string): L.Value {
-  throw new L.SuspendSignal(() => readFile(filename))
+  throw new L.SuspendSignal(readingText(filename))
 }
 
 ///// Reactive file chooser ////////////////////////////////////////////////////

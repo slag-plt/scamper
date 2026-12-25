@@ -13,6 +13,7 @@ import {
   ScamperError,
   type DebugOutput,
   setRunResolver,
+  NO_RUN,
   type RunHandle,
   type SpawnCallback,
   Value,
@@ -36,6 +37,8 @@ interface ExecutionConfig {
 }
 
 interface DisplayExecutionConfig extends ExecutionConfig {
+  /** The folder that the program is in; none if omitted. */
+  folder?: string
   out: OutputChannel
   err: ErrorChannel
   isTracing?: boolean // whether to enable tracing of execution steps
@@ -263,18 +266,24 @@ export default class Scamper {
    * no handle captured. That is the old behaviour, and wrong as soon as a page
    * holds more than one program -- which is why `currentRun()` is documented to
    * be captured at registration rather than called from inside a callback.
+   *
+   * A side run, such as a trace, is not registered. Nothing it starts is kept,
+   * but it does look for files in its program's folder.
    */
   private resolveRun(): RunHandle | undefined {
     const task = this.scheduler.currentTask()
     const id = task?.run ?? task?.id ?? this.mainRunId
     if (id === undefined) return undefined
     const run = this.runs.get(id)
-    if (run === undefined) return undefined
+    if (run === undefined) {
+      return task && { ...NO_RUN, folder: task.fiber.topLevelEnv.folder }
+    }
     return {
       spawn: (fn, args, onComplete) => {
         this.spawnClosure(run, fn, args, onComplete)
       },
       signal: run.controller.signal,
+      folder: run.fiber.topLevelEnv.folder,
       debug: run.debug,
     }
   }
@@ -365,16 +374,18 @@ export default class Scamper {
    */
   public async traceStatement({
     src,
+    folder = '',
     cursorLoc,
     err,
     maxSteps = DEFAULT_TRACE_STEP_LIMIT,
   }: {
     src: string
+    folder?: string
     cursorLoc: Loc
     err: ErrorChannel
     maxSteps?: number
   }): Promise<{ source: string; steps: Value[]; truncated: boolean } | null> {
-    const { prog, diagnostics } = await compile(src)
+    const { prog, diagnostics } = await compile(src, { folder })
     diagnostics.forEach((d) => {
       err.report(diagnosticToError(d))
     })
@@ -394,7 +405,7 @@ export default class Scamper {
         prog,
         target,
         src,
-        env: getDefaultEnv(),
+        env: getDefaultEnv().withFolder(folder),
         maxSteps,
       })),
     }
@@ -510,7 +521,7 @@ export default class Scamper {
     err: ErrorChannel
     maxSteps?: number
   }): Promise<{ source: string; steps: Value[]; truncated: boolean } | null> {
-    const { prog, diagnostics } = await compile(src)
+    const { prog, diagnostics } = await compile(src, { folder: env.folder })
     diagnostics.forEach((d) => {
       err.report(diagnosticToError(d))
     })
@@ -537,6 +548,7 @@ export default class Scamper {
    */
   public async execute({
     src,
+    folder = '',
     out,
     err,
     isTracing,
@@ -544,7 +556,7 @@ export default class Scamper {
     debug,
   }: DisplayExecutionConfig): Promise<DisplayRequest | null> {
     // compile src to LPM ops
-    const { prog, diagnostics } = await compile(src)
+    const { prog, diagnostics } = await compile(src, { folder })
     diagnostics.forEach((d) => {
       err.report(diagnosticToError(d))
     })
@@ -554,7 +566,7 @@ export default class Scamper {
     }
 
     // make new fiber with prelude as initial environment
-    const fiber = new Fiber(prog, getDefaultEnv())
+    const fiber = new Fiber(prog, getDefaultEnv().withFolder(folder))
     // Supersede the previous foreground run: abort its background handlers
     // (timers, DOM listeners, animation loops) so they don't leak into this
     // one. Embedded runs are left alone -- they are other programs on the page,
@@ -630,6 +642,7 @@ export default class Scamper {
    *
    * @param limitMs how long it may take. The scheduler has no step budget, so
    *        a program that loops forever has to be stopped from outside.
+   * @param folder the folder that the program is in
    * @returns what it reported once it is over, or `'timeout'`; a way to
    *          abandon it, after which `done` never settles; and the renderers it
    *          has set by the time that is called.
@@ -637,6 +650,7 @@ export default class Scamper {
   public runAside(
     prog: Prog,
     limitMs: number,
+    folder = '',
   ): {
     cancel: () => void
     done: Promise<readonly ScamperError[] | 'timeout'>
@@ -644,7 +658,7 @@ export default class Scamper {
   } {
     const err = new SimpleErrorChannel()
     const id = crypto.randomUUID()
-    const fiber = new Fiber(prog, getDefaultEnv())
+    const fiber = new Fiber(prog, getDefaultEnv().withFolder(folder))
     const renderers = () => programRenderers(fiber)
     // A completed fiber is rejected by `schedule` (#366); nothing to report.
     if (fiber.isDone()) {
@@ -703,10 +717,10 @@ export default class Scamper {
     src,
     out,
     err,
-    env,
+    env = getDefaultEnv(),
     debug,
   }: EmbeddedExecutionConfig): Promise<EmbeddedRequest | null> {
-    const { prog, diagnostics } = await compile(src)
+    const { prog, diagnostics } = await compile(src, { folder: env.folder })
     diagnostics.forEach((d) => {
       err.report(diagnosticToError(d))
     })
@@ -714,7 +728,7 @@ export default class Scamper {
       return null
     }
 
-    const fiber = new Fiber(prog, env ?? getDefaultEnv())
+    const fiber = new Fiber(prog, env)
     // A counter rather than crypto.randomUUID(), which needs a secure context:
     // a reading served over plain http:// still has to run. Same reasoning as
     // runFiberOnScheduler.
@@ -775,10 +789,13 @@ export default class Scamper {
   public startRepl({
     out,
     err,
+    folder = '',
     debug,
   }: {
     out: OutputChannel
     err: ErrorChannel
+    /** The folder of the file it is opened on, which it stays in. */
+    folder?: string
     debug?: DebugOutput
   }): ReplSession {
     const id = crypto.randomUUID()
@@ -786,7 +803,7 @@ export default class Scamper {
     // hold the environment until the first entry replaces it. Without it the
     // run would have no fiber, and a handler registered by a library call
     // during seeding would have no top level to resolve against.
-    const run = this.beginRun(id, new Fiber([], getDefaultEnv()), err, debug)
+    const run = this.beginRun(id, new Fiber([], getDefaultEnv().withFolder(folder)), err, debug)
     // The same run, but with nobody reading what it probes. The file is loaded
     // as part of this one, and so is all that it starts, such as a timer: the
     // file's own run prints those values, so they would show twice.
@@ -880,7 +897,7 @@ export default class Scamper {
         return run.fiber.topLevelEnv
       },
       seed: async (src: string) => {
-        const { prog, diagnostics } = await compile(src)
+        const { prog, diagnostics } = await compile(src, { folder })
         if (ended) return false
         diagnostics.forEach((d) => {
           err.report(diagnosticToError(d))
@@ -912,7 +929,7 @@ export default class Scamper {
           )
           return false
         }
-        const { prog, diagnostics } = await compile(src)
+        const { prog, diagnostics } = await compile(src, { folder })
         // `end()` can run while this awaits, which TypeScript's narrowing does
         // not follow across the boundary (#154).
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition

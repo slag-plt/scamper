@@ -55,13 +55,17 @@ import Scamper from '../../../scamper'
 import { ScamperError, type Range, type Value } from '../../../lpm'
 import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
 import * as FS from '../../../fs'
+import { isFolder, problemWithName } from '../file-names'
 import {
   FileEntry,
+  baseName,
   fileKindOf,
+  folderOf,
   isBinaryName,
   isHiddenName,
   isImageName,
   isUserFile,
+  nameIn,
 } from '../../../fs/fs'
 import { findText } from '../file-search'
 import { FileSession, UnsavedEditsError } from '../file-session'
@@ -229,8 +233,14 @@ const values = useValues()
 // follows the runs, so it is fed from the session below, panel open or not.
 const environment = useEnvironment()
 
+/** @returns the folder that the open file is in, where its imports are (#570) */
+function openFolder(): string {
+  return folderOf(currentFile.value ?? '')
+}
+
 const session = provideScamperSession(resultsRef, {
   editor,
+  folder: openFolder,
   onRunScheduled: (src) => {
     // An edit made while the program was being compiled is not in the output.
     isDirty.value = editor().getDoc() !== src
@@ -239,7 +249,7 @@ const session = provideScamperSession(resultsRef, {
   // they inherit live evaluation's "a moment after you stop typing" rather
   // than adding a timer of their own.
   onRunSettled: (src, env) => {
-    void examples.runChecks(src)
+    void examples.runChecks(src, openFolder())
     // A program that does not compile leaves the last drawing up: mid-edit,
     // live evaluation meets one at almost every keystroke.
     if (env !== undefined) environment.record(env)
@@ -266,7 +276,7 @@ watch(examples.outcomes, (outcomes) => {
 // on screen; turning it on checks the file as it stands.
 watch(checkExamples, (on) => {
   if (on) {
-    void examples.runChecks(editor().getDoc())
+    void examples.runChecks(editor().getDoc(), openFolder())
   } else {
     examples.cancel()
   }
@@ -466,6 +476,7 @@ async function handleStepStatement() {
   try {
     const collected = await Scamper.getInstance().traceStatement({
       src: editor().getDoc(),
+      folder: openFolder(),
       cursorLoc: editor().getCursorLoc(),
       err: new SimpleErrorChannel(),
       maxSteps: traceStepLimit.value,
@@ -614,7 +625,7 @@ function handleTraceClose() {
 /** Shows every value of the highlighted expression, beside the output. */
 function handleShowValues() {
   if (!isRunnableFile.value || !isEditorLoaded()) return
-  void values.take(editor().getDoc(), editor().getQueriedRange())
+  void values.take(editor().getDoc(), editor().getQueriedRange(), openFolder())
   panels.reveal('values')
   panels.focusPanel('values')
 }
@@ -734,7 +745,8 @@ function moveAstToOpenFile() {
 
 // ---------- file drawer ----------
 
-async function populateFileDrawer() {
+/** Lists the files in the drawer. @returns all of them, also those it leaves out */
+async function populateFileDrawer(): Promise<FileEntry[]> {
   if (!fs) throw new Error('FileSystem not initialized')
   const allFiles = await fs.getFileList()
   // Directories are never listed either way; "hidden" is only about the dotted
@@ -743,6 +755,7 @@ async function populateFileDrawer() {
     ? allFiles.filter((entry) => !entry.isDirectory)
     : allFiles.filter(isUserFile)
   syncRecentFiles()
+  return allFiles
 }
 
 /**
@@ -1371,16 +1384,33 @@ function toggleSidebar() {
 // ---------- sidebar event handlers ----------
 
 /**
- * @returns whether there is a file called `filename`, including one just made on
- *          another computer
+ * @returns what there is that is called `filename`, including a file just made on
+ *          another computer, or null if there is nothing
  *
  * `FS.fileExists` alone can miss that one (#887). It has to be quick for programs
  * that call it in a loop, so for the server it goes by the last listing.
  */
-async function isTaken(filename: string): Promise<boolean> {
+async function whatIsCalled(filename: string): Promise<'File' | 'Folder' | null> {
   if (!fs) throw new Error('FileSystem not initialized')
-  await populateFileDrawer()
-  return fs.fileExists(filename)
+  const allFiles = await populateFileDrawer()
+  if (await fs.fileExists(filename)) return 'File'
+  return isFolder(filename, allFiles) ? 'Folder' : null
+}
+
+/** Says so if something is called `filename` already. @returns whether it is */
+async function refuseTakenName(filename: string): Promise<boolean> {
+  const taken = await whatIsCalled(filename)
+  if (taken !== null) {
+    await modalAlert({ message: `${taken} ${filename} already exists!` })
+  }
+  return taken !== null
+}
+
+/** Says so if a file cannot be called `name`. @returns whether that is so */
+async function refuseBadName(name: string): Promise<boolean> {
+  const problem = problemWithName(name)
+  if (problem !== null) await modalAlert({ message: problem })
+  return problem !== null
 }
 
 async function handleCreate() {
@@ -1399,6 +1429,7 @@ async function handleCreate() {
     await modalAlert({ message: 'Your new file needs a name before the .scm.' })
     return
   }
+  if (await refuseBadName(name)) return
   const filename = name.includes('.') ? name : `${name}.scm`
   if (isBinaryName(filename)) {
     // There is nothing sensible to put in an empty PNG, and the editor could
@@ -1409,10 +1440,7 @@ async function handleCreate() {
     return
   }
   try {
-    if (await isTaken(filename)) {
-      await modalAlert({ message: `File ${filename} already exists!` })
-      return
-    }
+    if (await refuseTakenName(filename)) return
     // A Scheme comment only makes sense in a Scheme file; anything else starts
     // empty rather than with a stray semicolon (#385).
     await fs?.saveFile(
@@ -1420,8 +1448,8 @@ async function handleCreate() {
       fileKindOf(filename) === 'scamper' ? `; ${filename}` : '',
     )
   } catch (e) {
-    // Often just a name that the file system does not take, such as one with a
-    // slash.
+    // Often just a name that the file system does not take, such as a very long
+    // one.
     reportError(e, `Could not create ${filename}`)
     return
   }
@@ -1448,7 +1476,12 @@ async function uploadFile(file: File) {
   if (!fs || !fileSession) return
   const filename = file.name
   try {
-    if (await isTaken(filename)) {
+    const taken = await whatIsCalled(filename)
+    if (taken === 'Folder') {
+      await modalAlert({ message: `Folder ${filename} already exists!` })
+      return
+    }
+    if (taken === 'File') {
       const ok = await modalConfirm({
         title: 'Overwrite file',
         message: `File "${filename}" already exists. Do you want to overwrite it?`,
@@ -1540,11 +1573,13 @@ async function handleRename(from: string) {
   const typed = await modalPrompt({
     title: 'Rename file',
     message: `Enter a new filename for ${from}`,
-    defaultValue: from,
+    defaultValue: baseName(from),
   })
   // The database takes a name with a space after it for the one without.
-  const newName = typed?.trim() ?? ''
-  if (newName === '' || newName === from) return
+  const newBase = typed?.trim() ?? ''
+  if (newBase === '' || newBase === baseName(from)) return
+  if (await refuseBadName(newBase)) return
+  const newName = nameIn(folderOf(from), newBase)
   try {
     // A deleted file's history is kept under its old name so it can be
     // recovered (#42), and renaming onto that name overwrites it. Ask first,
@@ -1553,10 +1588,7 @@ async function handleRename(from: string) {
     // outcome here.
     if (!(await confirmDiscardingHistory(newName))) return
     // Last, since that question can stay open for a while.
-    if (await isTaken(newName)) {
-      await modalAlert({ message: `File ${newName} already exists!` })
-      return
-    }
+    if (await refuseTakenName(newName)) return
     // N.B., renaming closes the fs worker's handle to the file, so an open
     // one is loaded fresh afterwards. The session saves it and serializes
     // against any in-flight save first.
@@ -1671,19 +1703,18 @@ async function copyFileTo(
   const typed = await modalPrompt({
     title: options.title,
     message: `Enter a name for the copy of ${source}`,
-    defaultValue: suggestCopyName(source),
+    defaultValue: suggestCopyName(baseName(source)),
   })
   // As for a rename.
-  const newName = typed?.trim() ?? ''
-  if (newName === '' || newName === source) return
+  const newBase = typed?.trim() ?? ''
+  if (newBase === '' || newBase === baseName(source)) return
+  if (await refuseBadName(newBase)) return
+  const newName = nameIn(folderOf(source), newBase)
   try {
     // Writing over a deleted file's name discards the history that made it
     // recoverable, the same way a rename onto it would (#42).
     if (!(await confirmDiscardingHistory(newName))) return
-    if (await isTaken(newName)) {
-      await modalAlert({ message: `File ${newName} already exists!` })
-      return
-    }
+    if (await refuseTakenName(newName)) return
 
     // A binary file is never in the editor, so it is always copied byte for byte
     // (#385).
@@ -1731,12 +1762,12 @@ function handleDuplicate(target: string) {
 // little memory, while releasing it too early loses the download.
 const DOWNLOAD_URL_LIFETIME_MS = 10_000
 
-/** Hands `href` to the browser as a download named `filename`. */
+/** Hands `href` to the browser as a download named `filename`, less its folder. */
 function startDownload(filename: string, href: string) {
   const a = document.createElement('a')
   a.href = href
   a.target = '_blank'
-  a.download = filename
+  a.download = baseName(filename)
   a.click()
 }
 
@@ -1960,7 +1991,7 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
       // does. A save inside the merge window reaches disk without becoming a
       // snapshot, so without this the overwrite could take those contents off
       // both disk and timeline. A deleted file has nothing to pin.
-      if (await isTaken(filename)) {
+      if ((await whatIsCalled(filename)) === 'File') {
         await fileHistory.record(filename, await fs.loadFile(filename), new Date(), {
           force: true,
         })
@@ -2394,6 +2425,7 @@ onUnmounted(() => {
               :is-stale="repl.isStale.value"
               :is-stepping="isCollectingTrace"
               :context="repl.context.value"
+              :folder="repl.folder.value"
               :history="repl.history.value"
               @submit="(text: string) => void repl.submit(text)"
               @interrupt="repl.interrupt"

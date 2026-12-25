@@ -92,14 +92,11 @@ describe('OPFSFileSystem.fileExists', () => {
     expect(root.entriesCalls).toBe(0)
   })
 
-  test('is true for a directory', async () => {
-    // file-exists? is documented to say #t for a directory, which the old
-    // listing-based implementation gave for free. The direct lookup has to
-    // fall back to a directory lookup to keep saying so.
+  test('is false for a directory, as in the other file systems', async () => {
     root.directories.add('assets')
     const fs = await mkFS()
 
-    expect(await fs.fileExists('assets')).toBe(true)
+    expect(await fs.fileExists('assets')).toBe(false)
   })
 })
 

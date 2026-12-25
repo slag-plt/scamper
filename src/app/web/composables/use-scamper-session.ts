@@ -14,6 +14,8 @@ import type { EditorAccessor } from './editor-context'
 
 export interface ScamperSessionOptions {
   editor: EditorAccessor
+  /** @returns the folder that the open file is in. */
+  folder: () => string
   /** Called with the source that is being run. */
   onRunScheduled?: (src: string) => void
   /**
@@ -36,7 +38,7 @@ export interface ScamperSessionOptions {
 /** @param pane where a run's output goes; null until the pane has mounted. */
 function createScamperSession(
   pane: ShallowRef<ResultsPaneType | null>,
-  { editor, onRunScheduled, onRunSettled, onError, onProbe, onReset }: ScamperSessionOptions,
+  { editor, folder, onRunScheduled, onRunSettled, onError, onProbe, onReset }: ScamperSessionOptions,
 ) {
   const activeRun = ref<DisplayRequest | null>(null)
   const scamper = Scamper.getInstance()
@@ -80,6 +82,7 @@ function createScamperSession(
     const startedAt = resets
     const run = await scamper.execute({
       src,
+      folder: folder(),
       out: ch,
       err: {
         report: (e) => {
