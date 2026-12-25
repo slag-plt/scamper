@@ -209,7 +209,9 @@ Its last two counts are signs of damage: compare them with those from before a d
 
 `doc-check` compares each file that is edited live with its document, and tries the others.
 It shows no names either, only the ids of files to look into, and fails if any file is damaged or would change.
-Run it before turning live editing on, and now and then after that.
+To check every file before any is edited live, put `SCAMPER_LIVE=off` in `.env` before that upgrade and run `doc-check` after it.
+Then take the line out again and run `server-up`.
+Run it now and then after that, too.
 If it finds a damaged file, make a dump with `--keep` first and then report the ids: the next page to open the file takes the file's text for the right one, and what was wrong can no longer be seen.
 
 ## Keeping up with main

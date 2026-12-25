@@ -1194,22 +1194,24 @@ async function announceKeptBoth(filename: string, copy: string) {
  * browser until that has worked.
  */
 async function bringBackEdits() {
-  if (!backend || !fileHistory || unsavedEdits === null) return
+  if (!backend || unsavedEdits === null) return
   const earlier = unsavedEdits.earlier()
   if (earlier.length === 0) return
   for (const edits of earlier) {
     const { filename } = edits
     try {
       // To the file as it is stored, which is what they were made to.
-      const savedAs = await bringBack(backend.fs, fileHistory, edits)
+      const saved = await bringBack(backend, liveFiles, edits)
       unsavedEdits.drop(edits.key)
-      if (savedAs === filename) {
+      if (saved === null) continue
+      if (saved.copy !== null) {
+        void announceKeptBoth(saved.filename, saved.copy)
+      } else {
         void modalAlert({
           title: 'Your changes are saved',
-          message: `Scamper saved the changes to ${filename} that were still in this browser.`,
+          message:
+            `Scamper saved the changes to ${saved.filename} that were still in this browser.`,
         })
-      } else if (savedAs !== null) {
-        void announceKeptBoth(filename, savedAs)
       }
     } catch (e) {
       reportError(e, `Could not save the changes to ${filename} that are still in this browser`)

@@ -42,7 +42,7 @@ for _ in $(seq 1 60); do
     compose ps
     echo
     echo "Scamper is at http://127.0.0.1:${PORT}/"
-    echo "Live editing is $(env_value SCAMPER_LIVE off)."
+    echo "Live editing is $(env_value SCAMPER_LIVE on)."
     echo
     echo "BETTER_AUTH_URL in .env must match the origin you browse from,"
     echo "port included, or signing in fails with \"Invalid origin\":"

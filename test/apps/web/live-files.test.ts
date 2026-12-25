@@ -4,6 +4,8 @@ import * as Connectivity from '../../../src/app/web/connectivity'
 import { FileSession } from '../../../src/app/web/file-session'
 import type { LiveSocket } from '../../../src/app/web/live-document'
 import { LiveFiles } from '../../../src/app/web/live-files'
+import { Turns } from '../../../src/app/web/turns'
+import { bringBack, UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import { serverBackend } from '../../../src/fs'
 import { NotSignedInError } from '../../../src/fs/session'
 import { editTo } from '../../../src/live/text'
@@ -11,6 +13,7 @@ import { MAX_LENGTH } from '../../../server/src/documents'
 import { required } from '../../dom'
 import { USER } from '../../stubs/file-server'
 import { LiveServer } from '../../stubs/live-server'
+import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
 // Files that are edited live (#902): the session and the client that the IDE uses, with
 // the server's own code at the other end of a real socket.
@@ -24,6 +27,7 @@ class Page {
   isSignedOut = false
   readonly live: LiveFiles
   readonly session: FileSession
+  readonly unsaved = new UnsavedEdits(USER, `visit ${pages.length}`)
 
   constructor() {
     const backend = serverBackend(server.url)
@@ -36,6 +40,7 @@ class Page {
         this.said.push(`${name} ${isDeleted ? 'is deleted' : 'is not live any more'}`),
       canSave: () => !this.isSignedOut,
       autosaveIntervalMs: 50,
+      unsavedEdits: this.unsaved,
     })
     pages.push(this)
   }
@@ -89,10 +94,21 @@ class Page {
     this.session.getOpenFile()?.close()
     this.live.close()
   }
+
+  /** Saves the edits that pages closed before this one had not. */
+  async bringBack() {
+    const outcomes = []
+    for (const edits of this.unsaved.earlier()) {
+      outcomes.push(await bringBack(serverBackend(server.url), this.live, edits))
+      this.unsaved.drop(edits.key)
+    }
+    return outcomes
+  }
 }
 
 beforeEach(async () => {
   pages = []
+  installMemoryStorage()
   server = await LiveServer.start()
   await server.put('lab.scm', 'one')
 })
@@ -103,6 +119,7 @@ afterEach(async () => {
   vi.useRealTimers()
   await server.stop()
   vi.unstubAllGlobals()
+  uninstallMemoryStorage()
 })
 
 /** Waits until all of `opened` show `expected`, and know that it is stored. */
@@ -545,6 +562,250 @@ describe('a file that is not live any more', () => {
     await saving
     await sleep(200)
     expect(await server.files()).toEqual({})
+  })
+})
+
+describe('edits that are not stored', () => {
+  const kept = () => new UnsavedEdits(USER, 'z').earlier().map(({ contents }) => contents)
+
+  test('are in the browser until they are', async () => {
+    const page = await Page.open('lab.scm')
+    await page.disconnect()
+    page.type('two')
+    await vi.waitFor(() => { expect(kept()).toEqual(['two']) }, { timeout: 3000 })
+    page.type('three')
+    // As when the page closes.
+    expect(await page.file.settled()).toBe(false)
+    expect(kept()).toEqual(['three'])
+    page.connect()
+    await allSaved('three', page)
+    expect(kept()).toEqual([])
+  })
+
+  test('are there while one types without a pause', async () => {
+    const page = await Page.open('lab.scm')
+    await page.disconnect()
+    for (let i = 0; i < 15; i++) {
+      page.type(`${page.text}.`)
+      await sleep(100)
+    }
+    expect(kept()).toHaveLength(1)
+  })
+
+  test('are not kept once they are undone', async () => {
+    const page = await Page.open('lab.scm')
+    await page.disconnect()
+    page.type('two')
+    await page.file.settled()
+    page.type('one')
+    await page.file.settled()
+    expect(kept()).toEqual([])
+  })
+
+  test('are kept as a text alone once the file is not live any more', async () => {
+    const page = await cameBack('two', () => {
+      pages[0].isSignedOut = true
+      return server.switchOff()
+    })
+    await vi.waitFor(() => { expect(page.isWhole).toBe(true) }, { timeout: 5000 })
+    page.close()
+    const [{ contents, live }] = new Page().unsaved.earlier()
+    expect([contents, live]).toEqual(['two', undefined])
+  })
+
+  test('are kept together with what others type meanwhile', async () => {
+    await server.put('lab.scm', '1\n2\n')
+    vi.spyOn(console, 'error').mockReturnValue()
+    const [here, there] = [await Page.open('lab.scm'), await Page.open('lab.scm')]
+    vi.spyOn(server.stores.documentStore, 'save').mockRejectedValue(new Error('away'))
+    here.type('1 here\n2\n')
+    await vi.waitFor(() => { expect(kept()).toEqual(['1 here\n2\n']) }, { timeout: 3000 })
+    there.type('1 here\n2 there\n')
+    await vi.waitFor(() => {
+      expect(kept()).toEqual(['1 here\n2 there\n', '1 here\n2 there\n'])
+    }, { timeout: 3000 })
+  })
+
+  test('are forgotten with the file', async () => {
+    const page = await Page.open('lab.scm')
+    await page.disconnect()
+    page.type('two')
+    await page.file.settled()
+    page.session.discardOpenFile()
+    expect(kept()).toEqual([])
+  })
+
+  test('stay when a file that has none is closed', async () => {
+    const page = await Page.open('lab.scm')
+    await page.disconnect()
+    page.type('two')
+    await page.file.settled()
+    const options = { unsavedEdits: page.unsaved }
+    page.connect()
+    vi.spyOn(server.stores.documentStore, 'save').mockRejectedValue(new Error('away'))
+    vi.spyOn(console, 'error').mockReturnValue()
+    await server.put('other.scm', 'other')
+    const other = await page.live.open('other.scm', new Turns(), options)
+    if (typeof other !== 'string') other.close()
+    expect(kept()).toEqual(['two'])
+  })
+})
+
+describe('edits of a page that was closed before they were stored', () => {
+  /** Closes a page that typed `edit` while it was away, and opens another. */
+  async function comeBack(edit: string, meanwhile?: () => Promise<unknown>): Promise<Page> {
+    const page = await Page.open('lab.scm')
+    await page.disconnect()
+    page.type(edit)
+    page.close()
+    await meanwhile?.()
+    return new Page()
+  }
+
+  const saved = (filename: string, copy: string | null = null) => [{ filename, copy }]
+
+  test('are saved when the next one opens, with a version', async () => {
+    const page = await comeBack('two')
+    expect(await page.bringBack()).toEqual(saved('lab.scm'))
+    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
+    expect(await versionsOf('lab.scm')).toContain('two')
+    expect(await page.bringBack()).toEqual([])
+  })
+
+  test.each([
+    ['changed', 'one, by another'],
+    ['emptied', ''],
+  ])('go to a copy if someone %s the file since', async (_, others) => {
+    const page = await comeBack('two', () => server.put('lab.scm', others))
+    expect(await page.bringBack()).toEqual(saved('lab.scm', COPY))
+    expect(await server.files()).toEqual({ 'lab.scm': others, [COPY]: 'two' })
+  })
+
+  test('are saved if they undo what the server stored after that', async () => {
+    const left = await Page.open('lab.scm')
+    left.type('one two')
+    await left.disconnect()
+    left.type('one')
+    left.close()
+    await vi.waitFor(async () => {
+      expect(await server.files()).toEqual({ 'lab.scm': 'one two' })
+    }, { timeout: 5000 })
+    expect(await new Page().bringBack()).toEqual(saved('lab.scm'))
+    expect(await server.files()).toEqual({ 'lab.scm': 'one' })
+  })
+
+  test('go to a copy even if the text is that of an older version', async () => {
+    await server.stores.history.record(USER, 'lab.scm', 'older', new Date(), true)
+    const page = await comeBack('older', () => server.put('lab.scm', 'one, by another'))
+    expect(await page.bringBack()).toEqual(saved('lab.scm', COPY))
+  })
+
+  /** A page that typed `edit`, and was closed before it heard that it is stored. */
+  async function leftUnheard(edit: string) {
+    const page = await Page.open('lab.scm')
+    vi.spyOn(page.unsaved, 'drop').mockReturnValue()
+    page.type(edit)
+    expect(await page.file.pin()).toBe(true)
+    page.close()
+    expect(new Page().unsaved.earlier()).toHaveLength(1)
+  }
+
+  test('are saved once if they had arrived', async () => {
+    await leftUnheard('two')
+    await server.put('lab.scm', 'two, three')
+    const page = new Page()
+    expect(await page.bringBack()).toEqual([null])
+    expect(await server.files()).toEqual({ 'lab.scm': 'two, three' })
+    // Nor does the file stay open for that.
+    expect(page.socket.configuration.providerMap.size).toBe(0)
+  })
+
+  test('are saved once if they had arrived in a file that is gone', async () => {
+    await leftUnheard('two')
+    await server.stores.documents.remove({ owner: USER, name: 'lab.scm' }, new Date())
+    await server.put('lab.scm', 'other')
+    expect(await new Page().bringBack()).toEqual([null])
+    expect(await server.files()).toEqual({ 'lab.scm': 'other' })
+  })
+
+  test('are saved once, with those of others that the server had not stored', async () => {
+    await server.put('lab.scm', '1\n2\n')
+    const [here, there] = [await Page.open('lab.scm'), await Page.open('lab.scm')]
+    here.type('1 here\n2\n')
+    await vi.waitFor(() => { expect(there.text).toBe('1 here\n2\n') })
+    there.type('1 here\n2 there\n')
+    await vi.waitFor(() => { expect(here.text).toBe('1 here\n2 there\n') })
+    await server.kill()
+    here.close()
+    await there.disconnect()
+    expect(await server.files()).toEqual({ 'lab.scm': '1\n2\n' })
+    await server.start()
+
+    expect(await new Page().bringBack()).toEqual(saved('lab.scm'))
+    there.connect()
+    await allSaved('1 here\n2 there\n', there)
+    expect(await server.files()).toEqual({ 'lab.scm': '1 here\n2 there\n' })
+  })
+
+  test('are saved while the file is open', async () => {
+    const page = await comeBack('two')
+    await page.open('lab.scm')
+    expect(await page.bringBack()).toEqual(saved('lab.scm'))
+    await allSaved('two', page)
+  })
+
+  test('follow the file to its new name', async () => {
+    const page = await comeBack('two', () =>
+      server.stores.documents.rename({ owner: USER, name: 'lab.scm' }, 'hw.scm'))
+    expect(await page.bringBack()).toEqual(saved('hw.scm'))
+    expect(await server.files()).toEqual({ 'hw.scm': 'two' })
+  })
+
+  test('go to a copy of the file by its new name', async () => {
+    const page = await comeBack('two', async () => {
+      await server.stores.documents.rename({ owner: USER, name: 'lab.scm' }, 'hw.scm')
+      await server.put('hw.scm', 'three')
+      await server.put('lab.scm', 'one')
+    })
+    const copy = 'hw (from this browser).scm'
+    expect(await page.bringBack()).toEqual(saved('hw.scm', copy))
+    expect(await server.files()).toEqual({ 'hw.scm': 'three', 'lab.scm': 'one', [copy]: 'two' })
+  })
+
+  test.each([
+    ['deleted', async () => {
+      await server.stores.documents.remove({ owner: USER, name: 'lab.scm' }, new Date())
+    }],
+    ['no longer edited live', () => server.switchOff()],
+  ])('are saved as the file if it is %s', async (_, change) => {
+    const page = await comeBack('two', change)
+    expect(await page.bringBack()).toEqual(saved('lab.scm'))
+    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
+  })
+
+  test('stay in the browser while the server cannot store them', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    const page = await comeBack('two')
+    vi.spyOn(server.stores.documentStore, 'save').mockRejectedValue(new Error('away'))
+    await expect(page.bringBack()).rejects.toThrow('cannot store them')
+    expect(page.unsaved.earlier()).toHaveLength(1)
+  })
+
+  test('stay there too if the server has them, but cannot store them', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    const saving = vi.spyOn(server.stores.documentStore, 'save')
+      .mockRejectedValue(new Error('away'))
+    const left = await Page.open('lab.scm')
+    left.type('two')
+    expect(await left.file.settled()).toBe(false)
+    left.close()
+    const page = await Page.open('lab.scm')
+    expect(page.text).toBe('two')
+    await expect(page.bringBack()).rejects.toThrow('cannot store them')
+    expect(page.unsaved.earlier()).toHaveLength(1)
+    saving.mockRestore()
+    expect(await page.bringBack()).toEqual([null])
+    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
   })
 })
 
