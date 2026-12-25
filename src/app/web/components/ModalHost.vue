@@ -125,7 +125,7 @@ function onCancel() {
   cursor: pointer;
 }
 
-.modal-button:hover {
+.modal-button:hover:not(.modal-button--primary) {
   background-color: var(--surface-hover);
 }
 
