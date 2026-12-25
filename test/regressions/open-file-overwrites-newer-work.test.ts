@@ -30,7 +30,7 @@ class Computer {
 
   static async open(): Promise<Computer> {
     const computer = new Computer()
-    computer.text = await computer.session.switchTo('lab.scm')
+    await computer.session.switchTo('lab.scm', (text) => { computer.text = text })
     return computer
   }
 }

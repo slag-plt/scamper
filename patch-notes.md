@@ -31,6 +31,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - The file drawer has a search field that lists the files with your text in their name or contents, and clicking a file found by its contents opens it at the first match.
 - Preferences, What's New and the sign-in window now open every time, even after you close them with Esc or by clicking outside them.
 - The View menu can now show lists, pairs, vectors and structs as boxes and pointers, and the new Environment panel draws everything your program defined that way.
+- When your changes cannot be saved, such as when the connection drops, your file now stays open instead of losing them when you open, rename or upload a file, and closing the file or signing out asks first.
 - Greatly sped up function contract-checking.
 - A tree is now shown as a picture, and with set-renderer! from the new renderer library your program can say how its own values are shown, such as a struct as the text or image a procedure makes from it.
 - A value too wide for the REPL or the output pane is now broken over several lines, as code is, and the editor's keys for indenting and reformatting code now work at the REPL's prompt too.

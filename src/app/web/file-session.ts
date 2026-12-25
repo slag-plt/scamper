@@ -12,16 +12,18 @@ import { uniqueName } from './unique-name'
  * It is also where a file's save history is recorded (see src/history/), since
  * this is the one place the editor's contents reach storage.
  *
- * The key invariant it enforces is that a delete (or a delete-before-overwrite
- * during rename/upload) always waits for any in-flight save to settle before
- * removing the file. On OPFS, an in-flight save holds a writable lock on the
- * file, so removing it mid-save throws `NoModificationAllowedError` and the
- * delete silently fails. Serializing here fixes both file-system backends
- * uniformly (see issue #184).
+ * The key invariant it enforces is that saves, deletes, renames and replacements
+ * take turns. On OPFS, an in-flight save holds a writable lock on the file, so
+ * removing it mid-save throws `NoModificationAllowedError` and the delete silently
+ * fails. Serializing here fixes both file-system backends uniformly (see issue
+ * #184).
  *
  * The other is that a save to the server only ever replaces what this session
  * last saw in the file. If the file was changed on another computer, the editor's
  * text goes to a file of its own, and both are kept (issue #884).
+ *
+ * And a file stays open until its edits are saved, whatever is done with it, so
+ * that a save that fails costs nothing (issue #886).
  *
  * The session depends only on an injected `FS.t`, its paired `History`, and
  * small editor callbacks, so it is framework-free and unit-testable without
@@ -72,6 +74,25 @@ interface Known {
   sent: Set<string>
 }
 
+/**
+ * @returns `contents` as the editor has them, which has just one kind of line
+ *          break, whatever the file has
+ */
+function inEditor(contents: string): string {
+  return contents.replace(/\r\n?/g, '\n')
+}
+
+/**
+ * The open file has edits that could not be saved, so it is still open. What
+ * went wrong with the save has gone to `onSaveError`.
+ */
+export class UnsavedEditsError extends Error {
+  constructor() {
+    super('The open file has changes that could not be saved')
+    this.name = 'UnsavedEditsError'
+  }
+}
+
 export class FileSession {
   private fs: FS.t
   private history: History
@@ -85,9 +106,10 @@ export class FileSession {
   // Null, or about some other file, if the open one was not loaded through here.
   private known: Known | null = null
   private autosaveId: ReturnType<typeof setInterval> | null = null
-  // The promise of the save currently writing to disk, if any. Delete/rename
-  // await this so the writable is closed before the file is removed.
-  private inFlightSave: Promise<void> | null = null
+  // The save, rename, delete or replacement that is running, if any. They take
+  // turns, so that the writable is closed before the file is removed, and no save
+  // goes to a name that is about to change.
+  private inFlight: Promise<void> | null = null
   // The newest snapshot of the open file, so a save that adds nothing to its
   // history costs no reads -- and, on a server-backed history, no request at
   // all. Dropped whenever the file it describes changes identity (switch,
@@ -161,7 +183,17 @@ export class FileSession {
   private isSaved(): boolean {
     const known = this.knownOpen()
     // With a save unanswered, the file may have that text instead.
-    return known?.sent.size === 0 && known.contents === this.editor.getDoc()
+    if (known?.sent.size !== 0) return false
+    return inEditor(known.contents) === this.editor.getDoc()
+  }
+
+  /** @returns whether the editor has edits that are not in the open file. */
+  private hasUnsavedEdits(): boolean {
+    return (
+      this.knownOpen() !== null &&
+      this.editor.isEditorLoaded() &&
+      !this.isSaved()
+    )
   }
 
   /**
@@ -169,12 +201,7 @@ export class FileSession {
    *          closing Scamper would lose
    */
   hasStrandedEdits(): boolean {
-    return (
-      !this.canSave() &&
-      this.knownOpen() !== null &&
-      this.editor.isEditorLoaded() &&
-      !this.isSaved()
-    )
+    return !this.canSave() && this.hasUnsavedEdits()
   }
 
   /**
@@ -186,25 +213,30 @@ export class FileSession {
    *        flight cannot force, since that save is already past this point.
    */
   async save(options: { force?: boolean } = {}): Promise<void> {
-    if (this.inFlightSave) {
-      await this.inFlightSave
+    if (this.inFlight) {
+      await this.settle()
       return
     }
-    const filename = this.currentFile
-    if (filename === null || !this.editor.isEditorLoaded()) return
-    // Nowhere to write to, so declining is the whole behaviour: an autosave
-    // that tried anyway would produce one failed request every few seconds and
-    // save nothing for its trouble.
-    if (!this.canSave()) return
-    // An internal file is viewable but never written back (#178). These hold
-    // Scamper's own state -- a file's saved history above all -- and autosave
-    // would put the editor's buffer over one a few seconds after it was opened
-    // to look at, silently destroying every saved version of the real file.
-    if (isHiddenName(filename)) return
+    await this.saveNext(options.force ?? false)
+  }
 
-    const doc = this.editor.getDoc()
-    const unchanged = this.isSaved()
-    this.inFlightSave = (async () => {
+  /** Saves as `save` does, but after whatever is running, not along with it. */
+  private async saveNext(force: boolean): Promise<void> {
+    await this.exclusively(async () => {
+      const filename = this.currentFile
+      if (filename === null || !this.editor.isEditorLoaded()) return
+      // Nowhere to write to, so declining is the whole behaviour: an autosave
+      // that tried anyway would produce one failed request every few seconds and
+      // save nothing for its trouble.
+      if (!this.canSave()) return
+      // An internal file is viewable but never written back (#178). These hold
+      // Scamper's own state -- a file's saved history above all -- and autosave
+      // would put the editor's buffer over one a few seconds after it was opened
+      // to look at, silently destroying every saved version of the real file.
+      if (isHiddenName(filename)) return
+
+      const doc = this.editor.getDoc()
+      const unchanged = this.isSaved()
       let savedAs: string
       try {
         savedAs = unchanged ? filename : await this.write(filename, doc)
@@ -213,16 +245,8 @@ export class FileSession {
         // A save that failed is not history.
         return
       }
-      // Inside the in-flight promise on purpose: delete and rename await
-      // settle(), so this puts the history write inside the same critical
-      // section as the file's own, rather than racing it.
-      await this.recordHistory(savedAs, doc, options.force ?? false, unchanged)
-    })()
-    try {
-      await this.inFlightSave
-    } finally {
-      this.inFlightSave = null
-    }
+      await this.recordHistory(savedAs, doc, force, unchanged)
+    })
   }
 
   /**
@@ -310,7 +334,7 @@ export class FileSession {
       if (unchanged && knownHead) {
         if (addsNothing(knownHead, contents, now, force)) return
         // Someone else's newer version must not be followed by this one.
-        if ((await this.fs.loadFile(filename)) !== contents) return
+        if (inEditor(await this.fs.loadFile(filename)) !== contents) return
       }
       const { head } = await this.history.record(filename, contents, now, {
         force,
@@ -322,115 +346,164 @@ export class FileSession {
     }
   }
 
-  /** Awaits any in-flight save so its writable is closed. */
+  /** Waits for whatever is running, so that no writable is open. */
   async settle(): Promise<void> {
-    if (this.inFlightSave) await this.inFlightSave
+    while (this.inFlight) {
+      try {
+        await this.inFlight
+      } catch {
+        // For whoever started it.
+      }
+    }
+  }
+
+  /** Runs `operation` once nothing else is running, and makes others wait for it. */
+  private async exclusively(operation: () => Promise<void>): Promise<void> {
+    // Not at all if nothing is: a save made while the page closes has to send its
+    // request at once.
+    while (this.inFlight) await this.settle()
+    this.inFlight = operation()
+    try {
+      await this.inFlight
+    } finally {
+      this.inFlight = null
+    }
   }
 
   // ---------- switching ----------
 
   /**
-   * Switches the open file to `filename`, forcing a save of the outgoing file
-   * BEFORE the new one is loaded so a quick edit is never lost on switch (issue
-   * #238). The save is forced (not skipped like an incidental lifecycle save)
-   * and coalesces with any in-flight save. The editor still holds the outgoing
-   * file's doc at this point, so `save()` writes the correct contents; the
-   * caller loads the returned source into the editor afterwards.
-   * @returns the contents of the newly-opened file.
+   * Saves the open file with everything in the editor and closes out its history,
+   * for a caller about to let go of it.
+   * @throws UnsavedEditsError if there are still edits that are not saved
    */
+  async finishOpenFile(): Promise<void> {
+    let doc: string
+    do {
+      doc = this.editor.getDoc()
+      // Forced, so leaving a file always closes out its history with what is
+      // actually on disk rather than leaving the last minute of edits unrecorded.
+      await this.saveNext(true)
+      // Again if more was typed meanwhile, but not if the save just failed.
+    } while (this.hasUnsavedEdits() && this.editor.getDoc() !== doc)
+    if (this.hasUnsavedEdits()) throw new UnsavedEditsError()
+  }
+
   /**
    * Saves and closes out the open file without opening another.
    *
    * The half of {@link switchTo} that does not read: a binary file is opened
    * without ever loading its text (#385), but the file being left still has to
    * be saved and have its history closed out.
+   * @throws UnsavedEditsError if it cannot be saved, and then it is still open
    */
   async leaveCurrentFile(): Promise<void> {
-    // The save below would only wait for one in flight, which can be missing the
-    // latest edits, and that one must not end after the next file is loaded.
-    await this.settle()
-    // Forced, so leaving a file always closes out its history with what is
-    // actually on disk rather than leaving the last minute of edits unrecorded.
-    if (this.currentFile !== null) await this.save({ force: true })
+    await this.finishOpenFile()
     this.currentFile = null
     this.historyHead = null
   }
 
-  async switchTo(filename: string): Promise<string> {
-    await this.leaveCurrentFile()
-    const src = await this.fs.loadFile(filename)
+  /**
+   * Saves the open file and opens `filename` instead.
+   * @param show puts the contents of `filename` in the editor. Called right as the
+   *        file becomes the open one, so that no save finds the old text under the
+   *        new name.
+   * @throws Error if either fails, and then the open file is still open
+   */
+  async switchTo(filename: string, show: (contents: string) => void): Promise<void> {
+    let src: string
+    do {
+      await this.finishOpenFile()
+      src = await this.fs.loadFile(filename)
+      // Again if something was typed while that loaded.
+    } while (this.hasUnsavedEdits())
     this.currentFile = filename
+    this.historyHead = null
     this.know(filename, src)
-    return src
+    show(src)
   }
 
-  // ---------- deleting ----------
+  // ---------- deleting and replacing ----------
 
   /**
-   * Deletes `filename`, first stopping autosave and awaiting any in-flight save
-   * so its writable is closed (otherwise OPFS's `removeEntry` throws
-   * `NoModificationAllowedError`). Nulls the current file before the removal so
-   * a save that starts afterwards no-ops and cannot recreate the file. Errors
-   * are surfaced (rethrown) rather than swallowed.
+   * Deletes `filename`, and closes it if it is open. Stops autosave, and leaves
+   * the file open if it cannot be deleted.
    */
-  async deleteFile(
-    filename: string,
-    options: { replacing?: boolean } = {},
-  ): Promise<void> {
+  async deleteFile(filename: string): Promise<void> {
     this.stopAutosave()
-    await this.settle()
-    const wasOpen = this.currentFile === filename
-    if (wasOpen) this.currentFile = null
-    this.historyHead = null
-
-    // Pin what is about to disappear. A file deleted before its first autosave
-    // would otherwise have no history at all, and recovering an accidental
-    // delete is half of what the history is for (#42). The editor's contents
-    // are used rather than the file's, since that is what the student sees.
-    if (options.replacing !== true && wasOpen && this.editor.isEditorLoaded()) {
-      try {
-        await this.history.record(filename, this.editor.getDoc(), new Date(), {
-          force: true,
-        })
-      } catch {
-        // A history is a convenience; never fail the delete over one.
+    await this.exclusively(async () => {
+      // Pin what is about to disappear. A file deleted before its first autosave
+      // would otherwise have no history at all, and recovering an accidental
+      // delete is half of what the history is for (#42). The editor's contents
+      // are used rather than the file's, since that is what the student sees.
+      if (this.currentFile === filename && this.editor.isEditorLoaded()) {
+        try {
+          await this.history.record(filename, this.editor.getDoc(), new Date(), {
+            force: true,
+          })
+        } catch {
+          // A history is a convenience; never fail the delete over one.
+        }
       }
-    }
 
-    await this.fs.deleteFile(filename)
-    // The history outlives the file so it can be recovered (#42) -- but only
-    // when the file is really going away. An overwrite deletes first purely to
-    // close the writable, and the file is back a moment later.
-    if (options.replacing !== true) {
+      await this.fs.deleteFile(filename)
+      this.letGoOf(filename)
+      // The history outlives the file so it can be recovered (#42).
       try {
         await this.history.markDeleted(filename, new Date())
       } catch {
         // A history is a convenience; never fail the delete over one.
       }
+    })
+  }
+
+  /**
+   * Replaces `filename` by what `write` writes to it. If it is open, that stops
+   * autosave and closes it, without saving the editor's text over the new one, but
+   * it stays open if it cannot be replaced.
+   */
+  async replaceFile(filename: string, write: () => Promise<void>): Promise<void> {
+    // Any other file is in nobody's way, and the open one can be saved meanwhile.
+    if (this.currentFile !== filename) {
+      await write()
+      return
     }
+    this.stopAutosave()
+    await this.exclusively(async () => {
+      await write()
+      this.letGoOf(filename)
+    })
+  }
+
+  /** Closes `filename` if it is open. */
+  private letGoOf(filename: string): void {
+    if (this.currentFile === filename) this.currentFile = null
+    this.historyHead = null
   }
 
   // ---------- renaming ----------
 
   /**
-   * Renames `from` to `to`, serializing against any in-flight save the same way
-   * `deleteFile` does (renaming closes the fs handle to the source file).
-   * Follows the open file to its new name, and leaves it alone when some other
-   * file is the one being renamed.
+   * Renames `from` to `to`. Follows the open file to its new name, with all its
+   * edits saved, and leaves it alone when some other file is the one being
+   * renamed. Stops autosave.
+   * @throws Error if it fails, and then nothing has changed
    */
   async renameFile(from: string, to: string): Promise<void> {
     this.stopAutosave()
-    await this.settle()
-    const wasOpen = this.currentFile === from
-    if (wasOpen) this.currentFile = null
-    this.historyHead = null
-    await this.fs.renameFile(from, to)
-    if (wasOpen) this.currentFile = to
-    if (this.known?.filename === from) this.known.filename = to
-    try {
-      await this.history.rename(from, to)
-    } catch {
-      // A history is a convenience; never fail the rename over one.
-    }
+    if (this.currentFile === from) await this.finishOpenFile()
+    await this.exclusively(async () => {
+      await this.fs.renameFile(from, to)
+      // Asked only now: another file can have been opened meanwhile, and the save
+      // above can have moved the editor's text to a copy.
+      if (this.currentFile === from) this.currentFile = to
+      if (this.known?.filename === from) this.known.filename = to
+      this.historyHead = null
+      try {
+        await this.history.rename(from, to)
+      } catch {
+        // A history is a convenience; never fail the rename over one.
+      }
+    })
   }
 }
