@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import type * as Y from 'yjs'
 import { useEditorRegistration } from '../../src/app/web/composables/editor-context'
 import { noLoadedFileText } from '../../src/app/web/codemirror/codemirror'
 import { makeMockCodeMirrorEditorAdapter } from './mock-code-mirror-editor-adapter'
@@ -38,12 +39,12 @@ const adapter = makeMockCodeMirrorEditorAdapter(
     isLoaded() {
       return loaded.value
     },
-    initializeDoc(
-      nextSrc: string,
+    openDocument(
+      text: Y.Text,
       opts: { readOnly?: boolean; filename?: string } = {},
     ) {
       loaded.value = true
-      src.value = nextSrc
+      src.value = text.toString()
       readOnly.value = opts.readOnly ?? false
       // The real adapter derives this from the name (#385), and the menu tests
       // grey items off it, so the stub keeps the tie rather than hardcoding it.

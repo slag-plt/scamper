@@ -47,6 +47,8 @@ import {
 import { lintGutter, lintKeymap } from '@codemirror/lint'
 import { unifiedMergeView } from '@codemirror/merge'
 import { vim } from '@replit/codemirror-vim'
+import type * as Y from 'yjs'
+import { boundTo, viewOnly } from './binding'
 import { ScamperSupport } from './extensions/language'
 import { scamperMode, type EditorMode } from './modes'
 import { CommentExtension } from './extensions/comment'
@@ -251,7 +253,7 @@ function mkExtensions(config: EditorStateConfig): Extension {
     // language for its comment marker and decline when it has none, so a text
     // file needs no special case.
     CommentExtension,
-    EditorState.readOnly.of(config.isReadOnly),
+    config.isReadOnly ? viewOnly : [],
     // Highlighting for whatever this file is -- Scheme, Markdown, CSV, or
     // nothing at all for a text file we have no grammar for (#385).
     config.mode.language,
@@ -310,13 +312,14 @@ function mkExtensions(config: EditorStateConfig): Extension {
   ]
 }
 
+/** An editor of `text`: an edit to either shows in the other. */
 export function mkFreshEditorState(
-  doc: string,
+  text: Y.Text,
   config: EditorStateConfig,
 ): EditorState {
   return EditorState.create({
-    doc,
-    extensions: mkExtensions(config),
+    doc: text.toString(),
+    extensions: [boundTo(text), mkExtensions(config)],
   })
 }
 

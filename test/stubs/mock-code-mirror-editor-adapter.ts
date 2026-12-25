@@ -21,7 +21,7 @@ export function makeMockCodeMirrorEditorAdapter(
   return {
     getDoc: () => '1',
     isLoaded: () => true,
-    initializeDoc: () => {
+    openDocument: () => {
       /* noop */
     },
     initializeDummyDoc: () => {

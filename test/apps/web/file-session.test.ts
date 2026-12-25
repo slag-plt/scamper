@@ -681,6 +681,16 @@ describe('FileSession and changes from somewhere else (issue #884)', () => {
     expect(s.getCurrentFile()).toBeNull()
   })
 
+  // Two files from Windows that were joined have a byte order mark in the middle.
+  test('deleting all that is before a byte order mark can be saved', async () => {
+    const { s, editor } = await open()
+    editor.text = '; notes\n\uFEFF(define x 1)'
+    await s.save()
+    editor.text = '\uFEFF(define x 1)'
+    await s.leaveCurrentFile()
+    expect(s.getCurrentFile()).toBeNull()
+  })
+
   /** Makes the next call of `method` wait, and returns what lets it go on. */
   function hold(fs: MockFileSystem, method: 'renameFile' | 'deleteFile') {
     const run = fs[method].bind(fs) as (...args: string[]) => Promise<void>

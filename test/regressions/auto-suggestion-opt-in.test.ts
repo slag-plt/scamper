@@ -9,6 +9,7 @@ import { scamperMode } from '../../src/app/web/codemirror/modes'
 import { setAutoSuggest } from '../../src/app/web/editor-prefs'
 import { ScamperLanguageServer } from '../../src/app/web/codemirror/lsp/server'
 import { initialize } from '../../src/scamper'
+import { newText } from '../../src/live/document'
 
 // Regression test for #449: the completion popup and the parameter-help
 // tooltip used to appear on their own -- the popup a moment after typing, the
@@ -29,7 +30,7 @@ function mount(state: EditorState): EditorView {
 
 /** The file editor's state, with the parts a test has no use for stubbed. */
 function fileState(doc: string): EditorState {
-  return mkFreshEditorState(doc, {
+  return mkFreshEditorState(newText(doc), {
     dirtyAction: () => {
       /* nothing here tracks unsaved changes */
     },

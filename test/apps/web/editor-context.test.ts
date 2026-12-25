@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { mkLoc } from '../../../src/lpm'
 import type { CodeMirrorEditorAdapter } from '../../../src/app/web/composables/codemirror-editor-adapter'
 import { makeMockCodeMirrorEditorAdapter } from '../../stubs/mock-code-mirror-editor-adapter'
+import { newText } from '../../../src/live/document'
 
 function createTestEditorContext() {
   const holder = shallowRef<CodeMirrorEditorAdapter | null>(null)
@@ -35,8 +36,8 @@ describe('editor context', () => {
     const adapter = makeMockCodeMirrorEditorAdapter({
       getDoc: () => 'hello',
       isLoaded: (): boolean => true,
-      initializeDoc: (src: string) => {
-        adapter.getDoc = () => src
+      openDocument: (text) => {
+        adapter.getDoc = () => text.toString()
       },
       initializeDummyDoc: () => {
         adapter.getDoc = () => ''
@@ -47,7 +48,7 @@ describe('editor context', () => {
     ctx.register(adapter)
 
     expect(ctx.editor().getDoc()).toBe('hello')
-    ctx.editor().initializeDoc('world')
+    ctx.editor().openDocument(newText('world'))
     expect(ctx.editor().getDoc()).toBe('world')
     ctx.editor().initializeDummyDoc()
     expect(ctx.editor().getDoc()).toBe('')
