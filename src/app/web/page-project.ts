@@ -24,6 +24,21 @@ export function addressWith(id: string | null): string {
   return url.href
 }
 
+const SHARE = '#share='
+
+/** @returns that address, for a page that opens `file` and asks how to share the project */
+export function addressToShare(id: string, file: string): string {
+  return addressWith(id) + SHARE + encodeURIComponent(file)
+}
+
+/** @returns the file to open for that, if this page is such a one. Only once. */
+export function takeFileToShare(): string | null {
+  const { hash } = window.location
+  if (!hash.startsWith(SHARE)) return null
+  window.history.replaceState(window.history.state, '', addressWith(projectInAddress()))
+  return decodeURIComponent(hash.slice(SHARE.length))
+}
+
 /** Leaves this page for one that shows the project `id`. */
 export function goToProject(id: string): void {
   leaveFor(addressWith(id))
@@ -73,8 +88,9 @@ export async function openPageProject(projects: Projects): Promise<Backend | 'mi
   const backend = found ??
     (last === undefined ? undefined : await projects.open(last)) ??
     (await projects.openScratch())
+  const { hash } = window.location
   window.history.replaceState(
-    window.history.state, '', addressWith(backend.project?.id ?? null))
+    window.history.state, '', addressWith(backend.project?.id ?? null) + hash)
   return backend
 }
 

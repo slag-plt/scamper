@@ -96,6 +96,8 @@ Its owner makes one to edit it, one to view it, or both, and whoever follows one
   Only the owner shares, renames and deletes the project, and a project that others have is not deleted.
 - A link leads to the page that lists the projects, `projects.html?join=...`, which follows it once someone is signed in and then opens the IDE.
 - `ShareDialog.vue` makes and ends links, and removes people. Both pages have it.
+- Scratch is not shared, so Share… on a file in it moves the file into a new project first, with copies of what it imports (`files-to-share.ts`).
+  `ShareFileDialog.vue` asks for the rest, and the page of the new project opens with the file and `ShareDialog.vue`, by `#share=<file>` in its address.
 - A page that shows a project asks for it again whenever it is told of a change, gets the focus, or could not do something.
   If the project is gone, it says why, saves what it could not store to Scratch, and leaves for the list.
   If one may only view it now, or edit it again, the page loads again.
@@ -106,6 +108,7 @@ Its owner makes one to edit it, one to view it, or both, and whoever follows one
 - When an owner's account is deleted, a project goes to the member who may edit it and joined first (`giveUpProjects`), and is deleted if there is none.
   That is done by another process (`user-delete`), so a page of theirs that is open stays until its session is checked, within 30 seconds.
 - With `SCAMPER_LIVE=off` members save whole files. If two change the same one, both are kept.
+  And if a file of Scratch moves into a project to be shared, another tab that has it open makes it anew in Scratch with its next edit.
 
 **A folder is a part of its files' names** (#570).
 `labs/lab1.scm` is the file `lab1.scm` in the folder `labs`, and the server neither knows nor stores more than that.

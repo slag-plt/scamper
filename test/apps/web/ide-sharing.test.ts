@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
+import { readStoredConfig } from '../../../src/app/web/ide-config'
 import { allModalsAnswered } from '../../../src/app/web/composables/use-modals'
 import * as FS from '../../../src/fs'
 import { setAccount } from '../../../src/fs/account'
@@ -316,9 +317,286 @@ describe('one\'s own project', () => {
   })
 })
 
-test('Scratch is not for sharing', async () => {
-  await start(SCRATCH)
-  await barSays('Projects/Scratch')
+describe('a file of Scratch', () => {
+  const write = (name: string, contents: string) =>
+    server.stores.files.write(SCRATCH, name, new TextEncoder().encode(contents))
+
+  beforeEach(async () => {
+    await write('labs/lab1.scm', '(import "helper.scm")\n(load-file "words.txt")')
+    await write('labs/helper.scm', '"helper"')
+    await write('labs/words.txt', 'a b c')
+    await write('labs/notes.txt', 'mine')
+    await start(SCRATCH)
+  })
+
+  async function openFile() {
+    getByRole(document.body, 'button', { name: 'Folder labs' }).click()
+    await open('labs/lab1.scm', '(import "helper.scm")\n(load-file "words.txt")')
+  }
+
+  /** Opens the file, and asks to share it from the top of the page. */
+  async function share() {
+    await openFile()
+    getByRole(bar(), 'button', { name: 'Share…' }).click()
+    return dialogCalled('Share lab1.scm')
+  }
+
+  /** @returns the names of what the project has that was made of the file */
+  async function madeOf() {
+    const made = (await server.stores.projects.list(USER)).find(({ isScratch }) => !isScratch)
+    const { id, name } = required(made, 'the project')
+    const files = (await server.stores.files.list(id)).map((file) => file.name).sort()
+    return { id, name, files }
+  }
+
+  /** Has the answer to making a project come late, and then be `after` that. */
+  function answerLate(after: (id: string) => string) {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- given its `this` below
+    const create = ServerProjects.prototype.create
+    vi.spyOn(ServerProjects.prototype, 'create').mockImplementation(
+      async function (this: ServerProjects, ...args) {
+        const id = await create.apply(this, args)
+        await new Promise((resolve) => { setTimeout(resolve, 300) })
+        return after(id)
+      })
+  }
+
+  test('moves into a project of its own, with what it needs', async () => {
+    answerLate((id) => id)
+    const dialog = await share()
+    expect(dialog.textContent).toContain('It gets copies of what lab1.scm imports: helper.scm')
+    const box = (name: string) => getByRole<HTMLInputElement>(dialog, 'checkbox', { name })
+    expect([box('words.txt').checked, box('notes.txt').checked]).toEqual([true, false])
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    const { id, name, files } = await madeOf()
+    expect([name, files]).toEqual(['lab1', ['helper.scm', 'lab1.scm', 'words.txt']])
+    expect(address.leaveFor.mock.calls[0][0]).toContain(`?project=${id}#share=lab1.scm`)
+    expect(await contentsOf(SCRATCH, 'labs/lab1.scm')).toBeUndefined()
+    expect(await contentsOf(SCRATCH, 'labs/helper.scm')).toBe('"helper"')
+    // Nothing says that it was moved in another tab.
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect(document.body.textContent).not.toContain('was moved')
+  })
+
+  test('comes along with what was typed last, and with another name for the project', async () => {
+    const dialog = await share()
+    type('"typed while it came up"')
+    const name = getByRole(dialog, 'textbox', { name: 'Name of the project' })
+    fireEvent.input(name, { target: { value: ' ' } })
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+    expect((await findByRole(dialog, 'alert')).textContent).toBe('A project needs a name.')
+    expect(await server.stores.projects.list(USER)).toHaveLength(1)
+
+    fireEvent.input(name, { target: { value: ' Lab 1 ' } })
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    const made = await madeOf()
+    expect(made.name).toBe('Lab 1')
+    expect(await contentsOf(made.id, 'lab1.scm')).toBe('"typed while it came up"')
+  })
+
+  test('stays where it is, and open, if that does not work', async () => {
+    const dialog = await share()
+    // On another computer.
+    await server.stores.files.remove(SCRATCH, 'labs/helper.scm', new Date())
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+    expect(await answer('Could not share labs/lab1.scm', 'OK')).toContain('labs/helper.scm')
+    await vi.waitFor(() => { expect(editor().value).toContain('(import "helper.scm")') })
+    expect(await contentsOf(SCRATCH, 'labs/lab1.scm')).toContain('helper.scm')
+    expect(address.leaveFor).not.toHaveBeenCalled()
+  })
+
+  test('stays that way beside another one that is open', async () => {
+    getByRole(document.body, 'button', { name: 'Folder labs' }).click()
+    await open('labs/notes.txt', 'mine')
+    getByRole(document.body, 'button', { name: 'Actions for labs/lab1.scm' }).click()
+    ;(await findByRole(document.body, 'menuitem', { name: 'Share…' })).click()
+    const dialog = await dialogCalled('Share lab1.scm')
+    await server.stores.files.remove(SCRATCH, 'labs/helper.scm', new Date())
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+    await answer('Could not share labs/lab1.scm', 'OK')
+    await new Promise((resolve) => { setTimeout(resolve, 200) })
+    expect(editor().value).toBe('mine')
+  })
+
+  test('is said to have moved if only the answer was lost', async () => {
+    answerLate(() => { throw new Error('the answer was lost') })
+    const dialog = await share()
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+    expect(await answer('Could not go to lab1', 'OK'))
+      .toContain('labs/lab1.scm is in the project lab1 now')
+    expect(queryByRole(document.body, 'button', { name: 'Open labs/lab1.scm' })).toBeNull()
+    await flushPromises()
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect((await madeOf()).files).toContain('lab1.scm')
+  })
+
+  test('may have moved if the connection breaks', async () => {
+    const dialog = await share()
+    const respond = fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') await respond(url, init)
+      throw new TypeError('Failed to fetch')
+    })
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+    expect(await answer('Could not go to lab1', 'OK'))
+      .toContain('either still here, or in the project lab1')
+  })
+
+  test('stays if it cannot be saved, and so do the edits', async () => {
+    const dialog = await share()
+    vi.spyOn(console, 'error').mockReturnValue()
+    const saving = vi.spyOn(server.stores.documentStore, 'save')
+      .mockRejectedValue(new Error('away'))
+    type('"not saved"')
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+    expect(await answer('Could not save labs/lab1.scm', 'OK')).toContain('still in the editor')
+    expect(editor().value).toBe('"not saved"')
+    expect(await server.stores.projects.list(USER)).toHaveLength(1)
+    saving.mockRestore()
+    await vi.waitFor(async () => {
+      expect(await contentsOf(SCRATCH, 'labs/lab1.scm')).toBe('"not saved"')
+    })
+  })
+
+  test('has a dialog of its own, also if one of another was on its way', async () => {
+    getByRole(document.body, 'button', { name: 'Folder labs' }).click()
+    for (const name of ['labs/notes.txt', 'labs/lab1.scm']) {
+      const more = { name: `Actions for ${name}` }
+      ;(await findByRole(document.body, 'button', more)).click()
+      ;(await findByRole(document.body, 'menuitem', { name: 'Share…' })).click()
+    }
+    const dialog = await dialogCalled('Share lab1.scm')
+    expect(getByRole<HTMLInputElement>(dialog, 'textbox').value).toBe('lab1')
+    expect(getByRole<HTMLInputElement>(dialog, 'checkbox', { name: 'words.txt' }).checked)
+      .toBe(true)
+  })
+
+  test('has nothing else done to it while it moves', async () => {
+    answerLate((id) => id)
+    const dialog = await share()
+    const move = getByRole<HTMLButtonElement>(dialog, 'button', { name: 'Move and Share…' })
+    move.click()
+    await vi.waitFor(() => { expect(move.textContent.trim()).toBe('Moving…') })
+    const cancel = getByRole<HTMLButtonElement>(dialog, 'button', { name: 'Cancel' })
+    expect([move.disabled, cancel.disabled]).toEqual([true, true])
+    // Beside it, which closes a dialog.
+    dialog.click()
+    await flushPromises()
+    expect(dialog.isConnected).toBe(true)
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalledOnce() })
+    expect(await server.stores.projects.list(USER)).toHaveLength(2)
+  })
+
+  test('is not shared while the server is away, and says so', async () => {
+    await openFile()
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
+    getByRole(bar(), 'button', { name: 'Share…' }).click()
+    await answer('Scamper is offline', 'OK')
+    await vi.waitFor(() => { expect(queryByRole(document.body, 'dialog')).toBeNull() })
+    getByRole(bar(), 'button', { name: 'Share…' }).click()
+    expect(await answer('Scamper is offline', 'OK')).toContain('Sharing a file needs')
+  })
+
+  test('can be shared from its menu as well, without being open', async () => {
+    getByRole(document.body, 'button', { name: 'Folder labs' }).click()
+    const more = { name: 'Actions for labs/notes.txt' }
+    ;(await findByRole(document.body, 'button', more)).click()
+    ;(await findByRole(document.body, 'menuitem', { name: 'Share…' })).click()
+    const dialog = await dialogCalled('Share notes.txt')
+    getByRole(dialog, 'button', { name: 'Cancel' }).click()
+    await flushPromises()
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect(await contentsOf(SCRATCH, 'labs/notes.txt')).toBe('mine')
+  })
+
+  test('has to be open to be shared from the top of the page, or its menu', async () => {
+    getByRole(bar(), 'button', { name: 'Share…' }).click()
+    expect(await answer('Share a file', 'OK')).toContain('Scratch is only for you')
+    getByRole(document.body, 'menuitem', { name: 'File' }).click()
+    ;(await findByRole(document.body, 'menuitem', { name: 'Share File…' })).click()
+    await answer('Share a file', 'OK')
+  })
+})
+
+describe('a file of Scratch that is saved as a whole', () => {
+  const write = (name: string, contents: string) =>
+    server.stores.files.write(SCRATCH, name, new TextEncoder().encode(contents))
+
+  beforeEach(async () => {
+    await server.switchOff()
+    await write('lab1.scm', '(import "helper.scm")')
+    await write('helper.scm', '"helper"')
+    await start(SCRATCH)
+  })
+
+  async function share() {
+    (await findByRole(document.body, 'button', { name: 'Actions for lab1.scm' })).click()
+    ;(await findByRole(document.body, 'menuitem', { name: 'Share…' })).click()
+    return dialogCalled('Share lab1.scm')
+  }
+
+  test('takes along what was just typed into a file that it imports', async () => {
+    await open('helper.scm', '"helper"')
+    const dialog = await share()
+    type('"better"')
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    const made = (await server.stores.projects.list(USER)).find(({ isScratch }) => !isScratch)
+    expect(await contentsOf(required(made, 'the project').id, 'helper.scm')).toBe('"better"')
+  })
+
+  test('stays if it was changed elsewhere too, for the student to choose', async () => {
+    await open('lab1.scm', '(import "helper.scm")')
+    const dialog = await share()
+    type('"mine"')
+    await write('lab1.scm', '"from another computer"')
+    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
+    await answer('Changed in two places', 'OK')
+    expect(editor().value).toBe('"mine"')
+    expect(address.leaveFor).not.toHaveBeenCalled()
+    expect(await server.stores.projects.list(USER)).toHaveLength(1)
+  })
+})
+
+describe('the page after that', () => {
+  afterEach(() => { window.history.replaceState(null, '', '/') })
+
+  test('opens the file and asks how to share the project, once', async () => {
+    await make(USER)
+    window.history.replaceState(null, '', '/?project=lab#share=main.scm')
+    await start('lab')
+    await dialogCalled('Share lab 3')
+    expect(editor().value).toBe('"main"')
+    expect(window.location.hash).toBe('')
+  })
+
+  test('asks that also if the file is gone', async () => {
+    await make(USER)
+    window.history.replaceState(null, '', '/?project=lab#share=gone.scm')
+    await start('lab')
+    await dialogCalled('Share lab 3')
+    expect(document.querySelectorAll('dialog[open]')).toHaveLength(1)
+  })
+
+  test('is like any other if it is Scratch', async () => {
+    await server.put('a.scm', '"mine"')
+    window.history.replaceState(null, '', '/#share=a.scm')
+    await start(SCRATCH)
+    await flushPromises()
+    expect(document.querySelector('dialog[open]')).toBeNull()
+  })
+
+  test('is like any other for someone who may not share it', async () => {
+    await make('grace')
+    await join(USER, 'edit')
+    window.history.replaceState(null, '', '/?project=lab#share=main.scm')
+    await start('lab')
+    await flushPromises()
+    expect(document.querySelector('dialog[open]')).toBeNull()
+  })
 })
 
 describe('a project of this browser', () => {
@@ -358,6 +636,17 @@ describe('a project of this browser', () => {
     await answer('Share lab 4', 'Sign In…')
     await dialogCalled('Sign in to Scamper')
     expect(await here.offerOf(id)).toEqual({ isSettled: false, copy })
+  })
+
+  test('needs an account for a file of Scratch, too', async () => {
+    const scratch = await new BrowserProjects().openScratch()
+    await scratch.fs.saveFile('lab.scm', '1')
+    await startOn(scratch)
+    await open('lab.scm', '1')
+    getByRole(bar(), 'button', { name: 'Share…' }).click()
+    expect(await answer('Share lab.scm', 'Sign In…')).toContain('Then open lab.scm there')
+    await dialogCalled('Sign in to Scamper')
+    expect(readStoredConfig()?.localFilesOffered).toBe(false)
   })
 
   test('is not for sharing where there are no accounts', async () => {

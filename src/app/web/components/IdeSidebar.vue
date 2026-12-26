@@ -52,6 +52,8 @@ const props = defineProps<{
   rename?: (filename: string) => Promise<string | undefined>
   duplicate?: (filename: string) => void
   copyToProject?: (filename: string) => void
+  /** Only where files are shared by themselves, out of Scratch. */
+  shareFile?: (filename: string) => void
   deleteFile?: (filename: string) => Promise<void>
   download?: (filename: string) => void
   /** Opens the history browser, on `filename` if one is named. */
@@ -212,6 +214,9 @@ const menuItems = computed<MenuItem[]>(() => {
     move,
     changing({ label: 'Duplicate…', run: () => props.duplicate?.(filename) }),
     { label: 'Copy to Project…', run: () => props.copyToProject?.(filename) },
+    ...(props.shareFile === undefined
+      ? []
+      : [{ label: 'Share…', run: () => props.shareFile?.(filename) }]),
     { label: 'Download', run: () => props.download?.(filename) },
     changing({ label: 'History…', run: () => props.history?.(filename) }),
     { separator: true },

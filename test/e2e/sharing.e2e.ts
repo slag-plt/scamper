@@ -8,6 +8,7 @@ import {
   dismiss,
   FILES_URL,
   openBrowser,
+  putFile,
   saveState,
   SCAMPER_URL,
   setting,
@@ -208,6 +209,39 @@ describe.each(BROWSERS)('two people with %s', (browserName) => {
     await shows(partner, '; one\n; two and more')
     await expect.poll(() => stored('lab.scm')).toBe('; one\n; two and more')
     expect(await partner.getByRole('button', { name: 'Create file' }).isDisabled()).toBe(true)
+  })
+
+  test('a file of Scratch becomes a project of both', async () => {
+    await remove()
+    await putFile(owner, 'part.scm', '; one\n; two')
+    await putFile(owner, 'task.scm', '(import "part.scm")\n; two')
+    const all = (await (await owner.request.get(PROJECTS_URL)).json()) as
+      { projects: { id: string; isScratch: boolean }[] }
+    await start(owner, `?project=${all.projects.find(({ isScratch }) => isScratch)?.id ?? ''}`)
+    await dismiss(owner)
+    await openFile(owner, 'task.scm')
+    await owner.getByRole('button', { name: 'Share…' }).click()
+    const dialog = owner.getByRole('dialog', { name: 'Share task.scm' })
+    await dialog.getByText('part.scm').waitFor()
+    await dialog.getByRole('textbox').fill('Lab 3')
+    await dialog.getByRole('button', { name: 'Move and Share…' }).click()
+
+    const sharing = owner.getByRole('dialog', { name: 'Share Lab 3' })
+    const link = sharing.getByRole('group', { name: 'Link to edit' })
+    await link.getByRole('button', { name: 'Create link' }).click()
+    lab = new URL(owner.url()).searchParams.get('project') ?? undefined
+    await partner.goto(await link.getByRole('textbox').inputValue())
+    await isThere(partner)
+    // The dialog is open over the file.
+    await sharing.getByText(`${names.partner} can edit`).waitFor()
+    await sharing.getByRole('button', { name: 'Done' }).click()
+
+    await openFile(partner, 'task.scm')
+    await type(owner, 2, ' together')
+    await shows(partner, '(import "part.scm")\n; two together')
+    expect(await stored('part.scm')).toBe('; one\n; two')
+    expect([await storedIn(owner, 'task.scm'), await storedIn(owner, 'part.scm')])
+      .toEqual([null, '; one\n; two'])
   })
 
   test('a link asks to sign in, and is dead once it has ended', async () => {
