@@ -98,7 +98,7 @@ See `docs/dependencies.md` before upgrading either.
 
 **A new table** only has to be added to `server/schema.sql`.
 Every start makes the tables that are absent, and one can still go back to an older server.
-Its rows have to go with what they refer to (`ON DELETE CASCADE`), since the older server deletes that without knowing of them.
+Its rows have to go with what they refer to (`ON DELETE CASCADE`), or let go of it (`ON DELETE SET NULL`), since the older server deletes that without knowing of them.
 
 **Anything else** about Scamper's tables, such as a new column or data that moves, needs a new version of the database:
 
@@ -135,6 +135,7 @@ scripts/server/user-list
 scripts/server/user-info ada@example.edu    # who they are, and how much they have
 scripts/server/user-rename ada@example.edu "Ada Lovelace"   # the shown name
 scripts/server/user-chpwd ada@example.edu   # new password, ends all sessions
+scripts/server/user-instructor ada@example.edu on   # may run labs; off ends all sessions
 scripts/server/user-delete ada@example.edu  # and their files, irreversibly
 ```
 
@@ -150,6 +151,11 @@ npm run account -- list
 A password is generated when not given, from an alphabet omitting `0`/`O` and `1`/`l`/`I`.
 **It is shown once.**
 Passwords are stored hashed, so a lost one is replaced rather than recovered; `reset` does that, and also ends that person's sessions.
+
+`user-instructor` says who may run labs (#904), in which an instructor sees the projects that students start from a link.
+Teaching assistants need it too.
+Switching it off keeps the labs that someone made, and shows them none of their students' work.
+It also ends their sessions, whether or not they were an instructor.
 
 These commands run against the database, not the running server.
 There is no privileged HTTP route, so no account can be created over the network.

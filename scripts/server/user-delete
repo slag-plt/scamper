@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
 # Removes an account, and with it their projects, with every file and saved version. Only
-# a project that others may edit stays, and goes to whoever of them joined first.
+# a project that others may edit stays, and goes to whoever of them joined first. An
+# instructor's labs go too, also for their assistants, but no project of a student does.
 #
 # This is not recoverable and there is no undo. Hence the confirmation, which the
 # underlying command does not have -- take a dump first if there is any doubt:

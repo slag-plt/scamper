@@ -82,8 +82,8 @@ Two things bite here:
 **There is no sign-up.** An administrator creates every account, because Scamper
 has no mail server and so no way to verify an address or send a reset link.
 `scripts/server/` holds the rest: `user-list`, `user-info`, `user-rename`,
-`user-chpwd`, `user-delete`, plus `server-down`, `server-dump` and
-`server-restore`. Each goes through the container, because the database port is
+`user-chpwd`, `user-instructor`, `user-delete`, plus `server-down`, `server-dump`
+and `server-restore`. Each goes through the container, because the database port is
 deliberately unpublished.
 
 See [`docs/server.md`](docs/server.md) for the API and accounts, and

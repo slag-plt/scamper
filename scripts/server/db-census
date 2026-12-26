@@ -17,6 +17,14 @@ if [ "$(owner_column histories)" != "${BY}" ]; then
   exit 1
 fi
 
+# These came without a new version (#904).
+LABS=""
+if [ -n "$(ask_database "SHOW TABLES LIKE 'lab_projects'")" ]; then
+  LABS="SELECT (SELECT COUNT(*) FROM instructors) AS instructors,
+       (SELECT COUNT(*) FROM labs) AS labs,
+       (SELECT COUNT(*) FROM lab_projects) AS projects_in_labs;"
+fi
+
 in_database sh -c 'exec mariadb -u root --table "${MARIADB_DATABASE:-scamper}"' <<SQL
 START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
 
@@ -26,6 +34,8 @@ SELECT VERSION() AS mariadb,
        (SELECT COUNT(*) FROM files) AS files,
        (SELECT COUNT(*) FROM histories) AS histories,
        (SELECT COUNT(*) FROM snapshots) AS versions;
+
+${LABS}
 
 -- By what follows the last dot of the name, which is how Scamper tells what a
 -- file is.
