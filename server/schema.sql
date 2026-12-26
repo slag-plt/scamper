@@ -57,6 +57,33 @@ CREATE TABLE IF NOT EXISTS documents (
     ON DELETE CASCADE
 );
 
+-- The links that let others open a file (#903), at most one of each kind.
+CREATE TABLE IF NOT EXISTS file_links (
+  file_id BIGINT UNSIGNED      NOT NULL,
+  access  ENUM('edit', 'view') NOT NULL,
+  -- Random, and all that it takes to follow the link. Compared to the letter.
+  token   CHAR(22) COLLATE utf8mb4_nopad_bin NOT NULL,
+
+  PRIMARY KEY (file_id, access),
+  UNIQUE KEY uniq_token (token),
+  CONSTRAINT fk_link_file FOREIGN KEY (file_id) REFERENCES files (id)
+    ON DELETE CASCADE
+);
+
+-- Who has followed one, and so may open the file until its owner or they end that.
+CREATE TABLE IF NOT EXISTS file_members (
+  file_id   BIGINT UNSIGNED      NOT NULL,
+  user_id   VARCHAR(36)          NOT NULL,
+  access    ENUM('edit', 'view') NOT NULL,
+  joined_at DATETIME(3)          NOT NULL,
+
+  PRIMARY KEY (file_id, user_id),
+  CONSTRAINT fk_member_file FOREIGN KEY (file_id) REFERENCES files (id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_member_user FOREIGN KEY (user_id) REFERENCES user (id)
+    ON DELETE CASCADE
+);
+
 -- A file's save history, kept separate from `files` on purpose: a history
 -- outlives the file it belongs to, so a student can recover an accidental
 -- delete (#42). `deleted_at` is that tombstone, not a row-deletion marker.

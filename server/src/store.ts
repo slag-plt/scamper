@@ -1,12 +1,16 @@
 import type { FileEntry } from '../../src/fs/fs'
-import { Documents } from './documents'
+import type { Access, Sharing } from '../../src/live/sharing'
+import { Documents, type FileName } from './documents'
 import { MemoryHistoryStore } from './history-store'
+import { Shares } from './shares'
 import {
   checksum,
   mayReplace,
   previewOf,
   type DocumentStore,
   type FileStore,
+  type FoundFile,
+  type ShareStore,
   type StoredDocument,
 } from './stores'
 
@@ -19,12 +23,18 @@ export function memoryStores(isLive = false) {
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
   const documents = new Documents({ files, documents: documentStore, history }, isLive)
-  return { files, history, documentStore, documents }
+  const shareStore = new MemoryShareStore(files)
+  const shares = new Shares(shareStore, documents)
+  return { files, history, documentStore, documents, shareStore, shares }
 }
 
 interface StoredFile {
+  id: string
   contents: Uint8Array
   document?: { id: string; state: Uint8Array }
+  links: Map<Access, string>
+  /** What each may do, by their id. The first to have joined is first. */
+  members: Map<string, Access>
 }
 
 /**
@@ -39,6 +49,9 @@ interface StoredFile {
  */
 class MemoryFileStore implements FileStore {
   readonly users = new Map<string, Map<string, StoredFile>>()
+
+  /** Stands in for the table's auto-increment column. */
+  private nextId = 1
 
   constructor(private readonly history: MemoryHistoryStore) {}
 
@@ -68,7 +81,12 @@ class MemoryFileStore implements FileStore {
     if (expected !== undefined && !mayReplace(file?.contents, expected)) {
       return Promise.resolve(false)
     }
-    files.set(name, { ...file, contents: bytes })
+    if (file === undefined) {
+      const id = String(this.nextId++)
+      files.set(name, { id, contents: bytes, links: new Map(), members: new Map() })
+    } else {
+      file.contents = bytes
+    }
     return Promise.resolve(true)
   }
 
@@ -88,6 +106,13 @@ class MemoryFileStore implements FileStore {
     files.set(to, file)
     this.history.rename(userId, from, to)
     return Promise.resolve(true)
+  }
+
+  /** @returns every file there is, with whose it is */
+  *all(): Generator<FileName & { file: StoredFile }> {
+    for (const [owner, files] of this.users) {
+      for (const [name, file] of files) yield { owner, name, file }
+    }
   }
 
   /** @returns `userId`'s files, creating the namespace on first write. */
@@ -157,11 +182,95 @@ class MemoryDocumentStore implements DocumentStore {
   }
 
   private find(id: string) {
-    for (const [owner, files] of this.files.users) {
-      for (const [name, file] of files) {
-        if (file.document?.id === id) {
-          return { owner, name, file, state: file.document.state }
-        }
+    for (const { owner, name, file } of this.files.all()) {
+      if (file.document?.id === id) return { owner, name, file, state: file.document.state }
+    }
+    return undefined
+  }
+}
+
+/** Who may open the files in memory, each kept with its file. Users are called by id. */
+class MemoryShareStore implements ShareStore {
+  constructor(private readonly files: MemoryFileStore) {}
+
+  sharingOf(file: FileName): Promise<Sharing | undefined> {
+    const found = this.get(file)
+    return Promise.resolve(
+      found && {
+        links: Object.fromEntries(found.links),
+        members: [...found.members].map(([id, access]) => ({ id, name: id, access })),
+      },
+    )
+  }
+
+  addLink(file: FileName, access: Access, token: string): Promise<void> {
+    const links = this.get(file)?.links
+    if (links?.has(access) === false) links.set(access, token)
+    return Promise.resolve()
+  }
+
+  removeLink(file: FileName, access: Access): Promise<void> {
+    this.get(file)?.links.delete(access)
+    return Promise.resolve()
+  }
+
+  remove(file: FileName, userId?: string): Promise<void> {
+    const found = this.get(file)
+    found?.links.clear()
+    if (userId === undefined) found?.members.clear()
+    else found?.members.delete(userId)
+    return Promise.resolve()
+  }
+
+  linked(token: string): Promise<(FileName & { id: string }) | undefined> {
+    const link = this.follow(token)
+    return Promise.resolve(link && { id: link.file.id, owner: link.owner, name: link.name })
+  }
+
+  join(userId: string, token: string): Promise<void> {
+    const link = this.follow(token)
+    if (link !== undefined && link.file.members.get(userId) !== 'edit') {
+      link.file.members.set(userId, link.access)
+    }
+    return Promise.resolve()
+  }
+
+  leave(userId: string, id: string): Promise<void> {
+    for (const { file } of this.files.all()) {
+      if (file.id === id) file.members.delete(userId)
+    }
+    return Promise.resolve()
+  }
+
+  sharedWith(userId: string): Promise<FoundFile[]> {
+    const found = [...this.files.all()].flatMap(({ owner, name, file: { id, members } }) => {
+      const access = members.get(userId)
+      return access === undefined ? [] : [{ id, name, owner, ownerName: owner, access }]
+    })
+    return Promise.resolve(found.sort((a, b) => a.name.localeCompare(b.name)))
+  }
+
+  async find(userId: string, id: string): Promise<FoundFile | undefined> {
+    return (await this.sharedWith(userId)).find((file) => file.id === id)
+  }
+
+  accessTo(userId: string, docId: string): Promise<Access | undefined> {
+    for (const { owner, file } of this.files.all()) {
+      if (file.document?.id !== docId) continue
+      return Promise.resolve(owner === userId ? 'edit' : file.members.get(userId))
+    }
+    return Promise.resolve(undefined)
+  }
+
+  private get({ owner, name }: FileName): StoredFile | undefined {
+    return this.files.users.get(owner)?.get(name)
+  }
+
+  /** @returns the file that a link is to, and what it lets one do */
+  private follow(token: string) {
+    for (const found of this.files.all()) {
+      for (const [access, each] of found.file.links) {
+        if (each === token) return { ...found, access }
       }
     }
     return undefined
