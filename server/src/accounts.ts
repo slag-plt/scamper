@@ -20,6 +20,7 @@ import type { RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
 import type { Auth } from './auth'
+import { giveUpProjects } from './mariadb-stores'
 
 /** BetterAuth's name for an email-and-password account. */
 const CREDENTIAL_PROVIDER = 'credential'
@@ -235,8 +236,8 @@ export async function listAccounts(auth: Auth): Promise<AccountSummary[]> {
 
 /**
  * Removes an account, and with it the person's projects, whose files and histories go
- * with them (see schema.sql). This is not recoverable. If it fails, it can be tried
- * again.
+ * with them (see schema.sql). Only a project that others may edit stays, and is then that
+ * of the first of them. This is not recoverable. If it fails, it can be tried again.
  *
  * @returns true iff there was an account to remove
  */
@@ -253,7 +254,7 @@ export async function deleteAccount(
   // The projects before the account, which cannot go while it has any. The sessions
   // before those, or a page that is open would be given a new Scratch project.
   await ctx.internalAdapter.deleteUserSessions(found.user.id)
-  await sql.query('DELETE FROM projects WHERE owner_id = ?', [found.user.id])
+  await giveUpProjects(sql, found.user.id)
   await ctx.internalAdapter.deleteUser(found.user.id)
   return true
 }

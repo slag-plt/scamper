@@ -78,6 +78,8 @@ export interface Watcher {
   onRenamed(name: string): void
   /** Its project has other files now, or other names for them. */
   onFilesChanged(): void
+  /** What `userId` may do in its project has changed, or what anyone may if not given. */
+  onAccessChanged(userId?: string): Promise<void>
   onEnded(why: Ended): void
 }
 
@@ -196,6 +198,8 @@ export class Documents {
       const replaced = await this.loadedOf({ ...file, name: to })
       // The version stays only if `file` has no history to bring along.
       if (replaced !== undefined) await this.save(replaced, 'forced')
+      // Which `orAskAgain` lets go of if this fails.
+      if (open !== undefined) await this.save(open)
 
       const isRenamed = await this.orAskAgain(
         [open, replaced], this.stores.files.rename(file.projectId, file.name, to))
@@ -278,6 +282,12 @@ export class Documents {
       if (isRemoved) for (const open of this.loadedIn(projectId)) this.end(open, 'gone')
       return isRemoved
     })
+  }
+
+  /** Has pages with files of a project open checked again: those of `userId`, or all. */
+  async accessChanged(projectId: string, userId?: string): Promise<void> {
+    await Promise.all(
+      this.loadedIn(projectId).map(({ watcher }) => watcher.onAccessChanged(userId)))
   }
 
   /** Does `action` when nothing else is done to the files of either project. */

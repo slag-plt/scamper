@@ -116,6 +116,7 @@ describe.each([
         },
         onRenamed: (to) => { events.push(`renamed ${to}`) },
         onFilesChanged,
+        onAccessChanged: vi.fn(),
         onEnded: (why) => { events.push(why) },
       })
       const text = textIn(document)
@@ -218,7 +219,7 @@ describe.each([
         expect(await server.projectOf('none')).toBeUndefined()
         await expect(
           server.load('none', new Y.Doc(), {
-            onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded: vi.fn(),
+            onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onAccessChanged: vi.fn(), onEnded: vi.fn(),
           }),
         ).rejects.toThrow(DocumentEnded)
       })
@@ -427,7 +428,7 @@ describe.each([
         const docId = await idOf('a.txt')
         await put('a.txt', latin)
         const watcher = {
-          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded: vi.fn(),
+          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onAccessChanged: vi.fn(), onEnded: vi.fn(),
         }
         await expect(server.load(docId, new Y.Doc(), watcher)).rejects.toThrow('replaced')
         expect(await storage.files.read(ADA, 'a.txt')).toEqual(latin)
@@ -643,7 +644,7 @@ describe.each([
         type('two')
         expect(await server.rename(file, 'labs/b.scm')).toBe(true)
         await store('forced')
-        expect(events).toEqual(['renamed labs/b.scm', 'stored'])
+        expect(events).toEqual(['stored', 'renamed labs/b.scm'])
         expect(await stored('labs/b.scm')).toBe('two')
         expect(await stored('a.scm')).toBeUndefined()
         expect(await versions('labs/b.scm')).toEqual(['two'])
@@ -673,6 +674,19 @@ describe.each([
         expect(await server.rename(file, 'a.scm')).toBe(false)
         expect(events).toEqual([])
         expect(await stored('a.scm')).toBe('one')
+      })
+
+      test('loses nothing when a rename fails', async () => {
+        await put('a.scm', 'one')
+        await put('b.scm', 'other')
+        const [here, there] = [await open('a.scm'), await open('b.scm')]
+        here.type('two')
+        there.type('other, too')
+        vi.spyOn(storage.files, 'rename').mockRejectedValueOnce(new Error('too long'))
+        await expect(server.rename(file, 'b.scm')).rejects.toThrow('too long')
+        expect([here.events, there.events])
+          .toEqual([['stored', 'replaced'], ['stored', 'replaced']])
+        expect([await stored('a.scm'), await stored('b.scm')]).toEqual(['two', 'other, too'])
       })
 
       test('is over when it is deleted, with its last text in the history', async () => {
@@ -833,7 +847,7 @@ describe.each([
         vi.spyOn(storage.documents, 'projectOf').mockResolvedValueOnce(ADA)
         await server.addFiles(GRACE, { from: ADA, files: [move] })
         await expect(server.load(docId, new Y.Doc(), {
-          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded: vi.fn(),
+          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onAccessChanged: vi.fn(), onEnded: vi.fn(),
         })).rejects.toMatchObject({ why: `moved:${GRACE}` })
       })
     })
@@ -900,7 +914,8 @@ describe.each([
       const document = new Y.Doc()
       const onEnded = vi.fn()
       await server.load(docId, document, {
-        onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded,
+        onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(),
+        onAccessChanged: vi.fn(), onEnded,
       })
       editTo(textIn(document), 'two')
       await server.store(docId)
@@ -909,6 +924,25 @@ describe.each([
       await server.leave(docId)
       expect(onEnded).toHaveBeenCalledExactlyOnceWith('replaced')
       await expect(server.write(file, bytes('three'))).rejects.toThrow(ProjectGone)
+    })
+
+    test('a save does not work if the project is deleted before it is done', async () => {
+      const project = { id: 'going', ownerId: isMariaDb ? `owner of ${ADA}` : 'ada', name: 'Lab' }
+      await storage.projects.create(project)
+      const file = { projectId: 'going', name: 'a.scm' }
+      await server.write(file, bytes('one'))
+      const { docId } = (await server.open(file)) as { docId: string }
+      await server.load(docId, new Y.Doc(), {
+        onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(),
+        onAccessChanged: vi.fn(), onEnded: vi.fn(),
+      })
+      // After the text is stored, and before its version is.
+      const record = storage.history.record.bind(storage.history)
+      vi.spyOn(storage.history, 'record').mockImplementationOnce(async (...args) => {
+        await storage.projects.remove('going')
+        return record(...args)
+      })
+      await expect(server.write(file, bytes('two'), fingerprint('one'))).rejects.toThrow(ProjectGone)
     })
 
     test('a project ends for those who have a file of it open', async () => {

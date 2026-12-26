@@ -2,10 +2,11 @@
 // their pages by Hocuspocus and stored through `documents.ts`. The only file that
 // knows of Hocuspocus.
 
-import { Hocuspocus, type Document } from '@hocuspocus/server'
+import { Hocuspocus, type Connection, type Document } from '@hocuspocus/server'
 import type { WebSocket } from 'ws'
 import * as Y from 'yjs'
 
+import type { Role } from '../../src/fs/projects'
 import type { Closed, PageMessage, ServerMessage } from '../../src/live/messages'
 import { textIn, TEXT_NAME } from '../../src/live/text'
 import {
@@ -55,6 +56,8 @@ export function createLiveDocuments(
   let isStopping = false
   /** Those that could not be stored. */
   const failing = new Set<Document>()
+  /** Whether each page may stay in the file that it has open, by the last check. */
+  const checks = new WeakMap<Connection, Promise<boolean>>()
 
   const hocuspocus = new Hocuspocus<Context>({
     quiet: true,
@@ -65,9 +68,10 @@ export function createLiveDocuments(
     authenticationTimeout: Infinity,
 
     // Each time that a page opens a file, or comes back to it.
-    async onAuthenticate({ documentName: id, context }) {
+    async onAuthenticate({ documentName: id, context, connectionConfig }) {
       if (!documents.isLive) throw new Refusal('off')
-      await checkProject(id, context).catch(refuse)
+      const role = await roleIn(id, context).catch(refuse)
+      connectionConfig.readOnly = role === 'view'
     },
 
     async onLoadDocument({ documentName: id, document }) {
@@ -89,6 +93,11 @@ export function createLiveDocuments(
           onFilesChanged: () => {
             tell(document, { is: 'files-changed' })
           },
+          onAccessChanged: async (userId) => {
+            const affected = document.getConnections().filter(({ context }) =>
+              userId === undefined || (context as Context).userId === userId)
+            await Promise.all(affected.map(checkAccess))
+          },
           onEnded: (reason) => {
             for (const connection of document.getConnections()) {
               connection.close({ code: 4404, reason })
@@ -100,18 +109,24 @@ export function createLiveDocuments(
 
     // What the page may have missed: a new name, and that its edits were stored just
     // as its connection broke. The name goes first, since it is ready after the other.
-    async connected({ documentName: id, connection, context }) {
-      // It can have ended or moved while the page was on its way in.
-      const why = await checkProject(id, context).then(() => undefined, reasonFor)
+    async connected({ documentName: id, connection }) {
+      if (!(await mayStay(connection))) return
       const status = documents.statusOf(id)
-      if (why !== undefined || status === undefined) {
-        connection.close({ code: 4404, reason: why ?? 'replaced' })
+      if (status === undefined) {
+        // It can have ended while the page was on its way in.
+        connection.close({ code: 4404, reason: 'replaced' })
       } else {
         const { name, stored } = status
         const renamed: ServerMessage = { is: 'renamed', name }
         connection.sendStateless(JSON.stringify(renamed))
         connection.sendStateless(JSON.stringify(storedMessage(stored)))
       }
+    },
+
+    // Before a page is answered, or anything taken from it, which `connected` is too late
+    // for. What others type can still reach a page while it is checked.
+    async beforeHandleMessage({ connection }) {
+      if (!(await mayStay(connection))) throw new Refusal('replaced')
     },
 
     beforeSync({ type, payload, document }) {
@@ -124,7 +139,9 @@ export function createLiveDocuments(
     async onStateless({ payload, document, connection }) {
       const asked = readMessage(payload)
       if (asked === undefined) return
-      const { n, version } = asked
+      const { n } = asked
+      // Versions are for those who edit.
+      const version = connection.readOnly ? 'due' : asked.version
       const answer = (isStored: boolean) => {
         const message: ServerMessage = { is: 'answer', n, isStored }
         connection.sendStateless(JSON.stringify(message))
@@ -148,14 +165,51 @@ export function createLiveDocuments(
     },
   })
 
-  /** @throws a {@link DocumentEnded} if the page may not have the document `id` open */
-  async function checkProject(id: string, { userId, projectId }: Context): Promise<void> {
+  /**
+   * @returns what whoever a page is of may do with a document
+   * @throws a {@link DocumentEnded} if nothing, or if it is not in the project shown
+   */
+  async function roleIn(id: string, { userId, projectId }: Context): Promise<Role> {
     const isIn = await documents.projectOf(id)
-    const role = isIn && (await projects.roleOf(userId, isIn))
+    if (isIn === undefined) throw new DocumentEnded('replaced')
+    const role = await projects.roleOf(userId, isIn)
     if (role === undefined) throw new DocumentEnded('replaced')
     // Or this page would go on with a file that is not in its project any more.
     const shown = projectId ?? (await projects.scratchOf(userId))
     if (isIn !== shown) throw new DocumentEnded(`moved:${isIn}`)
+    return role
+  }
+
+  /**
+   * @returns whether a page may stay. It is checked once more after it has connected,
+   *          since a document can take a while to load, and from then on whenever who has
+   *          the project changes.
+   */
+  function mayStay(connection: Connection): Promise<boolean> {
+    return checks.get(connection) ?? checkAccess(connection)
+  }
+
+  function checkAccess(connection: Connection): Promise<boolean> {
+    const check = closeUnlessAllowed(connection)
+    checks.set(connection, check)
+    return check
+  }
+
+  /**
+   * Closes a file for a page that may not do the same with it any more. The page then
+   * asks for the file again, and learns what it may do now.
+   * @returns whether the file stays open
+   */
+  async function closeUnlessAllowed(connection: Connection): Promise<boolean> {
+    let reason: Closed = 'replaced'
+    try {
+      const role = await roleIn(connection.document.name, connection.context as Context)
+      if (connection.readOnly === (role === 'view')) return true
+    } catch (error) {
+      reason = reasonFor(error)
+    }
+    connection.close({ code: 4404, reason })
+    return false
   }
 
   /** Waits for `storing`. If that fails, the document is stored again later. */

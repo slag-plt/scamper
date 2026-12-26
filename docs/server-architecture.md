@@ -73,7 +73,7 @@ A tab that missed it would work with the next person's files, so each request sa
 
 **Every file is in a project** (#903), and so is its history.
 A project belongs to one account, and each account has one called Scratch, which `Projects.scratchOf` makes when it is first asked for.
-It cannot be renamed, archived or deleted.
+It cannot be shared, renamed, archived or deleted.
 Files belonged to accounts at first, and `server/src/migrate-projects.ts` moves those of an older database.
 Such a change gives the database a new version: see "Changing the tables" in `docs/server.md`.
 
@@ -85,6 +85,22 @@ Such a change gives the database a new version: see "Changing the tables" in `do
   Everything else copies, and a copy starts without a history.
   Both go through `Documents`, which does all of it or nothing, along with making the project if that is new.
 - When a project gets other files, or other names for them, every page that has a file of it open is told (`files-changed`), so that it can list them again.
+
+**A project is shared by a link** (#903).
+Its owner makes one to edit it, one to view it, or both, and whoever follows one while signed in is a member from then on, also after the link has ended.
+`server/src/shares.ts` makes every change of that.
+
+- Removing someone ends the links too, since they could follow one again.
+- Whoever may edit can change, add, rename and delete files, and see earlier versions.
+  Whoever may only view gets a read-only connection, and a 403 for all of these.
+  Only the owner shares, renames and deletes the project, and a project that others have is not deleted.
+- A change is in the database first, and then each page of whom it is about is checked again, and has its file closed if it may do more or less than before.
+  The page asks for the file again, and so learns what it may do now.
+  A document can take a while to load, so a page is also checked once it is connected, or someone removed meanwhile would get in.
+  A request that is under way as someone is removed can still be answered, or save its file.
+- When an owner's account is deleted, a project goes to the member who may edit it and joined first (`giveUpProjects`), and is deleted if there is none.
+  That is done by another process (`user-delete`), so a page of theirs that is open stays until its session is checked, within 30 seconds.
+- With `SCAMPER_LIVE=off` members save whole files. If two change the same one, both are kept.
 
 **A folder is a part of its files' names** (#570).
 `labs/lab1.scm` is the file `lab1.scm` in the folder `labs`, and the server neither knows nor stores more than that.

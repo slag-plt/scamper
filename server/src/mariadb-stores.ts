@@ -12,7 +12,7 @@ import type { QueryError, RowDataPacket, ResultSetHeader } from 'mysql2'
 import type { Pool as SqlPool, PoolConnection } from 'mysql2/promise'
 
 import { isHiddenName, type FileEntry } from '../../src/fs/fs'
-import type { ProjectEntry, Role } from '../../src/fs/projects'
+import type { Access, Member, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import { addsNothing, MAX_SNAPSHOTS } from '../../src/history/policy'
 import type {
   HistoryFile,
@@ -21,6 +21,7 @@ import type {
   SnapshotRef,
 } from '../../src/history/history'
 import { Documents } from './documents'
+import { Shares } from './shares'
 import {
   checksum,
   encodeText,
@@ -34,6 +35,7 @@ import {
   type Projects,
   type RecordOutcome,
   type Refused,
+  type SharingStore,
   type StoredDocument,
   type Stores,
   type Transfer,
@@ -193,12 +195,14 @@ export function mariaDbStores(sql: SqlPool, isLive: boolean): Stores {
   const projects = new MariaDbProjects(sql)
   const files = new MariaDbFileStore(sql)
   const history = new MariaDbHistoryStore(sql)
-  const documents = new MariaDbDocumentStore(sql)
+  const documents = new Documents(
+    { projects, files, history, documents: new MariaDbDocumentStore(sql) }, isLive)
   return {
     projects,
+    shares: new Shares(new MariaDbSharingStore(sql), projects, documents),
     files,
     history,
-    documents: new Documents({ projects, files, history, documents }, isLive),
+    documents,
     reachable: () => ping(sql),
   }
 }
@@ -230,30 +234,41 @@ export class MariaDbProjects implements Projects {
 
   async roleOf(userId: string, projectId: string): Promise<Role | undefined> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
-      'SELECT 1 FROM projects WHERE id = ? AND owner_id = ?',
-      [projectId, userId],
+      `SELECT role ${PROJECTS_OF} WHERE id = ?`,
+      [userId, userId, userId, projectId],
     )
-    return rows.length === 0 ? undefined : 'owner'
+    return rows[0]?.role as Role | undefined
   }
 
   async list(userId: string): Promise<ProjectEntry[]> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
-      `SELECT projects.id, projects.name, user.name AS owner,
+      `SELECT mine.id, mine.name, user.name AS owner, role,
               scratch_of IS NOT NULL AS isScratch,
               archived_projects.project_id IS NOT NULL AS isArchived,
               GREATEST(created_at, COALESCE(
-                (SELECT MAX(updated_at) FROM files WHERE project_id = projects.id),
+                (SELECT MAX(updated_at) FROM files WHERE project_id = mine.id),
                 created_at)) AS changedAt
-         FROM projects JOIN user ON user.id = owner_id
-         LEFT JOIN archived_projects ON project_id = projects.id AND user_id = ?
-        WHERE owner_id = ? ORDER BY changedAt DESC, projects.id`,
-      [userId, userId],
+         ${PROJECTS_OF} JOIN user ON user.id = owner_id
+         LEFT JOIN archived_projects ON project_id = mine.id AND user_id = ?
+        ORDER BY changedAt DESC, mine.id`,
+      [userId, userId, userId, userId],
+    )
+    if (rows.length === 0) return []
+
+    const [members] = await this.sql.query<RowDataPacket[]>(
+      `SELECT project_id, user.name FROM project_members JOIN user ON user.id = user_id
+        WHERE project_id IN (?) AND user_id <> ? ORDER BY joined_at, user.id`,
+      [rows.map(({ id }) => id as string), userId],
     )
     return rows.map((row) => ({
       id: row.id as string,
       name: row.name as string,
       owner: row.owner as string,
-      role: 'owner',
+      role: row.role as Role,
+      others: [
+        ...(row.role === 'owner' ? [] : [row.owner as string]),
+        ...members.filter((each) => each.project_id === row.id).map((each) => each.name as string),
+      ],
       isScratch: row.isScratch === 1,
       isArchived: row.isArchived === 1,
       changedAt: fromSql(row.changedAt as Date | string),
@@ -305,8 +320,133 @@ export class MariaDbProjects implements Projects {
   async remove(projectId: string): Promise<boolean> {
     const [result] = await retrying(() =>
       this.sql.query<ResultSetHeader>(
-        'DELETE FROM projects WHERE id = ? AND scratch_of IS NULL',
-        [projectId],
+        `DELETE FROM projects WHERE id = ? AND scratch_of IS NULL
+            AND NOT EXISTS (SELECT 1 FROM project_members WHERE project_id = ?)`,
+        [projectId, projectId],
+      ),
+    )
+    return result.affectedRows > 0
+  }
+}
+
+/**
+ * Leaves `userId` without any project. Each that others may edit goes to whoever of them
+ * joined first, and the rest are deleted.
+ */
+export async function giveUpProjects(sql: SqlPool, userId: string): Promise<void> {
+  await transact(sql, async (connection) => {
+    await connection.query(
+      `UPDATE projects JOIN project_members AS heir ON heir.project_id = id
+          SET owner_id = heir.user_id
+        WHERE owner_id = ? AND access = 'edit' AND NOT EXISTS (
+          SELECT 1 FROM project_members AS earlier
+           WHERE earlier.project_id = id AND earlier.access = 'edit'
+             AND (earlier.joined_at, earlier.user_id) < (heir.joined_at, heir.user_id))`,
+      [userId],
+    )
+    // Nobody is both an owner and a member.
+    await connection.query(
+      `DELETE project_members FROM project_members JOIN projects ON id = project_id
+        WHERE user_id = owner_id`,
+    )
+    await connection.query('DELETE FROM projects WHERE owner_id = ?', [userId])
+  })
+}
+
+/**
+ * The projects that someone has a part in, as `mine`, each with their `role`. This alone
+ * says who has one. Takes their id three times.
+ */
+const PROJECTS_OF = `FROM (
+  SELECT projects.*, IF(owner_id = ?, 'owner', access) AS role FROM projects
+    LEFT JOIN project_members ON project_id = projects.id AND user_id = ?
+   WHERE owner_id = ? OR access IS NOT NULL) AS mine`
+
+export class MariaDbSharingStore implements SharingStore {
+  constructor(private readonly sql: SqlPool) {}
+
+  async sharingOf(projectId: string): Promise<Sharing> {
+    const [links] = await this.sql.query<RowDataPacket[]>(
+      'SELECT access, token FROM project_links WHERE project_id = ?',
+      [projectId],
+    )
+    const [members] = await this.sql.query<RowDataPacket[]>(
+      `SELECT user.id, user.name, access FROM project_members
+         JOIN user ON user.id = user_id
+        WHERE project_id = ? ORDER BY joined_at, user.id`,
+      [projectId],
+    )
+    return {
+      links: Object.fromEntries(
+        links.map(({ access, token }) => [access as Access, token as string])),
+      members: members.map((member) => ({ ...member }) as Member),
+    }
+  }
+
+  async addLink(projectId: string, access: Access, token: string): Promise<boolean> {
+    const [result] = await retrying(() =>
+      this.sql.query<ResultSetHeader>(
+        `INSERT INTO project_links (project_id, access, token)
+         SELECT id, ?, ? FROM projects WHERE id = ? AND scratch_of IS NULL
+         ON DUPLICATE KEY UPDATE project_links.token = project_links.token`,
+        [access, token, projectId],
+      ),
+    )
+    return result.affectedRows > 0
+  }
+
+  async removeLink(projectId: string, access: Access): Promise<void> {
+    await retrying(() =>
+      this.sql.query('DELETE FROM project_links WHERE project_id = ? AND access = ?', [
+        projectId,
+        access,
+      ]),
+    )
+  }
+
+  async remove(projectId: string, userId?: string): Promise<void> {
+    await transact(this.sql, async (connection) => {
+      // The links first, as `join` reads them before it adds a member. The other way
+      // round, each could wait for the other.
+      await connection.query('DELETE FROM project_links WHERE project_id = ?', [projectId])
+      await connection.query(
+        'DELETE FROM project_members WHERE project_id = ? AND (? IS NULL OR user_id = ?)',
+        [projectId, userId ?? null, userId ?? null],
+      )
+    })
+  }
+
+  async linked(token: string): Promise<string | undefined> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT project_id FROM project_links WHERE token = ?',
+      [token],
+    )
+    return rows[0]?.project_id as string | undefined
+  }
+
+  async join(userId: string, token: string): Promise<void> {
+    await transact(this.sql, async (connection) => {
+      await connection.query(
+        `INSERT INTO project_members (project_id, user_id, access, joined_at)
+         SELECT id, ?, access, ? FROM project_links JOIN projects ON id = project_id
+          WHERE token = ? AND owner_id <> ?
+         ON DUPLICATE KEY UPDATE project_members.access =
+           IF(project_members.access = 'edit', 'edit', VALUES(access))`,
+        [userId, toSql(new Date()), token, userId],
+      )
+      await connection.query(
+        `DELETE archived_projects FROM archived_projects JOIN project_links USING (project_id)
+          WHERE token = ? AND user_id = ?`,
+        [token, userId],
+      )
+    })
+  }
+
+  async leave(userId: string, projectId: string): Promise<boolean> {
+    const [result] = await retrying(() =>
+      this.sql.query<ResultSetHeader>(
+        'DELETE FROM project_members WHERE user_id = ? AND project_id = ?',
+        [userId, projectId],
       ),
     )
     return result.affectedRows > 0

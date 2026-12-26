@@ -1,5 +1,5 @@
 import { version } from '../package.json'
-import type { ProjectFiles } from '../../src/fs/projects'
+import type { Access, ProjectFiles, Role } from '../../src/fs/projects'
 import { isDocumentName } from '../../src/live/text'
 import type { FileName } from './documents'
 import {
@@ -155,7 +155,7 @@ export async function route(
     }
     const scratch = await stores.projects.scratchOf(userId)
     return await routeFiles(
-      { ...request, path: path.slice(API_ROOT.length) }, scratch, stores)
+      { ...request, path: path.slice(API_ROOT.length) }, scratch, 'owner', stores)
   } catch (error) {
     if (!(error instanceof ProjectGone)) throw error
     return { status: 404, body: { error: 'The project was deleted meanwhile' } }
@@ -169,7 +169,7 @@ async function routeProjects(
   stores: Stores,
 ): Promise<ApiResponse> {
   const { method, path, body } = request
-  const { projects, documents } = stores
+  const { projects, shares, documents } = stores
 
   if (path === PROJECTS_ROOT) {
     // Which also makes it, so that it is in the list.
@@ -193,14 +193,38 @@ async function routeProjects(
     return 'id' in made ? { status: 200, body: made } : refusal(made)
   }
 
+  if (path === `${PROJECTS_ROOT}/join`) {
+    if (method !== 'POST') return methodNotAllowed(method)
+    const link = field(body, 'link')
+    if (link === undefined) return badRequest('joining needs a string `link` field')
+    const joined = await shares.follow(userId, link)
+    return joined === undefined
+      ? { status: 404, body: { error: 'That link leads nowhere' } }
+      : { status: 200, body: { id: joined } }
+  }
+
   const [encoded, ...rest] = path.slice(PROJECTS_ROOT.length + 1).split('/')
   const id = decodeURIComponent(encoded)
-  if ((await projects.roleOf(userId, id)) === undefined) return noProject(id)
+  const role = await projects.roleOf(userId, id)
+  if (role === undefined) return noProject(id)
+
+  if (rest[0] === 'sharing') {
+    return role === 'owner'
+      ? routeSharing(method, rest.slice(1), id, stores)
+      : notAllowed(role)
+  }
 
   switch (rest.join('/')) {
     case '': {
-      if (method === 'DELETE') return changed(await documents.removeProject(id))
-      if (method !== 'PATCH') return methodNotAllowed(method)
+      if (method !== 'PATCH' && method !== 'DELETE') return methodNotAllowed(method)
+      if (role !== 'owner') return notAllowed(role)
+      if (method === 'DELETE') {
+        if (await documents.removeProject(id)) return { status: 204 }
+        const { members } = await shares.sharingOf(id)
+        return members.length > 0
+          ? { status: 409, body: { error: 'Others have this project' } }
+          : changed(false)
+      }
       const name = projectName(body)
       return name === undefined
         ? badRequest(NEEDS_PROJECT_NAME)
@@ -212,8 +236,13 @@ async function routeProjects(
         ? changed(await projects.setArchived(userId, id, method === 'PUT'))
         : methodNotAllowed(method)
 
+    case 'membership':
+      if (method !== 'DELETE') return methodNotAllowed(method)
+      return (await shares.leave(userId, id)) ? { status: 204 } : notAllowed(role)
+
     case 'files': {
       if (method !== 'POST') return methodNotAllowed(method)
+      if (role === 'view') return notAllowed(role)
       const files = filesIn(body)
       if (files === undefined || files === 'malformed' || files.move !== undefined) {
         return badRequest(NEEDS_FILES)
@@ -225,8 +254,42 @@ async function routeProjects(
     }
 
     default:
-      return routeFiles({ ...request, path: `/${rest.join('/')}` }, id, stores)
+      return routeFiles({ ...request, path: `/${rest.join('/')}` }, id, role, stores)
   }
+}
+
+/**
+ * Dispatches what an owner does about whom the project `id` is shared with. Each change
+ * answers how that is then.
+ * @param path what comes after `sharing`
+ */
+async function routeSharing(
+  method: string,
+  path: (string | undefined)[],
+  id: string,
+  { shares }: Stores,
+): Promise<ApiResponse> {
+  const [kind, encoded, ...rest] = path
+  const which = encoded === undefined ? undefined : decodeURIComponent(encoded)
+
+  if (kind === undefined) {
+    if (method === 'DELETE') await shares.remove(id)
+    else if (method !== 'GET') return methodNotAllowed(method)
+  } else if (rest.length === 0 && kind === 'links' && isAccess(which)) {
+    if (method === 'DELETE') await shares.removeLink(id, which)
+    else if (method !== 'PUT') return methodNotAllowed(method)
+    else if (!(await shares.addLink(id, which))) return changed(false)
+  } else if (rest.length === 0 && kind === 'members' && which !== undefined) {
+    if (method !== 'DELETE') return methodNotAllowed(method)
+    await shares.remove(id, which)
+  } else {
+    return { status: 404, body: { error: 'No such endpoint' } }
+  }
+  return { status: 200, body: await shares.sharingOf(id) }
+}
+
+function isAccess(text: string | undefined): text is Access {
+  return text === 'edit' || text === 'view'
 }
 
 const NEEDS_PROJECT_NAME = `a project needs a \`name\` of up to ${MAX_PROJECT_NAME} characters`
@@ -288,16 +351,28 @@ function changed(isChanged: boolean): ApiResponse {
     : { status: 403, body: { error: 'That cannot be done to a Scratch project' } }
 }
 
+/** @returns the reply to what someone may not do with a project, though they have it */
+function notAllowed(role: Role): ApiResponse {
+  return { status: 403, body: { error: `That is not for the role: ${role}` } }
+}
+
 /**
  * Dispatches what is done with the files of one project.
  * @param request with a `path` that starts at the project
+ * @param role that whoever asks has in it
  */
 async function routeFiles(
   request: ApiRequest,
   projectId: string,
+  role: Role,
   stores: Stores,
 ): Promise<ApiResponse> {
   const { method, path, body, now } = request
+
+  // Which leaves out the history: earlier versions are for those who edit.
+  const isToView =
+    (method === 'GET' && path.startsWith(`${FS_ROOT}/`)) || path === '/documents'
+  if (role === 'view' && !isToView) return notAllowed(role)
 
   if (path.startsWith(`${HISTORY_ROOT}/`)) {
     return routeHistory(method, path, body, now, projectId, stores.history)

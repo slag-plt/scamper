@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { API_ROOT, route, type Stores } from '../../server/src/api'
 import { mariaDbStores } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
-import type { ProjectEntry } from '../../src/fs/projects'
+import type { Access, ProjectEntry, Sharing } from '../../src/fs/projects'
 import type { HistoryIndex } from '../../src/history/history'
 import { DATABASE_URL, emptyDatabase } from './database'
 
@@ -79,7 +79,7 @@ describe.each([
       test('always has one\'s own Scratch, and nobody else\'s projects', async () => {
         await make('Lab', undefined, 'grace')
         expect(await listOf()).toEqual([{
-          id: await scratch(), name: 'Scratch', owner: 'ada', role: 'owner',
+          id: await scratch(), name: 'Scratch', owner: 'ada', role: 'owner', others: [],
           isScratch: true, isArchived: false, changedAt: expect.any(String) as string,
         }])
       })
@@ -167,6 +167,11 @@ describe.each([
         ['PATCH', '', { name: 'Mine' }],
         ['PUT', '/archived'],
         ['DELETE', ''],
+        ['GET', '/sharing'],
+        ['DELETE', '/sharing'],
+        ['PUT', '/sharing/links/edit'],
+        ['DELETE', '/sharing/members/ada'],
+        ['DELETE', '/membership'],
       ]
       for (const id of [lab, await scratch(), 'none']) {
         for (const [method, path, body] of attempts) {
@@ -222,6 +227,113 @@ describe.each([
         expect((await send('PATCH', `/projects/${lab}`, { name })).status).toBe(400)
       }
       expect(await listOf()).toHaveLength(2)
+    })
+
+    describe('that is shared', () => {
+      let lab: string
+
+      beforeEach(async () => {
+        lab = await make('Lab')
+        await save(lab, 'a.scm', 'one')
+        await send('POST', `/projects/${lab}/history/files/a.scm`, { contents: 'zero', force: true })
+      })
+
+      const sharing = async (method = 'GET', path = '') =>
+        (await send(method, `/projects/${lab}/sharing${path}`)).body as Sharing
+
+      /** Has Grace follow a link to the project. */
+      async function join(access: Access) {
+        const { links } = await sharing('PUT', `/links/${access}`)
+        expect(await send('POST', '/projects/join', { link: links[access] }, 'grace'))
+          .toEqual({ status: 200, body: { id: lab } })
+      }
+
+      test('its owner makes a link, and each change answers who has the project', async () => {
+        expect(await sharing()).toEqual({ links: {}, members: [] })
+        await join('edit')
+        const members = [{ id: 'grace', name: 'grace', access: 'edit' }]
+        expect(await sharing()).toEqual({ links: { edit: expect.any(String) as string }, members })
+        expect(await sharing('DELETE', '/links/edit')).toEqual({ links: {}, members })
+        expect(await sharing('DELETE', '/members/grace')).toEqual({ links: {}, members: [] })
+        await join('view')
+        expect(await sharing('DELETE')).toEqual({ links: {}, members: [] })
+        expect(await listOf('grace')).toHaveLength(1)
+      })
+
+      const yes = [200, 204]
+      const cases: [string, string, unknown, typeof yes | 403, typeof yes | 403][] = [
+        // What one asks for, and what comes of it for those who may edit, and may view.
+        ['GET', '/fs/files', undefined, yes, yes],
+        ['GET', '/fs/files/a.scm', undefined, yes, yes],
+        ['POST', '/documents', { name: 'a.scm' }, yes, yes],
+        ['PUT', '/archived', undefined, yes, yes],
+        ['GET', '/history/files', undefined, yes, 403],
+        ['GET', '/history/files/a.scm', undefined, yes, 403],
+        ['POST', '/history/files/a.scm', { contents: 'x', force: true }, yes, 403],
+        ['PUT', '/fs/files/b.scm', new TextEncoder().encode('two'), yes, 403],
+        ['POST', '/fs/rename', { from: 'b.scm', to: 'c.scm' }, yes, 403],
+        ['DELETE', '/fs/files/c.scm', undefined, yes, 403],
+        ['PATCH', '', { name: 'Mine' }, 403, 403],
+        ['DELETE', '', undefined, 403, 403],
+        ['GET', '/sharing', undefined, 403, 403],
+        ['DELETE', '/sharing', undefined, 403, 403],
+        ['PUT', '/sharing/links/edit', undefined, 403, 403],
+        ['DELETE', '/sharing/members/grace', undefined, 403, 403],
+        ['DELETE', '/membership', undefined, yes, yes],
+      ]
+
+      test.each(['edit', 'view'] as const)('may be used by whoever may %s it', async (access) => {
+        await join(access)
+        for (const [method, path, body, forEdit, forView] of cases) {
+          const { status } = await send(method, `/projects/${lab}${path}`, body, 'grace')
+          const expected = access === 'edit' ? forEdit : forView
+          expect([expected].flat(), `${method} ${path}`).toContain(status)
+        }
+        expect(await listOf('grace')).toHaveLength(1)
+        expect(await filesIn(lab)).toEqual({ 'a.scm': 'one' })
+      })
+
+      test('takes copies from those who may edit, and gives them to those who may view', async () => {
+        await join('view')
+        const mine = await make('Mine', { project: lab, folder: '', names: ['a.scm'] }, 'grace')
+        expect(await stores.files.list(mine)).toHaveLength(1)
+        await send('PUT', `/projects/${mine}/fs/files/b.scm`, new TextEncoder().encode('two'), 'grace')
+        const add = () => send('POST', `/projects/${lab}/files`,
+          { from: { project: mine, folder: '', names: ['b.scm'] } }, 'grace')
+        expect((await add()).status).toBe(403)
+        await join('edit')
+        expect((await add()).status).toBe(204)
+        expect(await filesIn(lab)).toEqual({ 'a.scm': 'one', 'b.scm': 'two' })
+      })
+
+      test('gives up no file to those who may edit it', async () => {
+        await join('edit')
+        const from = { project: lab, folder: '', names: [], move: 'a.scm' }
+        expect((await send('POST', '/projects', { name: 'Mine', from }, 'grace')).status).toBe(403)
+        expect(await filesIn(lab)).toEqual({ 'a.scm': 'one' })
+      })
+
+      test('is not deleted before its owner has stopped sharing it', async () => {
+        await join('view')
+        expect((await send('DELETE', `/projects/${lab}`)).status).toBe(409)
+        expect((await send('DELETE', `/projects/${lab}/membership`)).status).toBe(403)
+        await sharing('DELETE')
+        expect((await send('DELETE', `/projects/${lab}`)).status).toBe(204)
+      })
+
+      test('has only the links and routes that there are', async () => {
+        const at = `/projects/${lab}/sharing`
+        for (const path of ['/links', '/links/own', '/links/edit/x', '/members', '/other']) {
+          expect((await send('GET', at + path)).status, path).toBe(404)
+        }
+        for (const [method, path] of [['POST', ''], ['GET', '/links/edit'], ['PUT', '/members/ada']]) {
+          expect((await send(method, at + path)).status, path).toBe(405)
+        }
+        expect((await send('POST', '/projects/join', { link: 'none' })).status).toBe(404)
+        expect((await send('POST', '/projects/join', {})).status).toBe(400)
+        expect((await send('GET', '/projects/join')).status).toBe(405)
+        expect((await send('PUT', `/projects/${await scratch()}/sharing/links/edit`)).status).toBe(403)
+      })
     })
 
     describe('made from files', () => {

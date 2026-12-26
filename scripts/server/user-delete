@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# Removes an account, and with it every file and saved version they own.
+# Removes an account, and with it their projects, with every file and saved version. Only
+# a project that others may edit stays, and goes to whoever of them joined first.
 #
-# `files` and `histories` cascade from `user` (server/schema.sql), so this is
-# not recoverable and there is no undo. Hence the confirmation, which the
+# This is not recoverable and there is no undo. Hence the confirmation, which the
 # underlying command does not have -- take a dump first if there is any doubt:
 #
 #   scripts/server/server-dump
@@ -15,7 +15,8 @@ source "$(dirname "$0")/lib.sh"
 
 EMAIL="$1"
 
-echo "About to permanently delete ${EMAIL}, their files, and their history:"
+echo "About to permanently delete ${EMAIL}, their files, and their history."
+echo "A project that others may edit goes to the first of them instead:"
 echo
 admin info "${EMAIL}"
 echo

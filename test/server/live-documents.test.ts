@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import * as Y from 'yjs'
 
+import type { Access } from '../../src/fs/projects'
 import { TEXT_NAME, textIn } from '../../src/live/text'
 import { MAX_LENGTH } from '../../server/src/documents'
 import {
@@ -84,13 +85,13 @@ const put = (name: string, contents: string) =>
   stores.documents.write(file(name), new TextEncoder().encode(contents))
 
 /** @returns what the storage holds, whatever is open */
-async function stored(name: string): Promise<string | undefined> {
-  const bytes = await stores.files.read(SCRATCH, name)
+async function stored(name: string, projectId = SCRATCH): Promise<string | undefined> {
+  const bytes = await stores.files.read(projectId, name)
   return bytes && new TextDecoder().decode(bytes)
 }
 
-async function idOf(name: string): Promise<string> {
-  const opened = await stores.documents.open(file(name))
+async function idOf(name: string, projectId = SCRATCH): Promise<string> {
+  const opened = await stores.documents.open({ projectId, name })
   if (typeof opened !== 'object') throw new Error(`Did not open: ${String(opened)}`)
   return opened.docId
 }
@@ -106,9 +107,16 @@ function connect(id: string, user = ADA, project?: string): LivePage {
   return page
 }
 
-/** Opens a file as a page of `user`. */
-async function open(name: string, user = ADA): Promise<LivePage> {
-  const page = connect(await idOf(name), user)
+/** Opens a file of Ada's Scratch project, on a page of hers. */
+async function open(name: string): Promise<LivePage> {
+  const page = connect(await idOf(name))
+  await vi.waitFor(() => { expect(page.provider.synced).toBe(true) })
+  return page
+}
+
+/** Opens a file on a page of `user` that shows its project. */
+async function openIn(project: string, name: string, user = ADA): Promise<LivePage> {
+  const page = connect(await idOf(name, project), user, project)
   await vi.waitFor(() => { expect(page.provider.synced).toBe(true) })
   return page
 }
@@ -266,6 +274,8 @@ describe('a file does not open', () => {
       vi.spyOn(stores.documentStore, method).mockRejectedValueOnce(new Error('away'))
       expect(await refusal(id)).toBe('unavailable')
     }
+    vi.spyOn(stores.projects, 'roleOf').mockRejectedValueOnce(new Error('away'))
+    expect(await refusal(id)).toBe('unavailable')
     expect(logged).toHaveBeenCalled()
     await open('a.scm')
   })
@@ -281,6 +291,232 @@ describe('a file does not open', () => {
 })
 
 // Each would stay in the document for good. The editor knows only text.
+describe('a file of a project that is shared', () => {
+  let lab: string
+  let inLab: { projectId: string; name: string }
+
+  beforeEach(async () => {
+    lab = await makeLab()
+    inLab = { projectId: lab, name: 'a.scm' }
+    await stores.documents.write(inLab, new TextEncoder().encode('one'))
+  })
+
+  const idInLab = () => idOf('a.scm', lab)
+  const open = (user = ADA) => openIn(lab, 'a.scm', user)
+  const storedInLab = () => stored('a.scm', lab)
+
+  /** Lets `user` into the project, as one of its links does. */
+  async function share(access: Access, user = GRACE) {
+    await stores.shares.addLink(lab, access)
+    const { links } = await stores.shares.sharingOf(lab)
+    await stores.shares.follow(user, links[access] ?? '')
+  }
+
+  const answered = ({ said }: LivePage) =>
+    vi.waitFor(() => { expect(said.map(({ is }) => is)).toContain('answer') })
+
+  /** Has a page send an edit as soon as it may, before it has the text. */
+  function typeEarly(page: LivePage): LivePage {
+    page.provider.on('authenticated', () => { page.type('INTRUDER') })
+    return page
+  }
+
+  /** Checks that a page got nothing from the file, and put nothing into it. */
+  async function toldNothing(page: LivePage) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect([page.text(), page.said]).toEqual(['INTRUDER', []])
+    const bytes = await stores.documents.read(inLab)
+    expect(new TextDecoder().decode(bytes)).toBe('one')
+  }
+
+  test('is edited by both', async () => {
+    await share('edit')
+    const [ada, grace] = [await open(), await open(GRACE)]
+    grace.type('one, two')
+    await allRead('one, two', ada)
+    ada.type('zero, one, two')
+    await allRead('zero, one, two', grace)
+    await Promise.all([toldStored(ada), toldStored(grace)])
+    expect(await storedInLab()).toBe('zero, one, two')
+  })
+
+  test('is only seen by whoever may only view it', async () => {
+    await share('view')
+    const [ada, grace] = [await open(), await open(GRACE)]
+    ada.type('two')
+    await allRead('two', grace)
+    grace.type('two, by Grace')
+    grace.send({ is: 'store', n: 1, version: 'forced' })
+    await answered(grace)
+    // And not either when it comes back with what it has.
+    grace.provider.configuration.websocketProvider.disconnect()
+    void grace.provider.configuration.websocketProvider.connect()
+    await vi.waitFor(() => { expect(grace.provider.synced).toBe(true) })
+    ada.type('two, three')
+    await toldStored(ada)
+    expect([ada.text(), await storedInLab()]).toEqual(['two, three', 'two, three'])
+    expect(grace.closed).toEqual([])
+  })
+
+  test('gets no version from whoever may only view it', async () => {
+    await share('view')
+    const [ada, grace] = [await open(), await open(GRACE)]
+    ada.type('two')
+    await toldStored(ada)
+    ada.type('three')
+    await allRead('three', grace)
+    grace.send({ is: 'store', n: 1, version: 'forced' })
+    await answered(grace)
+    expect((await stores.history.index(lab, 'a.scm')).snapshots).toHaveLength(1)
+  })
+
+  test('is closed for whoever is removed, and for nobody else', async () => {
+    const ALAN = 'user-alan'
+    await share('edit')
+    await share('edit', ALAN)
+    const id = await idInLab()
+    const [ada, grace, alan] = [
+      await open(), await open(GRACE), await open(ALAN)]
+    grace.type('one, by Grace')
+    await allRead('one, by Grace', ada, alan)
+
+    await stores.shares.remove(lab, GRACE)
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
+    grace.type('one, by Grace again')
+    alan.type('one, by Alan')
+    await allRead('one, by Alan', ada)
+    await toldStored(alan)
+    expect([ada.closed, alan.closed]).toEqual([[], []])
+    const again = connect(id, GRACE, lab)
+    await vi.waitFor(() => { expect(again.closed).toEqual(['replaced']) })
+    expect(again.text()).toBe('')
+  })
+
+  test('is closed for whoever leaves, and for everyone when it no longer is', async () => {
+    await share('edit')
+    const grace = await open(GRACE)
+    await stores.shares.leave(GRACE, lab)
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
+
+    await share('view')
+    const [ada, again] = [await open(), await open(GRACE)]
+    await stores.shares.remove(lab)
+    await vi.waitFor(() => { expect(again.closed).toEqual(['replaced']) })
+    expect(ada.closed).toEqual([])
+  })
+
+  test('is opened again by whoever may edit it from now on', async () => {
+    await share('view')
+    const grace = await open(GRACE)
+    await share('edit')
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
+    const again = await open(GRACE)
+    again.type('two')
+    await toldStored(again)
+    expect(await storedInLab()).toBe('two')
+    // Nothing more to be had from the other link.
+    await share('view')
+    expect(again.closed).toEqual([])
+  })
+
+  test('is not shown to whoever is removed while it loads', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    await share('edit')
+    const id = await idInLab()
+    const found = await stores.documentStore.read(id)
+    vi.spyOn(stores.documentStore, 'read').mockImplementationOnce(async () => {
+      await stores.shares.remove(lab, GRACE)
+      return found
+    })
+    // Which they do before they have anything.
+    const grace = typeEarly(connect(id, GRACE, lab))
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
+    await toldNothing(grace)
+  })
+
+  test('is not shown to whoever is removed just as they come in', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    await share('edit')
+    const ada = await open()
+    vi.spyOn(stores.projects, 'roleOf').mockImplementationOnce(async () => {
+      await stores.shares.remove(lab, GRACE)
+      return 'edit'
+    })
+    const grace = typeEarly(connect(await idInLab(), GRACE, lab))
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
+    await toldNothing(grace)
+    ada.type('two')
+    await toldStored(ada)
+    expect(await storedInLab()).toBe('two')
+  })
+
+  test('takes no edit that arrives while someone is being removed', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    await share('edit')
+    const [ada, grace] = [await open(), await open(GRACE)]
+    vi.spyOn(stores.projects, 'roleOf').mockImplementation(async (userId) => {
+      if (userId !== GRACE) return 'owner'
+      // Long enough for the edit to arrive before she is sent away.
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      return undefined
+    })
+    const removing = stores.shares.remove(lab, GRACE)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    grace.type('INTRUDER')
+    await removing
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
+    expect(ada.text()).toBe('one')
+    ada.type('one, two')
+    await toldStored(ada)
+    expect(await storedInLab()).toBe('one, two')
+  })
+
+  test('is closed for whoever is removed, also if the answer of the database is lost',
+    async () => {
+      await share('edit')
+      const grace = await open(GRACE)
+      const { sharingStore } = stores
+      const remove = sharingStore.remove.bind(sharingStore)
+      vi.spyOn(sharingStore, 'remove').mockImplementationOnce(async (...args) => {
+        await remove(...args)
+        throw new Error('lost')
+      })
+      await expect(stores.shares.remove(lab, GRACE)).rejects.toThrow('lost')
+      await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
+    })
+
+  test('is not checked for others as someone comes or goes', async () => {
+    await share('edit')
+    await share('edit', 'user-alan')
+    const pages = [await open(), await open('user-alan')]
+    const asking = vi.spyOn(stores.projects, 'roleOf')
+    await stores.shares.remove(lab, GRACE)
+    await share('view')
+    await stores.shares.leave(GRACE, lab)
+    // As when a class follows a link, and the database does not answer for one of them.
+    expect(new Set(asking.mock.calls.map(([userId]) => userId))).toEqual(new Set([GRACE]))
+    expect(pages.map(({ closed }) => closed)).toEqual([[], []])
+  })
+
+  test('is closed until it can be told who may open it, and then comes back', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    await share('edit')
+    const [ada, grace] = [await open(), await open(GRACE)]
+    const asking = vi.spyOn(stores.projects, 'roleOf').mockRejectedValue(new Error('away'))
+    await stores.shares.remove(lab)
+    await vi.waitFor(() => {
+      expect([ada.closed, grace.closed]).toEqual([['unavailable'], ['unavailable']])
+    })
+    ada.type('two')
+
+    asking.mockRestore()
+    for (const { provider } of [ada, grace]) void provider.authenticate()
+    await toldStored(ada)
+    expect(await storedInLab()).toBe('two')
+    expect(grace.closed).toEqual(['unavailable', 'replaced'])
+  })
+})
+
 describe('a page that sends what is not text', () => {
   const edits: [string, (document: Y.Doc) => void][] = [
     ['a line break of Windows', (document) => { textIn(document).insert(0, 'a\r\nb') }],
@@ -466,14 +702,6 @@ describe('a page that shows a project', () => {
   let lab: string
   const moved = { from: SCRATCH, files: [{ name: 'labs/a.scm', as: 'a.scm', isMoved: true }] }
 
-  /** Opens a file of the project `lab`. */
-  async function openInLab(name: string): Promise<LivePage> {
-    const opened = await stores.documents.open({ projectId: lab, name })
-    const page = connect((opened as { docId: string }).docId, ADA, lab)
-    await vi.waitFor(() => { expect(page.provider.synced).toBe(true) })
-    return page
-  }
-
   beforeEach(async () => {
     lab = await makeLab()
   })
@@ -481,7 +709,7 @@ describe('a page that shows a project', () => {
   test('edits the files in it', async () => {
     await stores.documents.write(
       { projectId: lab, name: 'a.scm' }, new TextEncoder().encode('one'))
-    const page = await openInLab('a.scm')
+    const page = await openIn(lab, 'a.scm')
     page.type('two')
     await toldStored(page)
     expect(new TextDecoder().decode(await stores.files.read(lab, 'a.scm'))).toBe('two')
@@ -492,7 +720,7 @@ describe('a page that shows a project', () => {
     const page = await open('labs/a.scm')
     await stores.documents.addFiles(lab, moved)
     await vi.waitFor(() => { expect(page.closed).toEqual([`moved:${lab}`]) })
-    expect((await openInLab('a.scm')).text()).toBe('one')
+    expect((await openIn(lab, 'a.scm')).text()).toBe('one')
   })
 
   test('has it taken away even if it moves while the page is on its way in', async () => {
@@ -503,6 +731,27 @@ describe('a page that shows a project', () => {
     vi.spyOn(stores.documents, 'projectOf').mockResolvedValueOnce(SCRATCH)
     const page = connect(id, ADA, SCRATCH)
     await vi.waitFor(() => { expect(page.closed).toEqual([`moved:${lab}`]) })
+  })
+
+  test('has to ask again if the file is let go of while the page is on its way in', async () => {
+    await put('a.scm', 'one')
+    const here = await open('a.scm')
+    const id = await idOf('a.scm')
+    // Until then there is a document to come in to, which is no longer the file's.
+    let letGo: () => void = () => undefined
+    vi.spyOn(stores.documents, 'leave')
+      .mockReturnValueOnce(new Promise((resolve) => { letGo = resolve }))
+    vi.spyOn(stores.files, 'rename').mockRejectedValueOnce(new Error('lost'))
+    await expect(stores.documents.rename(file('a.scm'), 'b.scm')).rejects.toThrow('lost')
+    const page = connect(id)
+    await vi.waitFor(() => {
+      expect([here.closed, page.closed]).toEqual([['replaced'], ['replaced']])
+    })
+    letGo()
+    void page.provider.authenticate()
+    page.type('two')
+    await toldStored(page)
+    expect(await stored('a.scm')).toBe('two')
   })
 
   test('is told of the files that others make in it', async () => {

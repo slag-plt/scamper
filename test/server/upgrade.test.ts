@@ -249,10 +249,23 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     expect(() => admin('delete', 'ada@example.edu')).toThrow('foreign key')
     expect((await signIn()).status).toBe(200)
 
+    // Only what someone else may edit as well stays, and is theirs.
+    await sql.query(
+      'INSERT INTO user (id, name, email, emailVerified) VALUES ("grace", "Grace", "g@example.edu", 0)')
+    await sql.query(
+      `INSERT INTO projects (id, owner_id, name, created_at)
+       SELECT "lab", id, "Lab", NOW() FROM user WHERE name <> "Grace"`)
+    await sql.query(
+      `INSERT INTO project_members (project_id, user_id, access, joined_at)
+       VALUES ("lab", "grace", "edit", NOW())`)
+
     await sql.query('DROP TABLE keeping')
     admin('delete', 'ada@example.edu')
     expect((await signIn()).status).toBe(401)
-    for (const table of ['user', 'projects', 'files', 'histories', 'snapshots', 'documents']) {
+    expect((await sql.query('SELECT id, owner_id FROM projects'))[0])
+      .toEqual([{ id: 'lab', owner_id: 'grace' }])
+    expect((await sql.query('SELECT id FROM user'))[0]).toEqual([{ id: 'grace' }])
+    for (const table of ['files', 'histories', 'snapshots', 'documents']) {
       const [rows] = await sql.query(`SELECT 1 FROM ${table}`)
       expect(rows, table).toEqual([])
     }
