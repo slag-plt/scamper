@@ -388,7 +388,7 @@ function chooseFile(history: HTMLElement, filename: string) {
 
 test('restoring over a file that is only shown asks first, and makes it editable', async () => {
   await start(true, { 'odd.txt': new Uint8Array([0x61, 0xff]) })
-  await server.stores.history.record(USER, 'odd.txt', 'older', new Date(), true)
+  await server.stores.history.record(SCRATCH, 'odd.txt', 'older', new Date(), true)
   await open('odd.txt', 'a\uFFFD')
   await answer('odd.txt cannot be edited here', 'Close')
 
@@ -406,8 +406,8 @@ test('restoring over a file that is only shown asks first, and makes it editable
 
 test('a version is restored into the open file after that was deleted elsewhere', async () => {
   await start(false)
-  await server.stores.history.record(USER, 'lab.scm', 'older', new Date(), true)
-  await server.stores.documents.remove({ projectId: USER, name: 'lab.scm' }, new Date())
+  await server.stores.history.record(SCRATCH, 'lab.scm', 'older', new Date(), true)
+  await server.stores.documents.remove(fileNamed('lab.scm'), new Date())
   const history = await openHistory('lab.scm')
   getByRole(history, 'button', { name: /this version/ }).click()
   await shows('older')
@@ -416,7 +416,7 @@ test('a version is restored into the open file after that was deleted elsewhere'
 
 test('the history says that it cannot be read, also once told of being offline', async () => {
   await start(true)
-  await server.stores.history.record(USER, 'other.scm', 'older', new Date(), true)
+  await server.stores.history.record(SCRATCH, 'other.scm', 'older', new Date(), true)
   getByRole(document.body, 'button', { name: 'File history' }).click()
   const history = await findByRole(document.body, 'dialog', { name: 'File history' })
   await flushPromises()
