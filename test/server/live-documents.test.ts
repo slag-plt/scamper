@@ -67,7 +67,7 @@ afterEach(async () => {
   await stop()
 })
 
-const file = (name: string, owner = ADA) => ({ owner, name })
+const file = (name: string, projectId = ADA) => ({ projectId, name })
 
 const put = (name: string, contents: string) =>
   stores.documents.write(file(name), new TextEncoder().encode(contents))
@@ -237,7 +237,7 @@ describe('a file does not open', () => {
     const logged = vi.spyOn(console, 'error').mockReturnValue()
     await put('a.scm', 'one')
     const id = await idOf('a.scm')
-    for (const method of ['ownerOf', 'read'] as const) {
+    for (const method of ['projectOf', 'read'] as const) {
       vi.spyOn(stores.documentStore, method).mockRejectedValueOnce(new Error('away'))
       expect(await refusal(id)).toBe('unavailable')
     }

@@ -15,6 +15,7 @@ import {
   type Documents,
   type Stored,
 } from './documents'
+import { scratchOf } from './projects'
 
 /** How long after an edit to store it, and the longest to put that off. */
 const STORE_AFTER_MS = 500
@@ -65,8 +66,8 @@ export function createLiveDocuments(
     // Each time that a page opens a file, or comes back to it.
     async onAuthenticate({ documentName: id, context: { userId } }) {
       if (!documents.isLive) throw new Refusal('off')
-      const owner = await documents.ownerOf(id).catch(unavailable)
-      if (owner !== userId) throw new Refusal('replaced')
+      const projectId = await documents.projectOf(id).catch(unavailable)
+      if (projectId !== scratchOf(userId)) throw new Refusal('replaced')
     },
 
     async onLoadDocument({ documentName: id, document }) {

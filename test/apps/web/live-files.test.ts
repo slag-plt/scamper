@@ -348,7 +348,7 @@ describe('what this page does itself', () => {
 describe('what happens to a file somewhere else', () => {
   test('a new name is followed', async () => {
     const page = await Page.open('lab.scm')
-    await server.stores.documents.rename({ owner: USER, name: 'lab.scm' }, 'hw.scm')
+    await server.stores.documents.rename({ projectId: USER, name: 'lab.scm' }, 'hw.scm')
     await vi.waitFor(() => { expect(page.file.name).toBe('hw.scm') })
     page.type('two')
     await allSaved('two', page)
@@ -357,7 +357,7 @@ describe('what happens to a file somewhere else', () => {
 
   test('a new name is learned on coming back, before another file is taken for it', async () => {
     const page = await cameBack('two', async () => {
-      await server.stores.documents.rename({ owner: USER, name: 'lab.scm' }, 'hw.scm')
+      await server.stores.documents.rename({ projectId: USER, name: 'lab.scm' }, 'hw.scm')
       await server.put('lab.scm', 'another')
     })
     await allSaved('two', page)
@@ -369,14 +369,14 @@ describe('what happens to a file somewhere else', () => {
     const real = fetch
     vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
       const response = await real(...args)
-      await server.stores.documents.rename({ owner: USER, name: 'lab.scm' }, 'hw.scm')
+      await server.stores.documents.rename({ projectId: USER, name: 'lab.scm' }, 'hw.scm')
       return response
     })
     expect((await Page.open('lab.scm')).file.name).toBe('hw.scm')
   })
 
   const remove = (name: string) =>
-    server.stores.documents.remove({ owner: USER, name }, new Date())
+    server.stores.documents.remove({ projectId: USER, name }, new Date())
 
   test('it is deleted', async () => {
     const page = await Page.open('lab.scm')
@@ -722,7 +722,7 @@ describe('edits of a page that was closed before they were stored', () => {
 
   test('are saved once if they had arrived in a file that is gone', async () => {
     await leftUnheard('two')
-    await server.stores.documents.remove({ owner: USER, name: 'lab.scm' }, new Date())
+    await server.stores.documents.remove({ projectId: USER, name: 'lab.scm' }, new Date())
     await server.put('lab.scm', 'other')
     expect(await new Page().bringBack()).toEqual([null])
     expect(await server.files()).toEqual({ 'lab.scm': 'other' })
@@ -756,14 +756,14 @@ describe('edits of a page that was closed before they were stored', () => {
 
   test('follow the file to its new name', async () => {
     const page = await comeBack('two', () =>
-      server.stores.documents.rename({ owner: USER, name: 'lab.scm' }, 'hw.scm'))
+      server.stores.documents.rename({ projectId: USER, name: 'lab.scm' }, 'hw.scm'))
     expect(await page.bringBack()).toEqual(saved('hw.scm'))
     expect(await server.files()).toEqual({ 'hw.scm': 'two' })
   })
 
   test('go to a copy of the file by its new name', async () => {
     const page = await comeBack('two', async () => {
-      await server.stores.documents.rename({ owner: USER, name: 'lab.scm' }, 'hw.scm')
+      await server.stores.documents.rename({ projectId: USER, name: 'lab.scm' }, 'hw.scm')
       await server.put('hw.scm', 'three')
       await server.put('lab.scm', 'one')
     })
@@ -774,7 +774,7 @@ describe('edits of a page that was closed before they were stored', () => {
 
   test.each([
     ['deleted', async () => {
-      await server.stores.documents.remove({ owner: USER, name: 'lab.scm' }, new Date())
+      await server.stores.documents.remove({ projectId: USER, name: 'lab.scm' }, new Date())
     }],
     ['no longer edited live', () => server.switchOff()],
   ])('are saved as the file if it is %s', async (_, change) => {
@@ -940,7 +940,7 @@ describe('a file that cannot be edited live', () => {
     const page = await Page.open('lab.scm')
     await server.stop()
     page.type('two')
-    vi.spyOn(server.stores.documentStore, 'ownerOf').mockRejectedValueOnce(new Error('away'))
+    vi.spyOn(server.stores.documentStore, 'projectOf').mockRejectedValueOnce(new Error('away'))
     await server.start()
     await allSaved('two', page)
     expect(page.said).toEqual([])

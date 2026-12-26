@@ -28,7 +28,7 @@ interface StoredFile {
 }
 
 /**
- * Files in memory, per user.
+ * Files in memory, per project.
  *
  * Used by the tests, which drive the real route layer against it, and by a
  * checkout with no database configured. `MariaDbFileStore` is the durable one.
@@ -38,12 +38,12 @@ interface StoredFile {
  * forget an `await` that matters in production.
  */
 class MemoryFileStore implements FileStore {
-  readonly users = new Map<string, Map<string, StoredFile>>()
+  readonly projects = new Map<string, Map<string, StoredFile>>()
 
   constructor(private readonly history: MemoryHistoryStore) {}
 
-  list(userId: string): Promise<FileEntry[]> {
-    const files = this.users.get(userId) ?? new Map<string, StoredFile>()
+  list(projectId: string): Promise<FileEntry[]> {
+    const files = this.projects.get(projectId) ?? new Map<string, StoredFile>()
     const entries = [...files.entries()].map(([name, { contents }]) => ({
       name,
       preview: previewOf(name, contents),
@@ -53,17 +53,17 @@ class MemoryFileStore implements FileStore {
     return Promise.resolve(entries.sort((a, b) => a.name.localeCompare(b.name)))
   }
 
-  read(userId: string, name: string): Promise<Uint8Array | undefined> {
-    return Promise.resolve(this.users.get(userId)?.get(name)?.contents)
+  read(projectId: string, name: string): Promise<Uint8Array | undefined> {
+    return Promise.resolve(this.projects.get(projectId)?.get(name)?.contents)
   }
 
   write(
-    userId: string,
+    projectId: string,
     name: string,
     bytes: Uint8Array,
     expected?: string,
   ): Promise<boolean> {
-    const files = this.filesOf(userId)
+    const files = this.filesOf(projectId)
     const file = files.get(name)
     if (expected !== undefined && !mayReplace(file?.contents, expected)) {
       return Promise.resolve(false)
@@ -72,30 +72,30 @@ class MemoryFileStore implements FileStore {
     return Promise.resolve(true)
   }
 
-  remove(userId: string, name: string, now: Date): Promise<boolean> {
-    if (!this.filesOf(userId).delete(name)) return Promise.resolve(false)
-    this.history.markDeleted(userId, name, now)
+  remove(projectId: string, name: string, now: Date): Promise<boolean> {
+    if (!this.filesOf(projectId).delete(name)) return Promise.resolve(false)
+    this.history.markDeleted(projectId, name, now)
     return Promise.resolve(true)
   }
 
-  rename(userId: string, from: string, to: string): Promise<boolean> {
-    const files = this.filesOf(userId)
+  rename(projectId: string, from: string, to: string): Promise<boolean> {
+    const files = this.filesOf(projectId)
     const file = files.get(from)
     // Nor onto itself, as in the database.
     if (file === undefined || from === to) return Promise.resolve(false)
 
     files.delete(from)
     files.set(to, file)
-    this.history.rename(userId, from, to)
+    this.history.rename(projectId, from, to)
     return Promise.resolve(true)
   }
 
-  /** @returns `userId`'s files, creating the namespace on first write. */
-  private filesOf(userId: string): Map<string, StoredFile> {
-    let files = this.users.get(userId)
+  /** @returns `projectId`'s files, creating the namespace on first write. */
+  private filesOf(projectId: string): Map<string, StoredFile> {
+    let files = this.projects.get(projectId)
     if (files === undefined) {
       files = new Map<string, StoredFile>()
-      this.users.set(userId, files)
+      this.projects.set(projectId, files)
     }
     return files
   }
@@ -105,19 +105,19 @@ class MemoryFileStore implements FileStore {
 class MemoryDocumentStore implements DocumentStore {
   constructor(private readonly files: MemoryFileStore) {}
 
-  idOf(userId: string, name: string): Promise<string | undefined> {
-    return Promise.resolve(this.files.users.get(userId)?.get(name)?.document?.id)
+  idOf(projectId: string, name: string): Promise<string | undefined> {
+    return Promise.resolve(this.files.projects.get(projectId)?.get(name)?.document?.id)
   }
 
-  ownerOf(id: string): Promise<string | undefined> {
-    return Promise.resolve(this.find(id)?.owner)
+  projectOf(id: string): Promise<string | undefined> {
+    return Promise.resolve(this.find(id)?.projectId)
   }
 
   read(id: string): Promise<StoredDocument | undefined> {
     const found = this.find(id)
     return Promise.resolve(
       found && {
-        owner: found.owner,
+        projectId: found.projectId,
         name: found.name,
         contents: found.file.contents,
         state: found.state,
@@ -126,14 +126,14 @@ class MemoryDocumentStore implements DocumentStore {
   }
 
   create(
-    userId: string,
+    projectId: string,
     name: string,
     id: string,
     state: Uint8Array,
   ): Promise<string | undefined> {
-    const file = this.files.users.get(userId)?.get(name)
+    const file = this.files.projects.get(projectId)?.get(name)
     if (file !== undefined) file.document ??= { id, state }
-    return this.idOf(userId, name)
+    return this.idOf(projectId, name)
   }
 
   save(
@@ -157,10 +157,10 @@ class MemoryDocumentStore implements DocumentStore {
   }
 
   private find(id: string) {
-    for (const [owner, files] of this.files.users) {
+    for (const [projectId, files] of this.files.projects) {
       for (const [name, file] of files) {
         if (file.document?.id === id) {
-          return { owner, name, file, state: file.document.state }
+          return { projectId, name, file, state: file.document.state }
         }
       }
     }
