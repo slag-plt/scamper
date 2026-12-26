@@ -404,6 +404,16 @@ test('restoring over a file that is only shown asks first, and makes it editable
   await isStored({ 'odd.txt': 'newer' })
 })
 
+test('a version is restored into the open file after that was deleted elsewhere', async () => {
+  await start(false)
+  await server.stores.history.record(USER, 'lab.scm', 'older', new Date(), true)
+  await server.stores.documents.remove({ owner: USER, name: 'lab.scm' }, new Date())
+  const history = await openHistory('lab.scm')
+  getByRole(history, 'button', { name: /this version/ }).click()
+  await shows('older')
+  await isStored({ 'lab.scm': 'older' })
+})
+
 test('the history says that it cannot be read, also once told of being offline', async () => {
   await start(true)
   await server.stores.history.record(USER, 'other.scm', 'older', new Date(), true)

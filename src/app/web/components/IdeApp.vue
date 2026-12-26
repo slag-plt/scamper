@@ -2340,12 +2340,16 @@ async function showHistoryOf(filename: string): Promise<boolean> {
   return true
 }
 
+// As above, for the version that is shown.
+let previewRequest = 0
+
 /**
  * Loads the contents of the version the browser just selected. Guarded the same
  * way `showHistoryOf` is: arrowing down the list fires one change per key, and
  * the newest pick has to win rather than whichever read lands last.
  */
 async function handleSelectSnapshot(snapshot: SnapshotRef | null) {
+  const request = ++previewRequest
   if (!fileHistory || snapshot === null) {
     historySelected.value = null
     return
@@ -2358,7 +2362,7 @@ async function handleSelectSnapshot(snapshot: SnapshotRef | null) {
   } catch {
     contents = null
   }
-  if (historyFile.value !== filename) return
+  if (previewRequest !== request || historyFile.value !== filename) return
   historySelected.value = contents
 }
 
@@ -2396,8 +2400,9 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
     }
 
     // What is stored, since the editor has only the text of it. A deleted file has
-    // nothing to keep.
-    const isThere = (await whatIsCalled(filename)) === 'File'
+    // nothing to keep, also if it is still open here.
+    await populateFileDrawer()
+    const isThere = await backend.fs.fileExists(filename)
     const replaced = isThere ? textOf(await backend.fs.loadBytes(filename)) : null
     if (replaced === undefined && !(await mayLose(filename))) return
 

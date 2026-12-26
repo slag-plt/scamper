@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { fireEvent, findByRole, getByRole, queryByRole } from '@testing-library/dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import FileHistoryModal from '../../../src/app/web/components/FileHistoryModal.vue'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../../src/fs'
 import { MockFileSystem } from '../../stubs/mock-file-system'
@@ -483,6 +484,35 @@ describe('IDE file history', () => {
       expect(getByRole(document.body, 'dialog', { name: 'File history' })).toBe(dialog)
       expect(document.querySelectorAll('dialog[open]').length).toBe(1)
       expect(dialog.querySelectorAll('[role="option"]').length).toBe(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('a slow read of a version does not land under a newer selection', async () => {
+    await fs.saveFile('a.scm', 'a now')
+    await seedHistory('a.scm', ['newest', 'older'])
+    const wrapper = await mountIdeWith('a.scm')
+    try {
+      getByRole(document.body, 'button', { name: 'File history' }).click()
+      const dialog = await findByRole(document.body, 'dialog', { name: 'File history' })
+      await flushPromises()
+      const history = FS.getHistory()
+      const realRead = history.read.bind(history)
+      let finish = () => { /* set below */ }
+      vi.spyOn(history, 'read').mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => { finish = resolve })
+        return realRead(...args)
+      })
+      const versions = dialog.querySelectorAll<HTMLElement>('[role="option"]')
+      // The newest one is selected to begin with.
+      versions[2].click()
+      await flushPromises()
+      versions[1].click()
+      await flushPromises()
+      finish()
+      await flushPromises()
+      expect(wrapper.findComponent(FileHistoryModal).props('selectedContents')).toBe('newest')
     } finally {
       wrapper.unmount()
     }
