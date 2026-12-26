@@ -2,14 +2,17 @@ import JSZip from 'jszip'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   list,
+  listProjects,
   openRoot,
   readBlob,
   readBytes,
   remove,
+  removeProject,
   rename,
   usage,
   zipAll,
 } from '../../../src/app/files/opfs-direct'
+import { required } from '../../dom'
 
 // The rescue page's own view of OPFS (issue #130), against a fake root that
 // records what it was asked to do. That is the point of these specs: what
@@ -20,15 +23,15 @@ import {
 
 /** The writes the rename fallback sent to the OPFS worker. */
 const { writes } = vi.hoisted(() => ({
-  writes: [] as { filename: string; bytes: Uint8Array }[],
+  writes: [] as { filename: string; bytes: Uint8Array; path?: string[] }[],
 }))
 
 // The real writer starts a Worker, which jsdom has not got. The fallback path
 // is exercised for the calls it makes, not for the bytes landing on disk.
 vi.mock('../../../src/fs/opfs-writer', () => ({
   opfsWriter: {
-    write: (filename: string, bytes: Uint8Array) => {
-      writes.push({ filename, bytes })
+    write: (filename: string, bytes: Uint8Array, path?: string[]) => {
+      writes.push({ filename, bytes, path })
       return Promise.resolve()
     },
   },
@@ -104,6 +107,13 @@ class FakeRoot {
     return Promise.resolve(this.fileHandle(name))
   }
 
+  getDirectoryHandle(name: string) {
+    const directory = this.directories.get(name)
+    return directory === undefined
+      ? Promise.reject(new DOMException(`no such directory: ${name}`, 'NotFoundError'))
+      : Promise.resolve(directory)
+  }
+
   removeEntry(name: string, options?: FileSystemRemoveOptions) {
     this.removals.push({ name, options })
     this.files.delete(name)
@@ -130,6 +140,8 @@ let root: FakeRoot
 function dir(): FileSystemDirectoryHandle {
   return root as unknown as FileSystemDirectoryHandle
 }
+
+const scratch = () => ({ id: null, name: 'Scratch', dir: dir(), path: [] })
 
 beforeEach(() => {
   root = new FakeRoot()
@@ -201,7 +213,7 @@ describe('rename', () => {
   test('prefers move(), which does not read the file', async () => {
     root.files.set('big.png', { contents: 'x'.repeat(5000), lastModified: 0 })
 
-    await rename(dir(), 'big.png', 'bigger.png')
+    await rename(scratch(), 'big.png', 'bigger.png')
 
     expect(root.moves).toEqual([['big.png', 'bigger.png']])
     expect(root.reads).toEqual([])
@@ -213,7 +225,7 @@ describe('rename', () => {
     root.canMove = false
     root.files.set('a.scm', { contents: 'contents', lastModified: 0 })
 
-    await rename(dir(), 'a.scm', 'b.scm')
+    await rename(scratch(), 'a.scm', 'b.scm')
 
     expect(root.moves).toEqual([])
     expect(writes.map((w) => w.filename)).toEqual(['b.scm'])
@@ -238,7 +250,7 @@ describe('a file in a folder', () => {
   })
 
   test('can be renamed and deleted', async () => {
-    await rename(dir(), 'labs/lab1.scm', 'labs/lab2.scm')
+    await rename(scratch(), 'labs/lab1.scm', 'labs/lab2.scm')
     expect(root.moves).toEqual([['labs%2Flab1.scm', 'labs%2Flab2.scm']])
     await remove(dir(), 'labs/lab2.scm')
     expect(root.removals.map((r) => r.name)).toEqual(['labs%2Flab2.scm'])
@@ -279,6 +291,74 @@ describe('zipAll', () => {
       'hello.scm.crswap',
     ])
     expect(await zip.file('hello.scm')?.async('string')).toBe('(display 1)')
+  })
+})
+
+describe('projects', () => {
+  /** Makes projects, each with a file that has its id in it. */
+  function makeProjects(about: Record<string, string | null>) {
+    const all = new FakeRoot()
+    for (const [id, text] of Object.entries(about)) {
+      const project = new FakeRoot()
+      project.files.set('main.scm', { contents: id, lastModified: 0 })
+      if (text !== null) project.files.set('.project', { contents: text, lastModified: 0 })
+      all.directories.set(id, project)
+    }
+    root.directories.set('.scamper-projects-do-not-delete', all)
+    return all
+  }
+
+  test('are listed by name after Scratch, also those that do not say one', async () => {
+    root.files.set('hello.scm', { contents: '', lastModified: 0 })
+    expect((await listProjects(dir())).map(({ id, name }) => [id, name]))
+      .toEqual([[null, 'Scratch']])
+    makeProjects({ 1: '{"name":"Lab 3"}', 2: null, 3: 'not JSON', 4: '{"name":"Art"}' })
+    expect((await listProjects(dir())).map(({ id, name }) => [id, name])).toEqual([
+      [null, 'Scratch'], ['4', 'Art'], ['1', 'Lab 3'], ['2', 'Unnamed project'],
+      ['3', 'Unnamed project'],
+    ])
+  })
+
+  test('are not left out in silence if they cannot be read', async () => {
+    vi.spyOn(root, 'getDirectoryHandle').mockRejectedValue(new DOMException('no', 'UnknownError'))
+    await expect(listProjects(dir())).rejects.toThrow('no')
+    await expect(zipAll(dir())).rejects.toThrow('no')
+  })
+
+  test('are deleted whole', async () => {
+    const all = makeProjects({ 1: '{"name":"Lab 3"}' })
+    await removeProject(dir(), '1')
+    expect(all.removals).toEqual([{ name: '1', options: { recursive: true } }])
+    expect(root.removals).toEqual([])
+  })
+
+  test('have their files renamed where they are', async () => {
+    const all = makeProjects({ 1: '{"name":"Lab 3"}' })
+    const project = required(all.directories.get('1'), 'the project')
+    project.canMove = false
+    await rename((await listProjects(dir()))[1], 'main.scm', 'b.scm')
+    expect(writes.map(({ filename, path }) => [filename, path]))
+      .toEqual([['b.scm', ['.scamper-projects-do-not-delete', '1']]])
+    expect([...project.files.keys()]).toEqual(['.project'])
+  })
+
+  test('have a folder each in the zip, which no other file is in', async () => {
+    root.files.set('Lab 3%2Fmain.scm', { contents: 'Scratch', lastModified: 0 })
+    makeProjects({
+      1: '{"name":"Lab 3"}', 2: '{"name":"lab 3"}', 3: '{"name":"../a/b"}', 4: '{"name":"Scratch"}',
+    })
+    const zip = await JSZip.loadAsync(await zipAll(dir()))
+    const files = Object.values(zip.files).filter((file) => file.name.endsWith('main.scm'))
+    expect(Object.fromEntries(await Promise.all(
+      files.map(async (file) => [file.name, await file.async('string')] as const),
+    ))).toEqual({
+      'Scratch/Lab 3/main.scm': 'Scratch',
+      'lab 3/main.scm': '2',
+      'Lab 3 (2)/main.scm': '1',
+      '--a-b/main.scm': '3',
+      'Scratch (2)/main.scm': '4',
+    })
+    expect(Object.keys(zip.files).join()).not.toContain('do-not-delete')
   })
 })
 

@@ -12,6 +12,7 @@ import {
 import * as SingleInstance from '../single-instance'
 import { announceAccountChange, onAccountChange } from '../account-change'
 import {
+  firstConfig,
   LEGACY_CONFIG_FILENAME,
   readStoredConfig,
   writeStoredConfig,
@@ -64,7 +65,6 @@ import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
 import type { OpenFile } from '../../../live/open-file'
 import type { LiveDocument } from '../live-document'
 import { LiveFiles } from '../live-files'
-import { ifFree } from '../locks'
 import * as FS from '../../../fs'
 import { BROWSER_SCRATCH, BrowserProjects } from '../../../fs/browser-projects'
 import { ServerProjects } from '../../../fs/server-projects'
@@ -115,10 +115,11 @@ import { restart, serverSession, usesServerFiles } from '../server-session'
 import { goToProject, leaveFor, PROJECTS_PAGE, withLastProject } from '../page-project'
 import { signInWithPassword, signOut } from '../auth-client'
 import { maySignOut } from '../signing-out'
+import { askForProjectName, NEW_PROJECT_PROMPT } from '../project-name'
 import * as Connectivity from '../connectivity'
 import { isNotSignedIn, NotSignedInError } from '../../../fs/session'
 import { isUnreachable } from '../../../fs/unreachable'
-import { describeImport, importLocalFiles, localFileNames } from '../local-import'
+import { offerLocalProjects } from '../local-import'
 import { bringBackToProject, UnsavedEdits } from '../unsaved-edits'
 import { oneAtATime } from '../turns'
 import type { History, HistoryFile, SnapshotRef } from '../../../history'
@@ -879,9 +880,7 @@ async function loadConfig() {
   const stored = readStoredConfig() ?? (await takeLegacyConfig())
   config =
     stored === null
-      ? // A brand-new user starts already "caught up" to the current version,
-        // so they aren't greeted with a backlog of patch notes.
-        { ...DEFAULT_CONFIG, lastVersionAccessed: APP_VERSION }
+      ? firstConfig()
       : // Merge over the defaults so a config written by an older build
         // (missing a newer field) still loads with sane values.
         { ...DEFAULT_CONFIG, ...stored }
@@ -983,7 +982,7 @@ async function openProjects() {
 }
 
 /**
- * Offers to copy this browser's files into the account, once per browser.
+ * Offers to copy what is in this browser into the account, once for each project.
  *
  * Signing in swaps the file system, so anything saved here before there was an
  * account stops being listed -- which reads as loss even though nothing was
@@ -992,49 +991,16 @@ async function openProjects() {
  * the end is offered again (#889).
  */
 async function offerLocalFiles() {
-  if (fileServer?.user == null || latestConfig().localFilesOffered || !backend) return
-
-  const names = await localFileNames()
-  // Nothing to carry across, so nothing to ask about -- but record the offer as
-  // made, since asking later would be about files from some other session.
-  if (names.length === 0) {
-    changeConfig({ localFilesOffered: true })
-    return
-  }
-
-  const count = names.length.toString()
-  const them = names.length === 1 ? 'it' : 'them'
-  const theyFollow = names.length === 1 ? 'it follows' : 'they follow'
-  const files = names.length === 1 ? 'file' : 'files'
-  const wanted = await modalConfirm({
-    title: 'Copy your files into your account?',
-    message:
-      `You have ${count} ${files} saved in this browser from before you ` +
-      `signed in. Copy ${them} into your account so ${theyFollow} you ` +
-      `between computers?\n\nThe ${files} in this browser stay where they are.`,
-    confirmLabel: 'Copy',
-    cancelLabel: 'Not now',
-  })
-
+  const user = fileServer?.user ?? null
+  if (user === null) return
+  let isCopied = true
   try {
-    // The drawer shows what was copied, even if that is not everything.
-    const result = wanted
-      ? await importLocalFiles((await openScratch(backend)).fs, names)
-          .finally(refreshFileDrawer)
-      : null
-    changeConfig({ localFilesOffered: true })
-    if (result === null) return
-
-    const message = describeImport(result)
-    if (message !== null) await modalAlert(message)
+    isCopied = await offerLocalProjects(projects, user.id)
   } catch (e) {
     reportError(e, "Could not copy your browser's files")
   }
-}
-
-/** @returns the files of Scratch, which can be the project `shown` already */
-async function openScratch(shown: FS.Backend): Promise<FS.Backend> {
-  return shown.project?.isScratch === false ? projects.openScratch() : shown
+  // Which has what was copied, even if that is not everything.
+  if (isCopied) await refreshFileDrawer()
 }
 
 /**
@@ -2205,6 +2171,50 @@ function handleDuplicate(target: string) {
   void copyFileTo(target, { open: false, title: 'Duplicate file' })
 }
 
+/** What stands for a new project where one is chosen. None has that id. */
+const NEW_PROJECT = ''
+
+/** Copies a file to another project, where it is in no folder. */
+async function handleCopyToProject(filename: string) {
+  const here = backend?.project
+  if (here === undefined || !(await requireServer('Copying a file'))) return
+  const base = baseName(filename)
+  try {
+    const others = (await projects.list())
+      .filter(({ id, role, isArchived }) => id !== here.id && role !== 'view' && !isArchived)
+    const chosen = await modalChoice({
+      title: 'Copy to a project',
+      message: `Choose the project for a copy of ${base}`,
+      choices: [
+        ...others.map(({ id, name }) => ({ value: id, label: name })),
+        { value: NEW_PROJECT, label: 'A new project…' },
+      ],
+      confirmLabel: 'Copy',
+    })
+    if (chosen === null) return
+    const newName = chosen === NEW_PROJECT ? await askForProjectName(NEW_PROJECT_PROMPT) : ''
+    if (newName === null) return
+
+    // What is copied is the file as it was saved.
+    if (filename === currentFile.value) await saveCurrentFile()
+    const files = { project: here.id, folder: folderOf(filename), names: [filename] }
+    let id = chosen
+    if (chosen === NEW_PROJECT) id = await projects.create(newName, files)
+    else await projects.copyFiles(chosen, files)
+
+    const name = others.find((project) => project.id === chosen)?.name ?? newName
+    const isWanted = await modalConfirm({
+      title: `Copied ${base}`,
+      message: `The project ${name} has its own copy of ${base} now. Do you want to go there?`,
+      confirmLabel: 'Open That Project',
+      cancelLabel: 'Stay Here',
+    })
+    if (isWanted && (await finishOpenFile('Leave'))) goToProject(id)
+  } catch (e) {
+    reportError(e, `Could not copy ${filename}`)
+  }
+}
+
 // How long a generated object URL is kept alive after its download starts.
 // Generous on purpose: the cost of holding a zip a few seconds too long is a
 // little memory, while releasing it too early loses the download.
@@ -2753,8 +2763,7 @@ onMounted(async () => {
   Scamper.getInstance().calibrateScheduler()
 
   showPatchNotesIfNeeded()
-  // Not while another tab asks, since all of them start when someone signs in.
-  await ifFree('scamper-offering-files', offerLocalFiles)
+  await offerLocalFiles()
 })
 
 let paneObserver: ResizeObserver | null = null
@@ -2825,6 +2834,7 @@ onUnmounted(() => {
         :delete-folder="handleDeleteFolder"
         :rename="handleRename"
         :duplicate="handleDuplicate"
+        :copy-to-project="handleCopyToProject"
         :delete-file="handleDelete"
         :download="handleDownload"
         :archive="handleArchive"
@@ -2850,6 +2860,7 @@ onUnmounted(() => {
         :create="handleCreate"
         :create-folder="handleCreateFolder"
         :move="handleMove"
+        :copy-to-project="handleCopyToProject"
         :upload="handlePickUpload"
         :save="handleSave"
         :save-as="handleSaveAs"

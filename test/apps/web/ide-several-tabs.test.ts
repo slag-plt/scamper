@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { readStoredConfig, writeStoredConfig } from '../../../src/app/web/ide-config'
-import * as localImport from '../../../src/app/web/local-import'
 import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import * as FS from '../../../src/fs'
 import { fingerprint } from '../../../src/fs/fs'
@@ -146,23 +145,6 @@ test('a page that comes back while it is still saving keeps its lock', async () 
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
   await flushPromises()
   expect(held()).toHaveLength(1)
-})
-
-test('only one tab offers to copy the files of the browser', async () => {
-  const answered = locks.hold('scamper-offering-files')
-  const names = vi.spyOn(localImport, 'localFileNames').mockResolvedValue(['old.scm'])
-  start()
-  await isReady()
-  await flushPromises()
-  expect(names).not.toHaveBeenCalled()
-  unmount()
-  document.body.innerHTML = ''
-  answered()
-  start()
-  const title = 'Copy your files into your account?'
-  const dialog = await findByRole(document.body, 'dialog', { name: title })
-  expect(dialog.textContent).toContain('1 file')
-  names.mockRestore()
 })
 
 describe('signing in or out goes for all tabs', () => {

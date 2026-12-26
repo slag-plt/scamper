@@ -49,6 +49,7 @@ const props = defineProps<{
   /** The file operations, each naming the file it acts on. */
   rename?: (filename: string) => Promise<string | undefined>
   duplicate?: (filename: string) => void
+  copyToProject?: (filename: string) => void
   deleteFile?: (filename: string) => Promise<void>
   download?: (filename: string) => void
   /** Opens the history browser, on `filename` if one is named. */
@@ -197,6 +198,7 @@ const menuItems = computed<MenuItem[]>(() => {
     { label: 'Rename…', run: () => keepingFocus(item, () => props.rename?.(filename)) },
     move,
     { label: 'Duplicate…', run: () => props.duplicate?.(filename) },
+    { label: 'Copy to Project…', run: () => props.copyToProject?.(filename) },
     { label: 'Download', run: () => props.download?.(filename) },
     { label: 'History…', run: () => props.history?.(filename) },
     { separator: true },

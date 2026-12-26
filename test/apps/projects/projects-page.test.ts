@@ -695,6 +695,18 @@ describe('signing in and out', () => {
     await says('Scamper cannot list your projects. (It broke)')
   })
 
+  test('someone signed in is offered what is in this browser', async () => {
+    const here = new BrowserProjects()
+    await write(here, await here.create('Lab 3'), { 'main.scm': '1' })
+    await start()
+    const question = await answer('Copy your files into your account?', 'Copy')
+    expect(question).toContain('the project Lab 3')
+    await answer('Copied your projects', 'OK')
+    await isListed('Scratch', 'Lab 3')
+    const there = new ServerProjects(BASE_URL)
+    expect(await filesOf(there, await idOf(there, 'Lab 3'))).toEqual(['main.scm'])
+  })
+
   test('whoever is signed in does not have a project that is not theirs', async () => {
     await start('?missing=gone')
     expect(document.body.textContent).toContain('be in another account')

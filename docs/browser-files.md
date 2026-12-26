@@ -27,7 +27,7 @@ the URL too.
 
 ## What it does
 
-+ Lists the root of the browser's private file storage (OPFS): name, what the
++ Lists the browser's private file storage (OPFS), project by project: name, what the
   file is, size, and when it last changed.
   Nothing is hidden, which is the point -- a leftover `hello.scm.crswap`, a
   `.hello.scm.history` blob, and a `.scamper.config` from an older build are
@@ -42,13 +42,14 @@ the URL too.
   "which file was open" survives deleting the file itself.
   It touches no files and leaves the light/dark choice alone.
 
-It shows only the root directory, which has the files of the project Scratch.
+The files of the project Scratch are in the root directory.
 The other projects in this browser (#903) are in the one directory that Scamper
 makes, `.scamper-projects-do-not-delete`: each has a directory of its own in there,
 called by its id, with a file `.project` that says what the project is called.
 `src/fs/browser-projects.ts` is what makes them.
-The page only shows that there is such a directory, and can delete it whole, with
-all projects but Scratch.
+The page shows each as a section, under its name, and can delete one whole.
+In the zip of everything each project has a folder with its name, Scratch too, if
+there is more than one.
 (A folder is no directory: it is a part of its files' names, and
 `src/fs/opfs-names.ts` says how those are stored, #570.)
 

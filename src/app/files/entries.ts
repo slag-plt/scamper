@@ -1,4 +1,5 @@
 import { extensionOf, isBinaryName, isImageName } from '../../fs/fs'
+import { ABOUT_FILE } from '../../fs/opfs-names'
 import { fileOfHistory } from '../../history/flat-file'
 import { LEGACY_CONFIG_FILENAME } from '../web/ide-config'
 import { SWAP_SUFFIX, type StorageEntry } from './opfs-direct'
@@ -64,6 +65,7 @@ export function describe(entry: StorageEntry): string {
   if (name === LEGACY_CONFIG_FILENAME) {
     return 'Settings file left by an older version of Scamper'
   }
+  if (name === ABOUT_FILE) return 'What a project is called'
   if (extensionOf(name) === 'scm') return 'Scamper program'
   if (isImageName(name)) return 'Image'
   if (isBinaryName(name)) return 'Data file'

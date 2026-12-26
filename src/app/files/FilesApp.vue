@@ -1,24 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import ThemeToggle from '../shared/ThemeToggle.vue'
+import StorageTable from './StorageTable.vue'
 import { baseName, folderOf, nameIn } from '../../fs/fs'
+import { PROJECTS_DIRECTORY } from '../../fs/opfs-names'
 import { archiveFilename } from '../web/archive'
 import { problemWithName } from '../web/file-names'
-import {
-  describe,
-  formatSize,
-  formatWhen,
-  sortEntries,
-  totalSize,
-} from './entries'
+import { formatSize, sortEntries, totalSize } from './entries'
 import {
   list,
+  listProjects,
   openRoot,
   readBlob,
   remove,
+  removeProject,
   rename,
   usage,
   zipAll,
+  type ProjectDirectory,
   type StorageEntry,
   type StorageUsage,
 } from './opfs-direct'
@@ -59,7 +58,13 @@ const DELETE_ALL_PHRASE = 'delete everything'
 // little memory, while releasing it too early loses the download.
 const DOWNLOAD_URL_LIFETIME_MS = 10_000
 
-const entries = ref<StorageEntry[]>([])
+interface ShownProject extends ProjectDirectory {
+  entries: StorageEntry[]
+}
+
+/** The projects with their files, Scratch first (#903). */
+const shown = shallowRef<ShownProject[]>([])
+const entries = computed(() => shown.value.flatMap((project) => project.entries))
 const storageUsage = ref<StorageUsage | null>(null)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
@@ -93,7 +98,13 @@ function need(): FileSystemDirectoryHandle {
 /** Re-reads the listing and the storage estimate. */
 async function refresh(): Promise<void> {
   root ??= await openRoot()
-  entries.value = sortEntries(await list(root))
+  const projects: ShownProject[] = []
+  for (const project of await listProjects(root)) {
+    // The other projects are shown by themselves.
+    const files = (await list(project.dir)).filter(({ name }) => name !== PROJECTS_DIRECTORY)
+    projects.push({ ...project, entries: sortEntries(files) })
+  }
+  shown.value = projects
   // Before the estimate, not after: a browser that refuses one must not hide a
   // listing that worked, since the listing is what the student came for.
   loaded.value = true
@@ -158,9 +169,14 @@ function startDownload(filename: string, blob: Blob) {
   }, DOWNLOAD_URL_LIFETIME_MS)
 }
 
-function handleDownload(entry: StorageEntry) {
+/** @returns what to add to a file's name so that it is clear which one is meant */
+function placeOf(project: ShownProject): string {
+  return shown.value.length > 1 ? ` in ${project.name}` : ''
+}
+
+function handleDownload({ dir }: ShownProject, entry: StorageEntry) {
   void attempt(`Downloading ${entry.name}`, async () => {
-    startDownload(entry.name, await readBlob(need(), entry.name))
+    startDownload(entry.name, await readBlob(dir, entry.name))
   })
 }
 
@@ -170,7 +186,7 @@ function handleDownloadAll() {
   })
 }
 
-function handleRename(entry: StorageEntry) {
+function handleRename(project: ShownProject, entry: StorageEntry) {
   const base = window.prompt(`Rename ${entry.name} to:`, baseName(entry.name))?.trim()
   if (base === undefined || base === '' || base === baseName(entry.name)) return
   const problem = problemWithName(base)
@@ -183,27 +199,41 @@ function handleRename(entry: StorageEntry) {
   // listed right above the prompt, so a mistyped one is easy, and this is the
   // page a student reaches when they are already close to losing work.
   if (
-    entries.value.some((e) => e.name === to) &&
+    project.entries.some((e) => e.name === to) &&
     !window.confirm(`${to} already exists. Replace it? This cannot be undone.`)
   ) {
     return
   }
   void attempt(`Renaming ${entry.name}`, async () => {
-    await rename(need(), entry.name, to)
+    await rename(project, entry.name, to)
     await refresh()
     notice.value = `Renamed ${entry.name} to ${to}.`
   })
 }
 
-function handleDelete(entry: StorageEntry) {
+function handleDelete(project: ShownProject, entry: StorageEntry) {
   const what = entry.isDirectory
     ? `the folder ${entry.name} and everything in it`
     : entry.name
-  if (!window.confirm(`Delete ${what}? This cannot be undone.`)) return
+  if (!window.confirm(`Delete ${what}${placeOf(project)}? This cannot be undone.`)) return
   void attempt(`Deleting ${entry.name}`, async () => {
-    await remove(need(), entry.name)
+    await remove(project.dir, entry.name)
     await refresh()
     notice.value = `Deleted ${entry.name}.`
+  })
+}
+
+function handleDeleteProject({ id, name }: ShownProject) {
+  if (
+    id === null ||
+    !window.confirm(`Delete the project ${name} with all its files? This cannot be undone.`)
+  ) {
+    return
+  }
+  void attempt(`Deleting the project ${name}`, async () => {
+    await removeProject(need(), id)
+    await refresh()
+    notice.value = `Deleted the project ${name}.`
   })
 }
 
@@ -215,12 +245,13 @@ function handleDeleteAll() {
   void attempt('Deleting everything', async () => {
     const dir = need()
     const failed: string[] = []
-    for (const entry of [...entries.value]) {
+    // The other projects are in a directory there.
+    for (const { name } of await list(dir)) {
       try {
-        await remove(dir, entry.name)
+        await remove(dir, name)
       } catch {
         // Keep going: one stubborn entry must not strand the rest.
-        failed.push(entry.name)
+        failed.push(name === PROJECTS_DIRECTORY ? 'some of the projects' : name)
       }
     }
     await refresh()
@@ -315,7 +346,7 @@ onMounted(() => {
         <button
           type="button"
           class="action action--danger"
-          :disabled="busy || entries.length === 0"
+          :disabled="busy || (entries.length === 0 && shown.length < 2)"
           @click="handleDeleteAll"
         >
           Delete all files
@@ -335,62 +366,34 @@ onMounted(() => {
         below, and it leaves your light/dark choice alone.
       </p>
 
-      <table v-if="loaded && entries.length > 0" class="entries">
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col" class="numeric">Size</th>
-            <th scope="col">Last changed</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="entry in entries" :key="entry.name">
-            <td>
-              <div class="name">{{ entry.name }}</div>
-              <div class="description">{{ describe(entry) }}</div>
-            </td>
-            <td class="numeric">
-              {{ entry.isDirectory ? '—' : formatSize(entry.size) }}
-            </td>
-            <td>{{ formatWhen(entry.lastModified) || '—' }}</td>
-            <td>
-              <div class="row-actions">
-                <button
-                  v-if="!entry.isDirectory"
-                  type="button"
-                  class="icon-button fa-solid fa-download"
-                  :title="`Download ${entry.name}`"
-                  :aria-label="`Download ${entry.name}`"
-                  :disabled="busy"
-                  @click="handleDownload(entry)"
-                ></button>
-                <button
-                  v-if="!entry.isDirectory"
-                  type="button"
-                  class="icon-button fa-solid fa-pen"
-                  :title="`Rename ${entry.name}`"
-                  :aria-label="`Rename ${entry.name}`"
-                  :disabled="busy"
-                  @click="handleRename(entry)"
-                ></button>
-                <button
-                  type="button"
-                  class="icon-button fa-solid fa-trash"
-                  :title="`Delete ${entry.name}`"
-                  :aria-label="`Delete ${entry.name}`"
-                  :disabled="busy"
-                  @click="handleDelete(entry)"
-                ></button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      <p v-if="loaded && entries.length === 0" class="empty">
-        There is nothing stored in this browser.
-      </p>
+      <template v-if="loaded">
+        <section v-for="project in shown" :key="project.id ?? ''">
+          <div v-if="shown.length > 1" class="project-row">
+            <h2>{{ project.id === null ? project.name : `Project ${project.name}` }}</h2>
+            <button
+              v-if="project.id !== null"
+              type="button"
+              class="action action--danger"
+              :disabled="busy"
+              @click="handleDeleteProject(project)"
+            >
+              Delete the project {{ project.name }}
+            </button>
+          </div>
+          <StorageTable
+            v-if="project.entries.length > 0"
+            :entries="project.entries"
+            :place="placeOf(project)"
+            :busy="busy"
+            @download="handleDownload(project, $event)"
+            @rename="handleRename(project, $event)"
+            @delete="handleDelete(project, $event)"
+          />
+          <p v-else class="empty">
+            {{ shown.length > 1 ? 'There are no files in it.' : 'There is nothing stored in this browser.' }}
+          </p>
+        </section>
+      </template>
     </main>
   </div>
 </template>
@@ -441,6 +444,21 @@ body,
   max-width: 60rem;
   margin: 0 auto;
   padding: var(--space-2xl) var(--space-xl);
+}
+
+.project-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-block: var(--space-2xl) var(--space-md);
+}
+
+h2 {
+  margin: 0;
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
 }
 
 h1 {
@@ -517,45 +535,6 @@ h1 {
 .action--danger {
   color: var(--danger);
   border-color: var(--danger);
-}
-
-.entries {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-md);
-}
-
-.entries th,
-.entries td {
-  padding: var(--space-md);
-  text-align: left;
-  border-bottom: 1px solid var(--border-muted);
-  vertical-align: top;
-}
-
-.entries th {
-  border-bottom: 1px solid var(--border);
-}
-
-.numeric {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.name {
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
-
-.description {
-  font-size: var(--text-xs);
-  color: var(--syntax-comment);
-}
-
-.row-actions {
-  display: flex;
-  gap: var(--space-xs);
-  justify-content: flex-end;
 }
 
 .empty {

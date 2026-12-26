@@ -38,6 +38,15 @@ export interface Config {
   recentFiles?: string[]
 }
 
+/** @returns the config of someone new, who has no patch notes to catch up with */
+export function firstConfig(): Config {
+  return {
+    lastOpenedFilename: null,
+    lastVersionAccessed: APP_VERSION,
+    localFilesOffered: false,
+  }
+}
+
 /**
  * @returns localStorage, or null where it isn't usable -- Safari with cookies
  *          blocked, a sandboxed iframe, a non-browser host. The DOM types call

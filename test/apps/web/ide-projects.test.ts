@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { readStoredConfig, writeStoredConfig } from '../../../src/app/web/ide-config'
-import * as localImport from '../../../src/app/web/local-import'
 import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import * as FS from '../../../src/fs'
 import { setAccount } from '../../../src/fs/account'
+import { BrowserProjects } from '../../../src/fs/browser-projects'
 import ServerFileSystem from '../../../src/fs/server'
 import { ServerProjects } from '../../../src/fs/server-projects'
 import { initialize } from '../../../src/scamper'
@@ -18,6 +18,7 @@ import { LiveServer } from '../../stubs/live-server'
 import { FakeLocks } from '../../stubs/locks'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 import { MockFileSystem } from '../../stubs/mock-file-system'
+import { installStorage, uninstallStorage } from '../../stubs/opfs'
 
 // The IDE on one of several projects of an account (#903), with the server's own code at
 // the other end. Which project it opens is page-start.test.ts's business.
@@ -386,22 +387,101 @@ describe('the menu bar', () => {
   })
 })
 
-test('this browser\'s files are copied to Scratch, whichever project is open', async () => {
-  vi.spyOn(localImport, 'localFileNames').mockResolvedValue(['old.scm'])
-  const copy = vi.spyOn(localImport, 'importLocalFiles').mockImplementation(async (fs) => {
-    await fs.saveFile('old.scm', '"old"')
-    return { copied: ['old.scm'], renamed: [], failed: [] }
+describe('what is in this browser', () => {
+  beforeEach(() => { installStorage() })
+  afterEach(() => { uninstallStorage() })
+
+  test.each([
+    ['Scratch, whichever project is open', () => lab],
+    ['Scratch, and is shown', () => SCRATCH],
+  ])('is copied to %s', async (_, shown) => {
+    const browser = await new BrowserProjects().openScratch()
+    await browser.fs.saveFile('old.scm', '"old"')
+    await start(shown())
+    expect(await answer('Copy your files into your account?', 'Copy')).toContain('1 file')
+    await vi.waitFor(async () => {
+      expect(await filesIn(SCRATCH)).toEqual({ 'lab.scm': '"lab"', 'old.scm': '"old"' })
+    })
+    expect(await filesIn(lab)).toEqual({ 'main.scm': '"main"' })
+    if (shown() === SCRATCH) await isListed('old.scm')
   })
-  await start(lab)
-  const dialog = await findByRole(document.body, 'dialog')
-  const [yes] = [...dialog.querySelectorAll('button')].filter(({ textContent }) =>
-    /copy/i.test(textContent))
-  yes.click()
-  await vi.waitFor(() => { expect(copy).toHaveBeenCalled() })
-  await vi.waitFor(async () => {
-    expect(await filesIn(SCRATCH)).toEqual({ 'lab.scm': '"lab"', 'old.scm': '"old"' })
+})
+
+describe('Copy to Project…', () => {
+  /** Picks it in the menu of the file `name`. @returns the list to choose from */
+  async function copy(name: string): Promise<HTMLSelectElement> {
+    getByRole(document.body, 'button', { name: `Actions for ${name}` }).click()
+    ;(await findByRole(document.body, 'menuitem', { name: 'Copy to Project…' })).click()
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Copy to a project' })
+    return getByRole<HTMLSelectElement>(dialog, 'combobox')
+  }
+
+  const choose = (list: HTMLSelectElement, name: string) => {
+    const option = required([...list.options].find(({ text }) => text === name), name)
+    fireEvent.change(list, { target: { value: option.value } })
+  }
+
+  test('offers those that one may change, and a new one', async () => {
+    const { projects: all, shares } = server.stores
+    for (const access of ['edit', 'view'] as const) {
+      await all.create({ id: `bens-${access}`, ownerId: 'Ben', name: `Ben's to ${access}` })
+      await shares.addLink(`bens-${access}`, access)
+      const { links } = await shares.sharingOf(`bens-${access}`)
+      await shares.follow(USER, required(links[access], 'the link'))
+    }
+    await projects.setArchived(await projects.create('Old'), true)
+    await start(SCRATCH)
+    const { options } = await copy('lab.scm')
+    expect([...options].map(({ text }) => text).sort())
+      .toEqual(['A new project…', 'Ben\'s to edit', 'lab 3'])
   })
-  expect(await filesIn(lab)).toEqual({ 'main.scm': '"main"' })
+
+  test('copies the file as it is in the editor, out of its folder', async () => {
+    await server.put('labs/a.scm', '1')
+    await start(SCRATCH)
+    getByRole(document.body, 'button', { name: 'Folder labs' }).click()
+    await open('labs/a.scm', '1')
+    fireEvent.input(editor(), { target: { value: '2' } })
+    choose(await copy('labs/a.scm'), 'lab 3')
+    await answer('Copy to a project', 'Copy')
+    expect(await answer('Copied a.scm', 'Stay Here')).toContain('The project lab 3 has its own copy')
+    expect(await filesIn(lab)).toEqual({ 'main.scm': '"main"', 'a.scm': '2' })
+    expect(await filesIn(SCRATCH)).toEqual({ 'lab.scm': '"lab"', 'labs/a.scm': '2' })
+    expect(address.goToProject).not.toHaveBeenCalled()
+  })
+
+  test('goes to the project if that is wanted', async () => {
+    await start(SCRATCH)
+    choose(await copy('lab.scm'), 'lab 3')
+    await answer('Copy to a project', 'Copy')
+    await answer('Copied lab.scm', 'Open That Project')
+    await vi.waitFor(() => { expect(address.goToProject.mock.calls).toEqual([[lab]]) })
+  })
+
+  test('makes a new project for it', async () => {
+    await start(SCRATCH)
+    choose(await copy('lab.scm'), 'A new project…')
+    await answer('Copy to a project', 'Copy')
+    const dialog = await findByRole(document.body, 'dialog', { name: 'New project' })
+    fireEvent.input(getByRole(dialog, 'textbox'), { target: { value: 'Lab 4' } })
+    await answer('New project', 'Create')
+    expect(await answer('Copied lab.scm', 'Stay Here')).toContain('The project Lab 4 has')
+    const made = required((await projects.list()).find(({ name }) => name === 'Lab 4'), 'it')
+    expect(await filesIn(made.id)).toEqual({ 'lab.scm': '"lab"' })
+  })
+
+  test('replaces no file, and says so', async () => {
+    await server.put('main.scm', '"other"')
+    await start(SCRATCH)
+    choose(await copy('main.scm'), 'lab 3')
+    await answer('Copy to a project', 'Copy')
+    const dialog = await vi.waitFor(() =>
+      required(document.querySelector('dialog[open]'), 'the message'))
+    await vi.waitFor(() => {
+      expect(dialog.textContent).toContain('There is a file called main.scm already')
+    })
+    expect(await filesIn(lab)).toEqual({ 'main.scm': '"main"' })
+  })
 })
 
 describe('the page starts again', () => {
