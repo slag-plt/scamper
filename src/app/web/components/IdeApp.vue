@@ -85,6 +85,7 @@ import {
   isUserFile,
   nameIn,
   refuseNameClash,
+  type Bytes,
 } from '../../../fs/fs'
 import { findText } from '../file-search'
 import { FileSession, UnsavedEditsError } from '../file-session'
@@ -2302,32 +2303,45 @@ async function handleHistory(target?: string) {
   }
   // Deleting a file leaves nothing open, which is precisely when a student
   // reaches for the history -- so fall back to the first file that has one.
-  await showHistoryOf(focus ?? historyFiles.value[0].filename)
-  showHistory.value = true
+  if (await showHistoryOf(focus ?? historyFiles.value[0].filename)) showHistory.value = true
 }
 
-/** Loads `filename`'s history into the modal. */
-async function showHistoryOf(filename: string) {
-  if (!fileHistory) return
+// Counts what the modal is asked to show, so that an answer that is late can be told.
+let historyRequest = 0
+
+/** Loads `filename`'s history into the modal. @returns whether it is there now */
+async function showHistoryOf(filename: string): Promise<boolean> {
+  if (!fileHistory) return false
+  const request = ++historyRequest
   historyFile.value = filename
   historySelected.value = null
   let snapshots: SnapshotRef[]
   try {
     snapshots = (await fileHistory.index(filename)).snapshots
-  } catch {
-    snapshots = []
+  } catch (e) {
+    if (historyRequest !== request) return false
+    // Rather than an empty list, which would say that nothing was ever saved.
+    handleHistoryClose()
+    if (await requireServer('Browsing file history')) {
+      reportError(e, `Could not list the saved versions of ${filename}`)
+    }
+    return false
   }
   // The picker may have moved on while this read was in flight -- arrowing
   // through a <select> fires one change per key. The newest selection wins,
   // not the read that happens to finish last, or the modal would show one
   // file's versions under another file's name and restore them onto it.
-  if (historyFile.value !== filename) return
+  if (historyRequest !== request) return false
   historySnapshots.value = snapshots
   // Only the open file has a "current" version to compare against; another
   // file's history is browsed on its own.
   historyContents.value =
     filename === currentFile.value && isEditorLoaded() ? editor().getDoc() : null
+  return true
 }
+
+// As above, for the version that is shown.
+let previewRequest = 0
 
 /**
  * Loads the contents of the version the browser just selected. Guarded the same
@@ -2335,6 +2349,7 @@ async function showHistoryOf(filename: string) {
  * the newest pick has to win rather than whichever read lands last.
  */
 async function handleSelectSnapshot(snapshot: SnapshotRef | null) {
+  const request = ++previewRequest
   if (!fileHistory || snapshot === null) {
     historySelected.value = null
     return
@@ -2347,11 +2362,12 @@ async function handleSelectSnapshot(snapshot: SnapshotRef | null) {
   } catch {
     contents = null
   }
-  if (historyFile.value !== filename) return
+  if (previewRequest !== request || historyFile.value !== filename) return
   historySelected.value = contents
 }
 
 function handleHistoryClose() {
+  historyRequest++
   showHistory.value = false
   historyFiles.value = []
   historySnapshots.value = []
@@ -2363,7 +2379,7 @@ function handleHistoryClose() {
 // one being restored are pinned in the history, so a restore never costs the
 // student the state they were in.
 async function handleRestoreSnapshot(snapshot: SnapshotRef) {
-  if (!fs || !fileSession || !fileHistory) return
+  if (!backend || !fs || !fileSession || !fileHistory) return
   // The modal is only opened while the server is reachable, but it stays open
   // across a drop -- so the click that restores has to check again.
   if (!(await requireServer('Restoring a saved version'))) return
@@ -2383,19 +2399,24 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
       return
     }
 
-    if (filename !== currentFile.value) {
-      // Recovering another file, possibly one that was deleted: write it back
-      // and open it, so the student lands in what they recovered. Saving marks
-      // its history as no longer deleted.
+    // What is stored, since the editor has only the text of it. A deleted file has
+    // nothing to keep, also if it is still open here.
+    await populateFileDrawer()
+    const isThere = await backend.fs.fileExists(filename)
+    const replaced = isThere ? textOf(await backend.fs.loadBytes(filename)) : null
+    if (replaced === undefined && !(await mayLose(filename))) return
+
+    if (filename !== currentFile.value || isCurrentFileReadOnly.value) {
+      // Recovering another file, possibly one that was deleted, or one that the editor
+      // only shows: write it back and open it, so the student lands in what they
+      // recovered. Saving marks its history as no longer deleted.
       //
       // Pin what the file holds first, exactly as the open-file branch below
       // does. A save inside the merge window reaches disk without becoming a
       // snapshot, so without this the overwrite could take those contents off
-      // both disk and timeline. A deleted file has nothing to pin.
-      if ((await whatIsCalled(filename)) === 'File') {
-        await fileHistory.record(filename, await fs.loadFile(filename), new Date(), {
-          force: true,
-        })
+      // both disk and timeline.
+      if (typeof replaced === 'string') {
+        await fileHistory.record(filename, replaced, new Date(), { force: true })
       }
       await fs.saveFile(filename, contents)
       await switchToFile(filename)
@@ -2423,6 +2444,27 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
     // turns into the offline notice.
     reportError(e, 'Could not restore that version')
   }
+}
+
+/** @returns the text that `contents` are, or undefined if not all of them are text */
+function textOf(contents: Bytes): string | undefined {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(contents)
+  } catch {
+    return undefined
+  }
+}
+
+/** Asks about restoring over a file that is not text, which is all a history keeps. */
+function mayLose(filename: string): Promise<boolean> {
+  return modalConfirm({
+    title: 'Restore without keeping the current version?',
+    message:
+      `Not all of what is in ${filename} now is text, so its history cannot keep it. ` +
+      'If you still need it, download the file first.',
+    confirmLabel: 'Restore',
+    danger: true,
+  })
 }
 
 /** @param find text to go to in the file, for one the drawer's search found */

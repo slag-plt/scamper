@@ -367,3 +367,65 @@ test('a file that cannot be edited is shown, with an offer to download it', asyn
   expect(new Uint8Array(await blobs[0].arrayBuffer())).toEqual(bytes)
   expect(document.body.textContent).toContain('Read-only')
 })
+
+/** Opens the history of `filename` on its oldest version, and @returns the dialog. */
+async function openHistory(filename: string) {
+  getByRole(document.body, 'button', { name: 'File history' }).click()
+  const dialog = await findByRole(document.body, 'dialog', { name: 'File history' })
+  chooseFile(dialog, filename)
+  await flushPromises()
+  const versions = [...dialog.querySelectorAll<HTMLElement>('[role="option"]')]
+  versions[versions.length - 1].click()
+  await flushPromises()
+  return dialog
+}
+
+function chooseFile(history: HTMLElement, filename: string) {
+  fireEvent.change(getByRole<HTMLSelectElement>(history, 'combobox'), {
+    target: { value: filename },
+  })
+}
+
+test('restoring over a file that is only shown asks first, and makes it editable', async () => {
+  await start(true, { 'odd.txt': new Uint8Array([0x61, 0xff]) })
+  await server.stores.history.record(USER, 'odd.txt', 'older', new Date(), true)
+  await open('odd.txt', 'a\uFFFD')
+  await answer('odd.txt cannot be edited here', 'Close')
+
+  for (const [button, stored] of [['Cancel', 'a\uFFFD'], ['Restore', 'older']]) {
+    const dialog = await openHistory('odd.txt')
+    getByRole(dialog, 'button', { name: 'Restore this version' }).click()
+    await answer('Restore without keeping the current version?', button)
+    await isStored({ 'odd.txt': stored })
+    await shows(stored)
+  }
+  type('newer')
+  await open('other.scm', '"other"')
+  await isStored({ 'odd.txt': 'newer' })
+})
+
+test('a version is restored into the open file after that was deleted elsewhere', async () => {
+  await start(false)
+  await server.stores.history.record(USER, 'lab.scm', 'older', new Date(), true)
+  await server.stores.documents.remove({ owner: USER, name: 'lab.scm' }, new Date())
+  const history = await openHistory('lab.scm')
+  getByRole(history, 'button', { name: /this version/ }).click()
+  await shows('older')
+  await isStored({ 'lab.scm': 'older' })
+})
+
+test('the history says that it cannot be read, also once told of being offline', async () => {
+  await start(true)
+  await server.stores.history.record(USER, 'other.scm', 'older', new Date(), true)
+  getByRole(document.body, 'button', { name: 'File history' }).click()
+  const history = await findByRole(document.body, 'dialog', { name: 'File history' })
+  await flushPromises()
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
+  getByRole(document.body, 'button', { name: 'Open other.scm' }).click()
+  await answer('Scamper is offline', 'OK')
+  expect(queryByRole(document.body, 'dialog', { name: 'File history' })).toBe(history)
+
+  chooseFile(history, 'other.scm')
+  await answer('Scamper is offline', 'OK')
+  expect(queryByRole(document.body, 'dialog')).toBeNull()
+})
