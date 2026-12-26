@@ -2,7 +2,12 @@
 // their pages by Hocuspocus and stored through `documents.ts`. The only file that
 // knows of Hocuspocus.
 
-import { Hocuspocus, type Connection, type Document } from '@hocuspocus/server'
+import {
+  Hocuspocus,
+  isTransactionOrigin,
+  type Connection,
+  type Document,
+} from '@hocuspocus/server'
 import type { WebSocket } from 'ws'
 import * as Y from 'yjs'
 
@@ -109,7 +114,7 @@ export function createLiveDocuments(
               connection.close({ code: 4404, reason })
             }
           },
-        })
+        }, authorOf)
         .catch(refuse)
     },
 
@@ -284,7 +289,8 @@ export function createLiveDocuments(
       isStopping = true
       clearInterval(retry)
       const open = [...hocuspocus.documents.values()]
-      const stores = await Promise.allSettled(open.map(({ name }) => documents.store(name)))
+      // With a version, or who edited each since the last would be forgotten.
+      const stores = await Promise.allSettled(open.map(({ name }) => documents.leave(name)))
       for (const store of stores) {
         if (store.status === 'rejected') {
           console.error('Stopped without storing a document:', store.reason)
@@ -314,6 +320,13 @@ function reasonFor(error: unknown): Closed {
 
 function refuse(error: unknown): never {
   throw new Refusal(reasonFor(error))
+}
+
+/** @returns the id of whose page an edit came from, if it came from one */
+function authorOf(origin: unknown): string | undefined {
+  return isTransactionOrigin(origin) && origin.source === 'connection'
+    ? (origin.connection.context as Context).user.id
+    : undefined
 }
 
 /** Tells every page that has `document` open. */

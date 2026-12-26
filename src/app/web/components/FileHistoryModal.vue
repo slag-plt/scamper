@@ -7,6 +7,7 @@ import {
   editorThemeExtension,
   mkDiffEditorState,
 } from '../codemirror/codemirror'
+import { getAccount } from '../../../fs/account'
 import { currentTheme } from '../../../theme'
 import {
   formatSnapshotTime,
@@ -85,6 +86,17 @@ watch(
 /** @returns the label for a snapshot row. */
 function labelFor(snapshot: SnapshotRef): string {
   return formatSnapshotTime(snapshot.time, new Date())
+}
+
+// Only if someone else has edited the file too: in a project of one's own, it would say
+// the same everywhere.
+const showsAuthors = computed(() =>
+  props.snapshots.some(({ authors }) => authors?.some(({ id }) => id !== getAccount())),
+)
+
+/** @returns the names of who edited the file since the version before */
+function authorsOf({ authors = [] }: SnapshotRef): string {
+  return authors.map(({ id, name }) => (id === getAccount() ? 'You' : name)).join(', ')
 }
 
 // Rebuilds the diff whenever the selection (or the dialog) changes. The view is
@@ -167,6 +179,7 @@ function restoreSelected() {
           >
             {{ labelFor(snapshot) }}
             <span v-if="index === 0" class="tag">newest</span>
+            <span v-if="showsAuthors" class="authors">{{ authorsOf(snapshot) }}</span>
           </button>
         </li>
       </ul>
@@ -252,9 +265,10 @@ function restoreSelected() {
 
 .entry {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: 0.5em;
+  gap: 0 0.5em;
   width: 100%;
   padding: 0.4em 0.6em;
   border: none;
@@ -277,6 +291,18 @@ function restoreSelected() {
 .tag {
   font-size: 0.75em;
   opacity: 0.7;
+}
+
+.authors {
+  flex-basis: 100%;
+  font-size: 0.85em;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}
+
+/* Or it would be hard to read on that background. */
+.entry.selected > span {
+  opacity: 1;
 }
 
 .preview {

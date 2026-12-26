@@ -227,7 +227,7 @@ describe('browsing moves no more than it must', () => {
     ])
   })
 
-  test('the index carries times, never contents', async () => {
+  test('the index carries times and authors, never contents', async () => {
     const history = ServerHistory.create(BASE_URL)
     for (let i = 0; i < 5; i++) {
       await record(history, 'hello.scm', `edit ${i.toString()}`, at(i * MERGE_WINDOW_MS))
@@ -236,7 +236,7 @@ describe('browsing moves no more than it must', () => {
     const { snapshots } = await history.index('hello.scm')
     expect(snapshots).toHaveLength(5)
     for (const snapshot of snapshots) {
-      expect(Object.keys(snapshot).sort()).toEqual(['id', 'time'])
+      expect(Object.keys(snapshot).sort()).toEqual(['authors', 'id', 'time'])
     }
   })
 
@@ -332,6 +332,13 @@ describe('failures surface rather than corrupt', () => {
     const history = ServerHistory.create(BASE_URL)
 
     await expect(history.list()).rejects.toThrow(/malformed/)
+  })
+
+  test('a version from a server that names no authors has none', async () => {
+    const snapshot = { id: '1', time: START.toISOString() }
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ snapshots: [snapshot] })))
+    const { snapshots } = await ServerHistory.create(BASE_URL).index('hello.scm')
+    expect(snapshots).toEqual([{ ...snapshot, authors: [] }])
   })
 
   test('a name with spaces and parens round-trips', async () => {

@@ -1,9 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { fireEvent, findByRole, getByRole, queryByRole } from '@testing-library/dom'
+import { fireEvent, findByRole, getAllByRole, getByRole, queryByRole } from '@testing-library/dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import FileHistoryModal from '../../../src/app/web/components/FileHistoryModal.vue'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../../src/fs'
+import { setAccount } from '../../../src/fs/account'
+import type { SnapshotRef } from '../../../src/history'
 import { MockFileSystem } from '../../stubs/mock-file-system'
 import {
   FlatFileHistory,
@@ -622,5 +624,39 @@ describe('IDE file history', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+})
+
+describe('the versions of a file', () => {
+  afterEach(() => { setAccount(null) })
+
+  /** @returns what the dialog says of versions by each of `authors`, newest first */
+  function shown(authors: SnapshotRef['authors'][]) {
+    const snapshots = authors.map((people, i) => ({
+      id: i.toString(), time: '2026-08-07T14:00:00.000Z', authors: people,
+    }))
+    const wrapper = mount(FileHistoryModal, {
+      props: {
+        open: true, files: [{ filename: 'a.scm' }], filename: 'a.scm', snapshots,
+        selectedContents: null, currentContents: null,
+      },
+      attachTo: document.body,
+    })
+    const labels = getAllByRole(document.body, 'option', { hidden: true })
+      .filter((option) => option.matches('button'))
+      .map((option) => option.textContent.replaceAll(/\s+/g, ' ').trim())
+    wrapper.unmount()
+    return labels.map((label) => label.replace(/^.*[ap]m ?(newest ?)?/, ''))
+  }
+
+  const ada = { id: 'ada', name: 'Ada' }
+  const grace = { id: 'grace', name: 'Grace' }
+
+  test('say who edited it, once anyone else has', () => {
+    setAccount('ada')
+    expect(shown([[ada, grace], [ada], []])).toEqual(['You, Grace', 'You', ''])
+    expect(shown([[ada], [ada]])).toEqual(['', ''])
+    // As in the browser's own files.
+    expect(shown([undefined])).toEqual([''])
   })
 })
