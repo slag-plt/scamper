@@ -205,6 +205,8 @@ A higher limit would have to be measured with a class of students, and the datab
   If there is no such project, the page goes to the list of projects, which says so and offers to sign in.
 - `src/app/projects/` is the page with that list.
   It changes the projects of a browser only while it has the lock of `single-instance.ts`, so not while a tab has the IDE open on them.
+- `src/app/labs/` is the page on which an instructor runs labs.
+  While it shows one, it asks for the groups again every three seconds, unless nobody is looking.
 - `src/app/web/local-import.ts` offers whoever signs in to copy what is in the browser into their account, once for each project; the browser keeps its own.
   The browser's `.project` file remembers the copy from its start, so a try that broke off goes on with the same one.
   It is offered until it is complete, and only to the account that has the part.

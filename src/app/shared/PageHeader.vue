@@ -1,26 +1,32 @@
 <script setup lang="ts">
 /** The top of a page beside the IDE: the way to the others, and who is signed in. */
+import { computed } from 'vue'
 import SignInModal from '../web/components/SignInModal.vue'
-import { PROJECTS_PAGE } from '../web/page-project'
+import { LABS_PAGE, PROJECTS_PAGE } from '../web/page-project'
 import ThemeToggle from './ThemeToggle.vue'
 import type { Account } from './use-account'
 
-defineProps<{
+const props = defineProps<{
   /** The page that this is on. */
   page: string
+  /** Whether to lead to the labs, which only instructors have. */
+  hasLabs: boolean
   account: Account
 }>()
 
 const appVersion = APP_VERSION
 
-const PAGES = [{ name: 'Projects', address: PROJECTS_PAGE }]
+const pages = computed(() => [
+  { name: 'Projects', address: PROJECTS_PAGE },
+  ...(props.hasLabs ? [{ name: 'Labs', address: LABS_PAGE }] : []),
+])
 </script>
 
 <template>
   <header class="header">
     <div class="header-left">
       <a href="index.html">Scamper</a> <span>({{ appVersion }})</span> ⋅
-      <template v-for="{ name, address } in PAGES" :key="name">
+      <template v-for="{ name, address } in pages" :key="name">
         <span v-if="name === page">{{ name }}</span>
         <a v-else :href="address">{{ name }}</a> ⋅
       </template>
