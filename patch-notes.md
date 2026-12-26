@@ -28,6 +28,7 @@ Order does not matter within an entry. See docs/releasing.md.
 # next
 
 - When you sign in, Scamper now offers to copy the projects that you made in this browser into your account, and Copy to Project in the File menu puts a copy of the open file into another project.
+- If you are signed in and the connection fails for a moment while Scamper opens, it now tries once more before it shows the files that are only in your browser.
 - Your files can now be in projects, such as one for each lab: click Projects at the top right to make one, and find your files from before in the project Scratch.
 - If you are signed in and the server does not answer when you reload Scamper, it now says so and keeps trying, instead of showing the files that are only in your browser.
 - If you are signed in, you can now have Scamper open in several tabs at once, even on the same file.
