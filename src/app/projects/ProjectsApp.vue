@@ -4,7 +4,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue
 import type { Projects } from '../../fs'
 import { setAccount } from '../../fs/account'
 import { BrowserProjects } from '../../fs/browser-projects'
-import type { ProjectEntry } from '../../fs/projects'
+import type { LabInvitation } from '../../fs/labs'
+import type { JoinedProject, ProjectEntry } from '../../fs/projects'
 import { ServerProjects } from '../../fs/server-projects'
 import { isNotSignedIn } from '../../fs/session'
 import { isUnreachable } from '../../fs/unreachable'
@@ -34,11 +35,12 @@ import {
   serverSession,
   type ServerSession,
 } from '../web/server-session'
-import { dropLinkInAddress, linkInAddress } from '../web/share-link'
+import { dropLinkInAddress, labLinkInAddress, linkInAddress } from '../web/share-link'
 import { maySignOut } from '../web/signing-out'
 import { acquireLock, releaseLock } from '../web/single-instance'
 import { oneAtATime, Turns } from '../web/turns'
 import { UnsavedEdits } from '../web/unsaved-edits'
+import LabStart from './LabStart.vue'
 import ProjectTable from './ProjectTable.vue'
 import { listed } from './project-list'
 
@@ -80,7 +82,15 @@ const link = linkInAddress()
 const isLinkDead = ref(false)
 /** Why it could not be followed, if the server said so. */
 const linkError = ref<string | null>(null)
+/** The project that it led to, if there is something to say about one's own of its lab. */
+const joined = ref<JoinedProject | null>(null)
 let hasAskedToSignIn = false
+
+/** The link of a lab (#904), if this page was opened by one, and what it leads to. */
+const linkToLab = labLinkInAddress()
+const lab = ref<LabInvitation | null>(null)
+/** Why it could not be followed, if the server said so. */
+const labError = ref<string | null>(null)
 
 const user = computed(() => session.value?.user ?? null)
 const canSignIn = computed(() =>
@@ -93,6 +103,7 @@ const refresh = oneAtATime(async () => {
   try {
     if (projects.value === null) await find()
     if (await followLink()) return
+    await askAboutLab()
     await list()
     void offerOnce()
   } catch (e) {
@@ -116,31 +127,56 @@ async function find() {
  * @returns whether this page is left for that
  */
 async function followLink(): Promise<boolean> {
-  if (link === null || isLinkDead.value) return false
+  if (link === null || isLinkDead.value || joined.value !== null) return false
   if (!(projects.value instanceof ServerProjects)) {
-    if (canSignIn.value && !hasAskedToSignIn) {
-      hasAskedToSignIn = true
-      openSignIn()
-      signInError.value = 'Sign in to open the project that is shared with you.'
-    }
+    askToSignIn('Sign in to open the project that is shared with you.')
     return false
   }
-  let id: string | undefined
+  let found: JoinedProject | undefined
   try {
-    id = await projects.value.join(link)
+    found = await projects.value.join(link)
   } catch (e) {
     // The list has the same trouble then, and says so.
     if (isUnreachable(e) || isNotSignedIn(e)) throw e
     linkError.value = messageOf(e)
     return false
   }
-  if (id !== undefined) {
-    leaveFor(ideWith(id), 'replace')
+  if (found !== undefined && found.replaced === undefined && found.own === undefined) {
+    leaveFor(ideWith(found.id), 'replace')
     return true
   }
-  isLinkDead.value = true
+  if (found === undefined) isLinkDead.value = true
+  else joined.value = found
   dropLinkInAddress()
   return false
+}
+
+/** Asks what the link of a lab leads to, if this page's address is one. */
+async function askAboutLab() {
+  if (linkToLab === null) return
+  const all = projects.value
+  if (!(all instanceof ServerProjects)) {
+    askToSignIn('Sign in to start the lab.')
+    return
+  }
+  try {
+    const found = await all.labs.invitation(linkToLab)
+    // As in `find`.
+    if (projects.value !== all) return
+    lab.value = found ?? null
+    labError.value = null
+  } catch (e) {
+    if (isUnreachable(e) || isNotSignedIn(e)) throw e
+    labError.value = messageOf(e)
+  }
+}
+
+/** Asks whoever came by a link to sign in, once. */
+function askToSignIn(why: string) {
+  if (!canSignIn.value || hasAskedToSignIn) return
+  hasAskedToSignIn = true
+  openSignIn()
+  signInError.value = why
 }
 
 async function list() {
@@ -193,6 +229,8 @@ async function useBrowser() {
   hasAskedToSignIn = true
   setAccount(null)
   if (session.value !== null) session.value = { ...session.value, user: null }
+  lab.value = null
+  labError.value = null
   isOnServer.value = false
   projects.value = new BrowserProjects()
   await list().catch(reportList)
@@ -277,6 +315,15 @@ async function handleNew() {
   if (id !== undefined) leaveFor(ideWith(id))
 }
 
+async function handleStart() {
+  if (linkToLab === null || lab.value === null) return
+  let id: string | undefined
+  await change(`Starting ${lab.value.name}`, async (all) => {
+    if (all instanceof ServerProjects) id = await all.labs.start(linkToLab)
+  })
+  if (id !== undefined) leaveFor(ideWith(id))
+}
+
 async function handleRename({ id, name }: ProjectEntry) {
   const to = await askForProjectName({
     title: 'Rename project',
@@ -314,6 +361,40 @@ async function handleArchive({ id, name, isArchived }: ProjectEntry) {
       : `${name} is archived. It is at the end of this page, under “Show archived”.`,
   )
 }
+
+async function handleTakeOut({ id, name, others, lab: from }: ProjectEntry) {
+  if (from === undefined) return
+  const isWanted = await modalConfirm({
+    title: `Take ${name} out of the lab?`,
+    message:
+      `The instructors of ${from.name} do not see it any more. The project stays as it is` +
+      (others.length > 0 ? `, for ${inWords(others)} too.` : '.') +
+      ' You cannot put it back.',
+    confirmLabel: 'Take It Out',
+  })
+  if (!isWanted) return
+  await change(`Taking ${name} out of the lab`, async (all) => {
+    if (all instanceof ServerProjects) await all.takeOut(id)
+  }, `${name} is not in the lab any more.`)
+}
+
+/** What can be done to a project that is one's own, and in a lab. */
+const takeOutItem = (project: ProjectEntry): MenuItem => {
+  const hasLink = project.lab?.hasLink === true
+  return {
+    label: hasLink
+      ? 'Take It Out of the Lab (once the lab\'s link has ended)'
+      : 'Take It Out of the Lab…',
+    disabled: hasLink,
+    run: () => handleTakeOut(project),
+  }
+}
+
+/** One's own project of the lab that a partner's is in too, after joining that one. */
+const ownBesides = computed(() =>
+  entries.value?.find(({ id }) => id === joined.value?.own?.id) ?? null)
+const joinedEntry = computed(() =>
+  entries.value?.find(({ id }) => id === joined.value?.id) ?? null)
 
 /** The id of the project that the dialog is open for that says who has it. */
 const sharingId = ref<string | null>(null)
@@ -380,6 +461,7 @@ const menuItems = computed<MenuItem[]>(() => {
   const share = user.value !== null
     ? forOwner({ label: 'Share…', run: () => { sharingId.value = project.id } })
     : []
+  const takeOut = project.lab === undefined ? [] : forOwner(takeOutItem(project))
   const leave = role === 'owner'
     ? []
     : [{ label: 'Leave…', danger: true, run: () => handleLeave(project) }]
@@ -388,6 +470,7 @@ const menuItems = computed<MenuItem[]>(() => {
         { label: 'Unarchive', run: () => handleArchive(project) },
         copy,
         ...share,
+        ...takeOut,
         ...forOwner({ label: 'Delete…', danger: true, run: () => handleDelete(project) }),
         ...leave,
       ]
@@ -395,6 +478,7 @@ const menuItems = computed<MenuItem[]>(() => {
         ...share,
         ...forOwner({ label: 'Rename…', run: () => handleRename(project) }),
         copy,
+        ...takeOut,
         { label: 'Archive', run: () => handleArchive(project) },
         ...leave,
       ]
@@ -526,7 +610,50 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <p v-if="link !== null && entries !== null" class="banner" role="alert">
+      <LabStart v-if="lab !== null" :lab="lab" :is-away="isAway" @start="handleStart" />
+      <p v-else-if="linkToLab !== null && entries !== null" class="banner" role="alert">
+        <template v-if="labError !== null">
+          Scamper could not open the lab. ({{ labError }}) Load this page again to try once
+          more.
+        </template>
+        <template v-else-if="isOnServer">
+          This link does not lead to a lab any more. If you started the lab, your project is in
+          the list below. Otherwise, ask your instructor for a new link.
+        </template>
+        <template v-else-if="canSignIn">
+          This is a link to a lab.
+          <button type="button" class="link" @click="openSignIn">Sign in</button>
+          to start it.
+        </template>
+        <template v-else>
+          This is a link to a lab, but Scamper cannot reach a server that has it. Load this
+          page again to try once more.
+        </template>
+      </p>
+      <div v-if="joined !== null && joinedEntry !== null" class="banner joined" role="alert">
+        <p>
+          You have {{ joinedEntry.name }} from {{ joinedEntry.owner }} now.
+          <a :href="ideWith(joined.id)">Open it</a>
+        </p>
+        <p v-if="joined.replaced !== undefined">
+          Your own copy of {{ joined.replaced }} had no changes and was removed.
+        </p>
+        <p v-else-if="ownBesides !== null">
+          You also have your own {{ ownBesides.name }}. It was changed or shared, so it stays in
+          your list<template v-if="ownBesides.lab">, and in the lab</template>.
+          <a :href="ideWith(ownBesides.id)">Open yours</a>
+          <template v-if="ownBesides.lab?.hasLink">
+            You can take it out of the lab once the lab's link has ended.
+          </template>
+          <button
+            v-else-if="ownBesides.lab"
+            type="button"
+            class="link"
+            @click="handleTakeOut(ownBesides)"
+          >Take it out of the lab</button>
+        </p>
+      </div>
+      <p v-if="link !== null && joined === null && entries !== null" class="banner" role="alert">
         <template v-if="isLinkDead">
           This link does not lead to a project any more. Ask whoever sent it for a new one.
         </template>
@@ -577,7 +704,7 @@ onUnmounted(() => {
       <template v-if="entries !== null">
         <p v-if="!isOnServer" class="aside">
           These projects are in this browser only.
-          <template v-if="canSignIn && missing === null && link === null">Sign in for those in your account.</template>
+          <template v-if="canSignIn && (missing ?? link ?? linkToLab) === null">Sign in for those in your account.</template>
         </p>
         <ProjectTable
           v-if="found.shown.length > 0"
@@ -721,7 +848,8 @@ h1 {
   line-height: var(--leading-normal);
 }
 
-p:empty {
+p:empty,
+.joined p {
   margin: 0;
 }
 

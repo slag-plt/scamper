@@ -51,7 +51,7 @@ describe('who else has a project', () => {
     await stores.projects.create({ id: 'theirs', ownerId: 'Ben', name: 'theirs' })
     await stores.shares.addLink('theirs', 'view')
     const { links: { view = '' } } = await stores.shares.sharingOf('theirs')
-    expect(await projects.join(view)).toBe('theirs')
+    expect(await projects.join(view)).toEqual({ id: 'theirs' })
     const listed = async () => (await projects.list()).map(({ id }) => id)
     expect(await listed()).toContain('theirs')
     const refusal = 'Only the owner of this project can do that'

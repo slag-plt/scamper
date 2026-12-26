@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import ProjectsApp from '../../../src/app/projects/ProjectsApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { ideWith } from '../../../src/app/web/page-project'
-import { shareLink } from '../../../src/app/web/share-link'
+import { labLink, shareLink } from '../../../src/app/web/share-link'
 import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import { getAccount, setAccount } from '../../../src/fs/account'
 import { BROWSER_SCRATCH, BrowserProjects } from '../../../src/fs/browser-projects'
@@ -468,22 +468,26 @@ test('on a server without accounts, everyone has the same projects', async () =>
   expect(queryByRole(document.body, 'button', { name: /sign (in|out)/i })).toBeNull()
 })
 
+/** Has Hart make a lab. @returns its id, and the part of its link that the page reads */
+async function makeLab(name = 'Lab 3') {
+  site.stores.projects.instructors.add('hart')
+  const { id, link } = required(await site.stores.labs.create('hart', name, null), 'the lab')
+  return { id, secret: link ?? '', query: new URL(labLink(link ?? '')).search }
+}
+
 describe('a project of a lab', () => {
   let lab: string
   let link: string
 
   beforeEach(async () => {
-    const { projects: { instructors }, labs } = site.stores
-    for (const id of ['Hart', USER]) instructors.add(id)
-    const made = required(await labs.create('Hart', 'Lab 3', null), 'the lab')
-    ;({ id: lab } = made)
-    link = made.link ?? ''
+    ({ id: lab, secret: link } = await makeLab())
+    site.stores.projects.instructors.add(USER)
   })
 
   test('says which instructors see it', async () => {
     await site.stores.labs.start(USER, link)
     await start()
-    expect(getAllByRole(document.body, 'row')[2].textContent).toContain('Lab 3, seen by Hart')
+    expect(getAllByRole(document.body, 'row')[2].textContent).toContain('Lab 3, seen by hart')
   })
 
   test('is only for looking after for an instructor who has it by a link too', async () => {
@@ -591,6 +595,352 @@ describe('a project of someone else', () => {
     await answer('Delete Lab 3 for good?', 'Delete for Good', 'Lab 3')
     await isListed('Scratch')
   })
+})
+
+describe('the link of a lab', () => {
+  const panel = (name = 'Lab 3') => findByRole(document.body, 'region', { name })
+  const rolesIn = async (id: string) =>
+    [await site.stores.projects.roleOf(USER, id), await site.stores.projects.roleOf('hart', id)]
+
+  test('says who will see it, and gives one a project of one\'s own', async () => {
+    const { id, query } = await makeLab()
+    site.stores.projects.instructors.add('sam')
+    await site.stores.labs.addStaff(id, 'sam')
+    await start(query)
+    const { textContent } = await panel()
+    expect(textContent).toContain('From hart.')
+    expect(textContent).toContain('hart and sam can see it as you type, and can edit it.')
+    expect(textContent).toContain('one of you starts, and shares the project with the other.')
+    button('Start').click()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalledOnce() })
+    const [{ id: made }] = (await site.stores.projects.list(USER)).filter((one) => !one.isScratch)
+    expect(address.leaveFor).toHaveBeenCalledWith(ideWith(made))
+    expect(await rolesIn(made)).toEqual(['owner', 'instructor'])
+  })
+
+  test('leads to the project once one has started', async () => {
+    const { secret, query } = await makeLab()
+    const { id } = required(await site.stores.labs.start(USER, secret), 'the project')
+    await site.stores.projects.rename(id, 'Mine')
+    await start(query)
+    expect((await panel()).textContent).toContain('You started this lab. Your project of it is called Mine.')
+    expect(getByRole(await panel(), 'link', { name: 'Open' }).getAttribute('href')).toBe(ideWith(id))
+    expect(queryByRole(document.body, 'button', { name: /^Start/ })).toBeNull()
+  })
+
+  test('leads to that of a partner, or to one of one\'s own', async () => {
+    const { secret, query } = await makeLab()
+    const { id } = required(await site.stores.labs.start('Ben', secret), 'the project')
+    await site.stores.shares.addLink(id, 'edit')
+    const { links: { edit } } = await site.stores.shares.sharingOf(id)
+    await site.stores.shares.follow(USER, edit ?? '')
+    await start(query)
+    const { textContent } = await panel()
+    expect(textContent).toContain('in a partner\'s project, which is called Lab 3.')
+    expect(textContent).not.toContain('With a partner:')
+    expect(getByRole(await panel(), 'link', { name: 'Open' }).getAttribute('href')).toBe(ideWith(id))
+    button('Start one of my own').click()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalledOnce() })
+    const all = await site.stores.projects.list(USER)
+    expect(all.map(({ role }) => role).sort()).toEqual(['edit', 'owner', 'owner'])
+
+    // From then on it leads to both, which have the same name.
+    window.dispatchEvent(new Event('focus'))
+    const theirs = await findByRole(await panel(), 'link', { name: 'Open the partner\'s' })
+    expect(theirs.getAttribute('href')).toBe(ideWith(id))
+    const own = required(all.find((one) => one.role === 'owner' && !one.isScratch), 'their own')
+    expect(getByRole(await panel(), 'link', { name: 'Open' }).getAttribute('href'))
+      .toBe(ideWith(own.id))
+  })
+
+  test('names every instructor who will see it', async () => {
+    const { id, query } = await makeLab()
+    for (const who of ['ann', 'ben', 'cleo', 'dan']) {
+      site.stores.projects.instructors.add(who)
+      await site.stores.labs.addStaff(id, who)
+    }
+    await start(query)
+    expect((await panel()).textContent).toContain('hart, ann, ben, cleo, and dan can see it')
+  })
+
+  test('leads nowhere from the moment that it ends', async () => {
+    const { id, query } = await makeLab()
+    await start(query)
+    await panel()
+    await site.stores.labs.endLink(id)
+    button('Start').click()
+    expect(await answer('Starting Lab 3 did not work', 'OK')).toContain('That link leads nowhere')
+    await says('This link does not lead to a lab any more.')
+    expect(queryByRole(document.body, 'region')).toBeNull()
+    expect(address.leaveFor).not.toHaveBeenCalled()
+  })
+
+  test('says so if it has ended, and shows the list', async () => {
+    const { id, secret, query } = await makeLab()
+    await site.stores.labs.start(USER, secret)
+    await site.stores.labs.endLink(id)
+    await start(query)
+    await says('This link does not lead to a lab any more. If you started the lab, your project is')
+    await vi.waitFor(() => { expect(names().sort()).toEqual(['Lab 3', 'Scratch']) })
+  })
+
+  test('has someone sign in first', async () => {
+    const { query } = await makeLab()
+    site.user = null
+    await start(query)
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
+    expect(dialog.textContent).toContain('Sign in to start the lab.')
+    getByRole(dialog, 'button', { name: 'Keep working in this browser instead' }).click()
+    await says('This is a link to a lab. Sign in')
+    expect(document.body.textContent).not.toContain('Sign in for those in your account.')
+    expect(window.location.search).toBe(query)
+  })
+
+  test('says that it takes a server, if that cannot be reached', async () => {
+    const { query } = await makeLab()
+    vi.spyOn(console, 'warn').mockReturnValue()
+    site.isAway = (url) => !url.endsWith('/config.json')
+    openPage(query)
+    await says('The server does not answer at the moment.')
+    expect(document.body.textContent).not.toContain('lab')
+    button('Show the projects in this browser instead').click()
+    await says('This is a link to a lab, but Scamper cannot reach a server that has it.')
+  })
+
+  test('waits for the server to start', async () => {
+    const { query } = await makeLab()
+    vi.spyOn(console, 'warn').mockReturnValue()
+    await start(query)
+    await panel()
+    site.isAway = () => true
+    window.dispatchEvent(new Event('focus'))
+    button('Start').focus()
+    await vi.waitFor(() => { expect(button('Start').getAttribute('aria-disabled')).toBe('true') })
+    button('Start').click()
+    await flushPromises()
+    expect(queryByRole(document.body, 'dialog', { name: 'Starting Lab 3 did not work' })).toBeNull()
+    site.isAway = () => false
+    await vi.waitFor(() => { expect(button('Start').getAttribute('aria-disabled')).toBe('false') },
+      { timeout: 5000 })
+    expect(document.activeElement).toBe(button('Start'))
+  })
+
+  test('is asked about again if there is no answer', async () => {
+    const { query } = await makeLab()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    site.isAway = (url) => url.endsWith('/labs/link')
+    site.isSilent = true
+    let giveUp = () => { /* until it is asked */ }
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const controller = new AbortController()
+      giveUp = () => { controller.abort() }
+      return controller.signal
+    })
+    openPage(query)
+    await vi.advanceTimersByTimeAsync(0)
+    giveUp()
+    await says('The server does not answer at the moment.')
+    expect(document.body.textContent).not.toContain('lab')
+    site.isAway = () => false
+    await vi.advanceTimersByTimeAsync(3000)
+    await panel()
+  })
+
+  test('names nobody if none of its instructors is one any more', async () => {
+    const { query } = await makeLab()
+    site.stores.projects.instructors.clear()
+    await start(query)
+    expect((await panel()).textContent).not.toMatch(/From|can see it/)
+  })
+
+  test('says why one cannot start, who can try again', async () => {
+    const { query } = await makeLab()
+    await start(query)
+    await panel()
+    const begin = vi.spyOn(site.stores.labs, 'start').mockRejectedValueOnce(new Error('broke'))
+    vi.spyOn(console, 'error').mockReturnValue()
+    button('Start').click()
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Starting Lab 3 did not work' })
+    getByRole(dialog, 'button', { name: 'OK' }).click()
+    expect(address.leaveFor).not.toHaveBeenCalled()
+    button('Start').click()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalledOnce() })
+    expect(begin).toHaveBeenCalledTimes(2)
+  })
+
+  test('says so if the server cannot tell what it leads to, and shows the list', async () => {
+    const { query } = await makeLab()
+    const respond = globalThis.fetch
+    vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) =>
+      `${input}`.endsWith('/labs/link')
+        ? Promise.resolve(Response.json({ error: 'It broke' }, { status: 500 }))
+        : respond(input, init))
+    await start(query)
+    await says('Scamper could not open the lab. (It broke)')
+    await isListed('Scratch')
+
+    // Nor does it say anything else until there is another answer.
+    const said = getByRole(document.body, 'alert')
+    const changes = vi.fn()
+    new MutationObserver(changes).observe(said, { childList: true, subtree: true })
+    const list = vi.spyOn(site.stores.projects, 'list')
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => { expect(list).toHaveBeenCalled() })
+    await flushPromises()
+    expect(changes).not.toHaveBeenCalled()
+  })
+
+  test('cannot be followed by whoever goes on with the projects in this browser', async () => {
+    const { query } = await makeLab()
+    vi.spyOn(console, 'warn').mockReturnValue()
+    site.isAway = (url) => url.endsWith('/projects')
+    openPage(query)
+    await panel()
+    ;(await findByRole(document.body, 'button', { name: /^Show the projects in this/ })).click()
+    await says('This is a link to a lab.')
+    expect(queryByRole(document.body, 'region')).toBeNull()
+  })
+
+  test('cannot be followed by them either if the answer comes after that', async () => {
+    const { query } = await makeLab()
+    vi.spyOn(console, 'warn').mockReturnValue()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    site.isAway = (url) => url.endsWith('/labs/link')
+    openPage(query)
+    const instead = await findByRole(document.body, 'button', { name: /^Show the projects in this/ })
+    site.isAway = () => false
+    const asked = holdBack(site.stores.labs, 'invitation')
+    await vi.advanceTimersByTimeAsync(3000)
+    await vi.waitFor(() => { expect(asked.calls.begun).toBe(1) })
+    instead.click()
+    await isListed('Scratch')
+    asked.goOn()
+    await flushPromises()
+    expect(queryByRole(document.body, 'region')).toBeNull()
+  })
+})
+
+describe('one\'s own project of a lab', () => {
+  let lab: string
+  let secret: string
+  let mine: string
+
+  beforeEach(async () => {
+    ({ id: lab, secret } = await makeLab())
+    mine = required(await site.stores.labs.start(USER, secret), 'the project').id
+  })
+
+  /** Opens the link to a project of the same lab that Ben started. */
+  async function joinBen(): Promise<string> {
+    const { id } = required(await site.stores.labs.start('Ben', secret), 'the project')
+    await site.stores.projects.rename(id, 'Bens')
+    await site.stores.shares.addLink(id, 'edit')
+    const { links: { edit } } = await site.stores.shares.sharingOf(id)
+    await start(new URL(shareLink(edit ?? '')).search)
+    await says('You have Bens from Ben now.')
+    return id
+  }
+
+  test('is gone if nothing was in it, once one joins a partner', async () => {
+    const bens = await joinBen()
+    const said = getByRole(document.body, 'alert')
+    expect(said.textContent).toContain('Your own copy of Lab 3 had no changes and was removed.')
+    expect(getByRole(said, 'link', { name: 'Open it' }).getAttribute('href')).toBe(ideWith(bens))
+    await vi.waitFor(() => { expect(names().sort()).toEqual(['Bens', 'Scratch']) })
+    expect(address.leaveFor).not.toHaveBeenCalled()
+    // Nor is the link followed again, which would lead away.
+    expect(window.location.search).toBe('')
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(address.leaveFor).not.toHaveBeenCalled()
+  })
+
+  test('stays if something was, and can be taken out once the link has ended', async () => {
+    await write(new ServerProjects(BASE_URL), mine, { 'a.scm': 'mine' })
+    await joinBen()
+    const said = () => getByRole(document.body, 'alert')
+    expect(said().textContent).toContain(
+      'You also have your own Lab 3. It was changed or shared, so it stays in your list, and in the lab.')
+    expect(getByRole(said(), 'link', { name: 'Open yours' }).getAttribute('href')).toBe(ideWith(mine))
+    expect(said().textContent).toContain('once the lab\'s link has ended.')
+    expect(queryByRole(said(), 'button')).toBeNull()
+
+    await site.stores.labs.endLink(lab)
+    window.dispatchEvent(new Event('focus'))
+    ;(await findByRole(said(), 'button', { name: 'Take it out of the lab' })).click()
+    await answer('Take Lab 3 out of the lab?', 'Take It Out')
+    await vi.waitFor(() => { expect(status()).toBe('Lab 3 is not in the lab any more.') })
+    expect(await site.stores.projects.roleOf('hart', mine)).toBeUndefined()
+    expect(said().textContent).toContain('so it stays in your list.')
+    expect(queryByRole(said(), 'button')).toBeNull()
+  })
+
+  test('is taken out by its menu, not before the lab\'s link has ended', async () => {
+    await site.stores.shares.addLink(mine, 'edit')
+    const { links: { edit } } = await site.stores.shares.sharingOf(mine)
+    await site.stores.shares.follow('Ben', edit ?? '')
+    await start()
+    const label = 'Take It Out of the Lab (once the lab\'s link has ended)'
+    expect(await menuOf('Lab 3')).toEqual(
+      ['Share…', 'Rename…', 'Make a Copy…', label, 'Archive'])
+    expect(getByRole(document.body, 'menuitem', { name: label }).getAttribute('aria-disabled'))
+      .toBe('true')
+
+    await site.stores.labs.endLink(lab)
+    unmount?.()
+    await start()
+    await pick('Lab 3', 'Take It Out of the Lab…')
+    await answer('Take Lab 3 out of the lab?', 'Cancel')
+    await flushPromises()
+    expect(await site.stores.projects.roleOf('hart', mine)).toBe('instructor')
+    await pick('Lab 3', 'Take It Out of the Lab…')
+    expect(await answer('Take Lab 3 out of the lab?', 'Take It Out')).toContain(
+      'The instructors of Lab 3 do not see it any more. The project stays as it is, for Ben too.')
+    await vi.waitFor(() => { expect(status()).toBe('Lab 3 is not in the lab any more.') })
+    expect(await site.stores.projects.roleOf('hart', mine)).toBeUndefined()
+    expect(await site.stores.projects.roleOf('Ben', mine)).toBe('edit')
+    expect(await menuOf('Lab 3')).not.toContain('Take It Out of the Lab…')
+  })
+
+  test('is not taken out if there is a new link by then', async () => {
+    await site.stores.labs.endLink(lab)
+    await start()
+    await site.stores.labs.renewLink(lab)
+    await pick('Lab 3', 'Take It Out of the Lab…')
+    await answer('Take Lab 3 out of the lab?', 'Take It Out')
+    expect(await answer('Taking Lab 3 out of the lab did not work', 'OK'))
+      .toContain('The lab\'s link still works')
+    expect(status()).toBe('')
+    expect(await site.stores.projects.roleOf('hart', mine)).toBe('instructor')
+  })
+
+  test('is taken out also while it is archived', async () => {
+    await site.stores.labs.endLink(lab)
+    await start()
+    await pick('Lab 3', 'Archive')
+    ;(await findByRole(document.body, 'button', { name: 'Show archived (1)' })).click()
+    await findByRole(document.body, 'table', { name: 'Archived projects' })
+    expect(await menuOf('Lab 3')).toEqual(
+      ['Unarchive', 'Make a Copy…', 'Share…', 'Take It Out of the Lab…', 'Delete…'])
+  })
+
+  test('is not taken out by a partner', async () => {
+    await site.stores.projects.create({ id: 'plain', ownerId: USER, name: 'Plain' })
+    await site.stores.labs.endLink(lab)
+    await joinBenLater()
+    await start()
+    expect(await menuOf('Bens')).toEqual(['Make a Copy…', 'Archive', 'Leave…'])
+    expect(await menuOf('Plain')).not.toContain('Take It Out of the Lab…')
+  })
+
+  /** Has Ben share his with whoever is here. */
+  async function joinBenLater() {
+    await site.stores.projects.create(
+      { id: 'bens', ownerId: 'Ben', name: 'Bens', labId: lab })
+    await site.stores.shares.addLink('bens', 'edit')
+    const { links: { edit } } = await site.stores.shares.sharingOf('bens')
+    await site.stores.shares.follow(USER, edit ?? '')
+  }
 })
 
 describe('the link to a project', () => {

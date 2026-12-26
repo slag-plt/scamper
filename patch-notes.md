@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- Your instructor can send you a link to a lab, which gives you a project of your own with the lab's files.
 - In a project that others edit too, File history now says who edited the file before each version.
 - When others have the same file of a project open, you now see their names at the top right, and in the text where they are typing and what they have selected.
 - You can now share a file from Scratch: click Share at the top right while it is open, and Scamper moves it into a project of its own, with copies of the files that it imports.
