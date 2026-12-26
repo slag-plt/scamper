@@ -1,0 +1,134 @@
+// Labs in the database (#904). server/schema.sql says what each table is for.
+
+import type { ResultSetHeader, RowDataPacket } from 'mysql2'
+import type { Pool as SqlPool } from 'mysql2/promise'
+
+import type { Instructor, LabEntry } from '../../src/fs/labs'
+import { fromSql, retrying, toSql } from './sql'
+import type { LabStore, NewLab } from './stores'
+
+/**
+ * That someone runs one of `labs`: as its owner or as an assistant, and only while they are
+ * an instructor. This alone says who does. Takes their id three times.
+ */
+const RUNS_LAB = `(
+  EXISTS (SELECT 1 FROM instructors WHERE instructors.user_id = ?)
+  AND (labs.owner_id = ? OR EXISTS (
+    SELECT 1 FROM lab_staff WHERE lab_staff.lab_id = labs.id AND lab_staff.user_id = ?)))`
+
+/** That one of `projects` can be what the students of a lab start from. Takes its id. */
+const IS_STARTER = 'projects.id = ? AND projects.scratch_of IS NULL'
+
+export class MariaDbLabStore implements LabStore {
+  constructor(private readonly sql: SqlPool) {}
+
+  async isInstructor(userId: string): Promise<boolean> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT 1 FROM instructors WHERE user_id = ?',
+      [userId],
+    )
+    return rows.length > 0
+  }
+
+  list(userId: string): Promise<LabEntry[]> {
+    return this.entries(userId)
+  }
+
+  async find(userId: string, id: string): Promise<LabEntry | undefined> {
+    return (await this.entries(userId, id)).at(0)
+  }
+
+  /** @returns the labs that `userId` runs, or only the one with the given `id` */
+  private async entries(userId: string, id: string | null = null): Promise<LabEntry[]> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT labs.id, labs.name, user.name AS owner, labs.owner_id = ? AS isOwner,
+              has_starter, starter_id, starter.name AS starter, token,
+              (SELECT COUNT(*) FROM lab_projects WHERE lab_id = labs.id) AS started,
+              (SELECT MAX(edited_at) FROM lab_projects WHERE lab_id = labs.id) AS editedAt
+         FROM labs JOIN user ON user.id = labs.owner_id
+         LEFT JOIN projects AS starter ON starter.id = starter_id
+        WHERE ${RUNS_LAB} AND (? IS NULL OR labs.id = ?)
+        ORDER BY labs.created_at DESC, labs.id`,
+      [userId, userId, userId, userId, id, id],
+    )
+    return rows.map((row) => ({
+      id: row.id as string,
+      name: row.name as string,
+      owner: row.owner as string,
+      isOwner: row.isOwner === 1,
+      starter: starterOf(row),
+      link: row.token as string | null,
+      groups: Number(row.started),
+      editedAt: row.editedAt === null ? null : fromSql(row.editedAt as Date | string),
+    }))
+  }
+
+  async create({ id, ownerId, name, starterId, token }: NewLab): Promise<boolean> {
+    const [result] = await this.sql.query<ResultSetHeader>(
+      `INSERT INTO labs (id, owner_id, name, has_starter, starter_id, token, created_at)
+       SELECT ?, user_id, ?, ?, ?, ?, ? FROM instructors
+        WHERE user_id = ? AND (? IS NULL OR EXISTS (
+          SELECT 1 FROM projects WHERE ${IS_STARTER} AND projects.owner_id = user_id))`,
+      [id, name, starterId !== null, starterId, token, toSql(new Date()),
+        ownerId, starterId, starterId],
+    )
+    return result.affectedRows > 0
+  }
+
+  async rename(id: string, name: string): Promise<void> {
+    await this.sql.query('UPDATE labs SET name = ? WHERE id = ?', [name, id])
+  }
+
+  async setStarter(id: string, starterId: string | null): Promise<boolean> {
+    const [result] = await this.sql.query<ResultSetHeader>(
+      `UPDATE labs SET has_starter = ?, starter_id = ?
+        WHERE id = ? AND (? IS NULL OR EXISTS (
+          SELECT 1 FROM projects WHERE ${IS_STARTER} AND projects.owner_id = labs.owner_id))`,
+      [starterId !== null, starterId, id, starterId, starterId],
+    )
+    return result.affectedRows > 0
+  }
+
+  async setLink(id: string, token: string | null): Promise<void> {
+    await this.sql.query('UPDATE labs SET token = ? WHERE id = ?', [token, id])
+  }
+
+  async remove(id: string): Promise<void> {
+    await retrying(() => this.sql.query('DELETE FROM labs WHERE id = ?', [id]))
+  }
+
+  async staffOf(id: string): Promise<Instructor[]> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT user.id, user.name FROM lab_staff JOIN user ON user.id = user_id
+        WHERE lab_id = ? ORDER BY joined_at, user.id`,
+      [id],
+    )
+    return rows.map((row) => ({ id: row.id as string, name: row.name as string }))
+  }
+
+  async addStaff(id: string, email: string): Promise<boolean> {
+    const [result] = await this.sql.query<ResultSetHeader>(
+      `INSERT INTO lab_staff (lab_id, user_id, joined_at)
+       SELECT labs.id, user.id, ? FROM labs
+         -- To the letter, where the column takes é for e.
+         JOIN user ON LOWER(user.email) COLLATE utf8mb4_nopad_bin = ?
+          AND user.id <> labs.owner_id
+         JOIN instructors ON instructors.user_id = user.id
+        WHERE labs.id = ?
+       ON DUPLICATE KEY UPDATE joined_at = lab_staff.joined_at`,
+      [toSql(new Date()), email, id],
+    )
+    return result.affectedRows > 0
+  }
+
+  async removeStaff(id: string, userId: string): Promise<void> {
+    await this.sql.query('DELETE FROM lab_staff WHERE lab_id = ? AND user_id = ?', [id, userId])
+  }
+}
+
+function starterOf(row: RowDataPacket): LabEntry['starter'] {
+  if (row.has_starter !== 1) return null
+  return row.starter_id === null
+    ? 'gone'
+    : { id: row.starter_id as string, name: row.starter as string }
+}

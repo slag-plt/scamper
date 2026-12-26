@@ -2,7 +2,15 @@ import { version } from '../package.json'
 import type { Access, ProjectFiles, Role } from '../../src/fs/projects'
 import { isDocumentName } from '../../src/live/text'
 import type { FileName } from './documents'
-import { badRequest, field, methodNotAllowed, type ApiResponse } from './replies'
+import { routeLabs } from './lab-routes'
+import {
+  badRequest,
+  field,
+  methodNotAllowed,
+  nameIn,
+  NEEDS_NAME,
+  type ApiResponse,
+} from './replies'
 import {
   ProjectGone,
   type HistoryStore,
@@ -27,6 +35,9 @@ export const API_ROOT = '/api/v1'
 /** Where the projects are, and below the id of each what is in it. */
 const PROJECTS_ROOT = `${API_ROOT}/projects`
 
+/** The same for labs. See `lab-routes.ts`. */
+const LABS_ROOT = `${API_ROOT}/labs`
+
 // What each project has, below its own address. Below `API_ROOT` itself, these are of
 // the Scratch project of whoever asks, for pages from before projects and for scripts.
 
@@ -35,9 +46,6 @@ const FS_ROOT = '/fs'
 
 /** Where the save-history routes live, mirroring the `History` interface. */
 const HISTORY_ROOT = '/history'
-
-/** The longest name that a project can have, as in the database. */
-const MAX_PROJECT_NAME = 255
 
 /** A parsed request, independent of how it arrived over HTTP. */
 export interface ApiRequest {
@@ -95,7 +103,7 @@ export async function route(
   request: ApiRequest,
   stores: Stores,
 ): Promise<ApiResponse> {
-  const { path, userId } = request
+  const { method, path, body, userId } = request
 
   // Answered without a session: it says the server is up and which API this
   // is, and a client asks it before anyone has logged in.
@@ -134,10 +142,16 @@ export async function route(
     if (path === PROJECTS_ROOT || path.startsWith(`${PROJECTS_ROOT}/`)) {
       return await routeProjects(request, userId, stores)
     }
+    if (path === LABS_ROOT || path.startsWith(`${LABS_ROOT}/`)) {
+      return await routeLabs(
+        { method, path: path.slice(LABS_ROOT.length), body, userId }, stores.labs)
+    }
     const scratch = await stores.projects.scratchOf(userId)
     return await routeFiles(
       { ...request, userId, path: path.slice(API_ROOT.length) }, scratch, 'owner', stores)
   } catch (error) {
+    // As for an address that ends in a lone `%`.
+    if (error instanceof URIError) return badRequest('That is no address')
     if (!(error instanceof ProjectGone)) throw error
     return { status: 404, body: { error: 'The project was deleted meanwhile' } }
   }
@@ -160,8 +174,8 @@ async function routeProjects(
     }
     if (method !== 'POST') return methodNotAllowed(method)
 
-    const name = projectName(body)
-    if (name === undefined) return badRequest(NEEDS_PROJECT_NAME)
+    const name = nameIn(body)
+    if (name === undefined) return badRequest(NEEDS_NAME)
     const files = filesIn(body)
     if (files === 'malformed') return badRequest(NEEDS_FILES)
     if (files?.move !== undefined && files.project !== scratch) {
@@ -206,9 +220,9 @@ async function routeProjects(
           ? { status: 409, body: { error: 'Others have this project' } }
           : changed(false)
       }
-      const name = projectName(body)
+      const name = nameIn(body)
       return name === undefined
-        ? badRequest(NEEDS_PROJECT_NAME)
+        ? badRequest(NEEDS_NAME)
         : changed(await projects.rename(id, name))
     }
 
@@ -274,16 +288,7 @@ function isAccess(text: string | undefined): text is Access {
   return text === 'edit' || text === 'view'
 }
 
-const NEEDS_PROJECT_NAME = `a project needs a \`name\` of up to ${MAX_PROJECT_NAME} characters`
 const NEEDS_FILES = '`from` needs a `project`, a `folder`, and `names`'
-
-/** @returns the name for a project in `body`, or undefined if there is no good one */
-function projectName(body: unknown): string | undefined {
-  const name = field(body, 'name')?.trim()
-  return name === undefined || name === '' || name.length > MAX_PROJECT_NAME
-    ? undefined
-    : name
-}
 
 /** @returns the files that `body` asks for in `from`, or undefined if it asks for none */
 function filesIn(body: unknown): ProjectFiles | 'malformed' | undefined {

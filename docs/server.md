@@ -205,12 +205,25 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `DELETE` | `/api/v1/projects/{id}/sharing/members/{user}` | remove one person, which ends the links too |
 | `POST`   | `/api/v1/projects/join`           | `{ link }`: become a member of the project whose `{ id }` this answers |
 | `DELETE` | `/api/v1/projects/{id}/membership` | give up a project that someone else owns   |
+| `GET`    | `/api/v1/labs`                    | `{ isInstructor, labs: LabEntry[] }`: those that one runs, the newest first |
+| `POST`   | `/api/v1/labs`                    | `{ name, starter? }`: the new lab, which has a link. Its students start with the files of the project `starter` |
+| `GET`    | `/api/v1/labs/{id}`               | `{ lab, staff }` (`LabDetail`)              |
+| `PATCH`  | `/api/v1/labs/{id}`               | `{ name?, starter? }`: the lab as it is then; no starter if that is `null` |
+| `PUT`, `DELETE` | `/api/v1/labs/{id}/link`   | make another link, which ends the one before; end it; and answer the lab as it is then |
+| `PUT`    | `/api/v1/labs/{id}/staff`         | `{ email }`: add another instructor, and answer the `{ staff }` |
+| `DELETE` | `/api/v1/labs/{id}/staff/{user}`  | remove one, or leave                        |
+| `DELETE` | `/api/v1/labs/{id}`               | delete it, and leave the projects of its students |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.
 A project that one has no part in answers 404, as one that does not exist does, and 403 for what one's role in it does not allow.
 A Scratch project answers 403 to being renamed, archived, deleted or shared, and files move out of no other.
 `src/fs/projects.ts` has the types.
+
+A lab is there for its owner and for the instructors that they added, and answers 404 to anyone else, also to those who are no instructors any more.
+Only its owner may change it; the others get a 403.
+It starts with a project of its owner's other than Scratch, or a 409 says so.
+`src/fs/labs.ts` has the types.
 
 The listing carries each file's preview.
 A `PUT` with an `If-Match` header is refused with a 412 if the file holds other text than the client expects.

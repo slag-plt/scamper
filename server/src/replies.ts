@@ -23,6 +23,17 @@ export function field(body: unknown, key: string): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
+/** The longest name that a project or a lab can have, as in the database. */
+const MAX_NAME = 255
+
+export const NEEDS_NAME = `\`name\` has to be 1 to ${MAX_NAME.toString()} characters long`
+
+/** @returns the name for a project or a lab in `body`, or undefined if there is no good one */
+export function nameIn(body: unknown): string | undefined {
+  const name = field(body, 'name')?.trim()
+  return name === undefined || name === '' || name.length > MAX_NAME ? undefined : name
+}
+
 /** @returns the 400 reply for a request whose body is missing a field */
 export function badRequest(message: string): ApiResponse {
   return { status: 400, body: { error: message } }

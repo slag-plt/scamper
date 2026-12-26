@@ -25,8 +25,7 @@ export class Shares {
    * @returns false for a Scratch project, which stays private
    */
   addLink(projectId: string, access: Access): Promise<boolean> {
-    // Too long to guess, since knowing it is all that it takes.
-    return this.store.addLink(projectId, access, randomBytes(16).toString('base64url'))
+    return this.store.addLink(projectId, access, newSecret())
   }
 
   /** Ends a link. Those who have followed it keep the project. */
@@ -75,4 +74,9 @@ export class Shares {
       await this.documents.accessChanged(projectId, userId)
     }
   }
+}
+
+/** @returns the secret part of a link. Too long to guess, since it is all that it takes. */
+export function newSecret(): string {
+  return randomBytes(16).toString('base64url')
 }

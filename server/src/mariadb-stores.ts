@@ -21,6 +21,8 @@ import type {
   SnapshotRef,
 } from '../../src/history/history'
 import { Documents } from './documents'
+import { Labs } from './labs'
+import { MariaDbLabStore } from './mariadb-labs'
 import { Shares } from './shares'
 import {
   DUPLICATE_KEY,
@@ -127,6 +129,7 @@ export function mariaDbStores(sql: SqlPool, isLive: boolean): Stores {
   return {
     projects,
     shares: new Shares(new MariaDbSharingStore(sql), projects, documents),
+    labs: new Labs(new MariaDbLabStore(sql)),
     files,
     history,
     documents,
