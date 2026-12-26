@@ -16,7 +16,7 @@
 // the same interface rather than the SQL that actually ships.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
-import type { Pool as SqlPool } from 'mysql2/promise'
+import type { Pool as SqlPool, RowDataPacket } from 'mysql2/promise'
 
 import { fingerprint } from '../../src/fs/fs'
 import {
@@ -80,6 +80,26 @@ describe.skipIf(DATABASE_URL === undefined)('the MariaDB stores', () => {
 
     test('has none for an account that is gone', async () => {
       await expect(new MariaDbProjects(sql).scratchOf('nobody')).rejects.toThrow('foreign key')
+    })
+
+    // With INSERT ... SELECT, copies at the same moment waited for each other, and on a
+    // new server some of them failed (#904).
+    test('are copied without waiting for whoever else uses the file', async () => {
+      await files.write(ADA, 'lab.scm', bytes('(+ 1 2)'))
+      const [[{ id }]] = await sql.query<RowDataPacket[]>('SELECT id FROM files')
+      const other = await sql.getConnection()
+      try {
+        await other.beginTransaction()
+        await other.query('SELECT 1 FROM files WHERE id = ? FOR UPDATE', [id])
+        await new MariaDbProjects(sql).addFiles(GRACE, {
+          from: ADA,
+          files: [{ name: 'lab.scm', as: 'copy.scm', isMoved: false }],
+        })
+        expect(decode(await files.read(GRACE, 'copy.scm'))).toBe('(+ 1 2)')
+      } finally {
+        await other.rollback()
+        other.release()
+      }
     })
   })
 

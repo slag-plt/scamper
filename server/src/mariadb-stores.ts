@@ -620,32 +620,57 @@ async function transferOne(
   connection: PoolConnection,
   from: string,
   to: string,
-  { name, as, isMoved }: Transfer,
+  file: Transfer,
 ): Promise<Refused | undefined> {
   try {
-    const [result] = await (isMoved
-      ? connection.query<ResultSetHeader>(
-          'UPDATE files SET project_id = ?, name = ? WHERE project_id = ? AND name = ?',
-          [to, as, from, name],
-        )
-      : connection.query<ResultSetHeader>(
-          `INSERT INTO files (project_id, name, contents, updated_at)
-           SELECT ?, ?, contents, ? FROM files WHERE project_id = ? AND name = ?`,
-          [to, as, toSql(new Date()), from, name],
-        ))
-    if (result.affectedRows === 0) return { missing: name }
-    if (isMoved) {
-      await connection.query(
-        `UPDATE histories SET project_id = ?, filename = ?
-          WHERE project_id = ? AND filename = ?`,
-        [to, as, from, name],
-      )
-    }
-    return undefined
+    const wasThere = await (file.isMoved ? moveOne : copyOne)(connection, from, to, file)
+    return wasThere ? undefined : { missing: file.name }
   } catch (error) {
-    if (isSqlError(error, DUPLICATE_KEY)) return { taken: as }
+    if (isSqlError(error, DUPLICATE_KEY)) return { taken: file.as }
     throw error
   }
+}
+
+/** @returns whether there was such a file in the project `from` */
+async function moveOne(
+  connection: PoolConnection,
+  from: string,
+  to: string,
+  { name, as }: Transfer,
+): Promise<boolean> {
+  const [result] = await connection.query<ResultSetHeader>(
+    'UPDATE files SET project_id = ?, name = ? WHERE project_id = ? AND name = ?',
+    [to, as, from, name],
+  )
+  if (result.affectedRows === 0) return false
+  await connection.query(
+    `UPDATE histories SET project_id = ?, filename = ?
+      WHERE project_id = ? AND filename = ?`,
+    [to, as, from, name],
+  )
+  return true
+}
+
+/** @returns whether there was such a file in the project `from` */
+async function copyOne(
+  connection: PoolConnection,
+  from: string,
+  to: string,
+  { name, as }: Transfer,
+): Promise<boolean> {
+  // Not with one INSERT ... SELECT, which locks what it reads: copies at the same moment
+  // would wait for each other, and now and then fail (#904).
+  const [rows] = await connection.query<RowDataPacket[]>(
+    'SELECT contents FROM files WHERE project_id = ? AND name = ?',
+    [from, name],
+  )
+  if (rows.length === 0) return false
+  // `execute` sends the bytes as they are, and `query` as text of twice the size.
+  await connection.execute(
+    'INSERT INTO files (project_id, name, contents, updated_at) VALUES (?, ?, ?, ?)',
+    [to, as, rows[0].contents, toSql(new Date())],
+  )
+  return true
 }
 
 export class MariaDbDocumentStore implements DocumentStore {
