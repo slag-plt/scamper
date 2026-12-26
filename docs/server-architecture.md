@@ -94,16 +94,6 @@ There can be only one server process for that reason.
   A file that is deleted or replaced by something that is not text loses its document, and a page with such edits is told so.
 - `server/src/live-documents.ts` passes the edits on and decides when to store, and is the only file that knows of Hocuspocus.
 
-**One place that says who may open a file** (#903).
-`server/src/shares.ts` answers that for the routes and for the live channel, and every change goes through it.
-A change is in the database first, and then each page that has one of the owner's files open is checked again, and has the file closed if it may do more or less than before.
-The page asks for the file again, and so learns what it may do now.
-A document can take a while to load, so a page is also checked once it is connected, or someone removed meanwhile would get in.
-
-- A shared file goes by its row's id, since two people can each have a `lab.scm`, and its owner can rename it.
-- Someone who may only view a file has a read-only connection, so the server ignores what their page sends.
-- The file stays its owner's: only they rename, delete and share it, and its history is theirs.
-
 **The server stamps snapshot times, not the client.**
 A history spans a student's machines, and a laptop running ten minutes fast would otherwise sort its snapshots above ones taken later elsewhere.
 

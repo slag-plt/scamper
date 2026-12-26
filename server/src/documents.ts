@@ -71,8 +71,6 @@ export type Ended = 'gone' | 'replaced'
 export interface Watcher {
   onStored(stored: Stored): void
   onRenamed(name: string): void
-  /** Someone may do more or less with the file than before, or nothing any more. */
-  onAccessChanged(): Promise<void>
   onEnded(why: Ended): void
 }
 
@@ -300,14 +298,6 @@ export class Documents {
   /** Stores a document that nobody has open any more, with a version if it was edited. */
   async leave(docId: string): Promise<void> {
     if (this.loaded.get(docId)?.edits !== 0) await this.store(docId, 'forced')
-  }
-
-  /** Says that who may open the files of `owner` has changed. */
-  async accessChanged(owner: string): Promise<void> {
-    // All that are open, which are few, rather than ask the database which one it is:
-    // if that failed, whoever has lost their access would not be sent away.
-    const open = [...this.loaded.values()].filter((each) => each.owner === owner)
-    await Promise.all(open.map(({ watcher }) => watcher.onAccessChanged()))
   }
 
   /** @returns the file's name and what is stored of it, or undefined if it is not loaded */

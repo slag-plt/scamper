@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS documents (
     ON DELETE CASCADE
 );
 
+-- This table and the next are not used. They were for sharing single files, and go when
+-- files move into projects, which are shared instead (#903).
+--
 -- The links that let others open a file (#903), at most one of each kind.
 CREATE TABLE IF NOT EXISTS file_links (
   file_id BIGINT UNSIGNED      NOT NULL,

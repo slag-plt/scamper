@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import * as Y from 'yjs'
 
-import type { Access } from '../../src/live/sharing'
 import { TEXT_NAME, textIn } from '../../src/live/text'
 import { MAX_LENGTH } from '../../server/src/documents'
 import {
@@ -41,7 +40,7 @@ async function start() {
   live = createLiveChannel(server, {
     isTrusted: ({ origin }) => Promise.resolve(origin === ORIGIN),
     userOf: ({ cookie = '' }) => Promise.resolve({ id: cookie }),
-    documents: createLiveDocuments(stores.documents, stores.shares, RETRY_MS),
+    documents: createLiveDocuments(stores.documents, RETRY_MS),
   })
   await once(server, 'listening')
   port = (server.address() as AddressInfo).port
@@ -242,8 +241,6 @@ describe('a file does not open', () => {
       vi.spyOn(stores.documentStore, method).mockRejectedValueOnce(new Error('away'))
       expect(await refusal(id)).toBe('unavailable')
     }
-    vi.spyOn(stores.shareStore, 'accessTo').mockRejectedValueOnce(new Error('away'))
-    expect(await refusal(id)).toBe('unavailable')
     expect(logged).toHaveBeenCalled()
     await open('a.scm')
   })
@@ -255,209 +252,6 @@ describe('a file does not open', () => {
     stores = memoryStores(false)
     await start()
     expect(await refusal(id)).toBe('off')
-  })
-})
-
-describe('a file that is shared', () => {
-  beforeEach(async () => { await put('a.scm', 'one') })
-
-  /** Lets `user` into the file, as one of its links does. */
-  async function share(access: Access, user = GRACE) {
-    await stores.shares.addLink(file('a.scm'), access)
-    const sharing = await stores.shares.sharingOf(file('a.scm'))
-    await stores.shares.follow(user, sharing?.links[access] ?? '')
-  }
-
-  const answered = ({ said }: LivePage) =>
-    vi.waitFor(() => { expect(said.map(({ is }) => is)).toContain('answer') })
-
-  /** Has a page send an edit as soon as it may, before it has the text. */
-  function typeEarly(page: LivePage): LivePage {
-    page.provider.on('authenticated', () => { page.type('INTRUDER') })
-    return page
-  }
-
-  /** Checks that a page got nothing from the file, and put nothing into it. */
-  async function toldNothing(page: LivePage) {
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    expect([page.text(), page.said]).toEqual(['INTRUDER', []])
-    const bytes = await stores.documents.read(file('a.scm'))
-    expect(new TextDecoder().decode(bytes)).toBe('one')
-  }
-
-  test('is edited by both', async () => {
-    await share('edit')
-    const [ada, grace] = [await open('a.scm'), await open('a.scm', GRACE)]
-    grace.type('one, two')
-    await allRead('one, two', ada)
-    ada.type('zero, one, two')
-    await allRead('zero, one, two', grace)
-    await Promise.all([toldStored(ada), toldStored(grace)])
-    expect(await stored('a.scm')).toBe('zero, one, two')
-  })
-
-  test('is only seen by whoever may only view it', async () => {
-    await share('view')
-    const [ada, grace] = [await open('a.scm'), await open('a.scm', GRACE)]
-    ada.type('two')
-    await allRead('two', grace)
-    grace.type('two, by Grace')
-    grace.send({ is: 'store', n: 1, version: 'forced' })
-    await answered(grace)
-    // And not either when it comes back with what it has.
-    grace.provider.configuration.websocketProvider.disconnect()
-    void grace.provider.configuration.websocketProvider.connect()
-    await vi.waitFor(() => { expect(grace.provider.synced).toBe(true) })
-    ada.type('two, three')
-    await toldStored(ada)
-    expect([ada.text(), await stored('a.scm')]).toEqual(['two, three', 'two, three'])
-    expect(grace.closed).toEqual([])
-  })
-
-  test('gets no version from whoever may only view it', async () => {
-    await share('view')
-    const [ada, grace] = [await open('a.scm'), await open('a.scm', GRACE)]
-    ada.type('two')
-    await toldStored(ada)
-    ada.type('three')
-    await allRead('three', grace)
-    grace.send({ is: 'store', n: 1, version: 'forced' })
-    await answered(grace)
-    expect((await stores.history.index(ADA, 'a.scm')).snapshots).toHaveLength(1)
-  })
-
-  test('is closed for whoever is removed, and for nobody else', async () => {
-    const ALAN = 'user-alan'
-    await share('edit')
-    await share('edit', ALAN)
-    const id = await idOf('a.scm')
-    const [ada, grace, alan] = [
-      await open('a.scm'), await open('a.scm', GRACE), await open('a.scm', ALAN)]
-    grace.type('one, by Grace')
-    await allRead('one, by Grace', ada, alan)
-
-    await stores.shares.remove(file('a.scm'), GRACE)
-    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
-    grace.type('one, by Grace again')
-    alan.type('one, by Alan')
-    await allRead('one, by Alan', ada)
-    await toldStored(alan)
-    expect([ada.closed, alan.closed]).toEqual([[], []])
-    const again = connect(id, GRACE)
-    await vi.waitFor(() => { expect(again.closed).toEqual(['replaced']) })
-    expect(again.text()).toBe('')
-  })
-
-  test('is closed for whoever leaves, and for everyone when it no longer is', async () => {
-    await share('edit')
-    const grace = await open('a.scm', GRACE)
-    const [{ id }] = await stores.shares.sharedWith(GRACE)
-    await stores.shares.leave(GRACE, id)
-    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
-
-    await share('view')
-    const [ada, again] = [await open('a.scm'), await open('a.scm', GRACE)]
-    await stores.shares.remove(file('a.scm'))
-    await vi.waitFor(() => { expect(again.closed).toEqual(['replaced']) })
-    expect(ada.closed).toEqual([])
-  })
-
-  test('is opened again by whoever may edit it from now on', async () => {
-    await share('view')
-    const grace = await open('a.scm', GRACE)
-    await share('edit')
-    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
-    const again = await open('a.scm', GRACE)
-    again.type('two')
-    await toldStored(again)
-    expect(await stored('a.scm')).toBe('two')
-    // Nothing more to be had from the other link.
-    await share('view')
-    expect(again.closed).toEqual([])
-  })
-
-  test('is not shown to whoever is removed while it loads', async () => {
-    vi.spyOn(console, 'error').mockReturnValue()
-    await share('edit')
-    const id = await idOf('a.scm')
-    const found = await stores.documentStore.read(id)
-    vi.spyOn(stores.documentStore, 'read').mockImplementationOnce(async () => {
-      await stores.shares.remove(file('a.scm'), GRACE)
-      return found
-    })
-    // Which they do before they have anything.
-    const grace = typeEarly(connect(id, GRACE))
-    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
-    await toldNothing(grace)
-  })
-
-  test('is not shown to whoever is removed just as they come in', async () => {
-    vi.spyOn(console, 'error').mockReturnValue()
-    await share('edit')
-    const ada = await open('a.scm')
-    vi.spyOn(stores.shareStore, 'accessTo').mockImplementationOnce(async () => {
-      await stores.shares.remove(file('a.scm'), GRACE)
-      return 'edit'
-    })
-    const grace = typeEarly(connect(await idOf('a.scm'), GRACE))
-    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
-    await toldNothing(grace)
-    ada.type('two')
-    await toldStored(ada)
-    expect(await stored('a.scm')).toBe('two')
-  })
-
-  test('takes no edit that arrives while someone is being removed', async () => {
-    vi.spyOn(console, 'error').mockReturnValue()
-    await share('edit')
-    const [ada, grace] = [await open('a.scm'), await open('a.scm', GRACE)]
-    vi.spyOn(stores.shareStore, 'accessTo').mockImplementation(async (userId) => {
-      if (userId !== GRACE) return 'edit'
-      // Long enough for the edit to arrive before she is sent away.
-      await new Promise((resolve) => setTimeout(resolve, 200))
-      return undefined
-    })
-    const removing = stores.shares.remove(file('a.scm'), GRACE)
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    grace.type('INTRUDER')
-    await removing
-    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
-    expect(ada.text()).toBe('one')
-    ada.type('one, two')
-    await toldStored(ada)
-    expect(await stored('a.scm')).toBe('one, two')
-  })
-
-  test('is closed for whoever is removed, also if the answer of the database is lost',
-    async () => {
-      await share('edit')
-      const grace = await open('a.scm', GRACE)
-      const { shareStore } = stores
-      const remove = shareStore.remove.bind(shareStore)
-      vi.spyOn(shareStore, 'remove').mockImplementationOnce(async (...args) => {
-        await remove(...args)
-        throw new Error('lost')
-      })
-      await expect(stores.shares.remove(file('a.scm'), GRACE)).rejects.toThrow('lost')
-      await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
-    })
-
-  test('is closed until it can be told who may open it, and then comes back', async () => {
-    vi.spyOn(console, 'error').mockReturnValue()
-    await share('edit')
-    const [ada, grace] = [await open('a.scm'), await open('a.scm', GRACE)]
-    const asking = vi.spyOn(stores.shareStore, 'accessTo').mockRejectedValue(new Error('away'))
-    await stores.shares.remove(file('a.scm'), GRACE)
-    await vi.waitFor(() => {
-      expect([ada.closed, grace.closed]).toEqual([['unavailable'], ['unavailable']])
-    })
-    ada.type('two')
-
-    asking.mockRestore()
-    for (const { provider } of [ada, grace]) void provider.authenticate()
-    await toldStored(ada)
-    expect(await stored('a.scm')).toBe('two')
-    expect(grace.closed).toEqual(['unavailable', 'replaced'])
   })
 })
 

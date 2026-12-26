@@ -20,9 +20,7 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
-import type { Access, SharedFile, Sharing } from '../../src/live/sharing'
-import type { Documents, FileName } from './documents'
-import type { Shares } from './shares'
+import type { Documents } from './documents'
 
 /** How many leading lines of a file the listing carries as its preview. */
 export const PREVIEW_LINES = 5
@@ -210,51 +208,6 @@ export interface DocumentStore {
   drop(id: string): Promise<void>
 }
 
-/** A file that is shared with someone, and whose it is. */
-export interface FoundFile extends FileName, Omit<SharedFile, 'owner'> {
-  ownerName: string
-}
-
-/**
- * Who may open the files of others (#903). It all goes when the file is deleted, and
- * stays when that is renamed.
- */
-export interface ShareStore {
-  /** @returns who has the file, or undefined if there is no such file */
-  sharingOf(file: FileName): Promise<Sharing | undefined>
-
-  /** Makes a link to the file, unless there is one or no such file. */
-  addLink(file: FileName, access: Access, token: string): Promise<void>
-
-  removeLink(file: FileName, access: Access): Promise<void>
-
-  /** Removes the member `userId`, or all of them, and every link: all or nothing. */
-  remove(file: FileName, userId?: string): Promise<void>
-
-  /** @returns the file that the link `token` is to, or undefined if there is none */
-  linked(token: string): Promise<(FileName & { id: string }) | undefined>
-
-  /**
-   * Makes `userId` a member through a link, if there still is one. Whoever may edit
-   * the file already still may after following a link to view it.
-   */
-  join(userId: string, token: string): Promise<void>
-
-  leave(userId: string, id: string): Promise<void>
-
-  /** @returns the files that `userId` is a member of, by name */
-  sharedWith(userId: string): Promise<FoundFile[]>
-
-  /** @returns the file `id`, or undefined if `userId` is no member of it */
-  find(userId: string, id: string): Promise<FoundFile | undefined>
-
-  /**
-   * @returns what `userId` may do with the file of the document `docId`, as its owner
-   *          or a member, or undefined if nothing
-   */
-  accessTo(userId: string, docId: string): Promise<Access | undefined>
-}
-
 /** @returns what tells `contents` from any others, computed as MariaDB's SHA2 does */
 export function checksum(contents: Uint8Array): string {
   return createHash('sha256').update(contents).digest('hex')
@@ -266,7 +219,6 @@ export interface Stores {
   files: Pick<FileStore, 'list'>
   history: HistoryStore
   documents: Documents
-  shares: Shares
 
   /**
    * Whether the storage behind these is answering, for the health route.
