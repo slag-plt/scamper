@@ -52,6 +52,9 @@ export function usesServerFiles(): boolean {
 /** How long to wait before asking a server again that did not answer. */
 const RETRY_MS = 3000
 
+/** The same before the second try, if the files in this browser are shown after that. */
+const RETRY_ONCE_MS = 500
+
 /**
  * Picks the project whose files the page shows, before the app mounts.
  *
@@ -63,7 +66,9 @@ const RETRY_MS = 3000
  * - server, signed in      -> one of that user's projects on the server
  *
  * Without an answer, nobody knows which of these it is. The files in this browser will do
- * then, unless the page's address has a project that is not here.
+ * then, unless the page's address has a project that is not here. The server is asked twice
+ * before that, unless the address has the browser's Scratch. A request can get lost, as when
+ * a laptop changes networks, and someone who is signed in would not find their files.
  *
  * @param sayAway called once if that page has to wait for the server
  * @returns whether there is a project to show, or else the one in the address is not here
@@ -85,22 +90,28 @@ async function openOnServer(
 ): Promise<FS.Backend | 'missing' | undefined> {
   const asked = projectInAddress()
   let hasFiles = false
+  let hasSaidAway = false
   for (let tries = 0; ; tries++) {
     try {
       const projects = await serverProjects()
       hasFiles = projects !== undefined
       return projects && (await openPageProject(projects))
     } catch (e) {
+      const browserWillDo = !hasFiles && (await isInBrowser(asked))
       // The first is what the page offers while it waits, so it must not wait again.
-      if (asked === BROWSER_SCRATCH || (!hasFiles && (await isInBrowser(asked)))) {
+      if (asked === BROWSER_SCRATCH || (browserWillDo && tries > 0)) {
         setAccount(null)
         if (session !== null) session = { ...session, user: null }
         return undefined
       }
       console.warn('Could not open the project:', e)
+      if (!browserWillDo && !hasSaidAway) {
+        hasSaidAway = true
+        sayAway()
+      }
+      const delay = browserWillDo ? RETRY_ONCE_MS : RETRY_MS
+      await new Promise((resolve) => setTimeout(resolve, delay))
     }
-    if (tries === 0) sayAway()
-    await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
   }
 }
 

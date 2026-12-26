@@ -113,7 +113,8 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     await page.getByRole('dialog').getByRole('textbox').fill(`Lab of ${name}`)
     await page.getByRole('button', { name: 'Delete for Good' }).click()
     await page.getByText(`Deleted Lab of ${name}.`).waitFor()
-    expect(await page.getByRole('link', { name: `Lab of ${name}` }).count()).toBe(0)
+    // It says so before it has listed them again.
+    await page.getByRole('link', { name: `Lab of ${name}` }).waitFor({ state: 'detached' })
   })
 
   test('its address leads to it once one has signed in', async () => {

@@ -181,14 +181,48 @@ describe('while the server is away', () => {
     expect(id).toBe(SCRATCH)
   })
 
-  test('one for the browser\'s files does not', async () => {
-    site.isAway = () => true
-    const id = await inBrowser('lab')
-    expect(await load(`/?project=${id}`)).toBe(id)
-    expect(await load('/?project=scratch')).toBe('scratch')
-    expect(await load('/')).toBe('scratch')
+  /** Loads a page that asks the server a second time, and does not wait for it then. */
+  async function loadTwice(address: string) {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const loading = load(address)
+    await vi.advanceTimersByTimeAsync(500)
+    const id = await loading
     expect(sayAway).not.toHaveBeenCalled()
-    expect(usesServerFiles()).toBe(false)
+    return id
+  }
+
+  test('one for the browser\'s files asks twice, and then opens them', async () => {
+    const id = await inBrowser('lab')
+    for (const [address, project, times] of [
+      [`/?project=${id}`, id, 2], ['/', 'scratch', 2], ['/?project=scratch', 'scratch', 1],
+    ] as const) {
+      const asked: string[] = []
+      site.isAway = (url) => asked.push(url) > 0
+      expect(await loadTwice(address)).toBe(project)
+      expect([asked.length, usesServerFiles()]).toEqual([times, false])
+    }
+  })
+
+  test.each(['/config.json', '/auth/methods', '/get-session'])(
+    'one request to %s that gets lost does not lead to other files', async (part) => {
+      const asked: string[] = []
+      site.isAway = (url) => url.endsWith(part) && asked.push(url) === 1
+      expect(await loadTwice('/')).toBe(SCRATCH)
+      expect([asked.length, usesServerFiles(), getAccount()]).toEqual([2, true, USER])
+    })
+
+  test('a page says that it waits if the server goes away only after that', async () => {
+    const asked: string[] = []
+    const { id } = await loadLate('/', (url) =>
+      url.endsWith('/projects') || (url.endsWith('/config.json') && asked.push(url) === 1))
+    expect(id).toBe(SCRATCH)
+  })
+
+  test('it still knows that someone is signed in when nothing answers any more', async () => {
+    let isOver = false
+    const { id } = await loadLate('/', (url) => isOver || (isOver = url.endsWith('/projects')))
+    expect(id).toBe(SCRATCH)
   })
 
   test('nor does one with no storage of its own go on with nothing', async () => {

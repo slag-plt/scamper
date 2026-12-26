@@ -11,6 +11,8 @@ export default defineConfig({
     environment: 'node',
     testTimeout: 120_000,
     hookTimeout: 120_000,
+    // One second is too short for Firefox to make a file on a computer with a slow disk.
+    expect: { poll: { timeout: 10_000 } },
     // They stop and start the one server that they all use.
     fileParallelism: false,
   },
