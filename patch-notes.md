@@ -28,10 +28,10 @@ Order does not matter within an entry. See docs/releasing.md.
 # next
 
 - When you sign in, Scamper now offers to copy the projects that you made in this browser into your account, and Copy to Project in the File menu puts a copy of the open file into another project.
-- If you are signed in and the connection fails for a moment while Scamper opens, it now tries once more before it shows the files that are only in your browser.
 - Your files can now be in projects, such as one for each lab: click Projects at the top right to make one, and find your files from before in the project Scratch.
 - If you are signed in and the server does not answer when you reload Scamper, it now says so and keeps trying, instead of showing the files that are only in your browser.
 - If you are signed in, you can now have Scamper open in several tabs at once, even on the same file.
+- If you are signed in and the connection fails for a moment while Scamper opens, it now tries once more before it shows the files that are only in your browser.
 - Imports must now come before everything else in a file, a file that is imported more than once is loaded only once, and a program whose import fails now shows that error and stops instead of carrying on without it.
 - The file drawer now shows folders: make one with the new button at its top, use the menu of a folder to add files to it, rename it or delete it, and choose Move to in the menu of a file to put it in a folder.
 - The file drawer has a search field that lists the files with your text in their name or contents, and clicking a file found by its contents opens it at the first match.
