@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- If you are signed in and the server does not answer when you reload Scamper, it now says so and keeps trying, instead of showing the files that are only in your browser.
 - If you are signed in, you can now have Scamper open in several tabs at once, even on the same file.
 - Imports must now come before everything else in a file, a file that is imported more than once is loaded only once, and a program whose import fails now shows that error and stops instead of carrying on without it.
 - The file drawer now shows folders: make one with the new button at its top, use the menu of a folder to add files to it, rename it or delete it, and choose Move to in the menu of a file to put it in a folder.

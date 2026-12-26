@@ -187,7 +187,9 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
         headers: { origin: SCAMPER_URL }, data: {},
       })
       await here.evaluate(() => { localStorage.setItem('scamper-account-changed', 'now') })
-      await tab.getByRole('button', { name: 'Sign in' }).waitFor()
+      // Or it says that it cannot keep files in the browser, see `signIn`.
+      await tab.getByRole('button', { name: 'Sign in' })
+        .or(tab.getByText('Scamper cannot keep files in this browser')).waitFor()
     } finally {
       await tab.close()
       here = await signInAgain(here)

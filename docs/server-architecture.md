@@ -141,7 +141,8 @@ A higher limit would have to be measured with a class of students, and the datab
 ## Where the client half lives
 
 - `src/fs/config.ts` reads the site-root `/config.json` that names the server.
-  Any failure means "no server, stay on local storage", which is the common case: a `npm run dev` checkout has no config at all.
+  A site without one has no server, so the files are in the browser, which is the common case: a `npm run dev` checkout has no config at all.
+  A site that does not answer may have one, and counts as a server that is away.
 - `src/fs/server.ts` is `ServerFileSystem`, the `FS` implementation that talks to these routes.
 - `src/history/server.ts` is `ServerHistory`, the `History` implementation that talks to the history routes.
   `src/history/flat-file.ts` is the OPFS/CLI one.
@@ -151,6 +152,17 @@ A higher limit would have to be measured with a class of students, and the datab
 - `src/app/web/ide-config.ts` holds the IDE's own settings — which file was open, which patch notes have been seen — and is **not** an `FS` client.
   It is per-machine state about a browsing session and lives in `localStorage`.
   Not to be confused with `src/fs/config.ts`, which reads the deployment's `/config.json`.
+- `src/fs/projects.ts` says what one can do with projects (#903).
+  `server-projects.ts` does it by these routes, and `browser-projects.ts` in the browser's storage, for whoever is not signed in.
+  Opening a project gives a `Backend` (`src/fs/backend.ts`): its files, their history, and which project it is.
+- `src/app/web/page-project.ts` decides which project a page shows: the one in its address (`?project=<id>`), or else the one that was used last, or else Scratch.
+  A page shows one for as long as it lives, so opening another one loads a page.
+  If the project in the address is an account's and the server does not answer, the page waits for it (`server-session.ts`), since the files in the browser are others.
+- `src/app/web/project-prefs.ts` holds what the browser remembers of each project: its recent files and open folders.
+- Edits that are kept in the browser say which project they are for, and are saved there whichever one the page shows (`bringBackToProject` in `unsaved-edits.ts`).
+  If that project is gone, or may only be looked at by now, they go to a file in Scratch.
+  They follow a file that has moved to another project only if they were made live, since only a document knows where it is.
+  Otherwise they become a file of the same name in the project that it was in.
 - `src/fs/index.ts` exposes `setBackend()`, which is the login/logout seam.
   It takes a file system and a history together, so a server file system can never end up paired with a flat-file history writing `.{filename}.history` blobs into the server's file storage.
   `src/app/web/server-session.ts` chooses which one at startup, and `SignInModal.vue` is the sign-in dialog.

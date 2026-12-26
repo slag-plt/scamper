@@ -6,7 +6,12 @@ import * as Y from 'yjs'
 
 import type { Backend } from '../../fs'
 import { fingerprint } from '../../fs/fs'
-import type { Closed, PageMessage, ServerMessage } from '../../live/messages'
+import {
+  movedTo,
+  type Closed,
+  type PageMessage,
+  type ServerMessage,
+} from '../../live/messages'
 import type { OpenFile } from '../../live/open-file'
 import { textIn } from '../../live/text'
 import * as Connectivity from './connectivity'
@@ -60,10 +65,13 @@ export interface LiveOptions extends SavingOptions {
   /** Called when the name or the state may have changed. */
   onChange?: () => void
   /**
-   * Called when `file` is deleted, or has another document, and its edits are saved.
-   * Called again by its `refresh`. It can be opened again, unless it is deleted.
+   * Called when `file` is deleted, or has another document, and its edits are saved, or
+   * when it is in another project. Called again by its `refresh`. It can be opened again
+   * if it has another document.
    */
   onEnded?: (file: LiveDocument) => void
+  /** Called when the project has other files now, or other names for them. */
+  onFilesChanged?: () => void
 }
 
 /**
@@ -100,6 +108,11 @@ export class LiveDocument implements OpenFile {
   private isOutdated = false
   /** Whether the file was deleted, and nothing was typed that would bring it back. */
   isDeleted = false
+  /**
+   * The project that has the file by now, if not this one. What is not stored goes there
+   * once this is closed (see `UnsavedEdits.setAside`).
+   */
+  movedTo: string | null = null
   private phase: 'opening' | 'open' | 'closed' = 'opening'
   private readonly looking: ReturnType<typeof setInterval>
   private misses = 0
@@ -160,6 +173,8 @@ export class LiveDocument implements OpenFile {
         this.isConnected = true
         this.noteText()
         if (this.phase === 'opening') this.phase = 'open'
+        // Which nobody could tell this page while it was not connected.
+        else this.options.onFilesChanged?.()
         this.settleReady('ready')
         this.changed()
       },
@@ -209,7 +224,7 @@ export class LiveDocument implements OpenFile {
     clearTimeout(this.keeping)
     this.keeping = undefined
     if (this.phase !== 'open' || this.whole !== null) return
-    const { filename, docId, provider, stored, prints, options } = this
+    const { filename, docId, provider, stored, prints, options, backend } = this
     const contents = this.text.toJSON()
     const print = fingerprint(contents)
     // Edits that were undone are nothing to keep, unless the database can have them.
@@ -217,8 +232,10 @@ export class LiveDocument implements OpenFile {
       // All that is not stored, whoever typed it, as `contents` has all of it too.
       const update = Y.encodeStateAsUpdate(
         provider.document, Y.encodeStateVector(stored.sv))
-      options.unsavedEdits?.keep(
-        { filename, contents, seen: [...prints], live: { docId, update } })
+      options.unsavedEdits?.keep({
+        project: this.movedTo ?? backend.project?.id,
+        filename, contents, seen: [...prints], live: { docId, update },
+      })
       this.hasKept = true
     } else if (this.hasKept) {
       options.unsavedEdits?.drop()
@@ -253,6 +270,9 @@ export class LiveDocument implements OpenFile {
       case 'renamed':
         this.filename = message.name
         break
+      case 'files-changed':
+        this.options.onFilesChanged?.()
+        return
       case 'answer':
         this.asked.get(message.n)?.(message.isStored)
         break
@@ -274,9 +294,22 @@ export class LiveDocument implements OpenFile {
       this.retry = setTimeout(() => void this.provider.authenticate(), RETRY_MS)
       return
     }
+    this.movedTo = movedTo(why)
+    if (this.movedTo !== null) {
+      this.disconnected()
+      this.release()
+      this.tellMoved()
+      return
+    }
     this.isDeleted = why === 'gone' && this.unstored.length === 0
     this.isOutdated = why !== 'off'
     this.goOnWhole()
+  }
+
+  private tellMoved() {
+    // So that it is known whether this browser has room for them.
+    this.keepEdits()
+    this.options.onEnded?.(this)
   }
 
   /** Saves the file as a whole from now on. */
@@ -374,7 +407,8 @@ export class LiveDocument implements OpenFile {
 
   // The server sends what others change as they do.
   async refresh(): Promise<void> {
-    if (!this.isOutdated) await this.whole?.refresh()
+    if (this.movedTo !== null) this.tellMoved()
+    else if (!this.isOutdated) await this.whole?.refresh()
     else if (this.whole?.state === 'saved') this.options.onEnded?.(this)
   }
 
@@ -390,7 +424,7 @@ export class LiveDocument implements OpenFile {
   }
 
   discard(): void {
-    this.unstored = []
+    if (this.movedTo === null) this.unstored = []
     this.end()
     this.whole?.discard()
   }
@@ -401,6 +435,7 @@ export class LiveDocument implements OpenFile {
     this.phase = 'closed'
     this.settleReady('unavailable')
     this.disconnected()
-    if (this.whole === null) this.release()
+    if (this.movedTo !== null) this.options.unsavedEdits?.setAside()
+    else if (this.whole === null) this.release()
   }
 }

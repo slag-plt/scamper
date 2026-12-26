@@ -1,3 +1,5 @@
+import { ANSWER_TIMEOUT_MS } from './unreachable'
+
 /**
  * Where the deployment says its file server lives, if it has one.
  *
@@ -43,22 +45,27 @@ function isServerConfig(value: unknown): value is ServerConfig {
 /**
  * Reads the deployment's server configuration.
  *
- * Every failure -- no such file, a network error, malformed JSON, a web server
- * that answers 404s with an HTML error page -- means the same thing: this
- * deployment has no file server, so the caller should stay on OPFS. That is
- * the common case (a `npm run dev` checkout has no config at all) and it must
- * stay silent rather than surface as an error to a logged-out student.
+ * No such file, malformed JSON, or a web server that answers 404s with an HTML
+ * error page all mean the same thing: this deployment has no file server, so the
+ * caller should stay on OPFS. That is the common case (a `npm run dev` checkout has
+ * no config at all) and it must stay silent rather than surface as an error to a
+ * logged-out student. Without an answer, though, there may well be one.
  *
- * @returns the configuration, or null if this deployment has no file server
+ * @returns the configuration, null if this deployment has no file server, or
+ *          undefined if the site does not say
  */
-export async function loadServerConfig(): Promise<ServerConfig | null> {
+export async function loadServerConfig(): Promise<ServerConfig | null | undefined> {
   try {
-    const response = await fetch(CONFIG_PATH, { cache: 'no-store' })
+    const response = await fetch(CONFIG_PATH, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
+    })
+    if (response.status >= 500) return undefined
     if (!response.ok) return null
 
     const parsed: unknown = await response.json()
     return isServerConfig(parsed) ? parsed : null
-  } catch {
-    return null
+  } catch (e) {
+    return e instanceof SyntaxError ? null : undefined
   }
 }

@@ -4,7 +4,7 @@ import { page, userEvent } from 'vitest/browser'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
-import { openFolders, setFoldersOpen } from '../../../src/app/web/file-prefs'
+import { loadProjectPrefs, setFoldersOpen } from '../../../src/app/web/project-prefs'
 import * as FS from '../../../src/fs'
 import { initialize } from '../../../src/scamper'
 import '../../../src/app/web/renderers'
@@ -22,7 +22,7 @@ const names = async () => (await fs.getFileList()).map((file) => file.name).sort
 
 beforeEach(async () => {
   localStorage.clear()
-  setFoldersOpen([...openFolders.value], false)
+  loadProjectPrefs({ id: 'scratch', isScratch: true })
   setFoldersOpen(['labs'], true)
   await page.viewport(1200, 800)
   fs = new MockFileSystem()

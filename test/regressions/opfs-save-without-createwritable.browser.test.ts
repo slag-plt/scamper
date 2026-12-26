@@ -64,6 +64,16 @@ describe('OPFS writes in a browser without createWritable', () => {
     expect(await fs.loadFile(file)).toBe('1')
   })
 
+  test('saves a file of a project that has a directory of its own (#903)', async () => {
+    const path = [scratch('projects'), 'one']
+    const fs = await OPFSFileSystem.create(path, { create: true })
+    const file = scratch('hello.scm')
+    await fs.saveFile(file, '1')
+
+    expect(await (await OPFSFileSystem.create(path)).loadFile(file)).toBe('1')
+    expect(await (await OPFSFileSystem.create()).fileExists(file)).toBe(false)
+  })
+
   test('leaves nothing of a longer previous version behind', async () => {
     const fs = await OPFSFileSystem.create()
     const file = scratch('hello.scm')

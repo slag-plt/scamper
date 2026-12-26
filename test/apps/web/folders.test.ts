@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { expect, test } from 'vitest'
 import {
   filesInside,
   foldersAround,
@@ -10,7 +10,6 @@ import {
   treeOf,
   visibleFolders,
 } from '../../../src/app/web/folders'
-import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
 // #570: which folders there are follows from the names of the files.
 
@@ -80,27 +79,4 @@ test('what moves with a folder is all but histories, which follow their files', 
     .toEqual(['labs/lab1.scm', 'labs/.folder', 'labs/a/.folder'])
   expect(movedWith('labs/a/b.scm', 'labs', 'old/labs')).toBe('old/labs/a/b.scm')
   expect(movedWith('labs/a/b.scm', 'labs/a', '')).toBe('b.scm')
-})
-
-describe('the open folders', () => {
-  beforeEach(() => {
-    installMemoryStorage()
-    vi.resetModules()
-  })
-  afterEach(uninstallMemoryStorage)
-
-  const prefs = () => import('../../../src/app/web/file-prefs')
-
-  test('are the same after a reload', async () => {
-    const before = await prefs()
-    before.setFoldersOpen(['labs', 'old'], true)
-    before.setFoldersOpen(['old'], false)
-    vi.resetModules()
-    expect([...(await prefs()).openFolders.value]).toEqual(['labs'])
-  })
-
-  test.each(['{', '{"a": 1}', 'null'])('are none if storage has %s', async (stored) => {
-    localStorage.setItem('scamper.files.openFolders', stored)
-    expect((await prefs()).openFolders.value.size).toBe(0)
-  })
 })

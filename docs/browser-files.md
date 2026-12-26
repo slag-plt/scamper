@@ -42,11 +42,15 @@ the URL too.
   "which file was open" survives deleting the file itself.
   It touches no files and leaves the light/dark choice alone.
 
-It shows only the root directory.
-Nothing in Scamper creates a directory: a folder is a part of its files' names,
-and `src/fs/opfs-names.ts` says how those are stored (#570).
-So a breadcrumb stack would be untested dead code; a directory can still be
-deleted whole.
+It shows only the root directory, which has the files of the project Scratch.
+The other projects in this browser (#903) are in the one directory that Scamper
+makes, `.scamper-projects-do-not-delete`: each has a directory of its own in there,
+called by its id, with a file `.project` that says what the project is called.
+`src/fs/browser-projects.ts` is what makes them.
+The page only shows that there is such a directory, and can delete it whole, with
+all projects but Scratch.
+(A folder is no directory: it is a part of its files' names, and
+`src/fs/opfs-names.ts` says how those are stored, #570.)
 
 ## How it is built
 

@@ -9,7 +9,7 @@ import { useDrawerDrag } from '../composables/use-drawer-drag'
 import { useFileSearch } from '../composables/use-file-search'
 import { allModalsAnswered } from '../composables/use-modals'
 import type { FileMatch } from '../file-search'
-import { setFoldersOpen } from '../file-prefs'
+import { setFoldersOpen } from '../project-prefs'
 import { foldersAround, placesFor, treeOf, type DrawerItem } from '../folders'
 
 const props = defineProps<{

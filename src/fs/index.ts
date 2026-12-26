@@ -1,5 +1,6 @@
 
 import type { FS } from './fs'
+import type { Backend, OpenProject } from './backend'
 import type { History } from '../history/history'
 import { FlatFileHistory } from '../history/flat-file'
 import { ServerHistory } from '../history/server'
@@ -7,22 +8,8 @@ import OPFSFileSystem from './opfs'
 import ServerFileSystem from './server'
 
 export type { FS as t } from './fs'
-
-/**
- * Where a user's files live, and where their save history lives with them.
- *
- * The two travel together rather than as separate globals because the wrong
- * pairing fails silently and badly: a server-backed file system with a
- * flat-file history would write `.{filename}.history` blobs into the server's
- * file storage, which is exactly the layout the server exists to replace. One
- * object makes that combination unrepresentable.
- */
-export interface Backend {
-  fs: FS
-  history: History
-  /** The address of the server's API, if the files are on one. */
-  serverUrl?: string
-}
+export type { Backend, OpenProject } from './backend'
+export type { Projects } from './projects'
 
 let current: Backend | undefined = undefined
 
@@ -32,8 +19,8 @@ let current: Backend | undefined = undefined
  *          Not for `ServerFileSystem`, which keeps history in its database
  *          rather than in `.{filename}.history` blobs.
  */
-export function localBackend(fs: FS): Backend {
-  return { fs, history: new FlatFileHistory(fs) }
+export function localBackend(fs: FS, project?: OpenProject): Backend {
+  return { fs, history: new FlatFileHistory(fs), project }
 }
 
 /**
@@ -41,16 +28,26 @@ export function localBackend(fs: FS): Backend {
  *          one row per snapshot in the server's database, rather than `.history`
  *          blobs written back into the storage the server itself provides.
  * @param baseUrl the API root the deployment advertises, e.g. `/api/v1`
+ * @param project the one that has the files, or undefined for the Scratch project of
+ *        whoever is signed in
  */
-export function serverBackend(baseUrl: string): Backend {
+export function serverBackend(baseUrl: string, project?: OpenProject): Backend {
+  const url = projectUrl(baseUrl, project)
   return {
-    fs: ServerFileSystem.create(baseUrl),
-    history: ServerHistory.create(baseUrl),
+    fs: ServerFileSystem.create(url),
+    history: ServerHistory.create(url),
     serverUrl: baseUrl,
+    project,
   }
 }
 
-/** Initializes the global backend to browser-local storage. */
+/** @returns the address that the files of `project` are below, as `serverBackend` has it */
+export function projectUrl(baseUrl: string, project?: Pick<OpenProject, 'id'>): string {
+  const root = baseUrl.replace(/\/+$/, '')
+  return project === undefined ? root : `${root}/projects/${encodeURIComponent(project.id)}`
+}
+
+/** Initializes the global backend to the browser's Scratch project, unless there is one. */
 export async function initialize(): Promise<void> {
   current ??= localBackend(await OPFSFileSystem.create())
 }
@@ -58,13 +55,12 @@ export async function initialize(): Promise<void> {
 /**
  * Installs `backend` as the global file system and history, replacing any
  * existing pair. Used by non-browser hosts (e.g. the CLI) to wire in something
- * other than the browser-only OPFS default, and by logging in and out
- * (issue #357): a logged-in user gets a `ServerFileSystem` alongside a
- * `ServerHistory`, and logging out puts OPFS and its flat files back.
+ * other than the browser-only OPFS default, and by the IDE as it starts, for the
+ * project that it opens.
  *
- * Swapping is safe at any point because every consumer -- the scheduler, scope
- * checking, the `file-exists?` primitive -- calls `getFS()` afresh rather than
- * holding onto an instance.
+ * A page has the files of one project for as long as it lives (#903). Whoever asks
+ * `getFS()` for a file does so by its name alone, often after waiting for something
+ * else, and would get another project's file of that name.
  */
 export function setBackend(backend: Backend): void {
   current = backend

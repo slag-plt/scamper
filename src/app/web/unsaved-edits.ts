@@ -1,9 +1,10 @@
 import type * as FS from '../../fs'
 import { fingerprint } from '../../fs/fs'
 import type { History } from '../../history'
+import { movedTo, type Moved } from '../../live/messages'
 import { saveKeepingBoth } from './keep-both'
 import type { LiveDocument } from './live-document'
-import type { LiveFiles } from './live-files'
+import { LiveFiles } from './live-files'
 import { ifFree, locks } from './locks'
 import { Turns } from './turns'
 
@@ -17,6 +18,8 @@ import { Turns } from './turns'
 
 /** The edits that a file has in the editor. */
 export interface Edits {
+  /** The id of the project that has the file. Without one it is the account's Scratch. */
+  project?: string
   filename: string
   /** The whole text of the file, with the edits. */
   contents: string
@@ -91,6 +94,24 @@ export class UnsavedEdits {
     }
   }
 
+  /** Leaves what this visit has kept so far to {@link forEachEarlier}, as earlier edits. */
+  setAside(): void {
+    try {
+      const kept = localStorage.getItem(this.key)
+      if (kept === null) return
+      // First, as there may be no room for both.
+      localStorage.removeItem(this.key)
+      try {
+        localStorage.setItem(this.prefix + newVisit(), kept)
+      } catch {
+        localStorage.setItem(this.key, kept)
+        this.isKeeping = false
+      }
+    } catch {
+      // Then nothing could be kept either.
+    }
+  }
+
   /** @returns what other visits have kept, oldest first */
   earlier(): EarlierEdits[] {
     try {
@@ -152,21 +173,85 @@ export interface BroughtBack {
   copy: string | null
 }
 
+/** The files of a project, and the same as they are edited live, if they can be. */
+interface Opened {
+  backend: FS.Backend
+  liveFiles: LiveFiles | null
+}
+
+/** Where edits from an earlier visit were saved, in one of several projects. */
+interface BroughtToProject extends BroughtBack {
+  /** The project that has them, or undefined if it is the one that the page shows. */
+  project: FS.OpenProject | undefined
+  /** Whether that is only Scratch, since their own project cannot be edited any more. */
+  isRescued: boolean
+}
+
+/**
+ * Saves `edits` as {@link bringBack} does, in the project that has their file. If that
+ * cannot be edited any more, they go to a file in Scratch.
+ * @param here the project that the page shows
+ */
+export async function bringBackToProject(
+  here: Opened,
+  projects: FS.Projects,
+  edits: Edits,
+): Promise<BroughtToProject | null> {
+  const { project: shown } = here.backend
+  const isHere = edits.project === shown?.id ||
+    (edits.project === undefined && shown?.isScratch === true)
+  const found = isHere
+    ? here.backend
+    : await (edits.project === undefined ? projects.openScratch() : projects.open(edits.project))
+
+  /** @returns the project of `backend`, unless that is the one that is shown */
+  const elsewhere = ({ project }: FS.Backend) =>
+    project?.id === shown?.id ? undefined : project
+
+  if (found === undefined || found.project?.role === 'view') {
+    const scratch = await projects.openScratch()
+    // Whatever has the same name there is another file, and has a history of its own.
+    const saved = await save(scratch, edits.filename, edits.contents, [])
+    return { ...saved, isRescued: true, project: elsewhere(scratch) }
+  }
+
+  const liveFiles = isHere ? here.liveFiles : liveFilesOf(found)
+  try {
+    const saved = await bringBack(found, liveFiles, edits)
+    if (saved === null) return null
+    if (typeof saved === 'string') {
+      const project = movedTo(saved) ?? undefined
+      return await bringBackToProject(here, projects, { ...edits, project })
+    }
+    return { ...saved, isRescued: false, project: elsewhere(found) }
+  } finally {
+    if (liveFiles !== here.liveFiles) liveFiles?.close()
+  }
+}
+
+/** @returns a connection to edit the files of another project than the page shows */
+function liveFilesOf(backend: FS.Backend): LiveFiles | null {
+  const { serverUrl } = backend
+  return serverUrl === undefined ? null : new LiveFiles(serverUrl, backend, () => undefined)
+}
+
 /**
  * Saves `edits` to the server, unless they are there already. If someone else has
  * changed the file meanwhile, they go to a copy.
- * @returns where they were saved, or null if there was no need
+ * @returns where they were saved, or null if there was no need. If their file is in
+ *          another project by now, nothing is saved, and it says in which.
  */
 export async function bringBack(
   backend: FS.Backend,
   liveFiles: LiveFiles | null,
   { filename, contents, seen, live }: Edits,
-): Promise<BroughtBack | null> {
+): Promise<BroughtBack | Moved | null> {
   const { fs, history } = backend
   if (liveFiles !== null && live !== undefined) {
     const file = await liveFiles.connect(filename, live.docId, new Turns(), {})
-    // Otherwise there is no such document any more, and the text is all there is.
     if (typeof file !== 'string') return addTo(file, backend, live.update, contents)
+    if (file !== 'off' && file !== 'replaced') return file
+    // Otherwise there is no such document any more, and the text is all there is.
   }
 
   const files = await fs.getFileList()

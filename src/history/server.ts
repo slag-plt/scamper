@@ -32,7 +32,7 @@ import type {
  *   actually holds, and its answer wins.
  */
 export class ServerHistory implements History {
-  /** API root, e.g. `https://host/api/v1`, without a trailing slash. */
+  /** The project's address (see `projectUrl`), without a trailing slash. */
   private readonly baseUrl: string
 
   private constructor(baseUrl: string) {
@@ -40,8 +40,7 @@ export class ServerHistory implements History {
   }
 
   /**
-   * @param baseUrl the API root the deployment advertises, as read from
-   *                `src/fs/config.ts`
+   * @param baseUrl the address of the project, as `projectUrl` has it
    */
   static create(baseUrl: string): ServerHistory {
     return new ServerHistory(baseUrl)

@@ -119,11 +119,15 @@ test('what another tab remembers is not forgotten', async () => {
   await isReady()
   const stored = readStoredConfig()
   if (stored === null) throw new Error('Nothing is stored')
-  writeStoredConfig({ ...stored, recentFiles: ['hw.scm'], lastVersionAccessed: '999.0.0' })
+  writeStoredConfig({ ...stored, lastVersionAccessed: '999.0.0' })
+  const project = 'scamper.project.scratch'
+  localStorage.setItem(project, JSON.stringify({ recentFiles: ['hw.scm'] }))
   getByRole(document.body, 'button', { name: 'Open lab.scm' }).click()
   await vi.waitFor(() => {
-    expect(readStoredConfig()).toMatchObject(
-      { recentFiles: ['lab.scm', 'hw.scm'], lastVersionAccessed: '999.0.0' })
+    expect(readStoredConfig())
+      .toMatchObject({ lastOpenedFilename: 'lab.scm', lastVersionAccessed: '999.0.0' })
+    expect(JSON.parse(localStorage.getItem(project) ?? ''))
+      .toMatchObject({ recentFiles: ['lab.scm', 'hw.scm'] })
   })
 })
 

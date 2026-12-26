@@ -45,6 +45,12 @@ export function isUnreachable(error: unknown): boolean {
 const UNREACHABLE_STATUSES = new Set([502, 503, 504])
 
 /**
+ * How long to wait for an answer to a small request that the page cannot go on without.
+ * Something can accept a connection and then never answer, such as a captive portal.
+ */
+export const ANSWER_TIMEOUT_MS = 5000
+
+/**
  * The header that says which version of Scamper a request comes from. Releases
  * up to 4.11.0 send none, which is how the server can tell them apart (#902).
  */

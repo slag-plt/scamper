@@ -1,8 +1,8 @@
-import type { Backend } from '../../fs'
+import { projectUrl, type Backend } from '../../fs'
 import { getAccount } from '../../fs/account'
 import { NotSignedInError } from '../../fs/session'
 import { fetchServer } from '../../fs/unreachable'
-import type { Closed } from '../../live/messages'
+import { movedTo, type Closed, type Moved } from '../../live/messages'
 import type { LiveDocument, LiveOptions, LiveSocket } from './live-document'
 import type { Turns } from './turns'
 
@@ -12,7 +12,7 @@ const OPEN_WITHIN_MS = 5000
 /** How often to ask for a file whose document is replaced each time. */
 const MAX_TRIES = 3
 
-/** The files of whoever is signed in, edited live over one socket (#902). */
+/** The files of a project on the server, edited live over one socket (#902). */
 export class LiveFiles {
   private readonly serverUrl: string
   private readonly backend: Backend
@@ -49,7 +49,7 @@ export class LiveFiles {
       const answer = await this.ask(name)
       if (typeof answer === 'string') return answer
       const file = await this.connect(name, answer.docId, turns, options)
-      if (file !== 'replaced') return file
+      if (typeof file !== 'string' || file === 'off') return file
     }
     throw new Error('The server keeps replacing it.')
   }
@@ -58,14 +58,15 @@ export class LiveFiles {
    * Opens the document `docId` again, which was that of the file `name`, and may have
    * another name now.
    * @returns the file with its text, or why not: 'off' if it has to be saved as a
-   *          whole, and 'replaced' if there is no such document any more
+   *          whole, 'replaced' if there is no such document any more, and otherwise
+   *          which project it is in by now
    */
   async connect(
     name: string,
     docId: string,
     turns: Turns,
     options: LiveOptions,
-  ): Promise<LiveDocument | 'off' | 'replaced'> {
+  ): Promise<LiveDocument | 'off' | 'replaced' | Moved> {
     // It goes on trying in the background, and once it gets through, so do we.
     if (this.isCutOff && (this.socket?.status as string) !== 'connected') return 'off'
     const client = await import('./live-document').catch(() => null)
@@ -86,7 +87,7 @@ export class LiveFiles {
       this.isCutOff = true
       return 'off'
     }
-    return 'replaced'
+    return movedTo(how) === null ? 'replaced' : (how as Moved)
   }
 
   /** Connects again at once, for when the server is known to be back. */
@@ -106,12 +107,15 @@ export class LiveFiles {
     // Where the server looks for it, since a WebSocket takes no headers.
     const account = getAccount()
     if (account !== null) url.searchParams.set('account', account)
+    const { project } = this.backend
+    if (project !== undefined) url.searchParams.set('project', project.id)
     return url.href
   }
 
   /** Asks for the id of the file's document. */
   private async ask(name: string): Promise<{ docId: string } | 'off' | 'not-a-document'> {
-    const response = await fetchServer(`${this.serverUrl}/documents`, {
+    const { project } = this.backend
+    const response = await fetchServer(`${projectUrl(this.serverUrl, project)}/documents`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },

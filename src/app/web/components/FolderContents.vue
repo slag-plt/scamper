@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { baseName, type FileEntry } from '../../../fs/fs'
-import { openFolders, setFoldersOpen } from '../file-prefs'
+import { openFolders, setFoldersOpen } from '../project-prefs'
 import type { DrawerItem, Folder } from '../folders'
 import DrawerRow from './DrawerRow.vue'
 

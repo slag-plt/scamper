@@ -40,6 +40,7 @@ interface StoredHistory {
 
 /**
  * @returns the name of the file holding `filename`'s history. Exported for
+ *          moving it to another project (`src/fs/browser-projects.ts`) and for
  *          this implementation's own tests; the layout is not part of the
  *          `History` interface and `src/history/index.ts` does not re-export it.
  */

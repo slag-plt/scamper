@@ -7,6 +7,8 @@
 
 import { createAuthClient } from 'better-auth/client'
 
+import { ANSWER_TIMEOUT_MS } from '../../fs/unreachable'
+
 /**
  * Which ways in a server offers, as `/api/v1/auth/methods` reports them.
  *
@@ -47,22 +49,21 @@ export function createClient(serverUrl: string) {
 export type AuthClient = ReturnType<typeof createClient>
 
 /**
- * @returns the signed-in user, or null if nobody is
- *
- * Never throws: an unreachable server or a lapsed session both mean "not
- * signed in", and the IDE's answer to both is the same -- carry on with local
- * storage and offer to sign in.
+ * @returns the signed-in user, null if nobody is, as after a session has lapsed, or
+ *          undefined if the server does not say
  */
 export async function currentUser(
   client: AuthClient,
-): Promise<SessionUser | null> {
+): Promise<SessionUser | null | undefined> {
   try {
-    const { data } = await client.getSession()
-    if (!data) return null
+    const { data, error } =
+      await client.getSession({ fetchOptions: { timeout: ANSWER_TIMEOUT_MS } })
+    if (error !== null) return undefined
+    if (data === null) return null
     const { id, name, email } = data.user
     return { id, name, email }
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -81,7 +82,9 @@ export async function signInMethods(
   serverUrl: string,
 ): Promise<SignInMethods | null> {
   try {
-    const response = await fetch(`${serverUrl.replace(/\/+$/, '')}/auth/methods`)
+    const response = await fetch(`${serverUrl.replace(/\/+$/, '')}/auth/methods`, {
+      signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
+    })
     if (!response.ok) return null
 
     const body: unknown = await response.json()

@@ -19,33 +19,25 @@ const SWAP_SUFFIX = '.crswap'
  * higher-level API.
  */
 export class OPFSFileSystem implements FS {
-  private root?: FileSystemDirectoryHandle
-
-  private constructor() {
-    /* `create` is the only way in, and it is what sets `root` */
-  }
+  private constructor(
+    /** The directory that has the files, and the way there from the root of the storage. */
+    private readonly dir: FileSystemDirectoryHandle,
+    private readonly path: readonly string[],
+  ) {}
 
   /**
-   * The OPFS root.
-   *
-   * `root` is optional only because the constructor cannot await, so `create`
-   * fills it in immediately afterwards and it is set for the whole of an
-   * instance's life. Every method reached for it with a `!`; this says the
-   * invariant once instead of eighteen times, and fails with a sentence rather
-   * than a TypeError if it is ever broken.
+   * @param path the way to the directory that has the files, from the root of the storage
+   * @param options.create whether to make directories that are not there. Otherwise this
+   *        fails with a `NotFoundError`.
+   * @returns a new file system instance for accessing the OPFS
    */
-  private get dir(): FileSystemDirectoryHandle {
-    if (this.root === undefined) {
-      throw new Error('the OPFS file system was used before create() finished')
-    }
-    return this.root
-  }
-
-  /** @returns a new file system instance for accessing the OPFS */
-  static async create(): Promise<OPFSFileSystem> {
-    const ret = new OPFSFileSystem()
-    ret.root = await navigator.storage.getDirectory()
-    return ret
+  static async create(
+    path: readonly string[] = [],
+    options: { create?: boolean } = {},
+  ): Promise<OPFSFileSystem> {
+    let dir = await navigator.storage.getDirectory()
+    for (const name of path) dir = await dir.getDirectoryHandle(name, options)
+    return new OPFSFileSystem(dir, path)
   }
 
   /** @returns the handle of the file `filename`, assumed to exist */
@@ -68,15 +60,15 @@ export class OPFSFileSystem implements FS {
 
   /** @returns what is stored, by name and in no order */
   private async *entries(): AsyncIterable<[string, FileSystemHandle]> {
-    // N.B., this.root doesn't have an entries field according to the type
+    // N.B., this.dir doesn't have an entries field according to the type
     // checker... but it does! Declaring its shape here keeps the loop below
     // typed rather than spreading `any` through it.
     // https://developer.mozilla.org/en-US/docs/Web/API/FileSystemDirectoryHandle/entries
-    const root = this.root as unknown as {
+    const dir = this.dir as unknown as {
       entries: () => AsyncIterable<[string, FileSystemHandle]>
     }
 
-    for await (const [stored, handle] of root.entries()) {
+    for await (const [stored, handle] of dir.entries()) {
       // Chromium implements createWritable() with a sibling `<name>.crswap`
       // file, which a listing sees while a write is in flight -- and which a
       // tab that died mid-save leaves behind for good. It is an artifact of
@@ -132,7 +124,7 @@ export class OPFSFileSystem implements FS {
   /** @return true iff the given file exists */
   async fileExists(filename: string): Promise<boolean> {
     // N.B., a direct lookup rather than a scan of getFileList(), which reads
-    // every file in the root to build its previews. This runs on hot paths --
+    // every file there to build its previews. This runs on hot paths --
     // module resolution, import steps, and the `file-exists?` primitive a
     // student can call in a loop -- so it has to stay O(1) in the file count.
     try {
@@ -187,7 +179,7 @@ export class OPFSFileSystem implements FS {
     // which the worker opens again -- the same file, and creating it is what
     // both were going to do anyway.
     if (typeof handle.createWritable !== 'function') {
-      return opfsWriter.write(filename, bytes)
+      return opfsWriter.write(filename, bytes, this.path)
     }
     const stream = await handle.createWritable()
     // Wrapped in a Blob because the stream only accepts a view over a
@@ -198,6 +190,31 @@ export class OPFSFileSystem implements FS {
 
   async deleteFile (filename: string): Promise<void> {
     await this.dir.removeEntry(toStoredName(filename))
+  }
+
+  /** @returns the names of the directories. No folder of the user's is one (#570). */
+  async getDirectories(): Promise<string[]> {
+    const names: string[] = []
+    for await (const [name, { kind }] of this.entries()) {
+      if (kind === 'directory') names.push(name)
+    }
+    return names
+  }
+
+  /** Deletes a directory with all that is in it. */
+  async deleteDirectory (name: string): Promise<void> {
+    await this.dir.removeEntry(name, { recursive: true })
+  }
+
+  /** @returns when each file was last saved, by its name and without reading any */
+  async lastSaved(): Promise<Map<string, Date>> {
+    const times = new Map<string, Date>()
+    for await (const [name, handle] of this.entries()) {
+      if (handle.kind !== 'file') continue
+      const { lastModified } = await (handle as FileSystemFileHandle).getFile()
+      times.set(name, new Date(lastModified))
+    }
+    return times
   }
 
   /**
