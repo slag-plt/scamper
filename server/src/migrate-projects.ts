@@ -46,7 +46,8 @@ export async function migrateToProjects(sql: Sql): Promise<void> {
     await moveTables(sql)
     await dropFileSharing(sql)
   } finally {
-    await sql.query(`SELECT RELEASE_LOCK(${lock})`)
+    // Which a broken connection has done already. What broke it is worth more to know.
+    await sql.query(`SELECT RELEASE_LOCK(${lock})`).catch(() => undefined)
   }
 }
 
@@ -70,8 +71,10 @@ async function moveTables(sql: Sql): Promise<void> {
     await putIntoScratch(sql, table)
   }
 
+  // All of them before the first is changed for good.
+  for (const { table } of left) await checkOwners(sql, table)
+
   for (const { table, name, old, new: now } of left) {
-    await checkOwners(sql, table)
     // One statement, so that it happens as a whole or not at all. It fails if a row
     // without a project was added since the check.
     await sql.query(
@@ -124,7 +127,7 @@ async function dropFileSharing(sql: Sql): Promise<void> {
   for (const table of ['file_members', 'file_links']) {
     if ((await columnsOf(sql, table)).size === 0) continue
     const rows = await numberFrom(sql, `SELECT COUNT(*) FROM ${table}`)
-    console.log(`Dropping ${table}, which has ${rows} rows: projects are shared now.`)
+    console.log(`Dropping ${table} (rows: ${rows}), since projects are shared now.`)
     await sql.query(`DROP TABLE ${table}`)
   }
 }

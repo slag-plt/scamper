@@ -18,11 +18,12 @@ schema_in() {
     server/schema.sql < /dev/null
 }
 
-# Moving to projects (#903) writes the table of files anew, next to the old one.
+# Moving to projects (#903) writes the table of files anew, next to the old one, which can
+# grow first. That took twice its size at most.
 require_space_for_files() {
   local needed free
   needed="$(ask_database "
-    SELECT CEIL(1.1 * MAX(FILE_SIZE) / 1024 / 1024)
+    SELECT CEIL(2.5 * MAX(FILE_SIZE) / 1024 / 1024)
       FROM information_schema.INNODB_SYS_TABLESPACES WHERE NAME LIKE '%/files'")"
   free="$(in_database df -Pm /var/lib/mysql < /dev/null | awk 'NR == 2 { print $4 }')"
   if ! [[ "${needed} ${free}" =~ ^[0-9]+\ [0-9]+$ ]]; then
@@ -77,6 +78,11 @@ elif [ "${FILES_BY}" = "project_id" ] || [ "${HISTORIES_BY}" = "project_id" ]; t
 fi
 
 if ! compose run --rm --no-deps -T migrate < /dev/null; then
-  echo "The migration failed, so the site was left as it was." >&2
+  if [ "$(owner_column files)" != "$(owner_column histories)" ]; then
+    echo "The migration failed after it had moved the files, which an older version cannot" >&2
+    echo "read. Nothing is lost. Run scripts/server/db-migrate again." >&2
+  else
+    echo "The migration failed, so the site was left as it was." >&2
+  fi
   exit 1
 fi

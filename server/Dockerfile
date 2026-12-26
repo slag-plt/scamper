@@ -72,9 +72,9 @@ CMD ["node", "--import", "tsx", "server/src/index.ts"]
 #
 # BetterAuth owns the user/session/account/verification tables and its CLI
 # creates them; ours reference `user`, so migrate.ts makes them after that, and
-# brings older ones up to date. It is a separate stage because that CLI drags in Babel, Prettier and more -- worth
-# carrying for a container that runs for two seconds at deploy time, not for the
-# one serving requests.
+# brings older ones up to date. It is a separate stage because that CLI drags in
+# Babel, Prettier and more -- worth carrying for a container that runs for two
+# seconds at deploy time, not for the one serving requests.
 #
 # docker-compose.yml runs this to completion before starting the server, and
 # scripts/server/server-up before it stops the old one.
@@ -90,7 +90,6 @@ COPY server/ ./server/
 COPY src/fs/ ./src/fs/
 COPY src/history/ ./src/history/
 
-# `-y` because there is no one to confirm at deploy time. The migration is
-# additive and skips what already exists, so running it on every start is a
-# no-op after the first.
+# `-y` because there is no one to confirm at deploy time. Both find nothing to do on
+# a database that is up to date, so they can run on every start.
 CMD ["sh", "-c", "node_modules/.bin/auth migrate --config server/src/auth-config.ts -y && node --import tsx server/src/migrate.ts"]

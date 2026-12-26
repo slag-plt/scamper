@@ -55,10 +55,10 @@ services:
     # public port is a database someone else will find. Reach it for a migration
     # or a look with `docker compose exec db mariadb ...`.
 
-  # Creates BetterAuth's tables, then exits. The server's own tables reference
-  # `user`, so this has to finish first -- which is why `up` waits for it rather
-  # than leaving a migration step for whoever is deploying to remember.
-  # Additive and idempotent, so it is a no-op on every start after the first.
+  # Creates the tables or brings them up to date, then exits. The server needs them
+  # as its code expects them -- which is why `up` waits for this rather than leaving
+  # a migration step for whoever is deploying to remember. It finds nothing to do if
+  # they are.
   migrate:
     image: ghcr.io/slag-plt/scamper-migrate:${SCAMPER_TAG:-latest}
     build:

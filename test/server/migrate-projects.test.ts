@@ -17,7 +17,7 @@ import { freePort } from './server-process'
 const here = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf-8')
 
 const SCHEMA = here('../../server/schema.sql')
-const DUMPS = ['scamper-4.11.0.sql', 'scamper-before-projects.sql']
+const DUMPS = ['scamper-4.11.0.sql', 'scamper-before-projects.sql'] as const
 
 const open: Connection[] = []
 
@@ -101,7 +101,7 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
       vi.spyOn(console, 'log').mockReturnValue()
       const [old, fresh] = await Promise.all([
         restore(dump),
-        makeDatabase(`fresh_${dump.length}`, 'CREATE TABLE user (id VARCHAR(36) PRIMARY KEY)'),
+        makeDatabase(`fresh_${DUMPS.indexOf(dump)}`, 'CREATE TABLE user (id VARCHAR(36) PRIMARY KEY)'),
       ])
       const tables = [...SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map(([, name]) => name)
       const [migrated, made] = await Promise.all([old, fresh].map(async (url) => {
@@ -169,7 +169,24 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
     })
   })
 
-  test('happens once when two servers start together', async () => {
+  test('takes in what an older server saved just before it was stopped', async () => {
+    vi.spyOn(console, 'log').mockReturnValue()
+    const sql = await connectTo(await restore(DUMPS[1]))
+    let isSaved = false
+    await migrateToProjects(watched(sql, async (statement) => {
+      if (isSaved || !statement.includes('COUNT(*) FROM files LEFT JOIN')) return
+      isSaved = true
+      await sql.query(
+        `INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt)
+         VALUES ('new', 'new', 'new', 1, NOW(), NOW());
+         INSERT INTO files (user_id, name, contents, updated_at)
+         VALUES ('new', 'a.scm', 'x', NOW(3))`)
+    }))
+    const { files } = await everything(sql)
+    expect(files.find(({ name }) => name === 'a.scm')).toMatchObject({ owner: 'new' })
+  })
+
+  test('happens once when several servers start together', async () => {
     vi.spyOn(console, 'log').mockReturnValue()
     const url = await restore(DUMPS[1])
     const before = await everything(await connectTo(url))
@@ -190,6 +207,28 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
     })
     await expect(migrateToProjects(spoilt)).rejects.toThrow('1 rows of files')
     expect(await isByAccount(sql, 'files')).toBe(true)
+  })
+
+  test('moves no files if a history cannot be moved', async () => {
+    vi.spyOn(console, 'log').mockReturnValue()
+    const sql = await connectTo(await restore(DUMPS[1]))
+    await sql.query(
+      `SET foreign_key_checks = 0;
+       INSERT INTO histories (user_id, filename) VALUES ('nobody', 'a.scm');
+       SET foreign_key_checks = 1`)
+    await expect(migrateToProjects(sql)).rejects.toThrow('1 rows of histories')
+    expect(await isByAccount(sql, 'files')).toBe(true)
+  })
+
+  test('says what went wrong when the connection breaks', async () => {
+    vi.spyOn(console, 'log').mockReturnValue()
+    let isBroken = false
+    const breaking = watched(await connectTo(await restore(DUMPS[1])), (statement) => {
+      if (isBroken) throw new Error('There is no connection')
+      isBroken = statement.includes('ADD UNIQUE KEY')
+      if (isBroken) throw new Error('The connection broke')
+    })
+    await expect(migrateToProjects(breaking)).rejects.toThrow('The connection broke')
   })
 
   test('refuses tables that are neither old nor new', async () => {
@@ -268,6 +307,7 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects, in a MariaDB', 
 
     await expect(migrateToProjects(sql)).rejects.toThrow('full')
     expect(await isByAccount(sql, 'files')).toBe(true)
+    expect(await isByAccount(sql, 'histories')).toBe(true)
     expect(await everything(sql)).toEqual(before)
     // An older server goes on.
     await sql.query('UPDATE files SET contents = \'saved\' WHERE name = \'small/7\'')

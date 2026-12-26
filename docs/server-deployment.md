@@ -18,7 +18,7 @@ scripts/server/user-add ada@example.edu "Ada Lovelace"
 ```
 
 That is the whole deployment.
-It pulls the three images, brings up MariaDB, waits for it, runs BetterAuth's migrations to completion, starts the API, starts Caddy in front of it, waits until the chain answers, and prints the URL.
+It pulls the three images, brings up MariaDB, waits for it, runs the migrations to completion, starts the API, starts Caddy in front of it, waits until the chain answers, and prints the URL.
 
 On a host that has never run a release, put `latest` in `SCAMPER_TAG` for the first deployment and move it to `release` once one exists.
 
@@ -35,7 +35,7 @@ A host with memory to spare can omit both and run `server-up --build` from the c
 | --- | --- |
 | `ghcr.io/slag-plt/scamper-web` | Caddy and the built front end |
 | `ghcr.io/slag-plt/scamper-server` | this API |
-| `ghcr.io/slag-plt/scamper-migrate` | BetterAuth's migration CLI |
+| `ghcr.io/slag-plt/scamper-migrate` | what makes the tables, and brings them up to date |
 
 Every build is tagged `latest` and with its own commit.
 A build whose commit changed the version in `package.json` — a release — is tagged with that version as well, and moves `release`.
@@ -307,6 +307,7 @@ Then delete the whole folder: the dumps in it hold everyone's files and password
 **If the migration fails,** put the old version back in `SCAMPER_TAG` and run `server-up --no-build`.
 If that refuses, the migration stopped after it had moved the files and before the histories.
 Then either run it again with the new version, or go back as below.
+Delete no account in the meantime: an older version of `user-delete` would take its password and leave its files.
 
 **If the checksums differ,** leave the site closed, and make another dump with `--keep` to find out why.
 Then go back.

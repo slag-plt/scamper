@@ -66,6 +66,7 @@ export function createLiveDocuments(
     async onAuthenticate({ documentName: id, context: { userId } }) {
       if (!documents.isLive) throw new Refusal('off')
       const projectId = await documents.projectOf(id).catch(unavailable)
+      if (projectId === undefined) throw new Refusal('replaced')
       const own = await projects.scratchOf(userId).catch(unavailable)
       if (projectId !== own) throw new Refusal('replaced')
     },
