@@ -407,7 +407,7 @@ test('restoring over a file that is only shown asks first, and makes it editable
 test('a version is restored into the open file after that was deleted elsewhere', async () => {
   await start(false)
   await server.stores.history.record(USER, 'lab.scm', 'older', new Date(), true)
-  await server.stores.documents.remove({ owner: USER, name: 'lab.scm' }, new Date())
+  await server.stores.documents.remove({ projectId: USER, name: 'lab.scm' }, new Date())
   const history = await openHistory('lab.scm')
   getByRole(history, 'button', { name: /this version/ }).click()
   await shows('older')
