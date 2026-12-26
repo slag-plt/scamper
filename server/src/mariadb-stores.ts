@@ -11,7 +11,6 @@ import type { QueryError, RowDataPacket, ResultSetHeader } from 'mysql2'
 import type { Pool as SqlPool, PoolConnection } from 'mysql2/promise'
 
 import { isHiddenName, type FileEntry } from '../../src/fs/fs'
-import type { Access, Member, Sharing } from '../../src/live/sharing'
 import { addsNothing, MAX_SNAPSHOTS } from '../../src/history/policy'
 import type {
   HistoryFile,
@@ -19,7 +18,6 @@ import type {
   Snapshot,
   SnapshotRef,
 } from '../../src/history/history'
-import type { FileName } from './documents'
 import {
   checksum,
   encodeText,
@@ -27,10 +25,8 @@ import {
   previewOf,
   type DocumentStore,
   type FileStore,
-  type FoundFile,
   type HistoryStore,
   type RecordOutcome,
-  type ShareStore,
   type StoredDocument,
 } from './stores'
 
@@ -387,150 +383,6 @@ export class MariaDbDocumentStore implements DocumentStore {
   async drop(id: string): Promise<void> {
     await retrying(() => this.sql.query('DELETE FROM documents WHERE doc_id = ?', [id]))
   }
-}
-
-/** The files that others have shared, as {@link FoundFile}s. */
-const FOUND_FILES = `
-  SELECT files.id, files.name, files.user_id AS owner, user.name AS ownerName, access
-    FROM file_members
-    JOIN files ON files.id = file_id
-    JOIN user ON user.id = files.user_id`
-
-export class MariaDbShareStore implements ShareStore {
-  constructor(private readonly sql: SqlPool) {}
-
-  async sharingOf({ owner, name }: FileName): Promise<Sharing | undefined> {
-    const [files] = await this.sql.query<RowDataPacket[]>(
-      'SELECT id FROM files WHERE user_id = ? AND name = ?',
-      [owner, name],
-    )
-    if (files.length === 0) return undefined
-
-    const { id } = files[0]
-    const [links] = await this.sql.query<RowDataPacket[]>(
-      'SELECT access, token FROM file_links WHERE file_id = ?',
-      [id],
-    )
-    const [members] = await this.sql.query<RowDataPacket[]>(
-      `SELECT user.id, user.name, access FROM file_members
-         JOIN user ON user.id = user_id
-        WHERE file_id = ? ORDER BY joined_at, user.id`,
-      [id],
-    )
-    return {
-      links: Object.fromEntries(
-        links.map(({ access, token }) => [access as Access, token as string])),
-      members: members.map((member) => ({ ...member }) as Member),
-    }
-  }
-
-  async addLink({ owner, name }: FileName, access: Access, token: string): Promise<void> {
-    await retrying(() =>
-      this.sql.query(
-        `INSERT INTO file_links (file_id, access, token)
-         SELECT id, ?, ? FROM files WHERE user_id = ? AND name = ?
-         ON DUPLICATE KEY UPDATE file_links.token = file_links.token`,
-        [access, token, owner, name],
-      ),
-    )
-  }
-
-  async removeLink({ owner, name }: FileName, access: Access): Promise<void> {
-    await retrying(() =>
-      this.sql.query(
-        `DELETE file_links FROM file_links JOIN files ON files.id = file_id
-          WHERE files.user_id = ? AND name = ? AND access = ?`,
-        [owner, name, access],
-      ),
-    )
-  }
-
-  async remove({ owner, name }: FileName, userId?: string): Promise<void> {
-    await transact(this.sql, async (connection) => {
-      // The links first, as `join` reads them before it adds a member. The other way
-      // round, each could wait for the other.
-      await connection.query(
-        `DELETE file_links FROM file_links JOIN files ON files.id = file_id
-          WHERE files.user_id = ? AND name = ?`,
-        [owner, name],
-      )
-      await connection.query(
-        `DELETE file_members FROM file_members JOIN files ON files.id = file_id
-          WHERE files.user_id = ? AND name = ? AND (? IS NULL OR file_members.user_id = ?)`,
-        [owner, name, userId ?? null, userId ?? null],
-      )
-    })
-  }
-
-  async linked(token: string): Promise<(FileName & { id: string }) | undefined> {
-    const [rows] = await this.sql.query<RowDataPacket[]>(
-      `SELECT id, user_id, name FROM file_links JOIN files ON files.id = file_id
-        WHERE token = ?`,
-      [token],
-    )
-    return rows.length === 0
-      ? undefined
-      : {
-          id: String(rows[0].id),
-          owner: rows[0].user_id as string,
-          name: rows[0].name as string,
-        }
-  }
-
-  async join(userId: string, token: string): Promise<void> {
-    await retrying(() =>
-      this.sql.query(
-        `INSERT INTO file_members (file_id, user_id, access, joined_at)
-         SELECT file_id, ?, access, ? FROM file_links WHERE token = ?
-         ON DUPLICATE KEY UPDATE file_members.access =
-           IF(file_members.access = 'edit', 'edit', VALUES(access))`,
-        [userId, toSql(new Date()), token],
-      ),
-    )
-  }
-
-  async leave(userId: string, id: string): Promise<void> {
-    await retrying(() =>
-      this.sql.query('DELETE FROM file_members WHERE user_id = ? AND file_id = ?', [
-        userId,
-        id,
-      ]),
-    )
-  }
-
-  async sharedWith(userId: string): Promise<FoundFile[]> {
-    const [rows] = await this.sql.query<RowDataPacket[]>(
-      `${FOUND_FILES} WHERE file_members.user_id = ? ORDER BY files.name, files.id`,
-      [userId],
-    )
-    return rows.map(toFoundFile)
-  }
-
-  async find(userId: string, id: string): Promise<FoundFile | undefined> {
-    const [rows] = await this.sql.query<RowDataPacket[]>(
-      `${FOUND_FILES} WHERE file_members.user_id = ? AND files.id = ?`,
-      [userId, id],
-    )
-    // The database takes `1a` for 1.
-    return rows.map(toFoundFile).find((file) => file.id === id)
-  }
-
-  async accessTo(userId: string, docId: string): Promise<Access | undefined> {
-    const [rows] = await this.sql.query<RowDataPacket[]>(
-      `SELECT IF(files.user_id = ?, 'edit', access) AS access
-         FROM documents
-         JOIN files ON files.id = documents.file_id
-         LEFT JOIN file_members
-           ON file_members.file_id = files.id AND file_members.user_id = ?
-        WHERE doc_id = ?`,
-      [userId, userId, docId],
-    )
-    return (rows.at(0)?.access as Access | null | undefined) ?? undefined
-  }
-}
-
-function toFoundFile(row: RowDataPacket): FoundFile {
-  return { ...row, id: String(row.id) } as FoundFile
 }
 
 // ---------- history, also as a part of what is done to a file ----------

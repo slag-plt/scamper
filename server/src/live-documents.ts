@@ -2,7 +2,7 @@
 // their pages by Hocuspocus and stored through `documents.ts`. The only file that
 // knows of Hocuspocus.
 
-import { Hocuspocus, type Connection, type Document } from '@hocuspocus/server'
+import { Hocuspocus, type Document } from '@hocuspocus/server'
 import type { WebSocket } from 'ws'
 import * as Y from 'yjs'
 
@@ -15,7 +15,6 @@ import {
   type Documents,
   type Stored,
 } from './documents'
-import type { Shares } from './shares'
 
 /** How long after an edit to store it, and the longest to put that off. */
 const STORE_AFTER_MS = 500
@@ -49,14 +48,11 @@ class Refusal extends Error {
 /** @param retryMs overrides {@link RETRY_MS}, for the tests */
 export function createLiveDocuments(
   documents: Documents,
-  shares: Shares,
   retryMs = RETRY_MS,
 ): LiveDocuments {
   let isStopping = false
   /** Those that could not be stored. */
   const failing = new Set<Document>()
-  /** Whether each page may stay in the file that it has open, by the last check. */
-  const checks = new WeakMap<Connection, Promise<boolean>>()
 
   const hocuspocus = new Hocuspocus<Context>({
     quiet: true,
@@ -67,11 +63,10 @@ export function createLiveDocuments(
     authenticationTimeout: Infinity,
 
     // Each time that a page opens a file, or comes back to it.
-    async onAuthenticate({ documentName: id, context: { userId }, connectionConfig }) {
+    async onAuthenticate({ documentName: id, context: { userId } }) {
       if (!documents.isLive) throw new Refusal('off')
-      const access = await shares.accessTo(userId, id).catch(unavailable)
-      if (access === undefined) throw new Refusal('replaced')
-      connectionConfig.readOnly = access === 'view'
+      const owner = await documents.ownerOf(id).catch(unavailable)
+      if (owner !== userId) throw new Refusal('replaced')
     },
 
     async onLoadDocument({ documentName: id, document }) {
@@ -90,9 +85,6 @@ export function createLiveDocuments(
           onRenamed: (name) => {
             tell(document, { is: 'renamed', name })
           },
-          onAccessChanged: async () => {
-            await Promise.all(document.getConnections().map(checkAccess))
-          },
           onEnded: (reason) => {
             for (const connection of document.getConnections()) {
               connection.close({ code: 4404, reason })
@@ -104,8 +96,7 @@ export function createLiveDocuments(
 
     // What the page may have missed: a new name, and that its edits were stored just
     // as its connection broke. The name goes first, since it is ready after the other.
-    async connected({ documentName: id, connection }) {
-      if (!(await mayStay(connection))) return
+    connected({ documentName: id, connection }) {
       const status = documents.statusOf(id)
       if (status === undefined) {
         // It can have ended while the page was on its way in.
@@ -116,12 +107,7 @@ export function createLiveDocuments(
         connection.sendStateless(JSON.stringify(renamed))
         connection.sendStateless(JSON.stringify(storedMessage(stored)))
       }
-    },
-
-    // Before anything is read to a page or taken from it, which `connected` is too late
-    // for.
-    async beforeHandleMessage({ connection }) {
-      if (!(await mayStay(connection))) throw new Refusal('replaced')
+      return Promise.resolve()
     },
 
     beforeSync({ type, payload, document }) {
@@ -134,9 +120,7 @@ export function createLiveDocuments(
     async onStateless({ payload, document, connection }) {
       const asked = readMessage(payload)
       if (asked === undefined) return
-      const { n } = asked
-      // Versions are for those who edit.
-      const version = connection.readOnly ? 'due' : asked.version
+      const { n, version } = asked
       const answer = (isStored: boolean) => {
         const message: ServerMessage = { is: 'answer', n, isStored }
         connection.sendStateless(JSON.stringify(message))
@@ -159,40 +143,6 @@ export function createLiveDocuments(
       await keepTrying(document, documents.leave(document.name))
     },
   })
-
-  /**
-   * @returns whether a page may stay. It is checked once more after it has connected,
-   *          since a document can take a while to load, and from then on whenever who may
-   *          open the file changes.
-   */
-  function mayStay(connection: Connection): Promise<boolean> {
-    return checks.get(connection) ?? checkAccess(connection)
-  }
-
-  function checkAccess(connection: Connection): Promise<boolean> {
-    const check = closeUnlessAllowed(connection)
-    checks.set(connection, check)
-    return check
-  }
-
-  /**
-   * Closes a file for a page that may not do the same with it any more. The page then
-   * asks for the file again, and learns what it may do now.
-   * @returns whether the file stays open
-   */
-  async function closeUnlessAllowed(connection: Connection): Promise<boolean> {
-    const { userId } = connection.context as Context
-    let reason: Closed = 'replaced'
-    try {
-      const access = await shares.accessTo(userId, connection.document.name)
-      if (access !== undefined && connection.readOnly === (access === 'view')) return true
-    } catch (error) {
-      console.error('Could not check who may open a document:', error)
-      reason = 'unavailable'
-    }
-    connection.close({ code: 4404, reason })
-    return false
-  }
 
   /** Waits for `storing`. If that fails, the document is stored again later. */
   async function keepTrying(document: Document, storing: Promise<void>) {

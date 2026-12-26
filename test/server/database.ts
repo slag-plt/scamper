@@ -33,8 +33,8 @@ export async function makeDatabase(name: string, statements: string): Promise<st
 export async function emptyDatabase(name: string, users: string[]): Promise<SqlPool> {
   const url = await makeDatabase(name,
     // BetterAuth's, which ours refer to.
-    `CREATE TABLE user (id VARCHAR(36) PRIMARY KEY, name VARCHAR(255) NOT NULL);
-     ${users.map((id) => `INSERT INTO user VALUES ('${id}', '${id}');`).join('')}`)
+    `CREATE TABLE user (id VARCHAR(36) PRIMARY KEY);
+     ${users.map((id) => `INSERT INTO user VALUES ('${id}');`).join('')}`)
   await applySchema(url)
   return connect(url).sql
 }

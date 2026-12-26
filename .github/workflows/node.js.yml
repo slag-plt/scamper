@@ -79,8 +79,7 @@ jobs:
     - run: npm ci
     - run: >-
         npx vitest run test/server/mariadb-stores.test.ts
-        test/server/documents.test.ts test/server/shares.test.ts
-        test/server/upgrade.test.ts
+        test/server/documents.test.ts test/server/upgrade.test.ts
       env:
         SCAMPER_TEST_DATABASE_URL: mysql://root:test@127.0.0.1:3306/scamper_test
         # Deliberately not UTC. DATETIME carries no zone, so a server whose

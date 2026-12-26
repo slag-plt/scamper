@@ -51,7 +51,7 @@ beforeEach(async () => {
   docId = (opened.body as { docId: string }).docId
   const document = new Y.Doc()
   await stores.documents.load(docId, document, {
-    onStored: vi.fn(), onRenamed: vi.fn(), onAccessChanged: vi.fn(), onEnded: vi.fn(),
+    onStored: vi.fn(), onRenamed: vi.fn(), onEnded: vi.fn(),
   })
   text = textIn(document)
   await type('live')
