@@ -57,7 +57,7 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 + `scripts/server/server-down [--wipe]`: stops it. The database survives; `--wipe` destroys it, after a typed confirmation
 + `scripts/server/server-dump [--keep <label> | --nightly | <file>]`: dumps the whole database, by default to `dumps/scamper-<timestamp>.sql.gz`
 + `scripts/server/server-restore <dump>`: replaces the whole database with a dump, after dumping what is there. If it fails halfway, nothing starts the server until it is put right
-+ `scripts/server/db-migrate`: runs the migrations alone, as `server-up` does before it touches the site. It refuses images that are older than the database's tables, and moves the files of an older database to projects, with the server stopped, a dump from before and checksums (#903)
++ `scripts/server/db-migrate`: runs the migrations alone, as `server-up` does before it touches the site. It compares the version of the database's tables with the one the images need (`-- Version` in `server/schema.sql`): it refuses to go back, and upgrades an older one with the server stopped, a dump from before and checksums (#903). See "Changing the tables" in `docs/server.md` before changing one
 + `scripts/server/db-census`: counts what is in the database, and changes nothing
 + `scripts/server/db-checks`: prints checksums of every file and version, to compare before and after a migration, and changes nothing
 + `scripts/server/doc-check`: checks every file against its live document (#902), and changes nothing

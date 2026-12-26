@@ -19,12 +19,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import type { Pool as SqlPool } from 'mysql2/promise'
 
 import { fingerprint } from '../../src/fs/fs'
-import { widenFileContents } from '../../server/src/db'
 import {
   MariaDbFileStore,
   MariaDbHistoryStore,
   MariaDbProjects,
 } from '../../server/src/mariadb-stores'
+import { widenFileContents } from '../../server/src/migrate-projects'
 import { DATABASE_URL, emptyDatabase } from './database'
 
 /**
@@ -282,10 +282,8 @@ describe.skipIf(DATABASE_URL === undefined)('the MariaDB stores', () => {
     })
   })
 
-  // The guarded migration in db.ts. schema.sql is CREATE ... IF NOT EXISTS
-  // throughout, so it creates a schema but cannot migrate one, and MariaDB has
-  // no guarded MODIFY -- a bare ALTER on every start would rebuild the table
-  // every time (#385).
+  // Of databases from before #385. MariaDB has no guarded MODIFY, and a bare one
+  // rebuilds the table every time.
   describe('widenFileContents', () => {
     /** @returns the declared type of `files.contents`, lower-cased. */
     async function contentsType(): Promise<string> {

@@ -6,10 +6,15 @@
 #   scripts/server/db-migrate             # with the image that is here
 #   scripts/server/db-migrate --build     # or as `docker compose up` takes flags
 #
-# The site stays as it is, except if the tables still keep files by account (#903). Then
-# this moves them to projects, and the site is down until `server-up` has started the new
-# server: see "Moving to projects" in docs/server-deployment.md. If nothing could be
-# moved, the old server goes on, and this exits with 3.
+# It compares the version of the database with the one that the images need:
+#
+#   the same     the site stays as it is, and only tables that are new are made
+#   older        the database is upgraded, and the site is down until `server-up` has
+#                started the new server. If that fails before anything is changed, the
+#                old server goes on, and this exits with 3
+#   newer        it refuses, and the site stays as it is
+#
+# See "Versions of the database" in docs/server-deployment.md.
 
 source "$(dirname "$0")/lib.sh"
 
@@ -21,20 +26,20 @@ schema_in() {
     server/schema.sql < /dev/null
 }
 
-# Moving to projects (#903) writes the table of files anew, next to the old one, which can
-# grow first. That took twice its size at most.
-require_space_for_files() {
+# A change to a table can write it anew, next to the old one, which can grow first. That
+# took twice its size at most (#903).
+require_space() {
   local needed free
   needed="$(ask_database "
     SELECT CEIL(2.5 * MAX(FILE_SIZE) / 1024 / 1024)
-      FROM information_schema.INNODB_SYS_TABLESPACES WHERE NAME LIKE '%/files'")"
+      FROM information_schema.INNODB_SYS_TABLESPACES WHERE NAME LIKE '%/%'")"
   free="$(in_database df -Pm /var/lib/mysql < /dev/null | awk 'NR == 2 { print $4 }')"
   if ! [[ "${needed} ${free}" =~ ^[0-9]+\ [0-9]+$ ]]; then
     echo "Could not tell how much disk space is free and needed: ${free}, ${needed}" >&2
     exit 1
   fi
   if [ "${free}" -lt "${needed}" ]; then
-    echo "The disk has ${free} MB free, and the migration needs ${needed} MB for a while." >&2
+    echo "The disk has ${free} MB free, and the upgrade needs ${needed} MB for a while." >&2
     echo "The site was left as it was." >&2
     exit 1
   fi
@@ -45,14 +50,14 @@ migrate() {
   compose run --rm --no-deps -T --label "${MIGRATION_LABEL}" migrate < /dev/null
 }
 
-# Moves the files to projects, with the server stopped and a dump from before that is
-# kept. The site only opens again if every file and every version is still the same.
-# If it is cut off half way, the next run goes on from there.
-move_to_projects() {
+# Upgrades the database, with the server stopped and a dump from before that is kept.
+# The site only opens again if every file and every version is still the same. If it is
+# cut off half way, the next run goes on from there.
+upgrade_database() {
   if [ ! -f "${UNFINISHED_UPGRADE}" ]; then begin_upgrade; fi
   trap end_early EXIT
 
-  echo "Moving every file into a project..."
+  echo "Upgrading the database to version ${NEEDED}..."
   migrate
 
   local before checks
@@ -61,37 +66,41 @@ move_to_projects() {
   if ! diff "${before}.checks" - <<< "${checks}" >&2; then
     trap - EXIT
     echo "The files or versions are not the same as before, so the site stays down. How to" >&2
-    echo "go back is in docs/server-deployment.md, \"Moving to projects\". The dump is in" >&2
-    echo "${before}" >&2
+    echo "go back is in docs/server-deployment.md, \"Versions of the database\". The dump is" >&2
+    echo "in ${before}" >&2
     exit 1
   fi
   trap - EXIT
   rm "${UNFINISHED_UPGRADE}" "${before}.checks"
   echo "Every file and every version is as it was. A dump from before is in"
   echo "${before}"
-  echo "What is left is to start the new version, which server-up does."
+  echo "What is left is to start the new server, which server-up does."
 }
 
-# Stops the server, and writes down what is there. Nothing is moved yet.
+# Stops the server, and writes down what is there. Nothing is changed yet.
 begin_upgrade() {
-  require_space_for_files
-  echo "This version keeps files in projects, and the database does not yet. The site is"
-  echo "down until it does."
+  require_space
+  echo "The database is of version ${VERSION}, and these images need version ${NEEDED}. The"
+  echo "site is down until it is upgraded."
 
   local before server
-  before="${DUMPS}/kept/scamper-$(date -u +%Y%m%d-%H%M%S)-before-projects.sql.gz"
+  before="${DUMPS}/kept/scamper-$(date -u +%Y%m%d-%H%M%S)-before-version-${NEEDED}.sql.gz"
   server="$(compose ps --quiet server)"
-  printf '%s\n' "${before}" "${server}" > "${UNFINISHED_UPGRADE}"
+  trap end_early EXIT
+  # As a whole or not at all, even if the disk is full or the power goes: a file without
+  # these lines would have the next run go on with an upgrade that has not begun.
+  printf '%s\n' "${before}" "${VERSION}" "${server}" > "${UNFINISHED_UPGRADE}.partial"
+  sync
+  mv "${UNFINISHED_UPGRADE}.partial" "${UNFINISHED_UPGRADE}"
   # If this is cut off, `server-sync` has something to do, whatever it did last.
   rm -f "${DEPLOYED}" "${REFUSED}"
-  trap end_early EXIT
   sync
   compose stop server
   dump_database "${before}"
   "${ROOT}/scripts/server/db-checks" > "${before}.checks"
   # Again, since the dump can be on the same disk.
-  require_space_for_files
-  # All of this is on the disk before anything is moved, even if the power goes.
+  require_space
+  # All of this is on the disk before anything is changed, even if the power goes.
   sync
 }
 
@@ -102,12 +111,12 @@ end_early() {
   # starting the old server may depend on being able to print.
   trap '' HUP PIPE
   echo "The upgrade ended early. Seeing what it has done..." >&2 || true
-  undo_unmoved_upgrade > /dev/null
+  undo_early_upgrade > /dev/null
   if [ ! -f "${UNFINISHED_UPGRADE}" ]; then
     if [ -n "$(compose ps --quiet server)" ]; then
-      echo "Nothing was moved, and the old version is running again." >&2
+      echo "Nothing was changed, and the old version is running again." >&2
     else
-      echo "Nothing was moved, and the site is down, as it was before." >&2
+      echo "Nothing was changed, and the site is down, as it was before." >&2
     fi
     exit 3
   fi
@@ -120,7 +129,7 @@ end_early() {
 wait_for_deployments
 refuse_unfinished_restore
 start_database
-undo_unmoved_upgrade
+undo_early_upgrade
 
 # Builds or pulls every image, as the flags say, and leaves the containers alone. If the
 # server's turned out to be missing after the migration, the old server would be left
@@ -146,21 +155,24 @@ if [ "${SCHEMA}" != "${SERVER_SCHEMA}" ]; then
   exit 1
 fi
 
-FILES_BY="$(owner_column files)"
-HISTORIES_BY="$(owner_column histories)"
-if [[ "${SCHEMA}" != *project_id* ]] \
-   && [[ "${FILES_BY} ${HISTORIES_BY}" == *project_id* ]]; then
-  # It would start and look healthy, but answer every request for a file with an error.
-  echo "The database keeps files by project, and SCAMPER_TAG in .env" >&2
-  echo "($(env_value SCAMPER_TAG latest)) names a version of Scamper from before that." >&2
-  echo "The site was left as it was. Either name a newer version there, or put back a" >&2
-  echo "dump from before with scripts/server/server-restore." >&2
+NEEDED="$(version_in "${SCHEMA}")"
+VERSION="$(database_version)"
+if ! [[ "${NEEDED} ${VERSION}" =~ ^[0-9]+\ [0-9]+$ ]]; then
+  echo "Could not tell the versions: ${NEEDED}, ${VERSION}. The site was left as it was." >&2
+  exit 1
+fi
+if [ "${VERSION}" -gt "${NEEDED}" ]; then
+  # An older server may start and look healthy, but answer every request with an error.
+  echo "The database is of version ${VERSION}, and SCAMPER_TAG in .env" >&2
+  echo "($(env_value SCAMPER_TAG latest)) names a Scamper that needs version ${NEEDED}." >&2
+  echo "The site was left as it was. Either name a newer one there, or put back a dump" >&2
+  echo "from before with scripts/server/server-restore." >&2
   exit 1
 fi
 
-if [[ "${SCHEMA}" == *project_id* ]] \
-   && { [ "${FILES_BY}" = "user_id" ] || [ -f "${UNFINISHED_UPGRADE}" ]; }; then
-  move_to_projects
+if [ -f "${UNFINISHED_UPGRADE}" ] \
+   || { [ "${VERSION}" -gt 0 ] && [ "${VERSION}" -lt "${NEEDED}" ]; }; then
+  upgrade_database
 elif ! migrate; then
   echo "The migration failed, so the site was left as it was." >&2
   exit 1

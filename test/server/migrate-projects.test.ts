@@ -10,7 +10,7 @@ import { createConnection, type Connection, type RowDataPacket } from 'mysql2/pr
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { applySchema } from '../../server/src/db'
-import { migrateToProjects } from '../../server/src/migrate-projects'
+import { migrate, versionOf } from '../../server/src/migrations'
 import { DATABASE_URL, makeDatabase } from './database'
 import { freePort } from './server-process'
 
@@ -18,6 +18,9 @@ const here = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 
 const SCHEMA = here('../../server/schema.sql')
 const DUMPS = ['scamper-4.11.0.sql', 'scamper-before-projects.sql'] as const
+
+/** Without the new tables, which come after the steps. */
+const moveToProjects = (sql: Connection) => migrate(sql, '-- Version 2\nSELECT 1')
 
 const open: Connection[] = []
 
@@ -27,11 +30,9 @@ async function connectTo(url: string): Promise<Connection> {
   return sql
 }
 
-/** @returns the URL of a new database with what is in `dump`, and the new tables */
-async function restore(dump: string): Promise<string> {
-  const name = dump.replace(/\W/g, '_')
-  return makeDatabase(name, here(dump) + SCHEMA)
-}
+/** @returns the URL of a new database with what is in `dump` */
+const restore = (dump: string): Promise<string> =>
+  makeDatabase(dump.replace(/\W/g, '_'), here(dump))
 
 /** @returns `sql`, calling `before` with each statement that it is about to run */
 function watched(sql: Connection, before: (statement: string) => unknown): Connection {
@@ -63,7 +64,10 @@ async function everything(sql: Connection) {
       `SELECT id, ${await owner('histories')} AS owner, filename, deleted_at
          FROM histories ORDER BY id`),
     snapshots: await rowsOf(sql, 'SELECT * FROM snapshots ORDER BY id'),
-    documents: await rowsOf(sql, 'SELECT * FROM documents ORDER BY file_id'),
+    // Which 4.11.0 has no table for.
+    documents: (await rowsOf(sql, 'SHOW TABLES LIKE \'documents\'')).length > 0
+      ? await rowsOf(sql, 'SELECT * FROM documents ORDER BY file_id')
+      : [],
   }
 }
 
@@ -80,7 +84,7 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
       const before = await everything(sql)
       expect(before.files.length).toBeGreaterThan(3)
 
-      await migrateToProjects(sql)
+      await moveToProjects(sql)
       expect(await isByAccount(sql, 'files')).toBe(false)
       expect(await isByAccount(sql, 'histories')).toBe(false)
       expect(await everything(sql)).toEqual(before)
@@ -92,7 +96,7 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
       // A second time, as at each start of a server, it has nothing to change.
       const projects = await rowsOf(sql, 'SELECT * FROM projects')
       const statements: string[] = []
-      await migrateToProjects(watched(sql, (statement) => statements.push(statement)))
+      await moveToProjects(watched(sql, (statement) => statements.push(statement)))
       expect(statements.filter((each) => /ALTER|UPDATE|DROP/.test(each))).toEqual([])
       expect(await rowsOf(sql, 'SELECT * FROM projects')).toEqual(projects)
     })
@@ -126,14 +130,19 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
         const sql = await connectTo(url)
         const before = await everything(sql)
         let count = 0
-        isStopped = await migrateToProjects(watched(sql, () => {
+        isStopped = await moveToProjects(watched(sql, () => {
           if (count++ === stopAt) throw new Error('stopped')
         })).then(() => false, () => true)
         expect(await everything(sql), `stopped at ${stopAt}`).toEqual(before)
+        if ((await versionOf(sql)).version === 1) {
+          // Then the scripts start the older server again.
+          expect(await isByAccount(sql, 'files'), `stopped at ${stopAt}`).toBe(true)
+          expect(await isByAccount(sql, 'histories'), `stopped at ${stopAt}`).toBe(true)
+        }
         await sql.end()
 
         const again = await connectTo(url)
-        await migrateToProjects(again)
+        await moveToProjects(again)
         expect(await isByAccount(again, 'files')).toBe(false)
         expect(await isByAccount(again, 'histories')).toBe(false)
         expect(await everything(again), `stopped at ${stopAt}, and run again`).toEqual(before)
@@ -158,9 +167,9 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
         ).then(() => saved.push(id), () => undefined)
       })
       // Whoever deploys sees it fail, since that never ends, and stops the server.
-      await expect(migrateToProjects(saving)).rejects.toThrow()
+      await expect(moveToProjects(saving)).rejects.toThrow()
       expect(await isByAccount(sql, 'files')).toBe(true)
-      await migrateToProjects(sql)
+      await moveToProjects(sql)
 
       expect(saved.length).toBeGreaterThan(5)
       const { files } = await everything(sql)
@@ -173,7 +182,7 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
     vi.spyOn(console, 'log').mockReturnValue()
     const sql = await connectTo(await restore(DUMPS[1]))
     let isSaved = false
-    await migrateToProjects(watched(sql, async (statement) => {
+    await moveToProjects(watched(sql, async (statement) => {
       if (isSaved || !statement.includes('COUNT(*) FROM files LEFT JOIN')) return
       isSaved = true
       await sql.query(
@@ -205,8 +214,9 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
         `UPDATE files SET project_id = (SELECT id FROM projects WHERE scratch_of = ${grace})
           WHERE name = 'picture.png' AND user_id = ${ada}`)
     })
-    await expect(migrateToProjects(spoilt)).rejects.toThrow('1 rows of files')
+    await expect(moveToProjects(spoilt)).rejects.toThrow('1 rows of files')
     expect(await isByAccount(sql, 'files')).toBe(true)
+    expect((await versionOf(sql)).version).toBe(1)
   })
 
   test('moves no files if a history cannot be moved', async () => {
@@ -216,8 +226,9 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
       `SET foreign_key_checks = 0;
        INSERT INTO histories (user_id, filename) VALUES ('nobody', 'a.scm');
        SET foreign_key_checks = 1`)
-    await expect(migrateToProjects(sql)).rejects.toThrow('1 rows of histories')
+    await expect(moveToProjects(sql)).rejects.toThrow('1 rows of histories')
     expect(await isByAccount(sql, 'files')).toBe(true)
+    expect((await versionOf(sql)).version).toBe(1)
   })
 
   test('says what went wrong when the connection breaks', async () => {
@@ -228,15 +239,17 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects', () => {
       isBroken = statement.includes('ADD UNIQUE KEY')
       if (isBroken) throw new Error('The connection broke')
     })
-    await expect(migrateToProjects(breaking)).rejects.toThrow('The connection broke')
+    await expect(moveToProjects(breaking)).rejects.toThrow('The connection broke')
   })
 
   test('refuses tables that are neither old nor new', async () => {
     vi.spyOn(console, 'log').mockReturnValue()
     const sql = await connectTo(await restore(DUMPS[1]))
-    await migrateToProjects(sql)
-    await sql.query('ALTER TABLE histories ADD COLUMN user_id VARCHAR(36) NULL')
-    await expect(migrateToProjects(sql)).rejects.toThrow('The table histories is neither')
+    await moveToProjects(sql)
+    await sql.query(
+      `ALTER TABLE histories ADD COLUMN user_id VARCHAR(36) NULL;
+       UPDATE schema_versions SET finished_at = NULL`)
+    await expect(moveToProjects(sql)).rejects.toThrow('The table histories is neither')
   })
 })
 
@@ -257,7 +270,7 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects, in a MariaDB', 
       ...options, image ?? '')
     const url = `mysql://root:test@127.0.0.1:${port}/scamper`
     const sql = await connectWhenReady(url)
-    await sql.query(here(DUMPS[1]) + SCHEMA)
+    await sql.query(here(DUMPS[1]))
     await sql.query(
       `INSERT INTO files (user_id, name, contents, updated_at)
        SELECT user.id, CONCAT('small/', seq), CONCAT('(display ', seq, ')'), NOW(3)
@@ -280,7 +293,7 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects, in a MariaDB', 
     const before = await everything(sql)
 
     for (const statement of [/^\s*UPDATE files/, /^\s*ALTER TABLE files\s+MODIFY/]) {
-      const isKilled = migrateToProjects(watched(sql, (next) => {
+      const isKilled = moveToProjects(watched(sql, (next) => {
         if (statement.test(next)) setTimeout(() => docker('kill', container), 0)
       })).then(() => false, () => true)
       expect(await isKilled, statement.source).toBe(true)
@@ -290,7 +303,7 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects, in a MariaDB', 
       expect(await everything(sql)).toEqual(before)
     }
 
-    await migrateToProjects(sql)
+    await moveToProjects(sql)
     expect(await isByAccount(sql, 'files')).toBe(false)
     expect(await everything(sql)).toEqual(before)
   }, 180_000)
@@ -305,17 +318,14 @@ describe.skipIf(DATABASE_URL === undefined)('moving to projects, in a MariaDB', 
       'head -c $(( ($(df -Pm /var/lib/mysql | awk \'NR == 2 { print $4 }\') - 60) * 1048576 )) \
          /dev/zero > /var/lib/mysql/filler')
 
-    await expect(migrateToProjects(sql)).rejects.toThrow('full')
+    await expect(moveToProjects(sql)).rejects.toThrow('full')
     expect(await isByAccount(sql, 'files')).toBe(true)
     expect(await isByAccount(sql, 'histories')).toBe(true)
     expect(await everything(sql)).toEqual(before)
-    // An older server goes on.
-    await sql.query('UPDATE files SET contents = \'saved\' WHERE name = \'small/7\'')
 
     docker('exec', container, 'rm', '/var/lib/mysql/filler')
-    const saved = await everything(sql)
-    await migrateToProjects(sql)
+    await moveToProjects(sql)
     expect(await isByAccount(sql, 'files')).toBe(false)
-    expect(await everything(sql)).toEqual(saved)
+    expect(await everything(sql)).toEqual(before)
   }, 180_000)
 })

@@ -58,7 +58,7 @@ sync() {
   if [ -z "$(compose ps --all --quiet)" ]; then exit 0; fi
 
   # First, so that the site is not down for as long as nothing can be pulled.
-  undo_unmoved_upgrade
+  undo_early_upgrade
 
   # `git pull` is for the files this host reads for itself -- the compose file
   # and these scripts. Not the code: that arrives in the images, which is what

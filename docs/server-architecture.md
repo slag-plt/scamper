@@ -75,6 +75,7 @@ A tab that missed it would work with the next person's files, so each request sa
 A project belongs to one account, and each account has one called Scratch, which `Projects.scratchOf` makes when it is first asked for.
 There are no others yet: the routes above answer for the Scratch project of whoever asks.
 Files belonged to accounts at first, and `server/src/migrate-projects.ts` moves those of an older database.
+Such a change gives the database a new version: see "Changing the tables" in `docs/server.md`.
 
 **A folder is a part of its files' names** (#570).
 `labs/lab1.scm` is the file `lab1.scm` in the folder `labs`, and the server neither knows nor stores more than that.

@@ -5,7 +5,7 @@
 # It starts MariaDB, waits for it to be genuinely ready, runs the migrations to
 # completion, and only then replaces the server -- so this is the whole
 # deployment, first run included. If a migration fails, the site stays as it was, unless
-# it was half way through moving the files to projects, which `db-migrate` then says.
+# it was half way through an upgrade of the database, which `db-migrate` then says.
 #
 #   scripts/server/server-up            # start, or apply .env changes
 #   scripts/server/server-up --build    # rebuild the image first, after a code change

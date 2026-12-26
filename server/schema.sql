@@ -1,11 +1,13 @@
--- The MariaDB schema behind the server's storage.
+-- The MariaDB schema behind the server's storage, of this version:
 --
--- Applied by server/src/db.ts on every start. Every statement is
--- `IF NOT EXISTS`, so applying it twice does nothing the second time.
+-- Version 2
 --
--- Note that these are `IF NOT EXISTS`: they create a schema, they do not
--- migrate one. A change here needs an explicit ALTER against any database that
--- already exists, as in db.ts and migrate-projects.ts.
+-- Raise it with every change to a table that is here already, and say in
+-- server/src/migrations.ts how an older database gets there. A new table needs neither.
+--
+-- Applied by server/src/db.ts on every start, after that. Every statement is
+-- `IF NOT EXISTS`, so applying it twice does nothing the second time, and does
+-- nothing either to a table that has changed here since it was made.
 --
 -- BetterAuth owns the authentication tables (user, session, account,
 -- verification) and its CLI creates them -- `npm run db:migrate --workspace
@@ -46,9 +48,7 @@ CREATE TABLE IF NOT EXISTS files (
   name       VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
   -- Bytes, not text: files include images and other things that are not
   -- UTF-8, and a text column would reject or mangle them (#385). Text
-  -- files are simply their UTF-8 bytes. A database made before this change is
-  -- widened by the guarded ALTER in db.ts, since a CREATE ... IF NOT EXISTS
-  -- cannot migrate an existing column.
+  -- files are simply their UTF-8 bytes.
   contents   LONGBLOB     NOT NULL,
   updated_at DATETIME(3)  NOT NULL,
 

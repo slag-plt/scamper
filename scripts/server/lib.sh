@@ -80,6 +80,31 @@ owner_column() {
        AND COLUMN_NAME IN ('user_id', 'project_id') AND IS_NULLABLE = 'NO'"
 }
 
+# Prints the version of the tables in the text of a schema.sql. Those from before there
+# were versions are 1.
+version_in() {
+  local version
+  version="$(sed -n '/^-- Version [0-9][0-9]*$/ { s/^-- Version //p; q; }' <<< "$1")"
+  echo "${version:-1}"
+}
+
+# Prints the version of the database's tables, which it can be half way to. It is 0 if
+# they have not all been made, so that there is nothing in them to keep.
+#
+# Fails if the database does not answer. Bash goes on after that, unless the caller
+# assigns this to a variable first.
+database_version() {
+  local tables
+  tables="$(ask_database 'SHOW TABLES')" || return
+  if ! grep -qx snapshots <<< "${tables}"; then
+    echo 0
+  elif ! grep -qx schema_versions <<< "${tables}"; then
+    echo 1
+  else
+    ask_database 'SELECT COALESCE(MAX(version), 1) FROM schema_versions'
+  fi
+}
+
 DUMPS="${ROOT}/dumps"
 
 # Prints a dump, compressed or not.
@@ -170,9 +195,12 @@ refuse_unfinished_restore() {
   fi
 }
 
-# While this file is there, files are being moved to projects (#903), and the server is
-# stopped. Its first line says which dump holds what was there before, with the checksums
-# beside it. The second is the id of the server's container, or empty if none was running.
+# While this file is there, the database is on its way to a newer version, and the server
+# is stopped. Its lines are:
+#
+#   1. the dump that holds what was there before, with the checksums beside it
+#   2. the version of the database before
+#   3. the id of the server's container, or nothing if none was running
 UNFINISHED_UPGRADE="${ROOT}/.sync.upgrading"
 
 # What the containers that run a migration are labelled with.
@@ -194,29 +222,30 @@ end_migrations() {
   fi
 }
 
-# Ends an upgrade that was cut off before it moved anything: the old server goes on.
-# If something has been moved, that server could not read it, so the file above stays.
-undo_unmoved_upgrade() {
+# Ends an upgrade that was cut off early, while the database was still of the version
+# before: the old server goes on. Otherwise that server could not read it any more, so
+# the file above stays.
+undo_early_upgrade() {
   if [ ! -f "${UNFINISHED_UPGRADE}" ]; then return; fi
   start_database
   end_migrations
-  if [ "$(owner_column files)" != "user_id" ]; then return; fi
+  local before old server now
+  { read -r before; read -r old; read -r server; } < "${UNFINISHED_UPGRADE}" || true
+  now="$(database_version)" || return 0
+  if [ "${now}" != "${old}" ]; then return; fi
 
   # In this order, so that if this is cut off too, the next run does the rest. And not with
   # `compose start`, which runs the new migration first if its container is a new one.
-  local before server
-  before="$(sed -n 1p "${UNFINISHED_UPGRADE}")"
-  server="$(sed -n 2p "${UNFINISHED_UPGRADE}")"
   if [ -n "$(docker ps --all --quiet --no-trunc --filter "id=${server:-none}")" ]; then
     docker start "${server}" > /dev/null
   fi
   # The dump is of what is in the database anyway.
   rm -f "${before}" "${before}.partial" "${before}.checks" "${UNFINISHED_UPGRADE}"
-  echo "An upgrade was cut off before it moved anything, so the old version goes on."
+  echo "An upgrade was cut off before it changed anything, so the old version goes on."
 }
 
-# What `server-sync` has deployed, and what could not be. Each try to move files to
-# projects takes the site down for a while, so it leaves the latter alone until somebody
+# What `server-sync` has deployed, and what could not be. Each try to upgrade the
+# database takes the site down for a while, so it leaves the latter alone until somebody
 # runs `server-up`, or there is something newer.
 DEPLOYED="${ROOT}/.sync.deployed"
 REFUSED="${ROOT}/.sync.refused"

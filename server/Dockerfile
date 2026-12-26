@@ -77,7 +77,7 @@ CMD ["node", "--import", "tsx", "server/src/index.ts"]
 # seconds at deploy time, not for the one serving requests.
 #
 # docker-compose.yml runs this to completion before starting the server, and
-# scripts/server/server-up before it stops the old one.
+# scripts/server/db-migrate before the server is replaced.
 FROM node:22-alpine AS migrate
 
 WORKDIR /app
