@@ -1,5 +1,7 @@
-// What the browser and the server say to each other about projects (#903). Only types,
-// which is all that the server may import from here.
+// A user's projects (#903). Only types, which is all that the server may import from
+// here: `browser-projects.ts` and `server-projects.ts` say where the projects are.
+
+import type { Backend } from './backend'
 
 /** What someone may do with the files of a project. */
 export type Access = 'edit' | 'view'
@@ -48,4 +50,36 @@ export interface ProjectFiles {
   names: string[]
   /** One to move, with its history. Only out of one's own Scratch, into a new project. */
   move?: string
+}
+
+/**
+ * The projects of whoever uses this page, in the browser or on the server. Each of these
+ * fails if there is no such project, or if it is not theirs to change.
+ */
+export interface Projects {
+  /** @returns all of them, the last changed first */
+  list(): Promise<ProjectEntry[]>
+
+  /**
+   * Makes a project, with `files` in it if there are any. All of that or nothing.
+   * @returns its id
+   */
+  create(name: string, files?: ProjectFiles): Promise<string>
+
+  /** Copies files into the project `id`: all of them, or none if a name is taken there. */
+  copyFiles(id: string, files: Omit<ProjectFiles, 'move'>): Promise<void>
+
+  rename(id: string, name: string): Promise<void>
+
+  /** Puts a project out of the way in the list, or back. */
+  setArchived(id: string, isArchived: boolean): Promise<void>
+
+  /** Deletes a project for good, with its files and histories. */
+  remove(id: string): Promise<void>
+
+  /** @returns the files of the project `id`, or undefined if there is no such project */
+  open(id: string): Promise<Backend | undefined>
+
+  /** @returns the files of the project that everyone always has */
+  openScratch(): Promise<Backend>
 }

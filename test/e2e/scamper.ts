@@ -38,8 +38,8 @@ export async function signIn(browser: Browser): Promise<Page> {
 }
 
 /** Opens Scamper on `page`, and waits until it has the files. */
-export async function start(page: Page): Promise<void> {
-  await page.goto(SCAMPER_URL)
+export async function start(page: Page, query = ''): Promise<void> {
+  await page.goto(`${SCAMPER_URL}/${query}`)
   await page.getByRole('button', { name: 'Sign out' }).waitFor()
   await page.locator('.loading').waitFor({ state: 'hidden' })
 }

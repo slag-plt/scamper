@@ -28,6 +28,14 @@ export interface PageMessage {
   version: 'due' | 'forced'
 }
 
+/** The file is in another project than the page shows, whose id follows. */
+export type Moved = `moved:${string}`
+
+/** @returns the project that a file has moved to, or null if `why` is something else */
+export function movedTo(why: string): string | null {
+  return why.startsWith('moved:') ? why.slice('moved:'.length) : null
+}
+
 /** Why the server closes a file for a page, or does not open it. */
 export type Closed =
   /** It was deleted. */
@@ -37,8 +45,7 @@ export type Closed =
    * it than before. Asking for it again tells.
    */
   | 'replaced'
-  /** It is in another project than the page shows, whose id follows. */
-  | `moved:${string}`
+  | Moved
   /** The page sent what a file of text cannot hold. */
   | 'refused'
   /** Files are not edited live here. */

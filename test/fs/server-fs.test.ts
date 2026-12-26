@@ -327,6 +327,34 @@ describe('failures surface rather than corrupt', () => {
     await expect(fs.getFileList()).rejects.toThrow(/500/)
   })
 
+  // Others' changes have the IDE list the files at any time, such as while a program
+  // makes some (#903).
+  test('a listing on its way does not undo what was done here meanwhile', async () => {
+    const fs = ServerFileSystem.create(BASE_URL)
+    await fs.saveFile('old.scm', '')
+    await fs.saveFile('from.scm', '')
+    await fs.fileExists('old.scm')
+
+    let arrive: () => void = () => undefined
+    const isLate = new Promise<void>((resolve) => { arrive = resolve })
+    const real = fetch
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const response = await real(input, init)
+      if (input.endsWith('/fs/files')) await isLate
+      return response
+    })
+    const listing = fs.getFileList()
+    await fs.saveFile('new.scm', '')
+    await fs.deleteFile('old.scm')
+    await fs.renameFile('from.scm', 'to.scm')
+    arrive()
+    await listing
+
+    const names = ['new.scm', 'old.scm', 'from.scm', 'to.scm']
+    expect(await Promise.all(names.map((name) => fs.fileExists(name))))
+      .toEqual([true, false, false, true])
+  })
+
   test('a failed cold lookup does not leave the cache poisoned', async () => {
     const fs = ServerFileSystem.create(BASE_URL)
     vi.stubGlobal('fetch', () =>

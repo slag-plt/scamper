@@ -18,9 +18,6 @@ const STORAGE_KEY = 'scamper.config'
 /** The name an older build used when this lived in the file system. */
 export const LEGACY_CONFIG_FILENAME = '.scamper.config'
 
-/** How many recently-opened files the File menu offers. */
-export const MAX_RECENT_FILES = 5
-
 export interface Config {
   lastOpenedFilename: string | null
   lastVersionAccessed: string
@@ -30,11 +27,15 @@ export interface Config {
    */
   localFilesOffered: boolean
   /**
-   * Recently opened files, newest first and at most {@link MAX_RECENT_FILES}.
-   * Per-machine for the same reason as `lastOpenedFilename`: it is about this
-   * browsing session, not about the user's work.
+   * The id of the project that was used last, by account and with '' for the browser's
+   * own. It opens if the address has none (#903).
    */
-  recentFiles: string[]
+  lastProject?: Partial<Record<string, string>>
+  /**
+   * Recently opened files, from before there were projects. Pages of older releases
+   * still use it. See `project-prefs.ts`.
+   */
+  recentFiles?: string[]
 }
 
 /**

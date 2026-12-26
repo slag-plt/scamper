@@ -1,0 +1,386 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { findByRole, fireEvent, getByRole, queryByRole } from '@testing-library/dom'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+import IdeApp from '../../../src/app/web/components/IdeApp.vue'
+import * as Connectivity from '../../../src/app/web/connectivity'
+import { readStoredConfig, writeStoredConfig } from '../../../src/app/web/ide-config'
+import * as localImport from '../../../src/app/web/local-import'
+import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
+import * as FS from '../../../src/fs'
+import { setAccount } from '../../../src/fs/account'
+import { ServerProjects } from '../../../src/fs/server-projects'
+import { initialize } from '../../../src/scamper'
+import { required } from '../../dom'
+import { SCRATCH, USER } from '../../stubs/file-server'
+import { LiveServer } from '../../stubs/live-server'
+import { FakeLocks } from '../../stubs/locks'
+import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
+import { MockFileSystem } from '../../stubs/mock-file-system'
+
+// The IDE on one of several projects of an account (#903), with the server's own code at
+// the other end. Which project it opens is page-start.test.ts's business.
+
+vi.mock(
+  '../../../src/app/web/components/CodeMirrorEditor.vue',
+  () => import('../../stubs/MockCodeMirrorEditor.vue'),
+)
+vi.mock(
+  '../../../src/app/web/components/ResultsPane.vue',
+  () => import('../../stubs/MockResultsPane.vue'),
+)
+const session = vi.hoisted(() => ({
+  user: null as { id: string; name: string; email: string } | null,
+  restart: vi.fn(),
+}))
+vi.mock('../../../src/app/web/server-session', () => ({
+  serverSession: () => ({
+    client: { signOut: () => Promise.resolve({ error: null }) },
+    methods: { password: true },
+    user: session.user,
+  }),
+  usesServerFiles: () => session.user !== null,
+  restart: session.restart,
+}))
+const address = vi.hoisted(() => ({
+  missing: null as string | null,
+  goToProject: vi.fn(),
+}))
+vi.mock('../../../src/app/web/page-project', async (original) => ({
+  ...await original<object>(),
+  missingProject: () => address.missing,
+  goToProject: address.goToProject,
+}))
+
+await initialize()
+
+let server: LiveServer
+let projects: ServerProjects
+let lab: string
+let unmount: (() => void) | undefined
+
+beforeEach(async () => {
+  installMemoryStorage()
+  FakeLocks.install()
+  setAccount(USER)
+  session.user = { id: USER, name: 'Ada', email: 'ada@example.edu' }
+  server = await LiveServer.start()
+  projects = new ServerProjects(server.url)
+  lab = await projects.create('lab 3')
+  await server.stores.files.write(lab, 'main.scm', new TextEncoder().encode('"main"'))
+  await server.put('lab.scm', '"lab"')
+})
+
+afterEach(async () => {
+  unmount?.()
+  unmount = undefined
+  Connectivity.stop()
+  setAccount(null)
+  await server.stop()
+  address.missing = null
+  address.goToProject.mockClear()
+  session.restart.mockClear()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+  FakeLocks.uninstall()
+  uninstallMemoryStorage()
+})
+
+/** Opens the IDE on the project `id`. */
+async function start(id: string) {
+  await startOn(required(await projects.open(id), 'the project'))
+}
+
+async function startOn(files: FS.Backend) {
+  FS.setBackend(files)
+  const ide = mount(IdeApp, { attachTo: document.body })
+  unmount = () => { ide.unmount() }
+  await vi.waitFor(() => {
+    expect(document.querySelector<HTMLElement>('.loading')?.style.display).toBe('none')
+  })
+}
+
+const editor = () =>
+  getByRole<HTMLTextAreaElement>(document.body, 'textbox', { name: 'Source code' })
+
+const fileButton = (name: string) =>
+  queryByRole(document.body, 'button', { name: `Open ${name}` })
+
+const isListed = (name: string, expected = true) =>
+  vi.waitFor(() => { expect(fileButton(name) !== null).toBe(expected) }, { timeout: 5000 })
+
+async function open(name: string, contents: string) {
+  await isListed(name)
+  fileButton(name)?.click()
+  await vi.waitFor(() => {
+    expect(editor().value).toBe(contents)
+    expect(document.querySelector(`[data-file="${name}"] .selected`)).not.toBeNull()
+  })
+}
+
+/** Answers the dialog called `title`, and @returns what it said. */
+async function answer(title: string, button: string) {
+  const dialog = await findByRole(document.body, 'dialog', { name: title }, { timeout: 5000 })
+  const text = dialog.textContent
+  getByRole(dialog, 'button', { name: button }).click()
+  await flushPromises()
+  return text
+}
+
+const filesIn = async (id: string) => {
+  const { files } = server.stores
+  const names = (await files.list(id)).map(({ name }) => name)
+  return Object.fromEntries(await Promise.all(names.map(async (name) =>
+    [name, new TextDecoder().decode(await files.read(id, name))] as const)))
+}
+
+test('shows the files of its project, and remembers it as the last one', async () => {
+  await start(lab)
+  await open('main.scm', '"main"')
+  expect(fileButton('lab.scm')).toBeNull()
+  expect(readStoredConfig()?.lastProject).toEqual({ [USER]: lab })
+  fireEvent.input(editor(), { target: { value: '"changed"' } })
+  await vi.waitFor(async () => { expect(await filesIn(lab)).toEqual({ 'main.scm': '"changed"' }) })
+  expect(await filesIn(SCRATCH)).toEqual({ 'lab.scm': '"lab"' })
+})
+
+describe('the list of files has what is done elsewhere', () => {
+  test('at once while a file is open', async () => {
+    await start(SCRATCH)
+    await open('lab.scm', '"lab"')
+    await server.put('new.scm', '')
+    await isListed('new.scm')
+    await server.stores.documents.remove({ projectId: SCRATCH, name: 'new.scm' }, new Date())
+    await isListed('new.scm', false)
+  })
+
+  test('once someone comes back to a page that has none open', async () => {
+    await server.stores.documents.remove({ projectId: lab, name: 'main.scm' }, new Date())
+    await start(lab)
+    await server.stores.documents.write({ projectId: lab, name: 'new.scm' }, new Uint8Array())
+    await flushPromises()
+    expect(fileButton('new.scm')).toBeNull()
+    window.dispatchEvent(new Event('focus'))
+    await isListed('new.scm')
+  })
+})
+
+describe('without the network', () => {
+  const isOffline = () => document.querySelector('.account-offline') !== null
+  let requests: string[]
+
+  /** Takes the network away, and @returns what brings it back. */
+  function unplug() {
+    const real = globalThis.fetch
+    requests = []
+    vi.stubGlobal('fetch', (url: string) => {
+      requests.push(url)
+      return Promise.reject(new TypeError('Failed to fetch'))
+    })
+    return async () => {
+      vi.stubGlobal('fetch', real)
+      Connectivity.start(server.url)
+      expect(await Connectivity.checkNow()).toBe('online')
+      await flushPromises()
+    }
+  }
+
+  // On a laptop that wakes up, the window has the focus first.
+  test('coming back to the page takes no message, however often', async () => {
+    await start(SCRATCH)
+    await open('lab.scm', '"lab"')
+    for (let i = 0; i < 2; i++) {
+      const plugIn = unplug()
+      window.dispatchEvent(new Event('focus'))
+      await vi.waitFor(() => { expect(isOffline()).toBe(true) })
+      await flushPromises()
+      expect(queryByRole(document.body, 'dialog')).toBeNull()
+
+      // Nor is there any use in asking again.
+      requests = []
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(requests).toEqual([])
+      await plugIn()
+      await vi.waitFor(() => { expect(isOffline()).toBe(false) })
+    }
+  })
+
+  test('the list has what was missed once it is back', async () => {
+    await start(lab)
+    const plugIn = unplug()
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => { expect(isOffline()).toBe(true) })
+    await server.stores.documents.write({ projectId: lab, name: 'new.scm' }, new Uint8Array())
+    await plugIn()
+    await isListed('new.scm')
+  })
+})
+
+describe('a file that is moved to another project while it is open', () => {
+  const moveOut = () =>
+    projects.create('shared', { project: SCRATCH, folder: '', names: [], move: 'lab.scm' })
+
+  test.each([['Open That Project', true], ['Stay Here', false]])(
+    'is closed, with a message: %s', async (button, goes) => {
+      await start(SCRATCH)
+      await open('lab.scm', '"lab"')
+      const id = await moveOut()
+      expect(await answer('lab.scm was moved', button)).toContain('another project')
+      expect(address.goToProject.mock.calls).toEqual(goes ? [[id]] : [])
+      await isListed('lab.scm', false)
+      expect(document.querySelector('.save-state')).toBeNull()
+      expect(await filesIn(SCRATCH)).toEqual({})
+    })
+
+  test('has the edits that had not arrived before that', async () => {
+    await start(SCRATCH)
+    await open('lab.scm', '"lab"')
+    await server.stop()
+    fireEvent.input(editor(), { target: { value: '"mine"' } })
+    const id = await moveOut()
+    await server.start()
+    expect(await answer('Your changes are saved', 'OK')).toContain('lab.scm in the project shared')
+    await answer('lab.scm was moved', 'Stay Here')
+    expect([await filesIn(SCRATCH), await filesIn(id)]).toEqual([{}, { 'lab.scm': '"mine"' }])
+  }, 20_000)
+})
+
+test('a file that is moved stays open if its last edits can be kept nowhere', async () => {
+  await start(SCRATCH)
+  await open('lab.scm', '"lab"')
+  await server.stop()
+  const setItem = vi.spyOn(localStorage, 'setItem')
+    .mockImplementation(() => { throw new Error('full') })
+  fireEvent.input(editor(), { target: { value: '"mine"' } })
+  const id = await projects.create('shared', {
+    project: SCRATCH, folder: '', names: [], move: 'lab.scm',
+  })
+  await server.start()
+  expect(await answer('lab.scm was moved', 'OK')).toContain('Please copy them from the editor')
+  expect(editor().value).toBe('"mine"')
+
+  // There is room again.
+  setItem.mockRestore()
+  window.dispatchEvent(new Event('focus'))
+  await answer('Your changes are saved', 'OK')
+  await answer('lab.scm was moved', 'Stay Here')
+  expect(await filesIn(id)).toEqual({ 'lab.scm': '"mine"' })
+}, 20_000)
+
+describe('edits from an earlier visit', () => {
+  const keep = (project: string, filename: string) => {
+    new UnsavedEdits(USER, '1').keep({ project, filename, contents: '"mine"', seen: [] })
+  }
+
+  test('go to their own project, and the message names it', async () => {
+    keep(lab, 'more.scm')
+    await start(SCRATCH)
+    expect(await answer('Your changes are saved', 'OK')).toContain('more.scm in the project lab 3')
+    expect(await filesIn(lab)).toEqual({ 'main.scm': '"main"', 'more.scm': '"mine"' })
+  })
+
+  test('go to Scratch if that is gone, and the message says so', async () => {
+    const gone = await projects.create('gone')
+    await projects.remove(gone)
+    keep(gone, 'lab.scm')
+    await start(lab)
+    expect(await answer('Your changes are in Scratch', 'OK'))
+      .toContain('lab (from this browser).scm, in your own project Scratch')
+    expect(await filesIn(SCRATCH))
+      .toEqual({ 'lab.scm': '"lab"', 'lab (from this browser).scm': '"mine"' })
+  })
+})
+
+test('a page says that the project in its address is not there', async () => {
+  address.missing = 'gone'
+  await start(SCRATCH)
+  const text = await answer('That project is not here', 'OK')
+  expect(text).toContain('You do not have the project in the address')
+  expect(text).toContain('This is your project Scratch')
+})
+
+test('this browser\'s files are copied to Scratch, whichever project is open', async () => {
+  vi.spyOn(localImport, 'localFileNames').mockResolvedValue(['old.scm'])
+  const copy = vi.spyOn(localImport, 'importLocalFiles').mockImplementation(async (fs) => {
+    await fs.saveFile('old.scm', '"old"')
+    return { copied: ['old.scm'], renamed: [], failed: [] }
+  })
+  await start(lab)
+  const dialog = await findByRole(document.body, 'dialog')
+  const [yes] = [...dialog.querySelectorAll('button')].filter(({ textContent }) =>
+    /copy/i.test(textContent))
+  yes.click()
+  await vi.waitFor(() => { expect(copy).toHaveBeenCalled() })
+  await vi.waitFor(async () => {
+    expect(await filesIn(SCRATCH)).toEqual({ 'lab.scm': '"lab"', 'old.scm': '"old"' })
+  })
+  expect(await filesIn(lab)).toEqual({ 'main.scm': '"main"' })
+})
+
+describe('the page starts again', () => {
+  const stored = { lastOpenedFilename: null, lastVersionAccessed: '999.0.0', localFilesOffered: true }
+
+  test('without its project after signing out', async () => {
+    writeStoredConfig(stored)
+    await start(lab)
+    getByRole(document.body, 'button', { name: 'Sign out' }).click()
+    await vi.waitFor(() => { expect(session.restart).toHaveBeenCalled() })
+    expect(session.restart.mock.calls[0][0] ?? false).toBe(false)
+  })
+
+  /** Someone signs in or out in another tab. */
+  const change = () => window.dispatchEvent(
+    new StorageEvent('storage', { key: 'scamper-account-changed', newValue: '1' }))
+
+  test('with its project if someone signs in or out in another tab', async () => {
+    writeStoredConfig(stored)
+    await start(lab)
+    change()
+    expect(session.restart.mock.calls).toEqual([[true]])
+    expect(address.goToProject).not.toHaveBeenCalled()
+  })
+
+  test('without it if the session has ended and nobody signs in', async () => {
+    writeStoredConfig(stored)
+    await start(lab)
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 401 })))
+    window.dispatchEvent(new Event('focus'))
+    const dialog = await findByRole(document.body, 'dialog')
+    expect(dialog.textContent).toContain('Your session ended')
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(fetch).not.toHaveBeenCalled()
+    getByRole(dialog, 'button', { name: 'Keep working in this browser instead' }).click()
+    await vi.waitFor(() => { expect(session.restart.mock.calls).toEqual([[false]]) })
+  })
+
+  describe('once someone signs in who was not', () => {
+    beforeEach(() => {
+      writeStoredConfig(stored)
+      session.user = null
+      setAccount(null)
+    })
+    const inBrowser = () => FS.localBackend(new MockFileSystem(), {
+      id: 'scratch', name: 'Scratch', role: 'owner', isScratch: true,
+    })
+
+    test('with the one that they used last', async () => {
+      await startOn(inBrowser())
+      change()
+      expect(session.restart.mock.calls).toEqual([[false]])
+    })
+
+    test('with the one that the page was opened for, if that was not here', async () => {
+      address.missing = lab
+      await startOn(inBrowser())
+      expect(await answer('That project is not here', 'OK')).toContain('sign in to open it')
+      change()
+      expect(address.goToProject.mock.calls).toEqual([[lab]])
+      expect(session.restart).not.toHaveBeenCalled()
+    })
+  })
+})

@@ -207,11 +207,12 @@ describe('#178: showing hidden files', () => {
     setShowHiddenFiles(true)
     const wrapper = await mountIde()
     try {
-      getByRole(document.body, 'button', { name: 'Open .hidden-notes' }).click()
-      await flushPromises()
-      const stored = localStorage.getItem('scamper.config') ?? '{}'
-      const config = JSON.parse(stored) as { recentFiles?: string[] }
-      expect(config.recentFiles ?? []).not.toContain('.hidden-notes')
+      for (const name of ['hello.scm', '.hidden-notes']) {
+        getByRole(document.body, 'button', { name: `Open ${name}` }).click()
+        await flushPromises()
+      }
+      expect(JSON.parse(localStorage.getItem('scamper.project.scratch') ?? ''))
+        .toMatchObject({ recentFiles: ['hello.scm'] })
     } finally {
       wrapper.unmount()
     }

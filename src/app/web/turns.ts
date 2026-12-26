@@ -35,3 +35,28 @@ export class Turns {
     }
   }
 }
+
+/**
+ * @returns a function that does `action`, but never twice at the same time. If it runs
+ *          already, it runs once more after that, for all who have called it meanwhile.
+ */
+export function oneAtATime(action: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null
+  let next: Promise<void> | null = null
+
+  function run(): Promise<void> {
+    running = action().finally(() => { running = null })
+    return running
+  }
+
+  return () => {
+    // Also in the moment when the one that ran is done and this has not started yet.
+    if (next !== null) return next
+    if (running === null) return run()
+    next = running.catch(() => undefined).then(() => {
+      next = null
+      return run()
+    })
+    return next
+  }
+}

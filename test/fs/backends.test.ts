@@ -3,13 +3,13 @@ import * as Connectivity from '../../src/app/web/connectivity'
 import { LiveFiles } from '../../src/app/web/live-files'
 import { Turns } from '../../src/app/web/turns'
 import { setAccount } from '../../src/fs/account'
-import { getBackend, getFS, localBackend, serverBackend, setBackend } from '../../src/fs'
+import { getBackend, getFS, localBackend, serverBackend } from '../../src/fs'
 import { FlatFileHistory } from '../../src/history/flat-file'
 import { ServerHistory } from '../../src/history/server'
 import ServerFileSystem from '../../src/fs/server'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import { NotSignedInError } from '../../src/fs/session'
-import { initializeBackend, serverSession } from '../../src/app/web/server-session'
+import { initializeBackend } from '../../src/app/web/server-session'
 
 describe('backend pairing', () => {
   // A file system and its history travel together because the wrong pairing
@@ -29,7 +29,7 @@ describe('backend pairing', () => {
     expect(backend.history).toBeInstanceOf(ServerHistory)
   })
 
-  test('both halves of a server backend talk to the same API root', async () => {
+  test('both halves of a server backend talk to the same project', async () => {
     // Typed as fetch itself, so the recorded calls carry its arguments and the
     // URL below is a real one rather than an index into an empty tuple.
     const fetchMock = vi.fn<typeof fetch>(() =>
@@ -37,57 +37,23 @@ describe('backend pairing', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
     try {
-      const backend = serverBackend('/api/v1')
-      await backend.fs.getFileList()
-      await backend.history.list()
+      const project = { id: 'a/b', name: 'lab', role: 'owner', isScratch: false } as const
+      for (const backend of [serverBackend('/api/v1/'), serverBackend('/api/v1', project)]) {
+        await backend.fs.getFileList()
+        await backend.history.list()
+      }
       const urls = fetchMock.mock.calls.map(([target]) =>
         target instanceof Request ? target.url : String(target),
       )
-      expect(urls).toEqual(['/api/v1/fs/files', '/api/v1/history/files'])
+      expect(urls).toEqual([
+        '/api/v1/fs/files',
+        '/api/v1/history/files',
+        '/api/v1/projects/a%2Fb/fs/files',
+        '/api/v1/projects/a%2Fb/history/files',
+      ])
     } finally {
       vi.unstubAllGlobals()
     }
-  })
-})
-
-describe('choosing a backend at startup', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  test('leaves local storage alone where no server is advertised', async () => {
-    const fs = new MockFileSystem()
-    setBackend(localBackend(fs))
-    // No /config.json is the ordinary case: `npm run dev`, and every
-    // deployment until one is configured.
-    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 404 })))
-
-    await initializeBackend()
-
-    expect(getFS()).toBe(fs)
-    expect(serverSession()).toBeNull()
-  })
-
-  test('uses a server that offers no sign-in, which is the dev stub', async () => {
-    setBackend(localBackend(new MockFileSystem()))
-    vi.stubGlobal('fetch', (input: string | URL) => {
-      const url = input.toString()
-      if (url.endsWith('/config.json')) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ serverUrl: '/api/v1' }), { status: 200 }),
-        )
-      }
-      // SCAMPER_STUB=1: in memory, one namespace, and nothing to sign in to.
-      return Promise.resolve(
-        new Response(JSON.stringify({ password: false, microsoft: false }), {
-          status: 200,
-        }),
-      )
-    })
-
-    await initializeBackend()
-
-    expect(getFS()).toBeInstanceOf(ServerFileSystem)
   })
 })
 
@@ -101,6 +67,7 @@ describe('a page of somebody who is signed in', () => {
         ['/config.json', { serverUrl: '/api/v1' }],
         ['/auth/methods', { password: true }],
         ['/get-session', { session: { id: 's' }, user: { id: 'user 1', name: 'Ada' } }],
+        ['/projects', { projects: [{ id: 'p', name: 'Scratch', role: 'owner', isScratch: true }] }],
         ['/documents', { docId: 'd' }],
       ].find(([path]) => url.endsWith(path as string))?.[1] ?? { files: [] }
       return Promise.resolve(Response.json(reply))
@@ -117,6 +84,7 @@ describe('a page of somebody who is signed in', () => {
   afterEach(() => {
     Connectivity.stop()
     setAccount(null)
+    window.history.replaceState(null, '', '/')
     vi.unstubAllGlobals()
   })
 
@@ -129,7 +97,8 @@ describe('a page of somebody who is signed in', () => {
     const files = new LiveFiles('/api/v1', getBackend(), () => undefined)
     void files.open('lab.scm', new Turns(), {}).catch(() => undefined)
     await vi.waitFor(() => { expect(addresses).toHaveLength(1) }, { timeout: 5000 })
-    expect(new URL(addresses[0]).searchParams.get('account')).toBe('user 1')
+    const { searchParams } = new URL(addresses[0])
+    expect([searchParams.get('account'), searchParams.get('project')]).toEqual(['user 1', 'p'])
     files.close()
   })
 })

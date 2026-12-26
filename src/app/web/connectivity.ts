@@ -20,6 +20,8 @@
 
 import { ref, type Ref } from 'vue'
 
+import { ANSWER_TIMEOUT_MS } from '../../fs/unreachable'
+
 /** Whether the server answered the last time it was asked. */
 export type Connection = 'online' | 'offline'
 
@@ -40,15 +42,6 @@ const ONLINE_INTERVAL_MS = 20_000
  * IDE to start saving again without having to reload the page.
  */
 const OFFLINE_INTERVAL_MS = 5_000
-
-/**
- * How long a heartbeat waits before giving up.
- *
- * Without this a captive portal that accepts the connection and answers nothing
- * would leave the probe pending forever, and the IDE would sit on a stale
- * "online" indefinitely.
- */
-const PROBE_TIMEOUT_MS = 5_000
 
 const state = ref<Connection>('online')
 
@@ -116,7 +109,7 @@ export async function checkNow(): Promise<Connection> {
   try {
     const response = await fetch(url, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
     })
     // A 502 from the proxy in front of the server is as offline as a refused
     // connection: something answered, but it was not the server. `fetchServer`

@@ -149,6 +149,7 @@ export class WholeFileDocument implements OpenFile {
       return
     }
     this.options.unsavedEdits?.keep({
+      project: this.backend.project?.id,
       filename: this.filename,
       contents: this.text.toString(),
       seen: [fingerprint(this.known.contents), ...this.known.sent],

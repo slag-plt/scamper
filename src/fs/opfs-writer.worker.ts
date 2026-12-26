@@ -8,7 +8,7 @@ import type { WriteReply, WriteRequest } from './opfs-writer'
  * A sync access handle is the write those browsers do have, and the spec puts
  * it in a dedicated worker -- its methods block, which is the point of them and
  * the reason a window may not call them. Nothing else lives here: the worker
- * takes a name and bytes, and answers with success or a message.
+ * takes a place and bytes, and answers with success or a message.
  */
 
 /** `self`, as the worker global it is rather than the window `lib.dom` assumes. */
@@ -50,9 +50,10 @@ let queue: Promise<void> = Promise.resolve()
  * no rename to build one from (see `renameFile` in opfs.ts) -- so a failure
  * here is reported to the student rather than hidden.
  */
-async function write({ stored, bytes }: WriteRequest): Promise<void> {
-  const root = await navigator.storage.getDirectory()
-  const handle = await root.getFileHandle(stored, { create: true })
+async function write({ path, stored, bytes }: WriteRequest): Promise<void> {
+  let directory = await navigator.storage.getDirectory()
+  for (const name of path) directory = await directory.getDirectoryHandle(name)
+  const handle = await directory.getFileHandle(stored, { create: true })
   const access: SyncAccessHandle = await handle.createSyncAccessHandle()
   try {
     // Truncate first: without it a shorter save leaves the tail of the longer

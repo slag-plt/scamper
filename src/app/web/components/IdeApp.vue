@@ -13,7 +13,6 @@ import * as SingleInstance from '../single-instance'
 import { announceAccountChange, onAccountChange } from '../account-change'
 import {
   LEGACY_CONFIG_FILENAME,
-  MAX_RECENT_FILES,
   readStoredConfig,
   writeStoredConfig,
   type Config,
@@ -21,7 +20,14 @@ import {
 import PanelDock from './PanelDock.vue'
 import PanelFrame from './PanelFrame.vue'
 import IdeSidebar from './IdeSidebar.vue'
-import { openFolders, setFoldersOpen, showHiddenFiles } from '../file-prefs'
+import { showHiddenFiles } from '../file-prefs'
+import {
+  loadProjectPrefs,
+  noteRecentFile,
+  openFolders,
+  recentFiles as recentNames,
+  setFoldersOpen,
+} from '../project-prefs'
 import { formatMode } from '../editor-prefs'
 import { FormatModeKey } from '../../../scheme/ast-components/format-mode'
 import IdeMenuBar from './IdeMenuBar.vue'
@@ -60,6 +66,8 @@ import type { LiveDocument } from '../live-document'
 import { LiveFiles } from '../live-files'
 import { ifFree } from '../locks'
 import * as FS from '../../../fs'
+import { BROWSER_SCRATCH, BrowserProjects } from '../../../fs/browser-projects'
+import { ServerProjects } from '../../../fs/server-projects'
 import { problemWithName } from '../file-names'
 import {
   FOLDER_FILE,
@@ -104,12 +112,14 @@ import PreferencesModal from './PreferencesModal.vue'
 import FileHistoryModal from './FileHistoryModal.vue'
 import SignInModal from './SignInModal.vue'
 import { restart, serverSession, usesServerFiles } from '../server-session'
+import { goToProject, missingProject, withLastProject } from '../page-project'
 import { signInWithPassword, signOut } from '../auth-client'
 import * as Connectivity from '../connectivity'
 import { isNotSignedIn, NotSignedInError } from '../../../fs/session'
 import { isUnreachable } from '../../../fs/unreachable'
 import { describeImport, importLocalFiles, localFileNames } from '../local-import'
-import { bringBack, UnsavedEdits } from '../unsaved-edits'
+import { bringBackToProject, UnsavedEdits } from '../unsaved-edits'
+import { oneAtATime } from '../turns'
 import type { History, HistoryFile, SnapshotRef } from '../../../history'
 import {
   compareVersions,
@@ -129,7 +139,6 @@ const DEFAULT_CONFIG: Config = {
   lastOpenedFilename: null,
   lastVersionAccessed: '0.0.0',
   localFilesOffered: false,
-  recentFiles: [],
 }
 
 const appVersion = `(${APP_VERSION})`
@@ -139,6 +148,8 @@ const appVersion = `(${APP_VERSION})`
 // Where the files are kept, and the same with the open file as it is in the editor.
 let backend: FS.Backend | null = null
 let fs: FS.t | null = null
+// The project that they are of, and the others (#903).
+let projects: FS.Projects = new BrowserProjects()
 let fileHistory: History | null = null
 let fileSession: FileSession | null = null
 let config: Config = { ...DEFAULT_CONFIG }
@@ -155,8 +166,12 @@ const files = ref<FileEntry[]>([])
 const folders = ref<string[]>([])
 // Whether a folder is being moved or deleted, file by file.
 const isChangingFolder = ref(false)
-// Recently opened files that still exist and aren't the one already open.
-const recentFiles = ref<string[]>([])
+// Recently opened files that aren't the one already open, and still exist: one can be
+// renamed or deleted, also on another computer. A menu item that opens nothing would be
+// worse than a shorter menu.
+const recentFiles = computed(() =>
+  recentNames.value.filter((name) =>
+    name !== currentFile.value && files.value.some((file) => file.name === name)))
 const isSidebarVisible = ref(true)
 
 // The trace window: the statement being stepped, its reductions, and where in
@@ -790,21 +805,23 @@ async function populateFileDrawer(): Promise<FileEntry[]> {
     ? allFiles.filter((entry) => !entry.isDirectory)
     : allFiles.filter(isUserFile)
   folders.value = showHiddenFiles.value ? foldersOf(allFiles) : visibleFolders(allFiles)
-  syncRecentFiles()
   return allFiles
 }
 
 /**
- * Lists the files again after something was done with them. That is done whether
- * or not they can be listed, so the list just stays as it was if they cannot.
+ * Lists the files again after something was done with them, here or somewhere else. That
+ * is done whether or not they can be listed, so the list just stays as it was if they
+ * cannot. Nor does it take a message then: nobody asked for this, and on a laptop that
+ * wakes up it often comes before the network does. The status bar says "offline".
  */
-async function refreshFileDrawer() {
+const refreshFileDrawer = oneAtATime(async () => {
   try {
     await populateFileDrawer()
   } catch (e) {
-    reportServerError(e)
+    if (isUnreachable(e)) Connectivity.reportUnreachable()
+    else reportServerError(e)
   }
-}
+})
 
 // Turning it on has to reveal what is already there, rather than waiting for
 // the next thing that happens to repopulate the drawer.
@@ -823,33 +840,6 @@ const saveState = computed(() => {
   if (!filesOnServer || fileStatus.value?.access !== 'edit') return null
   return saveProblem.value === null ? fileStatus.value.state : 'kept'
 })
-
-/** Moves `filename` to the front of the recent list, trimming it to length. */
-function noteRecentFile(filename: string) {
-  // An internal file is something to look at, not part of the student's work
-  // (#178); it should not spend one of the five remembered slots, nor become
-  // what a later build reopens on startup.
-  if (isHiddenName(filename)) return
-  const { recentFiles: others } = latestConfig()
-  changeConfig({
-    recentFiles: [filename, ...others.filter((f) => f !== filename)]
-      .slice(0, MAX_RECENT_FILES),
-  })
-  syncRecentFiles()
-}
-
-/**
- * Republishes the recent list for the File menu, dropping the file already
- * open and any that no longer exist -- renamed, deleted, or belonging to an
- * account this browser is now signed out of. A menu item that opens nothing
- * would be worse than a shorter menu.
- */
-function syncRecentFiles() {
-  const present = new Set(files.value.map((f) => f.name))
-  recentFiles.value = config.recentFiles.filter(
-    (name) => name !== currentFile.value && present.has(name),
-  )
-}
 
 // ---------- config persistence ----------
 
@@ -893,6 +883,9 @@ async function loadConfig() {
         // (missing a newer field) still loads with sane values.
         { ...DEFAULT_CONFIG, ...stored }
   writeStoredConfig(config)
+  const { id, isScratch } = backend?.project ?? { id: BROWSER_SCRATCH, isScratch: true }
+  changeConfig(withLastProject(config, id))
+  loadProjectPrefs({ id, isScratch })
 }
 
 // Records the current version as seen so its patch notes aren't shown again.
@@ -960,16 +953,20 @@ function openSignIn() {
  */
 function closeSignIn() {
   showSignIn.value = false
-  if (sessionLapsed.value) restartForAccount()
+  if (sessionLapsed.value) restartForAccount(false)
 }
 
 // Set when the page reloads because of who is signed in, and need not ask about
 // edits that are not saved, if they are kept (#363).
 let isRestarting = false
 
-function restartForAccount() {
+/** @param keepsProject whether whoever is signed in then may well have this project */
+function restartForAccount(keepsProject = fileServer?.user != null) {
   isRestarting = unsavedEdits?.isKeeping ?? false
-  restart()
+  // What the page was opened for can be in the account of whoever has signed in.
+  const missing = fileServer?.user == null ? missingProject() : null
+  if (missing === null) restart(keepsProject)
+  else goToProject(missing)
 }
 
 async function handleSignInPassword(email: string, password: string) {
@@ -986,6 +983,19 @@ async function handleSignInPassword(email: string, password: string) {
   if (signInError.value !== null) return
   announceAccountChange()
   restartForAccount()
+}
+
+/** Says that the project in the page's address is not here, and what is open instead. */
+function announceOtherProject() {
+  const { name } = backend?.project ?? { name: 'Scratch' }
+  void modalAlert({
+    title: 'That project is not here',
+    message: hasServer && fileServer.user === null
+      ? 'The project in the address is not in this browser. If it is in your account, ' +
+        `sign in to open it.\n\nThis is the project ${name} in this browser.`
+      : 'You do not have the project in the address. It may have been deleted, or be in ' +
+        `another account.\n\nThis is your project ${name}.`,
+  })
 }
 
 /**
@@ -1025,7 +1035,8 @@ async function offerLocalFiles() {
   try {
     // The drawer shows what was copied, even if that is not everything.
     const result = wanted
-      ? await importLocalFiles(backend.fs, names).finally(refreshFileDrawer)
+      ? await importLocalFiles((await openScratch(backend)).fs, names)
+          .finally(refreshFileDrawer)
       : null
     changeConfig({ localFilesOffered: true })
     if (result === null) return
@@ -1035,6 +1046,11 @@ async function offerLocalFiles() {
   } catch (e) {
     reportError(e, "Could not copy your browser's files")
   }
+}
+
+/** @returns the files of Scratch, which can be the project `shown` already */
+async function openScratch(shown: FS.Backend): Promise<FS.Backend> {
+  return shown.project?.isScratch === false ? projects.openScratch() : shown
 }
 
 /**
@@ -1180,6 +1196,10 @@ function showOpenFile() {
 async function handleEnded(file: LiveDocument) {
   // Then it is about to be left anyway. If not, `takeNewerVersion` gets here again.
   if (isLoadingFile) return
+  if (file.movedTo !== null) {
+    await handleMoved(file.name, file.movedTo)
+    return
+  }
   if (!file.isDeleted) {
     await switchToFile(file.name)
     return
@@ -1194,6 +1214,33 @@ async function handleEnded(file: LiveDocument) {
   })
 }
 
+/** Lets go of the open file, which is in the project with the id `project` now. */
+async function handleMoved(filename: string, project: string) {
+  const isMoved = `You moved ${filename} to another project, perhaps in another tab`
+  if (unsavedEdits?.isKeeping === false) {
+    // Then they are only in the editor. This comes again with the next look at the file.
+    await modalAlert({
+      title: `${filename} was moved`,
+      message:
+        `${isMoved}. Your last changes are not in it, and this browser has no room to ` +
+        'keep them. Please copy them from the editor before you close the file here.',
+    })
+    return
+  }
+  closeOpenFile()
+  await refreshFileDrawer()
+  // Those that it got just before it moved.
+  await bringBackEdits()
+  const isWanted = await modalConfirm({
+    title: `${filename} was moved`,
+    message:
+      `${isMoved}, so Scamper closed it here. Do you want to go there?`,
+    confirmLabel: 'Open That Project',
+    cancelLabel: 'Stay Here',
+  })
+  if (isWanted) goToProject(project)
+}
+
 /**
  * Follows the editor's text to `copy`, where it was saved because `filename`
  * was changed somewhere else too (#884), and tells the student.
@@ -1203,11 +1250,12 @@ async function handleKeptBoth(filename: string, copy: string) {
   await announceKeptBoth(filename, copy)
 }
 
-async function announceKeptBoth(filename: string, copy: string) {
+/** @param place where that is if not here, as in " in the project lab 3" */
+async function announceKeptBoth(filename: string, copy: string, place = '') {
   await modalAlert({
     title: 'Changed in two places',
     message:
-      `${filename} was changed somewhere else, such as on another computer, ` +
+      `${filename}${place} was changed somewhere else, such as on another computer, ` +
       'while you were changing it here.\n\nBoth versions are kept. The other ' +
       `one is still ${filename}, and yours is now ${copy}.`,
   })
@@ -1221,20 +1269,30 @@ async function announceKeptBoth(filename: string, copy: string) {
 async function bringBackEdits() {
   if (!backend || unsavedEdits === null) return
   // To the files as they are stored, which is what the edits were made to.
-  const stored = backend
+  const here = { backend, liveFiles }
   const hadSome = await unsavedEdits.forEachEarlier(async (edits) => {
     const { filename, key } = edits
     try {
-      const saved = await bringBack(stored, liveFiles, edits)
+      const saved = await bringBackToProject(here, projects, edits)
       unsavedEdits.drop(key)
       if (saved === null) return
-      if (saved.copy !== null) {
-        void announceKeptBoth(saved.filename, saved.copy)
+      const place = saved.project === undefined ? '' : ` in the project ${saved.project.name}`
+      if (saved.isRescued) {
+        void modalAlert({
+          title: 'Your changes are in Scratch',
+          message:
+            `You cannot change ${saved.filename} any more, since you do not have its ` +
+            'project or may only look at it. So your last changes to it are now in ' +
+            `${saved.copy ?? saved.filename}, in your own project Scratch.`,
+        })
+      } else if (saved.copy !== null) {
+        void announceKeptBoth(saved.filename, saved.copy, place)
       } else {
         void modalAlert({
           title: 'Your changes are saved',
           message:
-            `Scamper saved the changes to ${saved.filename} that were still in this browser.`,
+            `Scamper saved the changes to ${saved.filename}${place} that were still in ` +
+            'this browser.',
         })
       }
     } catch (e) {
@@ -2589,12 +2647,15 @@ const pageShowWrapper = (e: PageTransitionEvent) => {
 }
 const focusWrapper = () => {
   void takeNewerVersion()
+  // What others did to the files is only told to a page that has one open.
+  const canList = filesOnServer && connection.value === 'online' && !sessionLapsed.value
+  if (canList && !isLoading.value) void refreshFileDrawer()
 }
 
 // ---------- lifecycle ----------
 
 onMounted(async () => {
-  if (fileServer !== null) stopWatchingAccount = onAccountChange(restartForAccount)
+  if (fileServer !== null) stopWatchingAccount = onAccountChange(() => { restartForAccount() })
   await FS.initialize()
   backend = FS.getBackend()
   fileHistory = backend.history
@@ -2602,6 +2663,7 @@ onMounted(async () => {
   // Programs use this one too.
   FS.setBackend({ ...backend, fs })
   if (backend.serverUrl !== undefined) {
+    projects = new ServerProjects(backend.serverUrl)
     liveFiles = new LiveFiles(backend.serverUrl, backend, () => {
       reportServerError(new NotSignedInError())
     })
@@ -2622,6 +2684,7 @@ onMounted(async () => {
       },
       onChange: showOpenFile,
       onEnded: (file) => { void handleEnded(file) },
+      onFilesChanged: () => { void refreshFileDrawer() },
       liveFiles,
       onKeptBoth: (filename, copy) => {
         void handleKeptBoth(filename, copy)
@@ -2645,8 +2708,12 @@ onMounted(async () => {
     offlineAnnounced = false
     liveFiles?.reconnect()
     void saveCurrentFile()
-      // Not while starting, which does it too.
-      .then(() => isLoading.value ? undefined : bringBackEdits())
+      .then(async () => {
+        // Not while starting, which does it too.
+        if (isLoading.value) return
+        await bringBackEdits()
+        await refreshFileDrawer()
+      })
       .then(takeNewerVersion)
   })
 
@@ -2700,6 +2767,7 @@ onMounted(async () => {
   isLoading.value = false
   Scamper.getInstance().calibrateScheduler()
 
+  if (missingProject() !== null) announceOtherProject()
   showPatchNotesIfNeeded()
   // Not while another tab asks, since all of them start when someone signs in.
   await ifFree('scamper-offering-files', offerLocalFiles)

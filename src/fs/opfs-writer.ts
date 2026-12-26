@@ -4,6 +4,8 @@ import { toStoredName } from './opfs-names'
 /** A write asked of the worker: what is `stored` under that name becomes `bytes`. */
 export interface WriteRequest {
   id: number
+  /** The way to its directory, from the root of the storage. */
+  path: readonly string[]
   stored: string
   bytes: Bytes
 }
@@ -42,13 +44,14 @@ class OPFSWriter {
 
   /**
    * Writes `bytes` to `filename`, creating the file if it does not exist.
+   * @param path the way to its directory, from the root of the storage
    * @returns a promise that resolves once the file has been written
    */
-  write(filename: string, bytes: Bytes): Promise<void> {
+  write(filename: string, bytes: Bytes, path: readonly string[] = []): Promise<void> {
     const id = this.nextId++
     return new Promise<void>((resolve, reject) => {
       this.pending.set(id, { filename, resolve, reject })
-      const request: WriteRequest = { id, stored: toStoredName(filename), bytes }
+      const request: WriteRequest = { id, path: [...path], stored: toStoredName(filename), bytes }
       void this.channel()
         .then((worker) => { worker.postMessage(request) })
         // Nothing will answer a request that was never posted -- a worker that

@@ -22,12 +22,12 @@ import { fetchServer } from './unreachable'
  * cached, and only the operations a person triggers -- opening the file drawer,
  * saving, deleting -- go to the network.
  *
- * The cache tracks this tab's own writes. A change made on another device shows
- * up at the next `getFileList()`, which the file drawer performs whenever it is
- * opened.
+ * The cache tracks this tab's own writes. A change made elsewhere shows up at the
+ * next `getFileList()`, which the IDE asks for when the server says that there was
+ * one, and when its window gets the focus.
  */
 export class ServerFileSystem implements FS {
-  /** API root, e.g. `https://host/api/v1`, without a trailing slash. */
+  /** The project's address (see `projectUrl`), without a trailing slash. */
   private readonly baseUrl: string
 
   /** Names of every file on the server, or null while the cache is cold. */
@@ -36,13 +36,18 @@ export class ServerFileSystem implements FS {
   /** The in-flight listing request, so a cold cache is only ever filled once. */
   private pending: Promise<FileEntry[]> | null = null
 
+  /**
+   * For each listing on its way, what was done here since it was asked for: names, and
+   * whether they are there. It can be from before that.
+   */
+  private readonly since = new Set<Map<string, boolean>>()
+
   private constructor(baseUrl: string) {
     this.baseUrl = baseUrl.replace(/\/+$/, '')
   }
 
   /**
-   * @param baseUrl the API root the deployment advertises, as read from
-   *                `src/fs/config.ts`
+   * @param baseUrl the address of the project, as `projectUrl` has it
    * @returns a file system that reads and writes the given server
    */
   static create(baseUrl: string): ServerFileSystem {
@@ -52,7 +57,7 @@ export class ServerFileSystem implements FS {
   /**
    * Performs a request against the file server, failing loudly on any non-2xx
    * reply so a caller never mistakes an error page for file contents.
-   * @param path the path below the API root, e.g. `fs/files`
+   * @param path the path below the project's address, e.g. `fs/files`
    * @param body a value to send as a request body, if any. Bytes are sent as
    *             they are; anything else is sent as JSON.
    * @param expected the text the file at `path` has to hold for this to go ahead
@@ -126,11 +131,28 @@ export class ServerFileSystem implements FS {
    * @returns the entries the server reports
    */
   private async fetchFileList(): Promise<FileEntry[]> {
-    const response = await this.request('GET', 'fs/files')
-    const body: unknown = await response.json()
-    const files = readFileEntries(body)
-    this.names = new Set(files.map((file) => file.name))
-    return files
+    const since = new Map<string, boolean>()
+    this.since.add(since)
+    try {
+      const response = await this.request('GET', 'fs/files')
+      const files = readFileEntries(await response.json())
+      const names = new Set(files.map((file) => file.name))
+      for (const [name, isThere] of since) {
+        if (isThere) names.add(name)
+        else names.delete(name)
+      }
+      this.names = names
+      return files
+    } finally {
+      this.since.delete(since)
+    }
+  }
+
+  /** Notes in the cache whether there is a file `name`, after it changed here. */
+  private note(name: string, isThere: boolean): void {
+    if (isThere) this.names?.add(name)
+    else this.names?.delete(name)
+    for (const changes of this.since) changes.set(name, isThere)
   }
 
   /** @returns the list of files held for this user on the server */
@@ -196,13 +218,13 @@ export class ServerFileSystem implements FS {
     await this.request('PUT', `fs/files/${encode(filename)}`, bytes, expected)
     // Keep the cache consistent with our own writes, so a program that creates
     // a file and immediately asks whether it exists gets the right answer.
-    this.names?.add(filename)
+    this.note(filename, true)
   }
 
   /** Deletes the given file */
   async deleteFile(filename: string): Promise<void> {
     await this.request('DELETE', `fs/files/${encode(filename)}`)
-    this.names?.delete(filename)
+    this.note(filename, false)
   }
 
   /** Renames `from` to `to`, overwriting `to` if it already exists */
@@ -210,8 +232,8 @@ export class ServerFileSystem implements FS {
     // One request rather than a copy-then-delete pair, so an interruption
     // cannot leave the user with two copies or none.
     await this.request('POST', 'fs/rename', { from, to })
-    this.names?.delete(from)
-    this.names?.add(to)
+    this.note(from, false)
+    this.note(to, true)
   }
 }
 

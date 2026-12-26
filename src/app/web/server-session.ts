@@ -1,7 +1,11 @@
 import * as FS from '../../fs'
 import { setAccount } from '../../fs/account'
+import { BROWSER_SCRATCH, BrowserProjects } from '../../fs/browser-projects'
 import { loadServerConfig } from '../../fs/config'
+import { ServerProjects } from '../../fs/server-projects'
+import { ServerUnreachableError } from '../../fs/unreachable'
 import * as Connectivity from './connectivity'
+import { addressWith, openPageProject, projectInAddress } from './page-project'
 import {
   createClient,
   currentUser,
@@ -45,59 +49,95 @@ export function usesServerFiles(): boolean {
   return filesOnServer
 }
 
+/** How long to wait before asking a server again that did not answer. */
+const RETRY_MS = 3000
+
 /**
- * Picks the file system before the app mounts.
+ * Picks the project whose files the page shows, before the app mounts.
  *
  * Signing in is what moves a user's files onto the server; a configured server
  * on its own only means there is one to sign in to. So the rule is:
  *
- * - no `/config.json`      -> local storage, as ever
- * - server, not signed in  -> local storage, and offer to sign in
- * - server, signed in      -> that user's files on the server
+ * - no `/config.json`      -> a project in this browser, as ever
+ * - server, not signed in  -> a project in this browser, and offer to sign in
+ * - server, signed in      -> one of that user's projects on the server
+ *
+ * Without an answer, nobody knows which of these it is. The files in this browser will do
+ * then, unless the page's address has a project that is not here.
+ *
+ * @param sayAway called once if that page has to wait for the server
+ */
+export async function initializeBackend(
+  sayAway: () => void = () => undefined,
+): Promise<void> {
+  const onServer = await openOnServer(sayAway)
+  filesOnServer = onServer !== undefined
+  FS.setBackend(onServer ?? (await openPageProject(new BrowserProjects())))
+}
+
+/** @returns the project that the page shows, or undefined if it is not on the server */
+async function openOnServer(sayAway: () => void): Promise<FS.Backend | undefined> {
+  const asked = projectInAddress()
+  let hasFiles = false
+  for (let tries = 0; ; tries++) {
+    try {
+      const config = await loadServerConfig()
+      if (config === null) return undefined
+      if (config === undefined) throw new ServerUnreachableError()
+      hasFiles = await connect(config.serverUrl)
+      return hasFiles ? await openPageProject(new ServerProjects(config.serverUrl)) : undefined
+    } catch (e) {
+      // The first is what the page offers while it waits, so it must not wait again.
+      if (asked === BROWSER_SCRATCH || (!hasFiles && (await isInBrowser(asked)))) {
+        setAccount(null)
+        if (session !== null) session = { ...session, user: null }
+        return undefined
+      }
+      console.warn('Could not open the project:', e)
+    }
+    if (tries === 0) sayAway()
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+  }
+}
+
+/**
+ * Finds out who is signed in to the server.
  *
  * The exception is a server reporting *no* sign-in methods, which is the
  * in-memory development stub (`SCAMPER_STUB=1`): it has no accounts, so there
  * is nothing to sign in to and its one namespace is used directly. A real
  * server cannot be in that state -- it refuses to start without a database.
+ *
+ * @returns whether the user's files are on the server
+ * @throws ServerUnreachableError if it does not say
  */
-export async function initializeBackend(): Promise<void> {
-  const config = await loadServerConfig()
-  if (config === null) return
+async function connect(serverUrl: string): Promise<boolean> {
+  const methods = await signInMethods(serverUrl)
+  // It did not answer, or with something that is not a list of sign-in methods.
+  if (methods === null) throw new ServerUnreachableError()
 
-  const methods = await signInMethods(config.serverUrl)
-  if (methods === null) {
-    // The server did not answer, or answered with something that is not a list
-    // of sign-in methods. Staying on local storage is the safe reading: moving
-    // onto a server we cannot even ask about strands the user on a file system
-    // that answers 401 to everything, and the sign-in dialog would have no form
-    // to offer because we never learned there was a password method.
-    return
-  }
-
-  const client = createClient(config.serverUrl)
+  const client = createClient(serverUrl)
+  session = { client, methods, user: null }
 
   // The server answered once, so it is worth watching from here on: a heartbeat
   // is how the IDE knows it has gone away without waiting for a save to fail.
   // Started for a signed-out user too, since signing in needs it as much as
   // saving does.
-  Connectivity.start(config.serverUrl)
-
-  if (!methods.password) {
-    // A server offering no way in at all is the development stub, which has no
-    // accounts. Reached only on a *successful* reply saying so.
-    FS.setBackend(FS.serverBackend(config.serverUrl))
-    filesOnServer = true
-    session = { client, methods, user: null }
-    return
-  }
+  Connectivity.start(serverUrl)
+  if (!methods.password) return true
 
   const user = await currentUser(client)
-  if (user !== null) {
-    setAccount(user.id)
-    FS.setBackend(FS.serverBackend(config.serverUrl))
-    filesOnServer = true
-  }
+  if (user === undefined) throw new ServerUnreachableError()
+  setAccount(user?.id ?? null)
   session = { client, methods, user }
+  return user !== null
+}
+
+/** @returns whether this browser has the project `id`, or would if there is none */
+async function isInBrowser(id: string | null): Promise<boolean> {
+  if (id === null) return true
+  const found = await new BrowserProjects().open(id).catch(() => undefined)
+  return found !== undefined
 }
 
 /**
@@ -108,7 +148,11 @@ export async function initializeBackend(): Promise<void> {
  * that all belong to the storage being replaced -- and it happens twice in a
  * session at most, on a deliberate click. Starting over is both simpler and
  * harder to get wrong.
+ *
+ * @param keepsProject whether to open the project in the address again. Otherwise it is
+ *        the one that whoever is signed in then has used last.
  */
-export function restart(): void {
-  window.location.reload()
+export function restart(keepsProject = false): void {
+  if (keepsProject) window.location.reload()
+  else window.location.assign(addressWith(null))
 }

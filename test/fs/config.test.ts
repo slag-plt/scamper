@@ -51,10 +51,16 @@ describe('loadServerConfig', () => {
     expect(await loadServerConfig()).toBeNull()
   })
 
-  test('a network failure means no server', async () => {
-    vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')))
+  test('without an answer, nobody knows whether there is a server', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
+    expect(await loadServerConfig()).toBeUndefined()
 
-    expect(await loadServerConfig()).toBeNull()
+    replyWith({ ok: false, status: 502 })
+    expect(await loadServerConfig()).toBeUndefined()
+
+    // Cut off in the middle.
+    replyWith({ json: () => Promise.reject(new TypeError('network error')) })
+    expect(await loadServerConfig()).toBeUndefined()
   })
 
   test('an HTML error page served as 200 does not parse as config', async () => {

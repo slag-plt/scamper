@@ -104,14 +104,15 @@ Operational notes:
 
 `test/e2e/live.e2e.ts` (#902) has the same student at two computers, each a real browser, against the compose stack.
 Both type into one file, also while the server is killed and started again.
-CI's `server-smoke` job runs it in Chromium, Firefox and WebKit.
+`projects.e2e.ts` (#903) has an account with several projects.
+CI's `server-smoke` job runs them in Chromium, Firefox and WebKit.
 To run it here, start the stack, make an account with `scripts/server/user-add`, and then:
 
 ```console
 SCAMPER_URL=http://localhost:8080 SCAMPER_EMAIL=... SCAMPER_PASSWORD=... SCAMPER_BROWSERS=chromium npm run test:e2e
 ```
 
-It replaces the files `lab.scm`, `other.scm` and `moved/lab.scm` of that account.
+They replace the files `lab.scm`, `other.scm`, `moving.scm` and `moved/lab.scm` of that account.
 
 ## Style
 
