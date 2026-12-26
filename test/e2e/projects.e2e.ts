@@ -152,6 +152,51 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     await expect.poll(() => textOf(alone)).toBe('; lab.scm and more')
     await alone.context().close()
   })
+
+  test.skipIf(name === 'webkit')('those of a browser are copied when one signs in', async () => {
+    const theirs = `Before of ${name}`
+    const visitor = await (await browser.newContext()).newPage()
+    await visitor.goto(`${SCAMPER_URL}/projects.html`)
+    await makeByHand(visitor, theirs)
+    await visitor.locator('.loading').waitFor({ state: 'hidden' })
+    await dismiss(visitor)
+    await visitor.getByRole('button', { name: 'Create file' }).click()
+    await visitor.getByRole('dialog').getByRole('textbox').fill('main.scm')
+    await visitor.keyboard.press('Enter')
+    await expect.poll(() => textOf(visitor)).toBe('; main.scm')
+
+    await visitor.getByRole('link', { name: 'Projects' }).click()
+    await visitor.getByRole('button', { name: 'Sign in' }).click()
+    await signInByHand(visitor)
+    await visitor.getByText(`the project ${theirs} saved in this browser`).waitFor()
+    await visitor.getByRole('button', { name: 'Copy', exact: true }).click()
+    await visitor.getByText(`Your account has the project ${theirs} now`).waitFor()
+    await visitor.keyboard.press('Escape')
+    await visitor.getByRole('link', { name: theirs }).click()
+    await visitor.getByRole('button', { name: 'Open main.scm' }).waitFor()
+    made.push(new URL(visitor.url()).searchParams.get('project') ?? '')
+
+    // The browser still has its own, which the page for a stuck browser shows.
+    await visitor.goto(`${SCAMPER_URL}/files.html`)
+    await visitor.getByRole('heading', { name: `Project ${theirs}` }).waitFor()
+    await visitor.getByRole('button', { name: `Download main.scm in ${theirs}` }).waitFor()
+    await visitor.context().close()
+  })
+
+  test('a file is copied from one to another', async () => {
+    const lab = await make({ names: [] })
+    await start(page, `?project=${await scratch()}`)
+    await dismiss(page)
+    await openFile('lab.scm')
+    await expect.poll(() => textOf(page)).toBe('; in Scratch')
+    await page.getByRole('button', { name: 'Actions for lab.scm' }).click()
+    await page.getByRole('menuitem', { name: 'Copy to Project…' }).click()
+    await page.getByRole('combobox').selectOption(lab)
+    await page.getByRole('button', { name: 'Copy', exact: true }).click()
+    await page.getByRole('button', { name: 'Open That Project' }).click()
+    await expect.poll(projectShown).toBe(lab)
+    await page.getByRole('button', { name: 'Open lab.scm' }).waitFor()
+  })
 })
 
 /** Makes the project `name` on the page that lists them, which opens it. */

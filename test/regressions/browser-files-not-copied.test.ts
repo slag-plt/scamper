@@ -3,14 +3,15 @@ import { findByRole, fireEvent, getByRole, queryByRole } from '@testing-library/
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import IdeApp from '../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../src/app/web/connectivity'
+import { readStoredConfig } from '../../src/app/web/ide-config'
 import * as FS from '../../src/fs'
-import OPFSFileSystem from '../../src/fs/opfs'
+import { BrowserProjects } from '../../src/fs/browser-projects'
 import { ServerFileSystem } from '../../src/fs/server'
-import { ServerHistory } from '../../src/history/server'
+import { ServerProjects } from '../../src/fs/server-projects'
 import { memoryStores } from '../../server/src/store'
 import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
-import { MockFileSystem } from '../stubs/mock-file-system'
 import { installMemoryStorage } from '../stubs/memory-storage'
+import { installStorage, uninstallStorage } from '../stubs/opfs'
 import { initialize } from '../../src/scamper'
 
 // Regression for issue #889: the first sign-in offers to copy the browser's
@@ -45,7 +46,6 @@ await initialize()
 const PICTURE = new Uint8Array([0x89, 0x50, 0xff, 0x00])
 
 let stores: ReturnType<typeof memoryStores>
-let browser: MockFileSystem
 /** Answers the save of a file in the server's place, if it returns something. */
 let refuse: (filename: string) => Response | Promise<never> | undefined
 const tooLarge = (name: string) =>
@@ -62,9 +62,8 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
     (init?.method === 'PUT' ? refuse(input.split('/').pop() ?? '') : undefined) ??
     answer(stores, input, init))
-  browser = new MockFileSystem()
-  vi.spyOn(OPFSFileSystem, 'create')
-    .mockResolvedValue(browser as unknown as OPFSFileSystem)
+  installStorage()
+  const { fs: browser } = await new BrowserProjects().openScratch()
   await browser.saveFile('a.scm', 'a')
   await browser.saveBytes('photo.png', PICTURE)
   await browser.saveFile('z.scm', 'z')
@@ -73,6 +72,7 @@ beforeEach(async () => {
 afterEach(() => {
   unmount()
   Connectivity.stop()
+  uninstallStorage()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
@@ -80,10 +80,7 @@ afterEach(() => {
 
 /** Loads the page, signed in. */
 async function loadPage() {
-  FS.setBackend({
-    fs: ServerFileSystem.create(BASE_URL),
-    history: ServerHistory.create(BASE_URL),
-  })
+  FS.setBackend(await new ServerProjects(BASE_URL).openScratch())
   const ide = mount(IdeApp, { attachTo: document.body })
   unmount = () => { ide.unmount() }
   await findByRole(document.body, 'button', { name: 'Create file' })
@@ -98,6 +95,16 @@ async function click(name: string) {
   await flushPromises()
 }
 
+/** Accepts the offer, and waits until the copy is over: a message, or none is needed. */
+async function copyAll() {
+  await click('Copy')
+  await vi.waitFor(() => {
+    expect(dialog(OFFER)).toBeNull()
+    const isDone = readStoredConfig()?.localFilesOffered === true
+    expect(isDone || queryByRole(document.body, 'dialog') !== null).toBe(true)
+  })
+}
+
 async function inAccount(): Promise<Record<string, string>> {
   const names = (await stores.files.list(SCRATCH)).map((file) => file.name).sort()
   return Object.fromEntries(await Promise.all(names.map(async (name) =>
@@ -106,8 +113,8 @@ async function inAccount(): Promise<Record<string, string>> {
 
 test('a picture is copied, and so are the files after it', async () => {
   await loadPage()
-  expect(dialog(OFFER)?.textContent).toContain('so they follow you')
-  await click('Copy')
+  expect(dialog(OFFER)?.textContent).toContain('You have 3 files saved in this browser')
+  await copyAll()
   expect(Object.keys(await inAccount())).toEqual(['a.scm', 'photo.png', 'z.scm'])
   expect(await stores.files.read(SCRATCH, 'photo.png')).toEqual(PICTURE)
   expect(queryByRole(document.body, 'dialog')).toBeNull()
@@ -116,7 +123,7 @@ test('a picture is copied, and so are the files after it', async () => {
 test('a file that is refused is named, and does not stop the others', async () => {
   refuse = tooLarge
   await loadPage()
-  await click('Copy')
+  await copyAll()
   expect(await inAccount()).toEqual({ 'a.scm': 'a', 'z.scm': 'z' })
   const message = dialog('Some files were not copied')?.textContent
   expect(message).toContain('photo.png: The file is too large for the server.')
@@ -133,7 +140,7 @@ test('the copy is offered again after the connection was lost', async () => {
   await stores.files.write(SCRATCH, 'a.scm', new TextEncoder().encode('from class'))
   refuse = cutOff
   await loadPage()
-  await click('Copy')
+  await copyAll()
   expect(await inAccount())
     .toEqual({ 'a.scm': 'from class', 'a (from this browser).scm': 'a' })
   expect(dialog('Scamper is offline')).not.toBeNull()
@@ -145,7 +152,7 @@ test('the copy is offered again after the connection was lost', async () => {
   unmount()
   document.body.innerHTML = ''
   await loadPage()
-  await click('Copy')
+  await copyAll()
   // What arrived the first time does not arrive twice.
   expect(Object.keys(await inAccount()))
     .toEqual(['a (from this browser).scm', 'a.scm', 'photo.png', 'z.scm'])
@@ -168,10 +175,11 @@ test('a file made in the account while the copy runs is not replaced', async () 
     return undefined
   }
   await loadPage()
-  await click('Copy')
+  await copyAll()
   const account = await inAccount()
   expect(account['z.scm']).toBe('from home')
   expect(account['z (from this browser).scm']).toBe('z')
+  await click('OK')
 })
 
 test('a file that is refused is named even if the files cannot be listed then', async () => {
@@ -183,8 +191,9 @@ test('a file that is refused is named even if the files cannot be listed then', 
     return tooLarge(name)
   }
   await loadPage()
-  await click('Copy')
+  await copyAll()
   expect(dialog('Some files were not copied')?.textContent).toContain('photo.png')
+  await click('OK')
 })
 
 // Uploads are refused in the same way, and that used to take the whole IDE.

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { ProjectEntry } from '../../fs/projects'
+import { whoHas } from '../web/in-words'
 import { ideWith } from '../web/page-project'
-import { howLongAgo, whoHas } from './project-list'
+import { howLongAgo } from './project-list'
 
 defineProps<{
   projects: ProjectEntry[]

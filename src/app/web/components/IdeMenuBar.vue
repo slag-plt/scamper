@@ -71,6 +71,7 @@ const props = defineProps<{
   create?: () => void
   createFolder?: () => void
   move?: (item: DrawerItem) => void
+  copyToProject?: (filename: string) => void
   upload?: () => void
   save?: () => void
   saveAs?: () => void
@@ -189,6 +190,13 @@ const fileMenu = computed<MenuItem[]>(() => {
       disabled: open === null || placesFor(open, props.folders ?? []).length === 0,
       run: () => {
         if (open !== null) props.move?.(open)
+      },
+    },
+    {
+      label: 'Copy to Project…',
+      disabled: file === null,
+      run: () => {
+        if (file !== null) props.copyToProject?.(file)
       },
     },
     {

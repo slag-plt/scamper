@@ -1,7 +1,14 @@
 import type { Bytes } from '../../fs/fs'
-import { fromStoredName, toStoredName } from '../../fs/opfs-names'
+import {
+  ABOUT_FILE,
+  fromStoredName,
+  PROJECTS_DIRECTORY,
+  toStoredName,
+  UNNAMED_PROJECT,
+} from '../../fs/opfs-names'
 import { opfsWriter } from '../../fs/opfs-writer'
 import type JSZip from 'jszip'
+import { safeFilename } from '../web/archive'
 
 /*
  * A direct, deliberately minimal view of the browser's private file storage
@@ -49,6 +56,16 @@ export interface StorageEntry {
   isDirectory: boolean
 }
 
+/** Where the files of a project are (#903), as `src/fs/browser-projects.ts` keeps them. */
+export interface ProjectDirectory {
+  /** The project's id, which is the name of its directory. Scratch is the root. */
+  id: string | null
+  name: string
+  dir: FileSystemDirectoryHandle
+  /** The way to `dir` from the root, for the worker that writes files. */
+  path: string[]
+}
+
 /** How much of the origin's storage is in use, as the browser estimates it. */
 export interface StorageUsage {
   used: number
@@ -92,6 +109,54 @@ function iterate(
       entries: () => AsyncIterable<[string, FileSystemHandle]>
     }
   ).entries()
+}
+
+/** @returns the projects in storage, Scratch first */
+export async function listProjects(
+  root: FileSystemDirectoryHandle,
+): Promise<ProjectDirectory[]> {
+  const others: ProjectDirectory[] = []
+  const all = await openProjects(root)
+  if (all !== null) {
+    for await (const [id, handle] of iterate(all)) {
+      if (handle.kind !== 'directory') continue
+      const dir = handle as FileSystemDirectoryHandle
+      others.push({ id, name: await nameOf(dir), dir, path: [PROJECTS_DIRECTORY, id] })
+    }
+  }
+  others.sort((a, b) => a.name.localeCompare(b.name))
+  return [{ id: null, name: 'Scratch', dir: root, path: [] }, ...others]
+}
+
+/** @returns the directory that has a directory for each project, or null without one */
+async function openProjects(
+  root: FileSystemDirectoryHandle,
+): Promise<FileSystemDirectoryHandle | null> {
+  try {
+    return await root.getDirectoryHandle(PROJECTS_DIRECTORY)
+  } catch (e) {
+    // Any other error must show, or the zip of everything would lack them in silence.
+    if (e instanceof DOMException && e.name === 'NotFoundError') return null
+    throw e
+  }
+}
+
+/** @returns what the project in `dir` is called */
+async function nameOf(dir: FileSystemDirectoryHandle): Promise<string> {
+  try {
+    const about = JSON.parse(await (await readBlob(dir, ABOUT_FILE)).text()) as { name?: string }
+    return about.name ?? UNNAMED_PROJECT
+  } catch {
+    return UNNAMED_PROJECT
+  }
+}
+
+/** Deletes the project `id` with all its files. */
+export async function removeProject(
+  root: FileSystemDirectoryHandle,
+  id: string,
+): Promise<void> {
+  await (await openProjects(root))?.removeEntry(id, { recursive: true })
 }
 
 /**
@@ -193,7 +258,7 @@ interface MovableFileHandle {
  * (Safari before 26 has no `createWritable` either, #429).
  */
 export async function rename(
-  dir: FileSystemDirectoryHandle,
+  { dir, path }: ProjectDirectory,
   from: string,
   to: string,
 ): Promise<void> {
@@ -203,7 +268,7 @@ export async function rename(
     await movable.move(toStoredName(to))
     return
   }
-  await opfsWriter.write(to, await readBytes(dir, from))
+  await opfsWriter.write(to, await readBytes(dir, from), path)
   await remove(dir, from)
 }
 
@@ -214,6 +279,8 @@ async function addAll(
   prefix: string,
 ): Promise<void> {
   for await (const [name, handle] of iterate(dir)) {
+    // At the root. The projects in it are added by themselves, under their names.
+    if (name === PROJECTS_DIRECTORY) continue
     const path = prefix + fromStoredName(name)
     if (handle.kind === 'directory') {
       await addAll(zip, handle as FileSystemDirectoryHandle, `${path}/`)
@@ -229,7 +296,8 @@ async function addAll(
 }
 
 /**
- * Builds a zip of *everything* in storage.
+ * Builds a zip of *everything* in storage. If there is more than one project, each has a
+ * folder in it.
  *
  * Everything, deliberately: the IDE's exporter filters with `isUserFile`
  * (archive.ts:32), which drops dotfiles and directories. This is the copy a
@@ -237,13 +305,27 @@ async function addAll(
  *
  * @returns a promise that resolves to the archive's contents
  */
-export async function zipAll(dir: FileSystemDirectoryHandle): Promise<Blob> {
+export async function zipAll(root: FileSystemDirectoryHandle): Promise<Blob> {
   // JSZip is 96KB (28KB gzipped) and exporting is a rare, deliberate action,
   // so it is fetched on first use rather than bundled into this page's load.
   const { default: Zip } = await import('jszip')
   const zip = new Zip()
-  await addAll(zip, dir, '')
+  const projects = await listProjects(root)
+  const taken = new Set<string>()
+  for (const { name, dir } of projects) {
+    await addAll(zip, dir, projects.length === 1 ? '' : `${folderFor(name, taken)}/`)
+  }
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' })
+}
+
+/** @returns a folder's name for the project `name`, which it adds to those `taken` */
+function folderFor(name: string, taken: Set<string>): string {
+  const wanted = safeFilename(name)
+  let folder = wanted
+  // Many systems take "Lab" and "lab" for the same folder.
+  for (let n = 2; taken.has(folder.toLowerCase()); n++) folder = `${wanted} (${n.toString()})`
+  taken.add(folder.toLowerCase())
+  return folder
 }
 
 /**

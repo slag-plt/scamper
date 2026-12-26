@@ -20,8 +20,12 @@ export function archiveFilename(what = 'files', now: Date = new Date()): string 
   // Local time, not UTC: the stamp should match the day the student sees on
   // their own clock.
   const date = `${now.getFullYear().toString()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-  // Without what some systems do not take in the name of a file.
-  return `scamper-${what.replace(/[\p{Cc}\\/:*?"<>|]/gu, '-')}-${date}.zip`
+  return `scamper-${safeFilename(what)}-${date}.zip`
+}
+
+/** @returns `name` without what some systems do not take in the name of a file */
+export function safeFilename(name: string): string {
+  return name.replace(/^\.+|[\p{Cc}\\/:*?"<>|]/gu, '-')
 }
 
 /**

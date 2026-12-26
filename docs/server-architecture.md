@@ -161,6 +161,9 @@ A higher limit would have to be measured with a class of students, and the datab
   If there is no such project, the page goes to the list of projects, which says so and offers to sign in.
 - `src/app/projects/` is the page with that list.
   It changes the projects of a browser only while it has the lock of `single-instance.ts`, so not while a tab has the IDE open on them.
+- `src/app/web/local-import.ts` offers whoever signs in to copy what is in the browser into their account, once for each project; the browser keeps its own.
+  The browser's `.project` file remembers the copy from its start, so a try that broke off goes on with the same one.
+  It is offered until it is complete, and only to the account that has the part.
 - `src/app/web/project-prefs.ts` holds what the browser remembers of each project: its recent files and open folders.
 - Edits that are kept in the browser say which project they are for, and are saved there whichever one the page shows (`bringBackToProject` in `unsaved-edits.ts`).
   If that project is gone, or may only be looked at by now, they go to a file in Scratch.

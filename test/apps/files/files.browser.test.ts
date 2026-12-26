@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, test } from 'vitest'
-import { list, openRoot, remove, rename } from '../../../src/app/files/opfs-direct'
+import {
+  list,
+  listProjects,
+  openRoot,
+  remove,
+  removeProject,
+  rename,
+} from '../../../src/app/files/opfs-direct'
+import { BrowserProjects } from '../../../src/fs/browser-projects'
 import OPFSFileSystem from '../../../src/fs/opfs'
+import { required } from '../../dom'
 
 // The rescue page's OPFS layer against real storage in a real browser (issue
 // #130). test/apps/files/opfs-direct.test.ts covers the call shapes against a
@@ -81,11 +90,30 @@ describe('the browser-files page against real storage', () => {
     await write('a.scm', 'contents')
     const root = await openRoot()
 
-    await rename(root, 'a.scm', 'b.scm')
+    await rename((await listProjects(root))[0], 'a.scm', 'b.scm')
 
     const names = (await list(root)).map((e) => e.name)
     expect(names).toContain('b.scm')
     expect(names).not.toContain('a.scm')
     expect(await (await root.getFileHandle('b.scm')).getFile().then((f) => f.text())).toBe('contents')
+  })
+
+  test('finds the projects that Scamper makes, renames a file there, and deletes one', async () => {
+    const projects = new BrowserProjects()
+    const id = await projects.create('Lab 3')
+    const { fs } = required(await projects.open(id), 'the project')
+    await fs.saveFile('labs/a.scm', '1')
+    const root = await openRoot()
+    try {
+      const lab = required((await listProjects(root)).find((it) => it.id === id), 'the project')
+      expect(lab.name).toBe('Lab 3')
+      await rename(lab, 'labs/a.scm', 'labs/b.scm')
+      expect((await list(lab.dir)).map(({ name }) => name).sort())
+        .toEqual(['.project', 'labs/b.scm'])
+      expect(await fs.loadFile('labs/b.scm')).toBe('1')
+    } finally {
+      await removeProject(root, id)
+    }
+    expect(await projects.open(id)).toBeUndefined()
   })
 })

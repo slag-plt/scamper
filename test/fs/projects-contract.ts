@@ -82,6 +82,10 @@ export function testProjects(start: () => Projects) {
 
   test('can be renamed and archived, with the files as they are', async () => {
     const id = await projects.create('lab')
+    // Which is when it was made, since it has no files yet.
+    const { changedAt } = required(await find(id), 'the project')
+    await projects.rename(id, 'lab 4')
+    expect(await find(id)).toMatchObject({ name: 'lab 4', changedAt })
     await (await open(id)).fs.saveFile('a.scm', '1')
     await projects.rename(id, 'lab / 4')
     await projects.setArchived(id, true)

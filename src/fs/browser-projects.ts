@@ -3,25 +3,26 @@ import type { Backend } from './backend'
 import { isHiddenName, type FS } from './fs'
 import { localBackend } from '.'
 import { OPFSFileSystem } from './opfs'
+import { ABOUT_FILE, PROJECTS_DIRECTORY, UNNAMED_PROJECT } from './opfs-names'
 import type { ProjectEntry, ProjectFiles, Projects } from './projects'
 
 /** The id of the browser's Scratch project. Those of an account are never called so. */
 export const BROWSER_SCRATCH = 'scratch'
-
-/**
- * Has a directory for each project but Scratch, called by its id. The name is for the
- * rescue page of older releases, which shows this one and offers to delete it.
- */
-const PROJECTS_DIRECTORY = '.scamper-projects-do-not-delete'
-
-/** The file in the directory of a project that says the rest about it, as JSON. */
-const ABOUT_FILE = '.project'
 
 interface About {
   name: string
   /** Missing if the file is, as after a crash while the project was made. */
   createdAt?: string
   isArchived: boolean
+  offer?: Offer
+}
+
+/** What became of the offer to copy a project into an account. */
+export interface Offer {
+  /** Whether it was answered, and the copy is complete if one was wanted. */
+  isSettled: boolean
+  /** Until then, the copy that was begun, if one was. */
+  copy?: { account: string; project: string }
 }
 
 /**
@@ -76,6 +77,15 @@ export class BrowserProjects implements Projects {
 
   setArchived(id: string, isArchived: boolean): Promise<void> {
     return this.change(id, { isArchived })
+  }
+
+  /** @returns what became of the offer to copy the project `id`, if it was made */
+  async offerOf(id: string): Promise<Offer | undefined> {
+    return (await this.find(id)).about.offer
+  }
+
+  setOffer(id: string, offer: Offer): Promise<void> {
+    return this.change(id, { offer })
   }
 
   async remove(id: string): Promise<void> {
@@ -163,7 +173,7 @@ function refuseScratch(id: string): void {
 }
 
 async function readAbout(fs: FS): Promise<About> {
-  const unknown = { name: 'Unnamed project', isArchived: false }
+  const unknown = { name: UNNAMED_PROJECT, isArchived: false }
   try {
     return { ...unknown, ...(JSON.parse(await fs.loadFile(ABOUT_FILE)) as About) }
   } catch {

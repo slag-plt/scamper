@@ -20,3 +20,16 @@ export function fromStoredName(stored: string): string {
   return stored.replace(/%(25)?((?:25)*)2F/g, (_, escape: string | undefined, escapes: string) =>
     escape === undefined ? '/' : `%${escapes}2F`)
 }
+
+/*
+ * The projects in the browser (#903). Scratch is the root of the storage. Each other one
+ * has a directory in this one, called by its id. The name is for the rescue page of older
+ * releases, which shows this directory and offers to delete it.
+ */
+export const PROJECTS_DIRECTORY = '.scamper-projects-do-not-delete'
+
+/** The file in the directory of a project that says the rest about it, as JSON. */
+export const ABOUT_FILE = '.project'
+
+/** What a project is called whose `.project` is missing, as after a crash. */
+export const UNNAMED_PROJECT = 'Unnamed project'

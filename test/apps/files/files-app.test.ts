@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { findByText, getByRole, queryByRole } from '@testing-library/dom'
+import { findByText, getByRole, queryAllByRole, queryByRole } from '@testing-library/dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import FilesApp from '../../../src/app/files/FilesApp.vue'
 
@@ -53,9 +53,20 @@ class FakeRoot {
     return Promise.resolve(this.fileHandle(name))
   }
 
+  /** Has the directory that all projects are in, and each of those. */
+  directories = new Map<string, FakeRoot>()
+
+  getDirectoryHandle(name: string) {
+    const directory = this.directories.get(name)
+    return directory === undefined
+      ? Promise.reject(new DOMException(`no such directory: ${name}`, 'NotFoundError'))
+      : Promise.resolve(directory)
+  }
+
   removeEntry(name: string) {
     this.removed.push(name)
     this.files.delete(name)
+    this.directories.delete(name)
     return Promise.resolve()
   }
 
@@ -68,6 +79,9 @@ class FakeRoot {
     }
     for (const name of this.files.keys()) {
       yield [name, this.fileHandle(name)]
+    }
+    for (const [name, directory] of this.directories) {
+      yield [name, Object.assign(directory, { kind: 'directory' })]
     }
   }
 }
@@ -251,5 +265,82 @@ describe('the browser-files page', () => {
 
     expect(confirm).not.toHaveBeenCalled()
     expect(root.files.has('goodbye.scm')).toBe(true)
+  })
+
+  describe('with projects (#903)', () => {
+    let lab: FakeRoot
+
+    beforeEach(() => {
+      root.files.set('hello.scm', { contents: '1', lastModified: 1 })
+      lab = new FakeRoot()
+      lab.files.set('.project', { contents: '{"name":"Lab 3"}', lastModified: 1 })
+      lab.files.set('hello.scm', { contents: '22', lastModified: 1 })
+      const all = new FakeRoot()
+      all.directories.set('some-id', lab)
+      root.directories.set('.scamper-projects-do-not-delete', all)
+    })
+
+    const headings = () =>
+      queryAllByRole(document.body, 'heading', { level: 2 }).map((it) => it.textContent)
+
+    test('shows each by its name, and not how they are stored', async () => {
+      await mountPage()
+      expect(headings()).toEqual(['Scratch', 'Project Lab 3'])
+      const text = document.body.textContent
+      expect(text).toContain('3 items')
+      expect(text).toContain('What a project is called')
+      expect(text).not.toContain('do-not-delete')
+    })
+
+    test('changes the file that was meant', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+      vi.spyOn(window, 'prompt').mockReturnValue('b.scm')
+      await mountPage()
+      getByRole(document.body, 'button', { name: 'Rename hello.scm in Lab 3' }).click()
+      await flushPromises()
+      expect([...lab.files.keys()]).toEqual(['.project', 'b.scm'])
+      getByRole(document.body, 'button', { name: 'Delete b.scm in Lab 3' }).click()
+      await flushPromises()
+      expect(confirm.mock.calls[0][0]).toContain('Delete b.scm in Lab 3?')
+      expect([...lab.files.keys()]).toEqual(['.project'])
+      expect([...root.files.keys()]).toEqual(['hello.scm'])
+    })
+
+    test('asks before a rename in a project replaces a file', async () => {
+      lab.files.set('b.scm', { contents: 'b', lastModified: 1 })
+      vi.spyOn(window, 'prompt').mockReturnValue('b.scm')
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      await mountPage()
+      getByRole(document.body, 'button', { name: 'Rename hello.scm in Lab 3' }).click()
+      await flushPromises()
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(lab.files.get('b.scm')?.contents).toBe('b')
+    })
+
+    test('deletes a project after a question', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      await mountPage()
+      const deleteIt = () => { getByRole(document.body, 'button', { name: 'Delete the project Lab 3' }).click() }
+      deleteIt()
+      await flushPromises()
+      expect(headings()).toHaveLength(2)
+      confirm.mockReturnValue(true)
+      deleteIt()
+      await flushPromises()
+      expect(headings()).toEqual([])
+      expect(document.body.textContent).toContain('Deleted the project Lab 3.')
+      expect([...root.files.keys()]).toEqual(['hello.scm'])
+    })
+
+    test('deletes everything, projects too, even if there is no file at all', async () => {
+      root.files.clear()
+      lab.files.clear()
+      vi.spyOn(window, 'prompt').mockReturnValue('delete everything')
+      await mountPage()
+      getByRole(document.body, 'button', { name: 'Delete all files' }).click()
+      await flushPromises()
+      expect(root.removed).toEqual(['.scamper-projects-do-not-delete'])
+      expect(document.body.textContent).toContain('There is nothing stored in this browser.')
+    })
   })
 })

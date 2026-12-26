@@ -13,15 +13,13 @@ import { signInWithPassword, signOut } from '../web/auth-client'
 import ModalHost from '../web/components/ModalHost.vue'
 import PopupMenu from '../web/components/PopupMenu.vue'
 import SignInModal from '../web/components/SignInModal.vue'
-import {
-  allModalsAnswered,
-  modalAlert,
-  modalPrompt,
-  type PromptOptions,
-} from '../web/composables/use-modals'
+import { allModalsAnswered, modalAlert, modalPrompt } from '../web/composables/use-modals'
 import { filesToCopy } from '../web/folders'
+import { inWords } from '../web/in-words'
+import { offerLocalProjects } from '../web/local-import'
 import type { MenuItem } from '../web/menu'
 import { ideWith, leaveFor, missingProject, PROJECTS_PAGE } from '../web/page-project'
+import { askForProjectName, NEW_PROJECT_PROMPT } from '../web/project-name'
 import {
   isInBrowser,
   restart,
@@ -34,7 +32,7 @@ import { acquireLock, releaseLock } from '../web/single-instance'
 import { oneAtATime, Turns } from '../web/turns'
 import { UnsavedEdits } from '../web/unsaved-edits'
 import ProjectTable from './ProjectTable.vue'
-import { inWords, listed, problemWithProjectName } from './project-list'
+import { listed } from './project-list'
 
 /*
  * The list of projects (#903): of an account for whoever is signed in, and otherwise of
@@ -79,6 +77,7 @@ const refresh = oneAtATime(async () => {
   try {
     if (projects.value === null) await find()
     await list()
+    void offerOnce()
   } catch (e) {
     reportList(e)
   }
@@ -111,6 +110,29 @@ async function list() {
   now.value = new Date()
   isAway.value = false
   error.value = null
+}
+
+let hasOffered = false
+
+/** Offers whoever is signed in to copy what is in this browser, as the IDE does. */
+async function offerOnce() {
+  const { value: all } = projects
+  if (hasOffered || all === null || user.value === null) return
+  hasOffered = true
+  const { id } = user.value
+  const isCopied = await turns.take(async () => {
+    try {
+      return await offerLocalProjects(all, id, {
+        showsScratch: false,
+        onCopying: (isCopying) => { notice.value = isCopying ? 'Copying your files…' : '' },
+      })
+    } catch (e) {
+      reportChange('Copying your files', e)
+      // Some of it can be there.
+      return true
+    }
+  })
+  if (isCopied) await refresh()
 }
 
 /** Goes on as if nobody was signed in, while the server does not answer. */
@@ -170,14 +192,19 @@ async function change(
       notice.value = done
     } catch (e) {
       notice.value = ''
-      if (isNotSignedIn(e)) askToSignInAgain()
-      else void modalAlert({ title: `${doing} did not work`, message: messageOf(e) })
+      reportChange(doing, e)
     } finally {
       releaseLock()
     }
   })
   await refresh()
   await keepFocus()
+}
+
+/** Says why `doing` something did not work. */
+function reportChange(doing: string, e: unknown) {
+  if (isNotSignedIn(e)) askToSignInAgain()
+  else void modalAlert({ title: `${doing} did not work`, message: messageOf(e) })
 }
 
 /** Puts the focus on a button that stays, if it was in a row that has gone (#898). */
@@ -188,23 +215,8 @@ async function keepFocus() {
   if (document.activeElement === document.body) newButton.value?.focus()
 }
 
-/** @returns the name for a project that was typed, or null if there is none */
-async function askForName(options: PromptOptions): Promise<string | null> {
-  const typed = await modalPrompt(options)
-  if (typed === null) return null
-  const name = typed.trim()
-  const problem = problemWithProjectName(name)
-  if (problem === null) return name
-  await modalAlert({ message: problem })
-  return null
-}
-
 async function handleNew() {
-  const name = await askForName({
-    title: 'New project',
-    message: 'Enter a name for your new project, such as that of a lab.',
-    confirmLabel: 'Create',
-  })
+  const name = await askForProjectName(NEW_PROJECT_PROMPT)
   if (name === null) return
   let id: string | undefined
   await change(`Creating ${name}`, async (all) => { id = await all.create(name) })
@@ -212,7 +224,7 @@ async function handleNew() {
 }
 
 async function handleRename({ id, name }: ProjectEntry) {
-  const to = await askForName({
+  const to = await askForProjectName({
     title: 'Rename project',
     message: `Enter a new name for ${name}`,
     defaultValue: name,
@@ -223,7 +235,7 @@ async function handleRename({ id, name }: ProjectEntry) {
 }
 
 async function handleCopy({ id, name }: ProjectEntry) {
-  const to = await askForName({
+  const to = await askForProjectName({
     title: 'Copy project',
     message: `Enter a name for the copy of ${name}. It has the same files, without their ` +
       'earlier versions, and is only yours.',
