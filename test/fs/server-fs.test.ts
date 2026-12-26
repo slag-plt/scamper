@@ -4,7 +4,7 @@ import { ServerFileSystem } from '../../src/fs/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { serverBackend } from '../../src/fs'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
 
 /** One request the client made, as the fake server saw it. */
 interface Seen {
@@ -40,8 +40,9 @@ function requestCount(): number {
   return seen.length
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   stores = memoryStores()
+  await stores.projects.scratchOf(USER)
   seen = []
   installFakeServer()
 })

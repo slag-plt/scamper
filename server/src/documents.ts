@@ -20,9 +20,13 @@ import {
   checksum,
   decodeText,
   encodeText,
+  ProjectGone,
   type DocumentStore,
   type FileStore,
   type HistoryStore,
+  type Projects,
+  type Refused,
+  type Transfers,
 } from './stores'
 import { takeTurns } from './turns'
 
@@ -62,15 +66,18 @@ export interface Stored {
 }
 
 /**
- * Why a document is over: its file was deleted, or has another document or none.
- * Edits that are not stored by then are left to the pages that made them.
+ * Why a document is over: its file was deleted, has another document or none, or is in
+ * the project whose id follows by now. Edits that are not stored by then are left to the
+ * pages that made them.
  */
-export type Ended = 'gone' | 'replaced'
+export type Ended = 'gone' | 'replaced' | `moved:${string}`
 
 /** Is told what happens to a document that it had loaded. */
 export interface Watcher {
   onStored(stored: Stored): void
   onRenamed(name: string): void
+  /** Its project has other files now, or other names for them. */
+  onFilesChanged(): void
   onEnded(why: Ended): void
 }
 
@@ -108,6 +115,7 @@ export class Documents {
   /** @param isLive whether files can be edited live. If not, none is ever loaded. */
   constructor(
     private readonly stores: {
+      projects: Pick<Projects, 'create' | 'addFiles' | 'remove'>
       files: Omit<FileStore, 'list'>
       documents: DocumentStore
       history: HistoryStore
@@ -148,7 +156,14 @@ export class Documents {
   ): Promise<boolean> {
     const open = await this.loadedOf(file)
     if (open === undefined) {
-      return this.stores.files.write(file.projectId, file.name, bytes, expected)
+      const { files } = this.stores
+      // Asked only if there is someone to tell.
+      const isNew =
+        this.loadedIn(file.projectId).length > 0 &&
+        !(await files.exists(file.projectId, file.name))
+      const isSaved = await files.write(file.projectId, file.name, bytes, expected)
+      if (isSaved && isNew) this.tellFilesChanged(file.projectId)
+      return isSaved
     }
 
     const contents = decode(bytes, MAX_LENGTH)
@@ -182,13 +197,16 @@ export class Documents {
       // The version stays only if `file` has no history to bring along.
       if (replaced !== undefined) await this.save(replaced, 'forced')
 
-      if (!(await this.stores.files.rename(file.projectId, file.name, to))) return false
+      const isRenamed = await this.orAskAgain(
+        [open, replaced], this.stores.files.rename(file.projectId, file.name, to))
+      if (!isRenamed) return false
       if (replaced !== undefined) this.end(replaced, 'gone')
       if (open !== undefined) {
         open.name = to
         open.head = null
         open.watcher.onRenamed(to)
       }
+      this.tellFilesChanged(file.projectId)
       return true
     })
   }
@@ -201,8 +219,74 @@ export class Documents {
 
       const isRemoved = await this.stores.files.remove(file.projectId, file.name, now)
       if (isRemoved && open !== undefined) this.end(open, 'gone')
+      if (isRemoved) this.tellFilesChanged(file.projectId)
       return isRemoved
     })
+  }
+
+  // ---------- whole projects ----------
+
+  /**
+   * Makes a project, as `Projects.create` does.
+   * @returns its id, or why it was not made
+   */
+  async createProject(
+    ownerId: string,
+    name: string,
+    files?: Transfers,
+  ): Promise<{ id: string } | Refused> {
+    const id = randomUUID()
+    const create = () => this.stores.projects.create({ id, ownerId, name }, files)
+    const refused = await (files === undefined ? create() : this.transfer(id, files, create))
+    return refused ?? { id }
+  }
+
+  /** Copies or moves files into a project, as `Projects.addFiles` does. */
+  addFiles(projectId: string, files: Transfers): Promise<Refused | undefined> {
+    return this.transfer(projectId, files, () =>
+      this.stores.projects.addFiles(projectId, files))
+  }
+
+  /** Has `work` copy or move files into the project `to`, with what was just typed. */
+  private transfer(
+    to: string,
+    { from, files }: Transfers,
+    work: () => Promise<Refused | undefined>,
+  ): Promise<Refused | undefined> {
+    return this.turnOfBoth(from, to, async () => {
+      const moving: Loaded[] = []
+      for (const { name, isMoved } of files) {
+        const open = await this.loadedOf({ projectId: from, name })
+        if (open === undefined) continue
+        await this.save(open, isMoved ? 'forced' : 'due')
+        if (isMoved) moving.push(open)
+      }
+
+      const refused = await this.orAskAgain(moving, work())
+      if (refused !== undefined) return refused
+      for (const open of moving) this.end(open, `moved:${to}`)
+      if (files.some(({ isMoved }) => isMoved)) this.tellFilesChanged(from)
+      this.tellFilesChanged(to)
+      return undefined
+    })
+  }
+
+  /** Deletes a project, as `Projects.remove` does. */
+  removeProject(projectId: string): Promise<boolean> {
+    return this.turn(projectId, async () => {
+      const isRemoved = await this.stores.projects.remove(projectId)
+      if (isRemoved) for (const open of this.loadedIn(projectId)) this.end(open, 'gone')
+      return isRemoved
+    })
+  }
+
+  /** Does `action` when nothing else is done to the files of either project. */
+  private turnOfBoth<T>(one: string, other: string, action: () => Promise<T>): Promise<T> {
+    // In the same order whoever asks, or two could wait for each other.
+    const [first, second] = [one, other].sort()
+    return first === second
+      ? this.turn(first, action)
+      : this.turn(first, () => this.turn(second, action))
   }
 
   // ---------- one document ----------
@@ -252,7 +336,9 @@ export class Documents {
     if (projectId === undefined) throw new DocumentEnded('replaced')
 
     await this.turn(projectId, async () => {
-      const { name, contents, state } = await this.readUpToDate(docId)
+      const { name, contents, state, ...found } = await this.readUpToDate(docId)
+      // Its file was moved while this waited, and this is not the turn of that project.
+      if (found.projectId !== projectId) throw new DocumentEnded(`moved:${found.projectId}`)
       if (state.length > LARGE_STATE_BYTES) {
         console.warn(`Document ${docId} takes ${state.length} bytes`)
       }
@@ -315,9 +401,31 @@ export class Documents {
     return docId === undefined ? undefined : this.loaded.get(docId)
   }
 
+  /** @returns the documents of a project that are loaded */
+  private loadedIn(projectId: string): Loaded[] {
+    return [...this.loaded.values()].filter((open) => open.projectId === projectId)
+  }
+
+  private tellFilesChanged(projectId: string): void {
+    for (const { watcher } of this.loadedIn(projectId)) watcher.onFilesChanged()
+  }
+
   private end(open: Loaded, why: Ended): void {
     this.loaded.delete(open.id)
     open.watcher.onEnded(why)
+  }
+
+  /**
+   * Waits for `work`, which gives documents another name or project. The database can
+   * have done it even if this fails. So then their pages have to ask where they are.
+   */
+  private async orAskAgain<T>(affected: (Loaded | undefined)[], work: Promise<T>): Promise<T> {
+    try {
+      return await work
+    } catch (error) {
+      for (const open of affected) if (open !== undefined) this.end(open, 'replaced')
+      throw error
+    }
   }
 
   /**
@@ -345,7 +453,7 @@ export class Documents {
       return false
     }
     await this.addVersion(open, version)
-    return true
+    return this.loaded.get(open.id) === open
   }
 
   /**
@@ -377,14 +485,14 @@ export class Documents {
         await documents.drop(docId)
         throw new DocumentEnded('replaced')
       }
-      const { name } = found
+      const { projectId, name } = found
       const state = Y.encodeStateAsUpdate(revived.document)
-      if (!revived.wasBehind) return { name, contents: found.contents, state }
+      if (!revived.wasBehind) return { projectId, name, contents: found.contents, state }
 
       console.warn(`Document ${docId} was behind its file`)
       const contents = encodeText(textIn(revived.document).toJSON())
       if (await documents.save(docId, contents, state, checksum(found.contents))) {
-        return { name, contents, state }
+        return { projectId, name, contents, state }
       }
       // Written again meanwhile. The edit above was for what it held before that, so
       // it must not be made as well as the next.
@@ -432,6 +540,7 @@ export class Documents {
     throw new Error(`The file of document ${open.id} changed each time that it was stored`)
   }
 
+  /** Adds a version to the history if it is time for one, or ends what has none any more. */
   private async addVersion(open: Loaded, version: 'due' | 'forced'): Promise<void> {
     const contents = textIn(open.document).toJSON()
     const now = new Date()
@@ -444,6 +553,10 @@ export class Documents {
       const { head } = await this.stores.history.record(projectId, name, contents, now, isForced)
       open.head = head
     } catch (error) {
+      if (error instanceof ProjectGone) {
+        this.end(open, 'replaced')
+        return
+      }
       if (isForced) throw error
       // The text is stored, and the next store tries this again.
       console.error(`Could not add a version of ${open.name}:`, error)

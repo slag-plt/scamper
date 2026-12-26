@@ -12,6 +12,7 @@ import type { QueryError, RowDataPacket, ResultSetHeader } from 'mysql2'
 import type { Pool as SqlPool, PoolConnection } from 'mysql2/promise'
 
 import { isHiddenName, type FileEntry } from '../../src/fs/fs'
+import type { ProjectEntry, Role } from '../../src/fs/projects'
 import { addsNothing, MAX_SNAPSHOTS } from '../../src/history/policy'
 import type {
   HistoryFile,
@@ -19,17 +20,24 @@ import type {
   Snapshot,
   SnapshotRef,
 } from '../../src/history/history'
+import { Documents } from './documents'
 import {
   checksum,
   encodeText,
   mayReplace,
   previewOf,
+  ProjectGone,
   type DocumentStore,
   type FileStore,
   type HistoryStore,
+  type NewProject,
   type Projects,
   type RecordOutcome,
+  type Refused,
   type StoredDocument,
+  type Stores,
+  type Transfer,
+  type Transfers,
 } from './stores'
 
 /**
@@ -101,6 +109,9 @@ export async function ping(sql: SqlPool): Promise<boolean> {
 
 const DUPLICATE_KEY = 1062
 
+/** For a row that refers to one that is not there. */
+const NO_PARENT = 1452
+
 /** What another transaction can do to ours: a deadlock, or a row that it changed. */
 const OVERTAKEN = [1213, 1020]
 
@@ -113,12 +124,16 @@ function isSqlError(error: unknown, ...numbers: number[]): boolean {
     && numbers.includes((error as Partial<QueryError>).errno ?? 0)
 }
 
-/** Does `work`, and again from the start if another transaction got in its way. */
+/**
+ * Does `work`, and again from the start if another transaction got in its way.
+ * @throws ProjectGone if what it adds is in a project that is deleted by now
+ */
 async function retrying<T>(work: () => Promise<T>): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
       return await work()
     } catch (error) {
+      if (isSqlError(error, NO_PARENT)) throw new ProjectGone()
       if (tries === MAX_TRIES || !isSqlError(error, ...OVERTAKEN)) throw error
       // Each after a different while, or those that met would meet again.
       await setTimeout(Math.random() * 20 * tries)
@@ -157,6 +172,37 @@ async function transactOnce<T>(
   }
 }
 
+/**
+ * Does `work` in a transaction, which stands unless it answers why not.
+ * @returns what `work` answered
+ */
+async function unlessRefused(
+  sql: SqlPool,
+  work: (connection: PoolConnection) => Promise<Refused | undefined>,
+): Promise<Refused | undefined> {
+  let refused: Refused | undefined
+  await transact(sql, async (connection) => {
+    refused = await work(connection)
+    return refused === undefined
+  })
+  return refused
+}
+
+/** @returns the storage of a server whose files are in the database behind `sql` */
+export function mariaDbStores(sql: SqlPool, isLive: boolean): Stores {
+  const projects = new MariaDbProjects(sql)
+  const files = new MariaDbFileStore(sql)
+  const history = new MariaDbHistoryStore(sql)
+  const documents = new MariaDbDocumentStore(sql)
+  return {
+    projects,
+    files,
+    history,
+    documents: new Documents({ projects, files, history, documents }, isLive),
+    reachable: () => ping(sql),
+  }
+}
+
 export class MariaDbProjects implements Projects {
   constructor(private readonly sql: SqlPool) {}
 
@@ -180,6 +226,90 @@ export class MariaDbProjects implements Projects {
       [userId],
     )
     return rows[0]?.id as string | undefined
+  }
+
+  async roleOf(userId: string, projectId: string): Promise<Role | undefined> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT 1 FROM projects WHERE id = ? AND owner_id = ?',
+      [projectId, userId],
+    )
+    return rows.length === 0 ? undefined : 'owner'
+  }
+
+  async list(userId: string): Promise<ProjectEntry[]> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT projects.id, projects.name, user.name AS owner,
+              scratch_of IS NOT NULL AS isScratch,
+              archived_projects.project_id IS NOT NULL AS isArchived,
+              GREATEST(created_at, COALESCE(
+                (SELECT MAX(updated_at) FROM files WHERE project_id = projects.id),
+                created_at)) AS changedAt
+         FROM projects JOIN user ON user.id = owner_id
+         LEFT JOIN archived_projects ON project_id = projects.id AND user_id = ?
+        WHERE owner_id = ? ORDER BY changedAt DESC, projects.id`,
+      [userId, userId],
+    )
+    return rows.map((row) => ({
+      id: row.id as string,
+      name: row.name as string,
+      owner: row.owner as string,
+      role: 'owner',
+      isScratch: row.isScratch === 1,
+      isArchived: row.isArchived === 1,
+      changedAt: fromSql(row.changedAt as Date | string),
+    }))
+  }
+
+  create({ id, ownerId, name }: NewProject, files?: Transfers) {
+    return unlessRefused(this.sql, async (connection) => {
+      await connection.query(
+        'INSERT INTO projects (id, owner_id, name, created_at) VALUES (?, ?, ?, ?)',
+        [id, ownerId, name, toSql(new Date())],
+      )
+      return files && transfer(connection, id, files)
+    })
+  }
+
+  addFiles(projectId: string, files: Transfers) {
+    return unlessRefused(this.sql, (connection) => transfer(connection, projectId, files))
+  }
+
+  async rename(projectId: string, name: string): Promise<boolean> {
+    const [result] = await this.sql.query<ResultSetHeader>(
+      'UPDATE projects SET name = ? WHERE id = ? AND scratch_of IS NULL',
+      [name, projectId],
+    )
+    return result.affectedRows > 0
+  }
+
+  async setArchived(
+    userId: string,
+    projectId: string,
+    isArchived: boolean,
+  ): Promise<boolean> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT 1 FROM projects WHERE id = ? AND scratch_of IS NULL',
+      [projectId],
+    )
+    if (rows.length === 0) return false
+    await this.sql.query(
+      isArchived
+        // Which also ignores that the project was deleted just now.
+        ? 'INSERT IGNORE INTO archived_projects (user_id, project_id) VALUES (?, ?)'
+        : 'DELETE FROM archived_projects WHERE user_id = ? AND project_id = ?',
+      [userId, projectId],
+    )
+    return true
+  }
+
+  async remove(projectId: string): Promise<boolean> {
+    const [result] = await retrying(() =>
+      this.sql.query<ResultSetHeader>(
+        'DELETE FROM projects WHERE id = ? AND scratch_of IS NULL',
+        [projectId],
+      ),
+    )
+    return result.affectedRows > 0
   }
 }
 
@@ -219,10 +349,12 @@ export class MariaDbFileStore implements FileStore {
   ): Promise<boolean> {
     if (expected === undefined) {
       // The unique key on (project_id, name) makes this "create or replace".
-      await this.sql.query(
-        `INSERT INTO files (project_id, name, contents, updated_at) VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE contents = VALUES(contents), updated_at = VALUES(updated_at)`,
-        [projectId, name, toBuffer(contents), toSql(new Date())],
+      await retrying(() =>
+        this.sql.query(
+          `INSERT INTO files (project_id, name, contents, updated_at) VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE contents = VALUES(contents), updated_at = VALUES(updated_at)`,
+          [projectId, name, toBuffer(contents), toSql(new Date())],
+        ),
       )
       return true
     }
@@ -239,7 +371,7 @@ export class MariaDbFileStore implements FileStore {
     throw new Error(`${name} came or went each time that it was to be saved`)
   }
 
-  private async exists(projectId: string, name: string): Promise<boolean> {
+  async exists(projectId: string, name: string): Promise<boolean> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
       'SELECT 1 FROM files WHERE project_id = ? AND name = ?',
       [projectId, name],
@@ -327,6 +459,51 @@ export class MariaDbFileStore implements FileStore {
       await moveHistory(connection, projectId, from, to)
       return true
     })
+  }
+}
+
+/** Copies or moves files into the project `to`, as `Projects.addFiles` describes. */
+async function transfer(
+  connection: PoolConnection,
+  to: string,
+  { from, files }: Transfers,
+): Promise<Refused | undefined> {
+  for (const file of files) {
+    const refused = await transferOne(connection, from, to, file)
+    if (refused !== undefined) return refused
+  }
+  return undefined
+}
+
+async function transferOne(
+  connection: PoolConnection,
+  from: string,
+  to: string,
+  { name, as, isMoved }: Transfer,
+): Promise<Refused | undefined> {
+  try {
+    const [result] = await (isMoved
+      ? connection.query<ResultSetHeader>(
+          'UPDATE files SET project_id = ?, name = ? WHERE project_id = ? AND name = ?',
+          [to, as, from, name],
+        )
+      : connection.query<ResultSetHeader>(
+          `INSERT INTO files (project_id, name, contents, updated_at)
+           SELECT ?, ?, contents, ? FROM files WHERE project_id = ? AND name = ?`,
+          [to, as, toSql(new Date()), from, name],
+        ))
+    if (result.affectedRows === 0) return { missing: name }
+    if (isMoved) {
+      await connection.query(
+        `UPDATE histories SET project_id = ?, filename = ?
+          WHERE project_id = ? AND filename = ?`,
+        [to, as, from, name],
+      )
+    }
+    return undefined
+  } catch (error) {
+    if (isSqlError(error, DUPLICATE_KEY)) return { taken: as }
+    throw error
   }
 }
 

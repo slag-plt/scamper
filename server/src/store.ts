@@ -1,14 +1,19 @@
 import type { FileEntry } from '../../src/fs/fs'
+import type { ProjectEntry, Role } from '../../src/fs/projects'
 import { Documents } from './documents'
 import { MemoryHistoryStore } from './history-store'
 import {
   checksum,
   mayReplace,
   previewOf,
+  ProjectGone,
   type DocumentStore,
   type FileStore,
+  type NewProject,
   type Projects,
+  type Refused,
   type StoredDocument,
+  type Transfers,
 } from './stores'
 
 /**
@@ -19,19 +24,134 @@ export function memoryStores(isLive = false) {
   const history = new MemoryHistoryStore()
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
-  const documents = new Documents({ files, documents: documentStore, history }, isLive)
-  return { projects: new MemoryProjects(), files, history, documentStore, documents }
+  const projects = new MemoryProjects(files, history)
+  const documents = new Documents(
+    { projects, files, documents: documentStore, history }, isLive)
+  return { projects, files, history, documentStore, documents }
+}
+
+interface StoredProject {
+  ownerId: string
+  name: string
+  isScratch: boolean
+  createdAt: Date
+  /** The ids of those who have put it out of the way. */
+  archivedBy: Set<string>
 }
 
 class MemoryProjects implements Projects {
-  /** An id that tells whose it is, but is not that of the account. */
+  private readonly projects = new Map<string, StoredProject>()
+
+  constructor(
+    private readonly files: MemoryFileStore,
+    private readonly history: MemoryHistoryStore,
+  ) {}
+
   scratchOf(userId: string): Promise<string> {
-    return Promise.resolve(`scratch-of-${userId}`)
+    // Tells whose it is, but is not the id of the account.
+    const id = `scratch-of-${userId}`
+    if (!this.projects.has(id)) this.add({ id, ownerId: userId, name: 'Scratch' }, true)
+    return Promise.resolve(id)
+  }
+
+  roleOf(userId: string, projectId: string): Promise<Role | undefined> {
+    const isOwner = this.projects.get(projectId)?.ownerId === userId
+    return Promise.resolve(isOwner ? 'owner' : undefined)
+  }
+
+  list(userId: string): Promise<ProjectEntry[]> {
+    const entries = [...this.projects]
+      .filter(([, { ownerId }]) => ownerId === userId)
+      .map(([id, { ownerId, name, isScratch, createdAt, archivedBy }]) => ({
+        id,
+        name,
+        // There are no accounts here, and so no other name.
+        owner: ownerId,
+        role: 'owner' as const,
+        isScratch,
+        isArchived: archivedBy.has(userId),
+        changedAt: this.changedAt(id, createdAt).toISOString(),
+      }))
+    return Promise.resolve(entries.sort((a, b) =>
+      b.changedAt.localeCompare(a.changedAt) || a.id.localeCompare(b.id)))
+  }
+
+  async create(project: NewProject, files?: Transfers): Promise<Refused | undefined> {
+    this.add(project, false)
+    const refused = files && (await this.addFiles(project.id, files))
+    if (refused !== undefined) await this.remove(project.id)
+    return refused
+  }
+
+  addFiles(to: string, { from, files }: Transfers): Promise<Refused | undefined> {
+    const [source, target] = [this.files.filesOf(from), this.files.projects.get(to)]
+    if (target === undefined) return Promise.reject(new ProjectGone())
+    const added = new Map<string, StoredFile>()
+    for (const { name, as, isMoved } of files) {
+      const file = source.get(name)
+      if (file === undefined) return Promise.resolve({ missing: name })
+      const hasHistory = (id: string, of: string) =>
+        this.history.projects.get(id)?.has(of) ?? false
+      const isTaken =
+        target.has(as) || added.has(as) ||
+        (isMoved && hasHistory(from, name) && hasHistory(to, as))
+      if (isTaken) return Promise.resolve({ taken: as })
+      added.set(as, isMoved ? file : { contents: file.contents, updatedAt: new Date() })
+    }
+    for (const [name, file] of added) target.set(name, file)
+    for (const { name, as, isMoved } of files) {
+      if (!isMoved) continue
+      source.delete(name)
+      this.history.move(from, name, to, as)
+    }
+    return Promise.resolve(undefined)
+  }
+
+  rename(projectId: string, name: string): Promise<boolean> {
+    return this.change(projectId, (project) => { project.name = name })
+  }
+
+  setArchived(userId: string, projectId: string, isArchived: boolean): Promise<boolean> {
+    return this.change(projectId, ({ archivedBy }) => {
+      if (isArchived) archivedBy.add(userId)
+      else archivedBy.delete(userId)
+    })
+  }
+
+  remove(projectId: string): Promise<boolean> {
+    return this.change(projectId, () => {
+      this.projects.delete(projectId)
+      this.files.projects.delete(projectId)
+      this.history.projects.delete(projectId)
+    })
+  }
+
+  private add({ id, ownerId, name }: NewProject, isScratch: boolean): void {
+    this.projects.set(id, {
+      ownerId, name, isScratch, createdAt: new Date(), archivedBy: new Set(),
+    })
+    this.files.projects.set(id, new Map())
+    this.history.projects.set(id, new Map())
+  }
+
+  /** @returns when a file of a project was last saved, or it was made if that is later */
+  private changedAt(id: string, createdAt: Date): Date {
+    const times = [...this.files.filesOf(id).values()].map(({ updatedAt }) => updatedAt)
+    return new Date(Math.max(createdAt.getTime(), ...times.map((time) => time.getTime())))
+  }
+
+  /** @returns whether there was a project to change, which a Scratch one is not */
+  private change(id: string, action: (project: StoredProject) => void): Promise<boolean> {
+    const project = this.projects.get(id)
+    const isThere = project !== undefined && !project.isScratch
+    if (isThere) action(project)
+    return Promise.resolve(isThere)
   }
 }
 
 interface StoredFile {
   contents: Uint8Array
+  updatedAt: Date
   document?: { id: string; state: Uint8Array }
 }
 
@@ -46,13 +166,13 @@ interface StoredFile {
  * forget an `await` that matters in production.
  */
 class MemoryFileStore implements FileStore {
+  /** By project, and then by name. A project has an entry for as long as it is there. */
   readonly projects = new Map<string, Map<string, StoredFile>>()
 
   constructor(private readonly history: MemoryHistoryStore) {}
 
   list(projectId: string): Promise<FileEntry[]> {
-    const files = this.projects.get(projectId) ?? new Map<string, StoredFile>()
-    const entries = [...files.entries()].map(([name, { contents }]) => ({
+    const entries = [...this.filesOf(projectId).entries()].map(([name, { contents }]) => ({
       name,
       preview: previewOf(name, contents),
       isDirectory: false,
@@ -62,7 +182,11 @@ class MemoryFileStore implements FileStore {
   }
 
   read(projectId: string, name: string): Promise<Uint8Array | undefined> {
-    return Promise.resolve(this.projects.get(projectId)?.get(name)?.contents)
+    return Promise.resolve(this.filesOf(projectId).get(name)?.contents)
+  }
+
+  exists(projectId: string, name: string): Promise<boolean> {
+    return Promise.resolve(this.filesOf(projectId).has(name))
   }
 
   write(
@@ -71,12 +195,13 @@ class MemoryFileStore implements FileStore {
     bytes: Uint8Array,
     expected?: string,
   ): Promise<boolean> {
-    const files = this.filesOf(projectId)
+    const files = this.projects.get(projectId)
+    if (files === undefined) return Promise.reject(new ProjectGone())
     const file = files.get(name)
     if (expected !== undefined && !mayReplace(file?.contents, expected)) {
       return Promise.resolve(false)
     }
-    files.set(name, { ...file, contents: bytes })
+    files.set(name, { ...file, contents: bytes, updatedAt: new Date() })
     return Promise.resolve(true)
   }
 
@@ -98,14 +223,9 @@ class MemoryFileStore implements FileStore {
     return Promise.resolve(true)
   }
 
-  /** @returns `projectId`'s files, creating the namespace on first write. */
-  private filesOf(projectId: string): Map<string, StoredFile> {
-    let files = this.projects.get(projectId)
-    if (files === undefined) {
-      files = new Map<string, StoredFile>()
-      this.projects.set(projectId, files)
-    }
-    return files
+  /** @returns `projectId`'s files, by name, which are none if it is gone */
+  filesOf(projectId: string): Map<string, StoredFile> {
+    return this.projects.get(projectId) ?? new Map<string, StoredFile>()
   }
 }
 
@@ -155,6 +275,7 @@ class MemoryDocumentStore implements DocumentStore {
       return Promise.resolve(false)
     }
     file.contents = contents
+    file.updatedAt = new Date()
     file.document = { id, state }
     return Promise.resolve(true)
   }

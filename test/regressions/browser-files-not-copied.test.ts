@@ -8,7 +8,7 @@ import OPFSFileSystem from '../../src/fs/opfs'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerHistory } from '../../src/history/server'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import { installMemoryStorage } from '../stubs/memory-storage'
 import { initialize } from '../../src/scamper'
@@ -57,6 +57,7 @@ let unmount: () => void
 beforeEach(async () => {
   installMemoryStorage()
   stores = memoryStores()
+  await stores.projects.scratchOf(USER)
   refuse = () => undefined
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
     (init?.method === 'PUT' ? refuse(input.split('/').pop() ?? '') : undefined) ??

@@ -26,14 +26,16 @@ const RETRY_MS = 5000
 /** The most files a page may ask for in one go, as when watching a lab. */
 const MAX_FILES_AT_ONCE = 1000
 
-/** What Hocuspocus is told about a socket. */
+/** What Hocuspocus is told about a socket: whose page it is, and what that shows. */
 interface Context {
   userId: string
+  /** The id of a project, or undefined for the Scratch project of `userId`. */
+  projectId: string | undefined
 }
 
 export interface LiveDocuments {
-  /** Takes what the page of `userId` says over `socket`. */
-  connect: (socket: WebSocket, userId: string) => void
+  /** Takes what a page says over `socket`. */
+  connect: (socket: WebSocket, page: Context) => void
   /** Takes no more edits, and stores those that it has taken. */
   stop: () => Promise<void>
 }
@@ -63,12 +65,9 @@ export function createLiveDocuments(
     authenticationTimeout: Infinity,
 
     // Each time that a page opens a file, or comes back to it.
-    async onAuthenticate({ documentName: id, context: { userId } }) {
+    async onAuthenticate({ documentName: id, context }) {
       if (!documents.isLive) throw new Refusal('off')
-      const projectId = await documents.projectOf(id).catch(unavailable)
-      if (projectId === undefined) throw new Refusal('replaced')
-      const own = await projects.scratchOf(userId).catch(unavailable)
-      if (projectId !== own) throw new Refusal('replaced')
+      await checkProject(id, context).catch(refuse)
     },
 
     async onLoadDocument({ documentName: id, document }) {
@@ -87,29 +86,32 @@ export function createLiveDocuments(
           onRenamed: (name) => {
             tell(document, { is: 'renamed', name })
           },
+          onFilesChanged: () => {
+            tell(document, { is: 'files-changed' })
+          },
           onEnded: (reason) => {
             for (const connection of document.getConnections()) {
               connection.close({ code: 4404, reason })
             }
           },
         })
-        .catch(unavailable)
+        .catch(refuse)
     },
 
     // What the page may have missed: a new name, and that its edits were stored just
     // as its connection broke. The name goes first, since it is ready after the other.
-    connected({ documentName: id, connection }) {
+    async connected({ documentName: id, connection, context }) {
+      // It can have ended or moved while the page was on its way in.
+      const why = await checkProject(id, context).then(() => undefined, reasonFor)
       const status = documents.statusOf(id)
-      if (status === undefined) {
-        // It can have ended while the page was on its way in.
-        connection.close({ code: 4404, reason: 'replaced' })
+      if (why !== undefined || status === undefined) {
+        connection.close({ code: 4404, reason: why ?? 'replaced' })
       } else {
         const { name, stored } = status
         const renamed: ServerMessage = { is: 'renamed', name }
         connection.sendStateless(JSON.stringify(renamed))
         connection.sendStateless(JSON.stringify(storedMessage(stored)))
       }
-      return Promise.resolve()
     },
 
     beforeSync({ type, payload, document }) {
@@ -146,6 +148,16 @@ export function createLiveDocuments(
     },
   })
 
+  /** @throws a {@link DocumentEnded} if the page may not have the document `id` open */
+  async function checkProject(id: string, { userId, projectId }: Context): Promise<void> {
+    const isIn = await documents.projectOf(id)
+    const role = isIn && (await projects.roleOf(userId, isIn))
+    if (role === undefined) throw new DocumentEnded('replaced')
+    // Or this page would go on with a file that is not in its project any more.
+    const shown = projectId ?? (await projects.scratchOf(userId))
+    if (isIn !== shown) throw new DocumentEnded(`moved:${isIn}`)
+  }
+
   /** Waits for `storing`. If that fails, the document is stored again later. */
   async function keepTrying(document: Document, storing: Promise<void>) {
     try {
@@ -171,12 +183,8 @@ export function createLiveDocuments(
   }, retryMs).unref()
 
   return {
-    connect(socket, userId) {
-      const client = hocuspocus.handleConnection(
-        socket,
-        new Request('http://localhost'),
-        { userId },
-      )
+    connect(socket, page) {
+      const client = hocuspocus.handleConnection(socket, new Request('http://localhost'), page)
       socket.on('message', (data: Buffer) => {
         if (!isStopping) client.handleMessage(new Uint8Array(data))
       })
@@ -214,11 +222,15 @@ function readMessage(payload: string): PageMessage | undefined {
   }
 }
 
-/** Says why a document does not open, given what went wrong. */
-function unavailable(error: unknown): never {
-  if (error instanceof DocumentEnded) throw new Refusal(error.why)
+/** @returns why a document does not open, given what went wrong */
+function reasonFor(error: unknown): Closed {
+  if (error instanceof DocumentEnded) return error.why
   console.error('Could not open a document:', error)
-  throw new Refusal('unavailable')
+  return 'unavailable'
+}
+
+function refuse(error: unknown): never {
+  throw new Refusal(reasonFor(error))
 }
 
 /** Tells every page that has `document` open. */

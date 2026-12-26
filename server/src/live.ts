@@ -111,7 +111,7 @@ export function createLiveChannel(
       if (typeof user === 'string') {
         ws.close(CLOSED[user], user)
       } else {
-        documents.connect(ws, user.id)
+        documents.connect(ws, { userId: user.id, projectId: asked(request, 'project') })
         watch(ws)
         sessions.set(ws, headers)
       }
@@ -194,9 +194,15 @@ export function createLiveChannel(
  * @returns the headers of `request`, with the one that says whose files the page
  * shows. A browser sends no such header here, so it is in the address.
  */
-function headersOf({ url, headers }: IncomingMessage): IncomingHttpHeaders {
-  const account = new URLSearchParams(url?.split('?')[1]).get('account')
-  return account === null ? headers : { ...headers, 'scamper-account': account }
+function headersOf(request: IncomingMessage): IncomingHttpHeaders {
+  const { headers } = request
+  const account = asked(request, 'account')
+  return account === undefined ? headers : { ...headers, 'scamper-account': account }
+}
+
+/** @returns what the address of `request` has for `key`, if anything */
+function asked({ url }: IncomingMessage, key: string): string | undefined {
+  return new URLSearchParams(url?.split('?')[1]).get(key) ?? undefined
 }
 
 function refuse(socket: Duplex, status: string): void {

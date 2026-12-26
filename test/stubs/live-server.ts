@@ -65,6 +65,7 @@ export class LiveServer {
 
   /** Starts it, at the same address as before if it was stopped. */
   async start(): Promise<void> {
+    await this.stores.projects.scratchOf(USER)
     this.server = createServer(LIVE_SERVER_OPTIONS).listen(this.port, '127.0.0.1')
     this.live = createLiveChannel(this.server, {
       isTrusted: () => Promise.resolve(true),
@@ -88,23 +89,20 @@ export class LiveServer {
 
   /** Stops it at once, so that what it has not stored is gone. */
   async kill(): Promise<void> {
-    const { files, history, documentStore, documents } = this.stores
+    const { projects, files, history, documentStore, documents } = this.stores
     vi.spyOn(console, 'error').mockReturnValue()
     vi.spyOn(documents, 'store').mockRejectedValue(new Error('killed'))
     await this.stop()
-    this.stores.documents = new Documents({ files, history, documents: documentStore }, true)
+    this.stores.documents = new Documents(
+      { projects, files, history, documents: documentStore }, true)
   }
 
   /** Starts it again with live editing switched off, and the same files. */
   async switchOff(): Promise<void> {
     await this.stop()
-    const { files } = this.stores
-    const contents = await Promise.all((await files.list(SCRATCH)).map(async ({ name }) =>
-      [name, await files.read(SCRATCH, name)] as const))
-    this.stores = memoryStores(false)
-    for (const [name, bytes] of contents) {
-      if (bytes !== undefined) await this.stores.files.write(SCRATCH, name, bytes)
-    }
+    const { projects, files, history, documentStore } = this.stores
+    this.stores.documents = new Documents(
+      { projects, files, history, documents: documentStore }, false)
     await this.start()
   }
 

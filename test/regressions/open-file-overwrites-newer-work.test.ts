@@ -3,7 +3,7 @@ import { FileSession } from '../../src/app/web/file-session'
 import { serverBackend } from '../../src/fs'
 import { editTo } from '../../src/live/text'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
 import { required } from '../dom'
 
 // Regression for issue #884: a file left open on one computer was saved over the
@@ -11,6 +11,7 @@ import { required } from '../dom'
 // it had changed, and the server took whatever it was sent.
 
 const stores = memoryStores()
+await stores.projects.scratchOf(USER)
 
 /** A computer with `lab.scm` open. */
 class Computer {

@@ -4,7 +4,7 @@ import { ServerHistory } from '../../src/history/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { MERGE_WINDOW_MS, MAX_SNAPSHOTS } from '../../src/history/policy'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
 
 // The server-backed history, driven against the real routing layer through a
 // stubbed fetch, so these check the actual contract -- paths, encodings, status
@@ -44,8 +44,9 @@ function requestCount(): number {
   return seen.length
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   stores = memoryStores()
+  await stores.projects.scratchOf(USER)
   seen = []
   serverNow = START
   installFakeServer()

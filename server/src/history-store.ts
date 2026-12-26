@@ -9,7 +9,7 @@ import type {
   Snapshot,
   SnapshotRef,
 } from '../../src/history/history'
-import type { HistoryStore, RecordOutcome } from './stores'
+import { ProjectGone, type HistoryStore, type RecordOutcome } from './stores'
 
 /**
  * Save history in memory, per project.
@@ -34,7 +34,8 @@ interface StoredHistory {
 }
 
 export class MemoryHistoryStore implements HistoryStore {
-  private readonly projects = new Map<string, Map<string, StoredHistory>>()
+  /** By project, and then by filename. A project has an entry for as long as it is there. */
+  readonly projects = new Map<string, Map<string, StoredHistory>>()
 
   /** Stands in for the table's auto-increment column. */
   private nextId = 1
@@ -96,7 +97,8 @@ export class MemoryHistoryStore implements HistoryStore {
       return Promise.resolve({ recorded: false, head: null })
     }
 
-    const histories = this.historiesOf(projectId)
+    const histories = this.projects.get(projectId)
+    if (histories === undefined) return Promise.reject(new ProjectGone())
     const history = histories.get(filename) ?? { snapshots: [] }
     const head =
       history.snapshots.length === 0
@@ -142,6 +144,15 @@ export class MemoryHistoryStore implements HistoryStore {
     histories.set(to, history)
   }
 
+  /** Moves a history into another project, as `Projects.addFiles` describes. */
+  move(from: string, name: string, to: string, as: string): void {
+    const history = this.historiesOf(from).get(name)
+    if (history === undefined) return
+
+    this.historiesOf(from).delete(name)
+    this.historiesOf(to).set(as, history)
+  }
+
   /** Marks a file's history deleted, as `FileStore.remove` describes. */
   markDeleted(projectId: string, filename: string, now: Date): void {
     const history = this.historiesOf(projectId).get(filename)
@@ -150,14 +161,9 @@ export class MemoryHistoryStore implements HistoryStore {
     }
   }
 
-  /** @returns `projectId`'s histories, creating the namespace on first write. */
+  /** @returns `projectId`'s histories, by filename, which are none if it is gone */
   private historiesOf(projectId: string): Map<string, StoredHistory> {
-    let histories = this.projects.get(projectId)
-    if (histories === undefined) {
-      histories = new Map<string, StoredHistory>()
-      this.projects.set(projectId, histories)
-    }
-    return histories
+    return this.projects.get(projectId) ?? new Map<string, StoredHistory>()
   }
 }
 

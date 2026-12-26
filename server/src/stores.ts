@@ -20,6 +20,7 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
+import type { ProjectEntry, Role } from '../../src/fs/projects'
 import type { Documents } from './documents'
 
 /** How many leading lines of a file the listing carries as its preview. */
@@ -77,10 +78,68 @@ export interface RecordOutcome {
   head: Snapshot | null
 }
 
+/** A project that is to be made. */
+export interface NewProject {
+  id: string
+  ownerId: string
+  name: string
+}
+
+/** A file that goes into another project. */
+export interface Transfer {
+  name: string
+  /** What it is called there. */
+  as: string
+  /** Whether it leaves the project that it is in, and takes its history along. */
+  isMoved: boolean
+}
+
+/** Files of the project `from` that go into another one, in this order. */
+export interface Transfers {
+  from: string
+  files: Transfer[]
+}
+
+/** Why files did not go into a project: one is missing, or its name is taken there. */
+export type Refused = { missing: string } | { taken: string }
+
+/** What was to be saved is in a project that has been deleted meanwhile. */
+export class ProjectGone extends Error {}
+
 /** The projects that files are in (#903). */
 export interface Projects {
   /** @returns the id of the project that `userId` always has, made when it is first asked for */
   scratchOf(userId: string): Promise<string>
+
+  /** @returns what `userId` may do in a project, or undefined if they have no part in it */
+  roleOf(userId: string, projectId: string): Promise<Role | undefined>
+
+  /** @returns every project that `userId` has a part in, the last changed first */
+  list(userId: string): Promise<ProjectEntry[]>
+
+  /**
+   * Makes a project, with `files` in it if there are any. All of that or nothing.
+   * @returns why not, if it was not made
+   */
+  create(project: NewProject, files?: Transfers): Promise<Refused | undefined>
+
+  /**
+   * Copies files into a project, or moves them. All of them or none. A copy starts
+   * without a history. None of them replaces a file that is there, nor does the history
+   * of one that moves replace that of a deleted file.
+   * @returns why not, if they were not
+   */
+  addFiles(projectId: string, files: Transfers): Promise<Refused | undefined>
+
+  // The next three leave a Scratch project as it is, and answer false for one.
+
+  rename(projectId: string, name: string): Promise<boolean>
+
+  /** Puts a project out of the way in the list of `userId`, or back. */
+  setArchived(userId: string, projectId: string, isArchived: boolean): Promise<boolean>
+
+  /** Deletes a project for good, with its files and histories. */
+  remove(projectId: string): Promise<boolean>
 }
 
 /** A project's files, one row per file. Mirrors the `FS` interface in src/fs/fs.ts. */
@@ -100,11 +159,14 @@ export interface FileStore {
    */
   read(projectId: string, name: string): Promise<Uint8Array | undefined>
 
+  exists(projectId: string, name: string): Promise<boolean>
+
   /**
    * Saves `bytes` to `name`, creating it if it does not already exist.
    * @param expected the fingerprint of the text this may replace, or undefined
    *        to replace anything. See {@link mayReplace}.
    * @returns true iff it was saved
+   * @throws ProjectGone
    */
   write(
     projectId: string,
@@ -150,6 +212,7 @@ export interface HistoryStore {
    * @param now the server's own clock. A history spans a student's machines, so
    *        two clocks that disagreed would interleave snapshots into an order
    *        matching neither -- the client's timestamp is deliberately not used.
+   * @throws ProjectGone
    */
   record(
     projectId: string,

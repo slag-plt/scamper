@@ -61,6 +61,8 @@ beforeEach(async () => {
   pages = []
   port = 0
   stores = memoryStores(true)
+  // As every request for a file does.
+  await stores.projects.scratchOf(ADA)
   await start()
 })
 
@@ -71,6 +73,12 @@ afterEach(async () => {
 })
 
 const file = (name: string) => ({ projectId: SCRATCH, name })
+
+/** @returns the id of a second project of Ada's */
+async function makeLab(): Promise<string> {
+  await stores.projects.create({ id: 'lab', ownerId: ADA, name: 'Lab' })
+  return 'lab'
+}
 
 const put = (name: string, contents: string) =>
   stores.documents.write(file(name), new TextEncoder().encode(contents))
@@ -87,9 +95,13 @@ async function idOf(name: string): Promise<string> {
   return opened.docId
 }
 
-/** Asks for a document as a page of `user`, without waiting for it. */
-function connect(id: string, user = ADA): LivePage {
-  const page = connectPage(id, port, { origin: ORIGIN, headers: { cookie: user } })
+/**
+ * Asks for a document as a page of `user`, without waiting for it.
+ * @param project that the page shows, or undefined for one that does not say
+ */
+function connect(id: string, user = ADA, project?: string): LivePage {
+  const query = project === undefined ? '' : `?project=${project}`
+  const page = connectPage(id, port, { origin: ORIGIN, headers: { cookie: user } }, query)
   pages.push(page)
   return page
 }
@@ -214,8 +226,8 @@ describe('pinning', () => {
 
 describe('a file does not open', () => {
   /** @returns why not, for a page of `user` */
-  async function refusal(id: string, user = ADA): Promise<string> {
-    const page = connect(id, user)
+  async function refusal(id: string, user = ADA, project?: string): Promise<string> {
+    const page = connect(id, user, project)
     await vi.waitFor(() => { expect(page.closed).not.toEqual([]) })
     expect(page.text()).toBe('')
     return page.closed[0]
@@ -234,6 +246,16 @@ describe('a file does not open', () => {
     expect(await refusal(await idOf('a.scm'), GRACE)).toBe('replaced')
     page.type('two')
     await toldStored(page)
+  })
+
+  test('on a page that shows another project', async () => {
+    await put('a.scm', 'one')
+    const id = await idOf('a.scm')
+    const lab = await makeLab()
+    expect(await refusal(id, ADA, lab)).toBe(`moved:${SCRATCH}`)
+    // Nor is anyone else told where it is.
+    expect(await refusal(id, GRACE, lab)).toBe('replaced')
+    expect(await refusal(id, GRACE, SCRATCH)).toBe('replaced')
   })
 
   test('while the database is away, and does later', async () => {
@@ -437,5 +459,56 @@ describe('a server that stops', () => {
     // The page still has it.
     await toldStored(page)
     expect(await stored('a.scm')).toBe('two')
+  })
+})
+
+describe('a page that shows a project', () => {
+  let lab: string
+  const moved = { from: SCRATCH, files: [{ name: 'labs/a.scm', as: 'a.scm', isMoved: true }] }
+
+  /** Opens a file of the project `lab`. */
+  async function openInLab(name: string): Promise<LivePage> {
+    const opened = await stores.documents.open({ projectId: lab, name })
+    const page = connect((opened as { docId: string }).docId, ADA, lab)
+    await vi.waitFor(() => { expect(page.provider.synced).toBe(true) })
+    return page
+  }
+
+  beforeEach(async () => {
+    lab = await makeLab()
+  })
+
+  test('edits the files in it', async () => {
+    await stores.documents.write(
+      { projectId: lab, name: 'a.scm' }, new TextEncoder().encode('one'))
+    const page = await openInLab('a.scm')
+    page.type('two')
+    await toldStored(page)
+    expect(new TextDecoder().decode(await stores.files.read(lab, 'a.scm'))).toBe('two')
+  })
+
+  test('has a file taken from it that moves into another, and can open it there', async () => {
+    await put('labs/a.scm', 'one')
+    const page = await open('labs/a.scm')
+    await stores.documents.addFiles(lab, moved)
+    await vi.waitFor(() => { expect(page.closed).toEqual([`moved:${lab}`]) })
+    expect((await openInLab('a.scm')).text()).toBe('one')
+  })
+
+  test('has it taken away even if it moves while the page is on its way in', async () => {
+    await put('labs/a.scm', 'one')
+    const id = await idOf('labs/a.scm')
+    await stores.documents.addFiles(lab, moved)
+    // As it was when the page asked.
+    vi.spyOn(stores.documents, 'projectOf').mockResolvedValueOnce(SCRATCH)
+    const page = connect(id, ADA, SCRATCH)
+    await vi.waitFor(() => { expect(page.closed).toEqual([`moved:${lab}`]) })
+  })
+
+  test('is told of the files that others make in it', async () => {
+    await put('a.scm', 'one')
+    const page = await open('a.scm')
+    await put('b.scm', 'one')
+    await vi.waitFor(() => { expect(page.said).toContainEqual({ is: 'files-changed' }) })
   })
 })

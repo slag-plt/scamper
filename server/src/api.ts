@@ -1,7 +1,16 @@
 import { version } from '../package.json'
+import type { ProjectFiles } from '../../src/fs/projects'
 import { isDocumentName } from '../../src/live/text'
 import type { FileName } from './documents'
-import type { HistoryStore, Stores } from './stores'
+import {
+  ProjectGone,
+  type HistoryStore,
+  type Projects,
+  type Refused,
+  type Stores,
+  type Transfer,
+  type Transfers,
+} from './stores'
 
 /**
  * The prefix every route lives under.
@@ -14,11 +23,20 @@ import type { HistoryStore, Stores } from './stores'
  */
 export const API_ROOT = '/api/v1'
 
+/** Where the projects are, and below the id of each what is in it. */
+const PROJECTS_ROOT = `${API_ROOT}/projects`
+
+// What each project has, below its own address. Below `API_ROOT` itself, these are of
+// the Scratch project of whoever asks, for pages from before projects and for scripts.
+
 /** Where the file-system routes live, mirroring the `FS` interface. */
-const FS_ROOT = `${API_ROOT}/fs`
+const FS_ROOT = '/fs'
 
 /** Where the save-history routes live, mirroring the `History` interface. */
-const HISTORY_ROOT = `${API_ROOT}/history`
+const HISTORY_ROOT = '/history'
+
+/** The longest name that a project can have, as in the database. */
+const MAX_PROJECT_NAME = 255
 
 /** A reply, with the status to send it under. A body of undefined sends none. */
 export interface ApiResponse {
@@ -96,7 +114,7 @@ export async function route(
   request: ApiRequest,
   stores: Stores,
 ): Promise<ApiResponse> {
-  const { method, path, body, now, userId } = request
+  const { path, userId } = request
 
   // Answered without a session: it says the server is up and which API this
   // is, and a client asks it before anyone has logged in.
@@ -131,7 +149,155 @@ export async function route(
     }
   }
 
-  const projectId = await stores.projects.scratchOf(userId)
+  try {
+    if (path === PROJECTS_ROOT || path.startsWith(`${PROJECTS_ROOT}/`)) {
+      return await routeProjects(request, userId, stores)
+    }
+    const scratch = await stores.projects.scratchOf(userId)
+    return await routeFiles(
+      { ...request, path: path.slice(API_ROOT.length) }, scratch, stores)
+  } catch (error) {
+    if (!(error instanceof ProjectGone)) throw error
+    return { status: 404, body: { error: 'The project was deleted meanwhile' } }
+  }
+}
+
+/** Dispatches what is done with projects, and with what is in them. */
+async function routeProjects(
+  request: ApiRequest,
+  userId: string,
+  stores: Stores,
+): Promise<ApiResponse> {
+  const { method, path, body } = request
+  const { projects, documents } = stores
+
+  if (path === PROJECTS_ROOT) {
+    // Which also makes it, so that it is in the list.
+    const scratch = await projects.scratchOf(userId)
+    if (method === 'GET') {
+      return { status: 200, body: { projects: await projects.list(userId) } }
+    }
+    if (method !== 'POST') return methodNotAllowed(method)
+
+    const name = projectName(body)
+    if (name === undefined) return badRequest(NEEDS_PROJECT_NAME)
+    const files = filesIn(body)
+    if (files === 'malformed') return badRequest(NEEDS_FILES)
+    if (files?.move !== undefined && files.project !== scratch) {
+      return { status: 403, body: { error: 'Only files of your Scratch project can move' } }
+    }
+
+    const transfers = files && (await transfersOf(files, userId, projects))
+    if (transfers !== undefined && 'status' in transfers) return transfers
+    const made = await documents.createProject(userId, name, transfers)
+    return 'id' in made ? { status: 200, body: made } : refusal(made)
+  }
+
+  const [encoded, ...rest] = path.slice(PROJECTS_ROOT.length + 1).split('/')
+  const id = decodeURIComponent(encoded)
+  if ((await projects.roleOf(userId, id)) === undefined) return noProject(id)
+
+  switch (rest.join('/')) {
+    case '': {
+      if (method === 'DELETE') return changed(await documents.removeProject(id))
+      if (method !== 'PATCH') return methodNotAllowed(method)
+      const name = projectName(body)
+      return name === undefined
+        ? badRequest(NEEDS_PROJECT_NAME)
+        : changed(await projects.rename(id, name))
+    }
+
+    case 'archived':
+      return method === 'PUT' || method === 'DELETE'
+        ? changed(await projects.setArchived(userId, id, method === 'PUT'))
+        : methodNotAllowed(method)
+
+    case 'files': {
+      if (method !== 'POST') return methodNotAllowed(method)
+      const files = filesIn(body)
+      if (files === undefined || files === 'malformed' || files.move !== undefined) {
+        return badRequest(NEEDS_FILES)
+      }
+      const transfers = await transfersOf(files, userId, projects)
+      if ('status' in transfers) return transfers
+      const refused = await documents.addFiles(id, transfers)
+      return refused === undefined ? { status: 204 } : refusal(refused)
+    }
+
+    default:
+      return routeFiles({ ...request, path: `/${rest.join('/')}` }, id, stores)
+  }
+}
+
+const NEEDS_PROJECT_NAME = `a project needs a \`name\` of up to ${MAX_PROJECT_NAME} characters`
+const NEEDS_FILES = '`from` needs a `project`, a `folder`, and `names`'
+
+/** @returns the name for a project in `body`, or undefined if there is no good one */
+function projectName(body: unknown): string | undefined {
+  const name = field(body, 'name')?.trim()
+  return name === undefined || name === '' || name.length > MAX_PROJECT_NAME
+    ? undefined
+    : name
+}
+
+/** @returns the files that `body` asks for in `from`, or undefined if it asks for none */
+function filesIn(body: unknown): ProjectFiles | 'malformed' | undefined {
+  const { from } = (body ?? {}) as { from?: unknown }
+  if (from === undefined) return undefined
+
+  const [project, folder] = [field(from, 'project'), field(from, 'folder')]
+  const { names, move } = (from ?? {}) as { names?: unknown; move?: unknown }
+  const isGood =
+    project !== undefined && folder !== undefined &&
+    Array.isArray(names) && names.every((name) => typeof name === 'string') &&
+    (move === undefined || typeof move === 'string')
+  return isGood ? { project, folder, names, move } : 'malformed'
+}
+
+/** @returns what `files` asks for, or the reply if its project is not there for `userId` */
+async function transfersOf(
+  { project, folder, names, move }: ProjectFiles,
+  userId: string,
+  projects: Projects,
+): Promise<Transfers | ApiResponse> {
+  if ((await projects.roleOf(userId, project)) === undefined) return noProject(project)
+
+  const prefix = folder === '' ? '' : `${folder}/`
+  const transfer = (name: string, isMoved: boolean): Transfer => ({
+    name,
+    as: name.startsWith(prefix) ? name.slice(prefix.length) : name,
+    isMoved,
+  })
+  const files = names.map((name) => transfer(name, false))
+  // Last, so that what is typed into it meanwhile has the best chance to come along.
+  if (move !== undefined) files.push(transfer(move, true))
+  return { from: project, files }
+}
+
+/** @returns the reply to a request for files that cannot be had */
+function refusal(refused: Refused): ApiResponse {
+  return 'missing' in refused
+    ? notFound(refused.missing)
+    : { status: 409, body: { taken: refused.taken } }
+}
+
+/** @returns the reply to a change of a project, which a Scratch project does not take */
+function changed(isChanged: boolean): ApiResponse {
+  return isChanged
+    ? { status: 204 }
+    : { status: 403, body: { error: 'That cannot be done to a Scratch project' } }
+}
+
+/**
+ * Dispatches what is done with the files of one project.
+ * @param request with a `path` that starts at the project
+ */
+async function routeFiles(
+  request: ApiRequest,
+  projectId: string,
+  stores: Stores,
+): Promise<ApiResponse> {
+  const { method, path, body, now } = request
 
   if (path.startsWith(`${HISTORY_ROOT}/`)) {
     return routeHistory(method, path, body, now, projectId, stores.history)
@@ -163,7 +329,7 @@ export async function route(
     return routeFile(request, { projectId, name }, stores)
   }
 
-  if (path === `${API_ROOT}/documents`) {
+  if (path === '/documents') {
     if (method !== 'POST') return methodNotAllowed(method)
 
     const name = field(body, 'name')
@@ -364,6 +530,11 @@ async function routeHistory(
 /** @returns the 404 reply for a file the store does not hold */
 function notFound(name: string): ApiResponse {
   return { status: 404, body: { error: `No such file: ${name}` } }
+}
+
+/** @returns the 404 reply for a project that is not there, or not for whoever asks */
+function noProject(id: string): ApiResponse {
+  return { status: 404, body: { error: `No such project: ${id}` } }
 }
 
 /** @returns the 400 reply for a request whose body is missing a field */

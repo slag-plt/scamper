@@ -73,9 +73,18 @@ A tab that missed it would work with the next person's files, so each request sa
 
 **Every file is in a project** (#903), and so is its history.
 A project belongs to one account, and each account has one called Scratch, which `Projects.scratchOf` makes when it is first asked for.
-There are no others yet: the routes above answer for the Scratch project of whoever asks.
+It cannot be renamed, archived or deleted.
 Files belonged to accounts at first, and `server/src/migrate-projects.ts` moves those of an older database.
 Such a change gives the database a new version: see "Changing the tables" in `docs/server.md`.
+
+- `Projects.roleOf` says who may do what in a project, for every request and every file that is opened live.
+  To anyone who has no part in a project, it does not exist.
+- A page shows one project, and says which when it connects.
+  A file that is not in that project does not open there: the page is told which project it is in, if that is one of theirs.
+- Files only ever move out of one's own Scratch, into a new project, and take their history along.
+  Everything else copies, and a copy starts without a history.
+  Both go through `Documents`, which does all of it or nothing, along with making the project if that is new.
+- When a project gets other files, or other names for them, every page that has a file of it open is told (`files-changed`), so that it can list them again.
 
 **A folder is a part of its files' names** (#570).
 `labs/lab1.scm` is the file `lab1.scm` in the folder `labs`, and the server neither knows nor stores more than that.
