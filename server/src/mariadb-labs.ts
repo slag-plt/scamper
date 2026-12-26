@@ -4,8 +4,9 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
 import type { Instructor, LabEntry } from '../../src/fs/labs'
+import type { ProjectLab } from '../../src/fs/projects'
 import { fromSql, retrying, toSql } from './sql'
-import type { LabStore, NewLab } from './stores'
+import type { LabStore, LinkedLab, NewLab } from './stores'
 
 /**
  * That someone runs one of `labs`: as its owner or as an assistant, and only while they are
@@ -123,6 +124,90 @@ export class MariaDbLabStore implements LabStore {
 
   async removeStaff(id: string, userId: string): Promise<void> {
     await this.sql.query('DELETE FROM lab_staff WHERE lab_id = ? AND user_id = ?', [id, userId])
+  }
+
+  // ---------- for students ----------
+
+  async linked(userId: string, token: string): Promise<LinkedLab | undefined> {
+    const [labs] = await this.sql.query<RowDataPacket[]>(
+      'SELECT id, name, starter_id FROM labs WHERE token = ?',
+      [token],
+    )
+    if (labs.length === 0) return undefined
+
+    const [lab] = labs
+    const id = lab.id as string
+    const [projects] = await this.sql.query<RowDataPacket[]>(
+      `SELECT projects.id, projects.name, started_by <=> ? AS isStarted
+         FROM lab_projects JOIN projects ON projects.id = lab_projects.project_id
+         LEFT JOIN project_members
+           ON project_members.project_id = projects.id AND user_id = ?
+        WHERE lab_id = ? AND (owner_id = ? OR access = 'edit')
+        ORDER BY joined_at DESC, projects.id`,
+      [userId, userId, id, userId],
+    )
+    const find = (isStarted: number) => {
+      const found = projects.find((project) => project.isStarted === isStarted)
+      return found && { id: found.id as string, name: found.name as string }
+    }
+    return {
+      id,
+      starterId: lab.starter_id as string | null,
+      invitation: {
+        name: lab.name as string,
+        instructors: (await this.instructorsOf([id])).get(id) ?? [],
+        started: find(1),
+        joined: find(0),
+      },
+    }
+  }
+
+  async labsOf(projects: string[]): Promise<Map<string, ProjectLab>> {
+    if (projects.length === 0) return new Map()
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT project_id, labs.id, name, token IS NOT NULL AS hasLink
+         FROM lab_projects JOIN labs ON labs.id = lab_id WHERE project_id IN (?)`,
+      [projects],
+    )
+    const instructors = await this.instructorsOf(rows.map(({ id }) => id as string))
+    return new Map(rows.map((row) => [row.project_id as string, {
+      name: row.name as string,
+      instructors: instructors.get(row.id as string) ?? [],
+      hasLink: row.hasLink === 1,
+    }]))
+  }
+
+  /** @returns the names of those who run each of `labs`, its owner first, by its id */
+  private async instructorsOf(labs: string[]): Promise<Map<string, string[]>> {
+    if (labs.length === 0) return new Map()
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT labs.id, user.name
+         FROM labs JOIN instructors JOIN user ON user.id = instructors.user_id
+         LEFT JOIN lab_staff ON lab_id = labs.id AND lab_staff.user_id = user.id
+        WHERE labs.id IN (?) AND (user.id = owner_id OR lab_id IS NOT NULL)
+        ORDER BY user.id = owner_id DESC, joined_at, user.id`,
+      [labs],
+    )
+    const names = new Map(labs.map((id) => [id, [] as string[]]))
+    for (const row of rows) names.get(row.id as string)?.push(row.name as string)
+    return names
+  }
+
+  async takeOut(projectId: string): Promise<boolean> {
+    // The lab can be deleted at the same moment, which locks the same rows the other way
+    // round.
+    await retrying(() =>
+      this.sql.query(
+        `DELETE lab_projects FROM lab_projects JOIN labs ON labs.id = lab_id
+          WHERE project_id = ? AND token IS NULL`,
+        [projectId],
+      ),
+    )
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT 1 FROM lab_projects WHERE project_id = ?',
+      [projectId],
+    )
+    return rows.length === 0
   }
 }
 

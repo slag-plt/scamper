@@ -3,12 +3,21 @@
 
 import { randomUUID } from 'node:crypto'
 
-import type { Instructor, LabDetail, LabEntry } from '../../src/fs/labs'
+import type { Instructor, LabDetail, LabEntry, LabInvitation } from '../../src/fs/labs'
+import type { ProjectEntry } from '../../src/fs/projects'
+import type { Documents } from './documents'
 import { newSecret } from './shares'
-import type { LabStore } from './stores'
+import type { FileStore, LabStore, Transfers } from './stores'
+
+/** How often to try to start a project, if others get in the way. */
+const MAX_TRIES = 3
 
 export class Labs {
-  constructor(private readonly store: LabStore) {}
+  constructor(
+    private readonly store: LabStore,
+    private readonly files: Pick<FileStore, 'list'>,
+    private readonly documents: Pick<Documents, 'createProject'>,
+  ) {}
 
   isInstructor(userId: string): Promise<boolean> {
     return this.store.isInstructor(userId)
@@ -78,5 +87,62 @@ export class Labs {
 
   removeStaff(id: string, userId: string): Promise<void> {
     return this.store.removeStaff(id, userId)
+  }
+
+  // ---------- for students ----------
+
+  /** @returns what the link `token` leads `userId` to, or undefined for nothing */
+  async invitation(userId: string, token: string): Promise<LabInvitation | undefined> {
+    return (await this.store.linked(userId, token))?.invitation
+  }
+
+  /**
+   * Makes a project for `userId` from the lab that the link `token` leads to, with the
+   * files of its starter as they are now.
+   * @returns that project, or the one that they started before; undefined if the link
+   *          leads nowhere
+   */
+  async start(userId: string, token: string): Promise<{ id: string } | undefined> {
+    let problem: unknown
+    for (let tries = 0; ; tries++) {
+      // After a problem too: another tab may have started it, or the lab may be gone.
+      const lab = await this.store.linked(userId, token)
+      if (lab === undefined) return undefined
+      const { name, started } = lab.invitation
+      if (started !== undefined) return { id: started.id }
+      if (tries === MAX_TRIES) throw problem
+      try {
+        const project = { ownerId: userId, name, labId: lab.id }
+        const made = await this.documents.createProject(project, await this.filesOf(lab.starterId))
+        if ('id' in made) return made
+        // The instructor has just renamed or deleted a file.
+        problem = new Error('The files of the lab keep changing')
+      } catch (error) {
+        problem = error
+      }
+    }
+  }
+
+  /** @returns all that is in the project `from`, or undefined if there is none */
+  private async filesOf(from: string | null): Promise<Transfers | undefined> {
+    if (from === null) return undefined
+    const files = await this.files.list(from)
+    return { from, files: files.map(({ name }) => ({ name, as: name, isMoved: false })) }
+  }
+
+  // ---------- for those who have a project of one ----------
+
+  /** @returns `projects`, each with the lab that it is in */
+  async addTo(projects: ProjectEntry[]): Promise<ProjectEntry[]> {
+    const labs = await this.store.labsOf(projects.map(({ id }) => id))
+    return projects.map((project) => ({ ...project, lab: labs.get(project.id) }))
+  }
+
+  /**
+   * Takes a project out of its lab, whose instructors do not see it any more then.
+   * @returns false if students can still start from that lab, and it stays in
+   */
+  takeOut(projectId: string): Promise<boolean> {
+    return this.store.takeOut(projectId)
   }
 }

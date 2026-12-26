@@ -1,8 +1,9 @@
 import type { Instructor, LabEntry } from '../../src/fs/labs'
+import type { ProjectLab } from '../../src/fs/projects'
 import type { MemoryProjects } from './store'
-import type { LabStore, NewLab } from './stores'
+import type { LabStore, LinkedLab, NewLab } from './stores'
 
-interface StoredLab extends Omit<NewLab, 'token'> {
+export interface StoredLab extends Omit<NewLab, 'token'> {
   token: string | null
   createdAt: number
   /** The ids of the instructors that its owner added. */
@@ -17,13 +18,14 @@ export class MemoryLabStore implements LabStore {
   /** The ids of those who may run labs. */
   readonly instructors: Set<string>
 
-  private readonly labs = new Map<string, StoredLab>()
+  private readonly labs: Map<string, StoredLab>
 
   constructor(
     private readonly projects: MemoryProjects,
     instructors: Iterable<string>,
   ) {
     this.instructors = new Set(instructors)
+    this.labs = projects.labs
   }
 
   isInstructor(userId: string): Promise<boolean> {
@@ -67,6 +69,7 @@ export class MemoryLabStore implements LabStore {
 
   remove(id: string): Promise<void> {
     this.labs.delete(id)
+    for (const [, project] of this.projects.inLab(id)) project.labId = undefined
     return Promise.resolve()
   }
 
@@ -84,6 +87,54 @@ export class MemoryLabStore implements LabStore {
 
   removeStaff(id: string, userId: string): Promise<void> {
     return this.change(id, (lab) => { lab.staff.delete(userId) })
+  }
+
+  // ---------- for students ----------
+
+  linked(userId: string, token: string): Promise<LinkedLab | undefined> {
+    const lab = [...this.labs.values()].find((each) => each.token === token)
+    if (lab === undefined) return Promise.resolve(undefined)
+
+    const { id, name, starterId } = lab
+    const projects = this.projects.inLab(id)
+      .map(([projectId, { name, ownerId, members }]) => ({
+        entry: { id: projectId, name },
+        isStarted: ownerId === userId,
+        isJoined: members.get(userId) === 'edit',
+      }))
+    return Promise.resolve({
+      id,
+      starterId,
+      invitation: {
+        name,
+        instructors: this.instructorsOf(lab),
+        started: projects.find(({ isStarted }) => isStarted)?.entry,
+        // The one made last, since nothing here says when they joined.
+        joined: projects.findLast(({ isJoined }) => isJoined)?.entry,
+      },
+    })
+  }
+
+  labsOf(projects: string[]): Promise<Map<string, ProjectLab>> {
+    const found = new Map<string, ProjectLab>()
+    for (const id of projects) {
+      const lab = this.labs.get(this.projects.projects.get(id)?.labId ?? '')
+      if (lab === undefined) continue
+      const { name, token } = lab
+      found.set(id, { name, instructors: this.instructorsOf(lab), hasLink: token !== null })
+    }
+    return Promise.resolve(found)
+  }
+
+  takeOut(projectId: string): Promise<boolean> {
+    const project = this.projects.projects.get(projectId)
+    const lab = this.labs.get(project?.labId ?? '')
+    if (project !== undefined && lab?.token === null) project.labId = undefined
+    return Promise.resolve(project?.labId === undefined)
+  }
+
+  private instructorsOf({ ownerId, staff }: StoredLab): string[] {
+    return [ownerId, ...staff].filter((userId) => this.instructors.has(userId))
   }
 
   private runs(userId: string, { ownerId, staff }: StoredLab): boolean {
@@ -104,7 +155,7 @@ export class MemoryLabStore implements LabStore {
       isOwner: ownerId === userId,
       starter: starterId === null ? null : this.starterOf(starterId),
       link: token,
-      groups: 0,
+      groups: this.projects.inLab(id).length,
       editedAt: null,
     }
   }

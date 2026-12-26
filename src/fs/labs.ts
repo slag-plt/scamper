@@ -27,6 +27,17 @@ export interface Instructor {
   name: string
 }
 
+/** What the link of a lab leads to, for whoever follows it. */
+export interface LabInvitation {
+  name: string
+  /** The names of the instructors who will see what one starts, the lab's owner first. */
+  instructors: string[]
+  /** The project that they have started from it already. */
+  started?: { id: string; name: string }
+  /** One that a partner has started, and that they may edit. */
+  joined?: { id: string; name: string }
+}
+
 /** What one of those who run a lab sees of it. */
 export interface LabDetail {
   lab: LabEntry

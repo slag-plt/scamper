@@ -129,7 +129,7 @@ export function mariaDbStores(sql: SqlPool, isLive: boolean): Stores {
   return {
     projects,
     shares: new Shares(new MariaDbSharingStore(sql), projects, documents),
-    labs: new Labs(new MariaDbLabStore(sql)),
+    labs: new Labs(new MariaDbLabStore(sql), files, documents),
     files,
     history,
     documents,
@@ -205,18 +205,28 @@ export class MariaDbProjects implements Projects {
     }))
   }
 
-  create({ id, ownerId, name }: NewProject, files?: Transfers) {
+  create({ id, ownerId, name, labId }: NewProject, files?: Transfers) {
     return unlessRefused(this.sql, async (connection) => {
+      // One time for all of it, so that what is saved later is newer.
+      const now = toSql(new Date())
       await connection.query(
         'INSERT INTO projects (id, owner_id, name, created_at) VALUES (?, ?, ?, ?)',
-        [id, ownerId, name, toSql(new Date())],
+        [id, ownerId, name, now],
       )
-      return files && transfer(connection, id, files)
+      if (labId !== undefined) {
+        await connection.query(
+          `INSERT INTO lab_projects (project_id, lab_id, started_by, started_at)
+           VALUES (?, ?, ?, ?)`,
+          [id, labId, ownerId, now],
+        )
+      }
+      return files && transfer(connection, id, files, now)
     })
   }
 
   addFiles(projectId: string, files: Transfers) {
-    return unlessRefused(this.sql, (connection) => transfer(connection, projectId, files))
+    return unlessRefused(this.sql, (connection) =>
+      transfer(connection, projectId, files, toSql(new Date())))
   }
 
   async rename(projectId: string, name: string): Promise<boolean> {
@@ -537,9 +547,10 @@ async function transfer(
   connection: PoolConnection,
   to: string,
   { from, files }: Transfers,
+  now: string,
 ): Promise<Refused | undefined> {
   for (const file of files) {
-    const refused = await transferOne(connection, from, to, file)
+    const refused = await transferOne(connection, from, to, file, now)
     if (refused !== undefined) return refused
   }
   return undefined
@@ -550,9 +561,10 @@ async function transferOne(
   from: string,
   to: string,
   file: Transfer,
+  now: string,
 ): Promise<Refused | undefined> {
   try {
-    const wasThere = await (file.isMoved ? moveOne : copyOne)(connection, from, to, file)
+    const wasThere = await (file.isMoved ? moveOne : copyOne)(connection, from, to, file, now)
     return wasThere ? undefined : { missing: file.name }
   } catch (error) {
     if (isSqlError(error, DUPLICATE_KEY)) return { taken: file.as }
@@ -586,6 +598,7 @@ async function copyOne(
   from: string,
   to: string,
   { name, as }: Transfer,
+  now: string,
 ): Promise<boolean> {
   // Not with one INSERT ... SELECT, which locks what it reads: copies at the same moment
   // would wait for each other, and now and then fail (#904).
@@ -597,7 +610,7 @@ async function copyOne(
   // `execute` sends the bytes as they are, and `query` as text of twice the size.
   await connection.execute(
     'INSERT INTO files (project_id, name, contents, updated_at) VALUES (?, ?, ?, ?)',
-    [to, as, rows[0].contents, toSql(new Date())],
+    [to, as, rows[0].contents, now],
   )
   return true
 }

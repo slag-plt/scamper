@@ -204,6 +204,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `PUT`, `DELETE` | `/api/v1/projects/{id}/sharing/links/{access}` | make its link to `edit` or `view`, unless there is one; end that link |
 | `DELETE` | `/api/v1/projects/{id}/sharing/members/{user}` | remove one person, which ends the links too |
 | `POST`   | `/api/v1/projects/join`           | `{ link }`: become a member of the project whose `{ id }` this answers |
+| `DELETE` | `/api/v1/projects/{id}/lab`       | take it out of the lab that it was started from; or 409 while the lab's link works |
 | `DELETE` | `/api/v1/projects/{id}/membership` | give up a project that someone else owns   |
 | `GET`    | `/api/v1/labs`                    | `{ isInstructor, labs: LabEntry[] }`: those that one runs, the newest first |
 | `POST`   | `/api/v1/labs`                    | `{ name, starter? }`: the new lab, which has a link. Its students start with the files of the project `starter` |
@@ -213,6 +214,8 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `PUT`    | `/api/v1/labs/{id}/staff`         | `{ email }`: add another instructor, and answer the `{ staff }` |
 | `DELETE` | `/api/v1/labs/{id}/staff/{user}`  | remove one, or leave                        |
 | `DELETE` | `/api/v1/labs/{id}`               | delete it, and leave the projects of its students |
+| `POST`   | `/api/v1/labs/link`               | `{ link }`: the lab that a student's link leads to (`LabInvitation`), with the project that they have of it |
+| `POST`   | `/api/v1/labs/start`              | `{ link }`: the `{ id }` of their project of that lab, made now or before |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.
@@ -223,6 +226,7 @@ A Scratch project answers 403 to being renamed, archived, deleted or shared, and
 A lab is there for its owner and for the instructors that they added, and answers 404 to anyone else, also to those who are no instructors any more.
 Only its owner may change it; the others get a 403.
 It starts with a project of its owner's other than Scratch, or a 409 says so.
+Each student starts one project of a lab at most, however often they ask to.
 `src/fs/labs.ts` has the types.
 
 The listing carries each file's preview.

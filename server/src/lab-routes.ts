@@ -36,6 +36,18 @@ export async function routeLabs(request: LabRequest, labs: Labs): Promise<ApiRes
     return made === undefined ? NO_STARTER : { status: 200, body: made }
   }
 
+  if (path === '/link' || path === '/start') {
+    if (method !== 'POST') return methodNotAllowed(method)
+    const link = field(body, 'link')
+    if (link === undefined) return badRequest('following a link needs a string `link` field')
+    const answer = path === '/link'
+      ? await labs.invitation(userId, link)
+      : await labs.start(userId, link)
+    return answer === undefined
+      ? { status: 404, body: { error: 'That link leads nowhere' } }
+      : { status: 200, body: answer }
+  }
+
   const [id, ...rest] = path.slice(1).split('/').map(decodeURIComponent)
   const lab = await labs.find(userId, id)
   if (lab === undefined) return noLab(id)

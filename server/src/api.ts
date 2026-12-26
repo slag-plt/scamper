@@ -164,13 +164,13 @@ async function routeProjects(
   stores: Stores,
 ): Promise<ApiResponse> {
   const { method, path, body } = request
-  const { projects, shares, documents } = stores
+  const { projects, shares, labs, documents } = stores
 
   if (path === PROJECTS_ROOT) {
     // Which also makes it, so that it is in the list.
     const scratch = await projects.scratchOf(userId)
     if (method === 'GET') {
-      return { status: 200, body: { projects: await projects.list(userId) } }
+      return { status: 200, body: { projects: await labs.addTo(await projects.list(userId)) } }
     }
     if (method !== 'POST') return methodNotAllowed(method)
 
@@ -184,7 +184,7 @@ async function routeProjects(
 
     const transfers = files && (await transfersOf(files, userId, projects))
     if (transfers !== undefined && 'status' in transfers) return transfers
-    const made = await documents.createProject(userId, name, transfers)
+    const made = await documents.createProject({ ownerId: userId, name }, transfers)
     return 'id' in made ? { status: 200, body: made } : refusal(made)
   }
 
@@ -234,6 +234,13 @@ async function routeProjects(
     case 'membership':
       if (method !== 'DELETE') return methodNotAllowed(method)
       return (await shares.leave(userId, id)) ? { status: 204 } : notAllowed(role)
+
+    case 'lab':
+      if (method !== 'DELETE') return methodNotAllowed(method)
+      if (role !== 'owner') return notAllowed(role)
+      return (await labs.takeOut(id))
+        ? { status: 204 }
+        : { status: 409, body: { error: 'The lab\'s link still works' } }
 
     case 'files': {
       if (method !== 'POST') return methodNotAllowed(method)
