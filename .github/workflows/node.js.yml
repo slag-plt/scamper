@@ -348,7 +348,9 @@ jobs:
       run: |
         { echo 'CREATE DATABASE `scamper`;'; echo 'USE `scamper`;'
           cat test/server/scamper-4.11.0.sql; } > /tmp/old.sql
-        echo restore | scripts/server/server-restore /tmp/old.sql
+        echo restore | scripts/server/server-restore /tmp/old.sql | tee /tmp/upgrade.log
+        grep 'Every file and every version is as it was' /tmp/upgrade.log
+        ls dumps/kept/*-before-projects.sql.gz
         curl -fsS -o /dev/null -c /tmp/ada.txt \
           -H 'Content-Type: application/json' \
           -H 'Origin: http://localhost:8080' \
@@ -357,6 +359,37 @@ jobs:
         curl -fsS -b /tmp/ada.txt \
           http://localhost:8080/api/v1/fs/files/labs%2Flab1.scm | grep -q 'in a folder'
         scripts/server/user-info ada@example.edu | grep 'files: *10$'
+        # Once is enough.
+        scripts/server/server-up > /tmp/again.log
+        if grep 'Moving every file' /tmp/again.log; then exit 1; fi
+
+    # The server that was there before has to go on, and not be made anew. The history of
+    # nobody is what cannot be moved.
+    - name: Give up on a database that cannot be moved
+      run: |
+        as_root() {
+          docker compose exec -T db sh -c 'exec mariadb -uroot -p"${MARIADB_ROOT_PASSWORD}"'
+        }
+        { echo 'DROP DATABASE `scamper`;'; cat /tmp/old.sql
+          echo "SET foreign_key_checks = 0;
+                INSERT INTO histories (user_id, filename) VALUES ('nobody', 'a.scm');"
+        } | as_root
+        scripts/server/db-checks > /tmp/checks.txt
+        server="$(docker compose ps --quiet server)"
+        status=0
+        scripts/server/server-up || status=$?
+        if [ "${status}" != 3 ] || [ -e .sync.upgrading ] \
+           || [ "$(docker compose ps --quiet server)" != "${server}" ]; then
+          echo "::error::the old server does not go on; server-up ended with ${status}"
+          exit 1
+        fi
+        scripts/server/db-checks | diff /tmp/checks.txt -
+
+        # This one is of the new version, and would move the files itself.
+        docker compose stop server
+        echo "DELETE FROM scamper.histories WHERE user_id = 'nobody';" | as_root
+        scripts/server/server-up | tee /tmp/upgrade.log
+        grep 'Every file and every version is as it was' /tmp/upgrade.log
 
     # The other half of the same guarantee: without the cookie these are
     # nobody's files. A server that answered this 200 would be serving one

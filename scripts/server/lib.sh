@@ -46,11 +46,10 @@ require_database() {
   fi
 }
 
-# Starts the database alone if it is not running, and waits until it answers.
+# Starts the database alone if it is not running, and waits until it answers, which it
+# does not either for a while after a crash.
 start_database() {
-  if [ -z "$(compose ps --status running --quiet db 2>/dev/null)" ]; then
-    compose up -d --no-build --wait db
-  fi
+  compose --progress quiet up -d --no-build --no-recreate --wait db
 }
 
 # Runs a program in the database's container, as the database's root user.
@@ -136,11 +135,23 @@ keep_newest_dumps() {
 # Anything else that must not meet a deployment takes it too. Where there is no
 # `flock`, as on a Mac, there is no server-sync either.
 #
+# A script that one of them runs inherits the open file, and the lock with it. Opening
+# the file once more would have it wait for the script that is waiting for it.
+#
 # @param @ options for flock, such as -n not to wait
 lock_deployments() {
   command -v flock > /dev/null || return 0
-  exec 9> "${ROOT}/.sync.lock"
+  if ! [ /dev/fd/9 -ef "${ROOT}/.sync.lock" ]; then
+    exec 9> "${ROOT}/.sync.lock"
+  fi
   flock "$@" 9
+}
+
+# Waits for its turn, and says so.
+wait_for_deployments() {
+  lock_deployments -n && return
+  echo "Waiting for a deployment to finish..."
+  lock_deployments
 }
 
 # While this file is there, a restore has begun and not ended, and the database
@@ -158,6 +169,57 @@ refuse_unfinished_restore() {
     exit 1
   fi
 }
+
+# While this file is there, files are being moved to projects (#903), and the server is
+# stopped. Its first line says which dump holds what was there before, with the checksums
+# beside it. The second is the id of the server's container, or empty if none was running.
+UNFINISHED_UPGRADE="${ROOT}/.sync.upgrading"
+
+# What the containers that run a migration are labelled with.
+MIGRATION_LABEL="scamper.migration=${ROOT}"
+
+# Makes sure that no migration is running. One goes on without the script that began it.
+# Without its program, the database still ends the statement that it is at, and has the
+# migration's lock until then.
+end_migrations() {
+  docker ps --quiet --filter "label=${MIGRATION_LABEL}" | while read -r container; do
+    docker rm --force "${container}" > /dev/null || true
+  done
+  local lock="SELECT GET_LOCK(CONCAT('scamper-migration ', DATABASE()), "
+  if [ "$(ask_database "${lock} 0)")" = 1 ]; then return; fi
+  echo "Waiting for the database to end a migration that was cut off..." >&2 || true
+  if [ "$(ask_database "${lock} 7200)")" != 1 ]; then
+    echo "It has not in two hours." >&2
+    exit 1
+  fi
+}
+
+# Ends an upgrade that was cut off before it moved anything: the old server goes on.
+# If something has been moved, that server could not read it, so the file above stays.
+undo_unmoved_upgrade() {
+  if [ ! -f "${UNFINISHED_UPGRADE}" ]; then return; fi
+  start_database
+  end_migrations
+  if [ "$(owner_column files)" != "user_id" ]; then return; fi
+
+  # In this order, so that if this is cut off too, the next run does the rest. And not with
+  # `compose start`, which runs the new migration first if its container is a new one.
+  local before server
+  before="$(sed -n 1p "${UNFINISHED_UPGRADE}")"
+  server="$(sed -n 2p "${UNFINISHED_UPGRADE}")"
+  if [ -n "$(docker ps --all --quiet --no-trunc --filter "id=${server:-none}")" ]; then
+    docker start "${server}" > /dev/null
+  fi
+  # The dump is of what is in the database anyway.
+  rm -f "${before}" "${before}.partial" "${before}.checks" "${UNFINISHED_UPGRADE}"
+  echo "An upgrade was cut off before it moved anything, so the old version goes on."
+}
+
+# What `server-sync` has deployed, and what could not be. Each try to move files to
+# projects takes the site down for a while, so it leaves the latter alone until somebody
+# runs `server-up`, or there is something newer.
+DEPLOYED="${ROOT}/.sync.deployed"
+REFUSED="${ROOT}/.sync.refused"
 
 # Runs server/src/admin.ts inside the running server container.
 #

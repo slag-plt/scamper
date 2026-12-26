@@ -40,12 +40,14 @@ confirm "Everything since then is lost." "restore"
 echo
 
 # server-sync would otherwise start the server on a half-loaded database.
-echo "Waiting for any deployment to finish..."
-lock_deployments
+wait_for_deployments
+end_migrations
 
 # If this ends before anything is changed, the server goes on as it was.
-if [ -n "$(compose ps --status running --quiet server)" ]; then
-  trap 'compose start server' EXIT
+SERVER="$(compose ps --quiet server)"
+if [ -n "${SERVER}" ]; then
+  # Not `compose start`, which can run a migration first.
+  trap 'docker start "${SERVER}"' EXIT
 fi
 compose stop server
 
@@ -59,6 +61,8 @@ fi
 
 # From here until it is done, nothing may start the server.
 printf '%s\n' "${BEFORE}" > "${UNFINISHED_RESTORE}"
+# If the server does not come up after that, `server-sync` tries, whatever it did last.
+rm -f "${DEPLOYED}" "${REFUSED}"
 trap refuse_unfinished_restore EXIT
 # Both are on the disk before anything is deleted, even if the power goes.
 sync
@@ -80,6 +84,8 @@ in_database mariadb -u root --table "${DATABASE}" < /dev/null -e "
          (SELECT COUNT(*) FROM files) AS files,
          (SELECT COUNT(*) FROM snapshots) AS versions;"
 
+# Which was of the tables that are gone now.
+rm -f "${UNFINISHED_UPGRADE}"
 rm "${UNFINISHED_RESTORE}"
 trap - EXIT
 echo

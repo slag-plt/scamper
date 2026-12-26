@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 
-# Brings the database's tables up to date with the images, and leaves the site as it
-# is. `server-up` does this first, so it is only needed alone to look at the database
-# between that and opening the site: see "Moving to projects" in
-# docs/server-deployment.md.
+# Brings the database's tables up to date with the images. `server-up` does this first, so
+# there is rarely a reason to run it alone.
 #
 #   scripts/server/db-migrate             # with the image that is here
 #   scripts/server/db-migrate --build     # or as `docker compose up` takes flags
+#
+# The site stays as it is, except if the tables still keep files by account (#903). Then
+# this moves them to projects, and the site is down until `server-up` has started the new
+# server: see "Moving to projects" in docs/server-deployment.md. If nothing could be
+# moved, the old server goes on, and this exits with 3.
 
 source "$(dirname "$0")/lib.sh"
 
@@ -37,8 +40,87 @@ require_space_for_files() {
   fi
 }
 
+# Runs what the image has to bring the tables up to date.
+migrate() {
+  compose run --rm --no-deps -T --label "${MIGRATION_LABEL}" migrate < /dev/null
+}
+
+# Moves the files to projects, with the server stopped and a dump from before that is
+# kept. The site only opens again if every file and every version is still the same.
+# If it is cut off half way, the next run goes on from there.
+move_to_projects() {
+  if [ ! -f "${UNFINISHED_UPGRADE}" ]; then begin_upgrade; fi
+  trap end_early EXIT
+
+  echo "Moving every file into a project..."
+  migrate
+
+  local before checks
+  before="$(sed -n 1p "${UNFINISHED_UPGRADE}")"
+  checks="$("${ROOT}/scripts/server/db-checks")"
+  if ! diff "${before}.checks" - <<< "${checks}" >&2; then
+    trap - EXIT
+    echo "The files or versions are not the same as before, so the site stays down. How to" >&2
+    echo "go back is in docs/server-deployment.md, \"Moving to projects\". The dump is in" >&2
+    echo "${before}" >&2
+    exit 1
+  fi
+  trap - EXIT
+  rm "${UNFINISHED_UPGRADE}" "${before}.checks"
+  echo "Every file and every version is as it was. A dump from before is in"
+  echo "${before}"
+  echo "What is left is to start the new version, which server-up does."
+}
+
+# Stops the server, and writes down what is there. Nothing is moved yet.
+begin_upgrade() {
+  require_space_for_files
+  echo "This version keeps files in projects, and the database does not yet. The site is"
+  echo "down until it does."
+
+  local before server
+  before="${DUMPS}/kept/scamper-$(date -u +%Y%m%d-%H%M%S)-before-projects.sql.gz"
+  server="$(compose ps --quiet server)"
+  printf '%s\n' "${before}" "${server}" > "${UNFINISHED_UPGRADE}"
+  # If this is cut off, `server-sync` has something to do, whatever it did last.
+  rm -f "${DEPLOYED}" "${REFUSED}"
+  trap end_early EXIT
+  sync
+  compose stop server
+  dump_database "${before}"
+  "${ROOT}/scripts/server/db-checks" > "${before}.checks"
+  # Again, since the dump can be on the same disk.
+  require_space_for_files
+  # All of this is on the disk before anything is moved, even if the power goes.
+  sync
+}
+
+# However the upgrade ends early, the old server goes on if it can.
+end_early() {
+  trap - EXIT
+  # Also without the terminal, which may be what ended it. So nothing on the way to
+  # starting the old server may depend on being able to print.
+  trap '' HUP PIPE
+  echo "The upgrade ended early. Seeing what it has done..." >&2 || true
+  undo_unmoved_upgrade > /dev/null
+  if [ ! -f "${UNFINISHED_UPGRADE}" ]; then
+    if [ -n "$(compose ps --quiet server)" ]; then
+      echo "Nothing was moved, and the old version is running again." >&2
+    else
+      echo "Nothing was moved, and the site is down, as it was before." >&2
+    fi
+    exit 3
+  fi
+  echo "It stopped half way, so the site stays down. Nothing is lost: run" >&2
+  echo "scripts/server/server-up again to go on. A dump from before it is in" >&2
+  sed -n 1p "${UNFINISHED_UPGRADE}" >&2
+  exit 1
+}
+
+wait_for_deployments
 refuse_unfinished_restore
 start_database
+undo_unmoved_upgrade
 
 # Builds or pulls every image, as the flags say, and leaves the containers alone. If the
 # server's turned out to be missing after the migration, the old server would be left
@@ -66,9 +148,8 @@ fi
 
 FILES_BY="$(owner_column files)"
 HISTORIES_BY="$(owner_column histories)"
-if [[ "${SCHEMA}" == *project_id* ]]; then
-  if [ "${FILES_BY}" = "user_id" ]; then require_space_for_files; fi
-elif [ "${FILES_BY}" = "project_id" ] || [ "${HISTORIES_BY}" = "project_id" ]; then
+if [[ "${SCHEMA}" != *project_id* ]] \
+   && [[ "${FILES_BY} ${HISTORIES_BY}" == *project_id* ]]; then
   # It would start and look healthy, but answer every request for a file with an error.
   echo "The database keeps files by project, and SCAMPER_TAG in .env" >&2
   echo "($(env_value SCAMPER_TAG latest)) names a version of Scamper from before that." >&2
@@ -77,12 +158,10 @@ elif [ "${FILES_BY}" = "project_id" ] || [ "${HISTORIES_BY}" = "project_id" ]; t
   exit 1
 fi
 
-if ! compose run --rm --no-deps -T migrate < /dev/null; then
-  if [ "$(owner_column files)" != "$(owner_column histories)" ]; then
-    echo "The migration failed after it had moved the files, which an older version cannot" >&2
-    echo "read. Nothing is lost. Run scripts/server/db-migrate again." >&2
-  else
-    echo "The migration failed, so the site was left as it was." >&2
-  fi
+if [[ "${SCHEMA}" == *project_id* ]] \
+   && { [ "${FILES_BY}" = "user_id" ] || [ -f "${UNFINISHED_UPGRADE}" ]; }; then
+  move_to_projects
+elif ! migrate; then
+  echo "The migration failed, so the site was left as it was." >&2
   exit 1
 fi
