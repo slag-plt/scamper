@@ -249,6 +249,8 @@ describe.each(BROWSERS)('two people with %s', (browserName) => {
     await start(owner, `?project=${all.projects.find(({ isScratch }) => isScratch)?.id ?? ''}`)
     await dismiss(owner)
     await openFile(owner, 'task.scm')
+    // Until then there is no open file to share.
+    await shows(owner, '(import "part.scm")\n; two')
     await owner.getByRole('button', { name: 'Share…' }).click()
     const dialog = owner.getByRole('dialog', { name: 'Share task.scm' })
     await dialog.getByText('part.scm').waitFor()
