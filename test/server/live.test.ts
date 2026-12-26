@@ -46,7 +46,7 @@ async function start(beatMs: number) {
   live = createLiveChannel(server, {
     isTrusted: ({ origin }) => Promise.resolve(origin === ORIGIN),
     userOf: (headers) => userOf(headers),
-    documents: createLiveDocuments(memoryStores().documents),
+    documents: createLiveDocuments(memoryStores()),
     beatMs,
   })
   await once(server, 'listening')

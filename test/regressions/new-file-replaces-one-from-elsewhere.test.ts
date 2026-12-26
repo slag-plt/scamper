@@ -7,7 +7,7 @@ import * as FS from '../../src/fs'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerHistory } from '../../src/history/server'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, USER } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
 import { initialize } from '../../src/scamper'
 
 // Regression for issue #887: whatever makes a file asked whether its name was
@@ -34,10 +34,10 @@ let stores: ReturnType<typeof memoryStores>
 let unmount: () => void
 
 const write = (filename: string, text: string) =>
-  stores.files.write(USER, filename, new TextEncoder().encode(text))
+  stores.files.write(SCRATCH, filename, new TextEncoder().encode(text))
 
 async function onServer(filename: string): Promise<string> {
-  return new TextDecoder().decode((await stores.files.read(USER, filename)) ?? undefined)
+  return new TextDecoder().decode((await stores.files.read(SCRATCH, filename)) ?? undefined)
 }
 
 // The IDE has lab.scm open, and then new.scm is made on another computer.

@@ -28,6 +28,9 @@ const ADA = 'user-ada'
 const GRACE = 'user-grace'
 const RETRY_MS = 50
 
+/** Ada's project, which has the files. */
+const SCRATCH = await memoryStores().projects.scratchOf(ADA)
+
 let stores: ReturnType<typeof memoryStores>
 let server: Server
 let live: LiveChannel
@@ -40,7 +43,7 @@ async function start() {
   live = createLiveChannel(server, {
     isTrusted: ({ origin }) => Promise.resolve(origin === ORIGIN),
     userOf: ({ cookie = '' }) => Promise.resolve({ id: cookie }),
-    documents: createLiveDocuments(stores.documents, RETRY_MS),
+    documents: createLiveDocuments(stores, RETRY_MS),
   })
   await once(server, 'listening')
   port = (server.address() as AddressInfo).port
@@ -67,14 +70,14 @@ afterEach(async () => {
   await stop()
 })
 
-const file = (name: string, projectId = ADA) => ({ projectId, name })
+const file = (name: string) => ({ projectId: SCRATCH, name })
 
 const put = (name: string, contents: string) =>
   stores.documents.write(file(name), new TextEncoder().encode(contents))
 
 /** @returns what the storage holds, whatever is open */
 async function stored(name: string): Promise<string | undefined> {
-  const bytes = await stores.files.read(ADA, name)
+  const bytes = await stores.files.read(SCRATCH, name)
   return bytes && new TextDecoder().decode(bytes)
 }
 
@@ -158,8 +161,8 @@ describe('pinning', () => {
     page.send({ is: 'store', n: 7, version: 'forced' })
     await vi.waitFor(() => { expect(page.said).toContainEqual({ is: 'answer', n: 7, isStored: true }) })
     expect(await stored('a.scm')).toBe('two')
-    const { snapshots } = await stores.history.index(ADA, 'a.scm')
-    expect(await stores.history.read(ADA, 'a.scm', snapshots[0].id)).toBe('two')
+    const { snapshots } = await stores.history.index(SCRATCH, 'a.scm')
+    expect(await stores.history.read(SCRATCH, 'a.scm', snapshots[0].id)).toBe('two')
   })
 
   test('is not done by asking only to store', async () => {
@@ -172,7 +175,7 @@ describe('pinning', () => {
       expect(await stored('a.scm')).toBe(contents)
     }
     // The first was due, and the next is a minute later.
-    expect((await stores.history.index(ADA, 'a.scm')).snapshots).toHaveLength(1)
+    expect((await stores.history.index(SCRATCH, 'a.scm')).snapshots).toHaveLength(1)
   })
 
   test('that adds no version still says that the text is stored', async () => {

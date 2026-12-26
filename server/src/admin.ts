@@ -166,8 +166,7 @@ async function main(): Promise<number> {
           console.error('delete needs an email address.')
           return 1
         }
-        // Their files go too -- `files` and `histories` cascade from `user`.
-        const removed = await deleteAccount(auth, email)
+        const removed = await deleteAccount(auth, db.sql, email)
         console.log(
           removed
             ? `Removed ${email}, along with their files and history.`

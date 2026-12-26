@@ -3,7 +3,7 @@ import { FileSession } from '../../src/app/web/file-session'
 import { serverBackend } from '../../src/fs'
 import { editTo } from '../../src/live/text'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, USER } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
 import { required } from '../dom'
 
 // Regression for issue #884: a file left open on one computer was saved over the
@@ -43,17 +43,17 @@ class Computer {
 
 /** @returns every file on the server, by name. */
 async function onServer(): Promise<Record<string, string>> {
-  const files = await stores.files.list(USER)
+  const files = await stores.files.list(SCRATCH)
   return Object.fromEntries(files.map((f) => [f.name, f.preview ?? '']))
 }
 
 beforeEach(async () => {
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
     answer(stores, input, init))
-  for (const { name } of await stores.files.list(USER)) {
-    await stores.files.remove(USER, name, new Date())
+  for (const { name } of await stores.files.list(SCRATCH)) {
+    await stores.files.remove(SCRATCH, name, new Date())
   }
-  await stores.files.write(USER, 'lab.scm', new TextEncoder().encode('start'))
+  await stores.files.write(SCRATCH, 'lab.scm', new TextEncoder().encode('start'))
 })
 
 afterEach(() => { vi.unstubAllGlobals() })

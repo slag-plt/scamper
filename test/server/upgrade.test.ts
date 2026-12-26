@@ -1,8 +1,8 @@
 // @vitest-environment node
 
-// The way of a server from Scamper 4.11.0 to live editing (#902), and back to whole
-// files: the real server as a process, on a database that the real 4.11.0 made. Skipped without a
-// MariaDB, see mariadb-stores.test.ts.
+// The way of a server from Scamper 4.11.0 to projects (#903) and live editing (#902), and
+// back to whole files: the real server as a process, on a database that the real 4.11.0
+// made. Skipped without a MariaDB, see mariadb-stores.test.ts.
 
 import { execFileSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
@@ -53,6 +53,21 @@ const send = (method: string, path: string, body?: string, type = 'application/j
     headers: { cookie, origin: origin(), ...(body !== undefined && { 'content-type': type }) },
   })
 
+const signIn = () => {
+  cookie = ''
+  return send('POST', '/auth/sign-in/email',
+    JSON.stringify({ email: 'ada@example.edu', password: 'rehearsal-password' }))
+}
+
+/** Runs a command as in the container. */
+const run = (command: string, ...args: string[]) =>
+  execFileSync(command, args,
+    { env: { ...process.env, ...env }, encoding: 'utf-8', stdio: 'pipe' })
+
+/** Runs one of the administrator's commands. */
+const admin = (...args: string[]) =>
+  run('node', '--import', 'tsx', 'server/src/admin.ts', ...args)
+
 /** Saves a file as Scamper 4.11.0 does. */
 const save = (name: string, contents: string) =>
   send('PUT', `/v1/fs/files/${encodeURIComponent(name)}`, contents, 'application/octet-stream')
@@ -96,19 +111,20 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     port = await freePort()
     env = { ...ENV, DATABASE_URL: url, BETTER_AUTH_URL: origin() }
     sql = connect(url).sql
+    const old = await checksums()
 
     // What the `migrate` container does.
-    execFileSync('node_modules/.bin/auth',
-      ['migrate', '--config', 'server/src/auth-config.ts', '-y'],
-      { env: { ...process.env, ...env }, stdio: 'pipe' })
+    run('node_modules/.bin/auth', 'migrate', '--config', 'server/src/auth-config.ts', '-y')
+    run('node', '--import', 'tsx', 'server/src/migrate.ts')
+    expect(await checksums()).toEqual(old)
+
     await start('off')
-    cookie = ''
-    const signedIn = await send('POST', '/auth/sign-in/email',
-      JSON.stringify({ email: 'ada@example.edu', password: 'rehearsal-password' }))
+    const signedIn = await signIn()
     expect(signedIn.status).toBe(200)
     cookie = signedIn.headers.getSetCookie().map((each) => each.split(';')[0]).join('; ')
     expect((await save('large.txt', LARGE)).status).toBe(204)
     before = await checksums()
+    expect(before).toMatchObject(old)
     await stop('SIGTERM')
   }, 60_000)
 
@@ -219,4 +235,26 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     await sql.query('UPDATE files SET name = "lab.png" WHERE name = "lab.scm"')
     expect(await check()).toMatchObject({ live: 5, damaged: 1 })
   })
+
+  test('says what an account has, and deletes all of it or can be asked again', async () => {
+    expect(admin('info', 'ada@example.edu')).toMatch(/files: +11\n +history: +\d+ version\(s\) across 5 file/)
+
+    // Something that keeps its project from being deleted.
+    await sql.query(
+      `CREATE TABLE keeping (
+         project_id CHAR(36) COLLATE utf8mb4_nopad_bin,
+         FOREIGN KEY (project_id) REFERENCES projects (id))
+       AS SELECT id AS project_id FROM projects`)
+    await start('on')
+    expect(() => admin('delete', 'ada@example.edu')).toThrow('foreign key')
+    expect((await signIn()).status).toBe(200)
+
+    await sql.query('DROP TABLE keeping')
+    admin('delete', 'ada@example.edu')
+    expect((await signIn()).status).toBe(401)
+    for (const table of ['user', 'projects', 'files', 'histories', 'snapshots', 'documents']) {
+      const [rows] = await sql.query(`SELECT 1 FROM ${table}`)
+      expect(rows, table).toEqual([])
+    }
+  }, 20_000)
 })

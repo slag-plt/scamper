@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url'
 import { createConnection, createPool, type Pool } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
+import { migrateToProjects } from './migrate-projects'
+
 /**
  * The database, in the two shapes its users want.
  *
@@ -34,11 +36,12 @@ export function connect(url: string): Database {
 }
 
 /**
- * Creates the two tables in `schema.sql` if they are absent.
+ * Creates the tables in `schema.sql` if they are absent, and brings those of an older
+ * server up to date.
  *
- * Run on every start rather than as a separate deploy step: the statements are
- * `IF NOT EXISTS`, so this is a no-op once applied, and a server that cannot
- * serve a request until its tables exist may as well make them.
+ * Run on every start: this is a no-op once applied, and a server that cannot serve a
+ * request until its tables exist may as well make them. A deployment runs it before
+ * that too, while the old server still answers (see migrate.ts).
  *
  * BetterAuth's tables (`user`, `session`, `account`, `verification`) are *not*
  * created here -- it owns them and its CLI migrates them, and ours reference
@@ -53,16 +56,18 @@ export async function applySchema(url: string): Promise<void> {
   const schema = await readFile(path, 'utf-8')
 
   const connection = createConnection({ uri: url, multipleStatements: true })
+  const sql = connection.promise()
   try {
-    await connection.promise().query(schema)
-    await widenFileContents(connection.promise())
-  } catch (error) {
-    throw new Error(
-      `Could not apply ${path}: ${error instanceof Error ? error.message : String(error)}\n` +
-        "If it cannot find the `user` table, BetterAuth's tables have not been " +
-        'created yet -- run `npm run db:migrate --workspace @scamper/server`.',
-      { cause: error },
-    )
+    await sql.query(schema).catch((error: unknown) => {
+      throw new Error(
+        `Could not apply ${path}: ${error instanceof Error ? error.message : String(error)}\n` +
+          "If it cannot find the `user` table, BetterAuth's tables have not been " +
+          'created yet -- run `npm run db:migrate --workspace @scamper/server`.',
+        { cause: error },
+      )
+    })
+    await widenFileContents(sql)
+    await migrateToProjects(sql)
   } finally {
     connection.destroy()
   }

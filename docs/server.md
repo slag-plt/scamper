@@ -64,7 +64,7 @@ A deployment builds nothing and runs what CI published; see `docs/server-deploym
 | Service   | What it is                                                     |
 | --------- | -------------------------------------------------------------- |
 | `db`      | MariaDB. Its port is deliberately unpublished                  |
-| `migrate` | BetterAuth's CLI; runs to completion at every start, then exits |
+| `migrate` | Brings the tables up to date at every start, then exits        |
 | `server`  | this API, on loopback only                                      |
 | `web`     | Caddy: serves the built front end, proxies `/api` to `server`   |
 
@@ -84,8 +84,9 @@ When migrating data, there are two sets of tables to consider, in this order:
    It owns them and its CLI creates them.
    The `migrate` service runs that CLI to completion before the server starts, so `up` does it for you.
    It is additive and skips what exists, so it is a no-op on every start after the first.
-2. **Scamper's data** (`files`, `histories`, `snapshots`, in `server/schema.sql`), which reference `user`.
-   `server/src/db.ts` applies them at every start; every statement is `IF NOT EXISTS`.
+2. **Scamper's data** (`projects`, `files`, `histories`, `snapshots` and `documents`, in `server/schema.sql`), which reference `user`.
+   `applySchema` in `server/src/db.ts` makes the tables that are absent, and changes those that an older version made, such as from before files were in projects (`server/src/migrate-projects.ts`).
+   The `migrate` service runs it after BetterAuth's CLI, and the server again when it starts, which matters only without Docker.
 
 The CLI (the `auth` package) is a separate build stage, and is kept out of the image that serves requests.
 On an empty database it logs `ERROR [Better Auth]: Database schema mismatch` and then makes the tables, which is what a first deployment looks like.

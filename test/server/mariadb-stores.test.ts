@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 // The MariaDB stores, against a real MariaDB.
 //
 // Skipped unless SCAMPER_TEST_DATABASE_URL is set, so an ordinary `npm test`
@@ -8,7 +10,7 @@
 //   SCAMPER_TEST_DATABASE_URL='mysql://root:test@127.0.0.1:3307/scamper_test' \
 //     npx vitest run test/server/mariadb-stores.test.ts
 //
-// What these are here for is the scoping. Every store method takes a user id,
+// What these are here for is the scoping. Every store method takes a project's id,
 // and a query that forgets it returns somebody else's work -- which the
 // in-memory stores cannot catch, because they are a different implementation of
 // the same interface rather than the SQL that actually ships.
@@ -17,13 +19,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import type { Pool as SqlPool } from 'mysql2/promise'
 
 import { fingerprint } from '../../src/fs/fs'
-import { connect, widenFileContents } from '../../server/src/db'
+import { widenFileContents } from '../../server/src/db'
 import {
   MariaDbFileStore,
   MariaDbHistoryStore,
+  MariaDbProjects,
 } from '../../server/src/mariadb-stores'
-
-const URL = process.env.SCAMPER_TEST_DATABASE_URL
+import { DATABASE_URL, emptyDatabase } from './database'
 
 /**
  * A file's contents are bytes (#385). These keep the specs below about the SQL
@@ -33,44 +35,24 @@ const bytes = (contents: string) => new TextEncoder().encode(contents)
 const decode = (stored: Uint8Array | undefined) =>
   stored === undefined ? undefined : new TextDecoder().decode(stored)
 
-/** Two users, so every test can check one cannot see the other's work. */
-const ADA = 'user-ada'
-const GRACE = 'user-grace'
+/** Two projects, so every test can check that neither sees the other's files. */
+const ADA = 'project-ada'
+const GRACE = 'project-grace'
+
+/** The projects of a whole class. */
+const STUDENTS = Array.from({ length: 30 }, (_, n) => `student-${n.toString()}`)
 
 let sql: SqlPool
 let files: MariaDbFileStore
 let history: MariaDbHistoryStore
 
-describe.skipIf(URL === undefined)('the MariaDB stores', () => {
+describe.skipIf(DATABASE_URL === undefined)('the MariaDB stores', () => {
   beforeAll(async () => {
     // Through connect(), not a bare pool: its `timezone: 'Z'` is part of what
     // makes stored times mean what they say, so a test that configured its own
     // pool would pass while the server shipped a five-hour skew. The CI job
     // runs these under a non-UTC TZ for the same reason.
-    sql = connect(URL ?? '').sql
-
-    // The real schema minus its foreign keys to `user`: BetterAuth owns that
-    // table and its CLI makes it, which is more than these tests need. What
-    // they exercise is our queries, and those key on user_id either way.
-    await sql.query(`CREATE TABLE IF NOT EXISTS files (
-      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-      user_id VARCHAR(36) NOT NULL,
-      name VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
-      contents LONGBLOB NOT NULL, updated_at DATETIME(3) NOT NULL,
-      UNIQUE KEY uniq_user_name (user_id, name))`)
-    await sql.query(`CREATE TABLE IF NOT EXISTS histories (
-      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-      user_id VARCHAR(36) NOT NULL,
-      filename VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
-      deleted_at DATETIME(3) NULL,
-      UNIQUE KEY uniq_user_file (user_id, filename))`)
-    await sql.query(`CREATE TABLE IF NOT EXISTS snapshots (
-      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-      history_id BIGINT UNSIGNED NOT NULL, taken_at DATETIME(3) NOT NULL,
-      contents LONGTEXT NOT NULL,
-      CONSTRAINT fk_snap_hist FOREIGN KEY (history_id) REFERENCES histories (id)
-        ON DELETE CASCADE,
-      KEY idx_hist_time (history_id, taken_at DESC, id DESC))`)
+    sql = await emptyDatabase('stores', [ADA, GRACE, ...STUDENTS])
 
     files = new MariaDbFileStore(sql)
     history = new MariaDbHistoryStore(sql)
@@ -84,6 +66,21 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
 
   afterAll(async () => {
     await sql.end()
+  })
+
+  describe('projects', () => {
+    test('has one Scratch for each account, made when it is first asked for', async () => {
+      const projects = new MariaDbProjects(sql)
+      const [first, ...others] = await Promise.all(
+        Array.from({ length: 8 }, () => projects.scratchOf(`owner of ${ADA}`)))
+      expect(new Set(others)).toEqual(new Set([first]))
+      expect(await projects.scratchOf(`owner of ${ADA}`)).toBe(first)
+      expect(await projects.scratchOf(`owner of ${GRACE}`)).not.toBe(first)
+    })
+
+    test('has none for an account that is gone', async () => {
+      await expect(new MariaDbProjects(sql).scratchOf('nobody')).rejects.toThrow('foreign key')
+    })
   })
 
   describe('files', () => {
@@ -141,10 +138,9 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
       })
 
       test('for a class that makes the same file', async () => {
-        const students = Array.from({ length: 30 }, (_, n) => `student-${n.toString()}`)
         await createAtOnce((round) =>
-          students.map((student) => [student, `lab${round.toString()}.scm`]))
-        for (const student of students) {
+          STUDENTS.map((student) => [student, `lab${round.toString()}.scm`]))
+        for (const student of STUDENTS) {
           expect(await files.list(student)).toHaveLength(20)
           expect(decode(await files.read(student, 'lab0.scm'))).toBe(`${student}lab0.scm`)
         }
@@ -303,19 +299,13 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
 
     /** Puts the column back the way a database made before #385 had it. */
     async function makeLegacyTable(): Promise<void> {
-      await sql.query('DROP TABLE IF EXISTS files')
-      await sql.query(`CREATE TABLE files (
-        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        user_id VARCHAR(36) NOT NULL,
-        name VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
-        contents LONGTEXT NOT NULL, updated_at DATETIME(3) NOT NULL,
-        UNIQUE KEY uniq_user_name (user_id, name))`)
+      await sql.query('ALTER TABLE files MODIFY contents LONGTEXT NOT NULL')
     }
 
     test('widens a LONGTEXT column and keeps what was in it', async () => {
       await makeLegacyTable()
       await sql.query(
-        `INSERT INTO files (user_id, name, contents, updated_at)
+        `INSERT INTO files (project_id, name, contents, updated_at)
          VALUES (?, ?, ?, NOW(3))`,
         [ADA, 'homework.scm', '(display "λ")'],
       )
@@ -412,7 +402,7 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
       // Nor if one was begun, and its first version could not be added.
       await files.write(ADA, 'brand-new.scm', bytes('x'))
       await sql.query(
-        'INSERT INTO histories (user_id, filename) VALUES (?, ?)', [ADA, 'brand-new.scm'])
+        'INSERT INTO histories (project_id, filename) VALUES (?, ?)', [ADA, 'brand-new.scm'])
       await files.rename(ADA, 'brand-new.scm', 'keeper.scm')
       expect((await history.index(ADA, 'keeper.scm')).snapshots).toHaveLength(1)
     })
@@ -515,12 +505,11 @@ describe.skipIf(URL === undefined)('the MariaDB stores', () => {
       })
 
       test('a whole class records its first version', async () => {
-        const students = Array.from({ length: 30 }, (_, n) => `student-${n.toString()}`)
         for (let round = 0; round < 10; round++) {
-          await Promise.all(students.map((student) =>
+          await Promise.all(STUDENTS.map((student) =>
             history.record(student, `lab${round.toString()}.scm`, student, T1, true)))
         }
-        for (const student of students) {
+        for (const student of STUDENTS) {
           expect(await history.list(student)).toHaveLength(10)
         }
       })

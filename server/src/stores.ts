@@ -2,7 +2,7 @@
 // `history-store.ts` keep everything in memory, for tests and for a checkout
 // with no database; `mariadb-stores.ts` is the durable one.
 //
-// Every method takes the id of the project whose files these are (see `projects.ts`).
+// Every method takes the id of the project whose files these are (see {@link Projects}).
 // Scoping is a parameter rather than, say, a store built per request because it is the
 // one rule that must never be forgotten: a query that omits it returns somebody else's
 // work. Passing it explicitly means the type checker asks for it.
@@ -75,6 +75,12 @@ export function mayReplace(
 export interface RecordOutcome {
   recorded: boolean
   head: Snapshot | null
+}
+
+/** The projects that files are in (#903). */
+export interface Projects {
+  /** @returns the id of the project that `userId` always has, made when it is first asked for */
+  scratchOf(userId: string): Promise<string>
 }
 
 /** A project's files, one row per file. Mirrors the `FS` interface in src/fs/fs.ts. */
@@ -215,6 +221,7 @@ export function checksum(contents: Uint8Array): string {
 
 /** The stores a request is dispatched against. */
 export interface Stores {
+  projects: Projects
   /** Only to list them. What they hold goes through `documents`. */
   files: Pick<FileStore, 'list'>
   history: HistoryStore

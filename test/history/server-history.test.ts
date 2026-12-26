@@ -4,7 +4,7 @@ import { ServerHistory } from '../../src/history/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { MERGE_WINDOW_MS, MAX_SNAPSHOTS } from '../../src/history/policy'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, USER } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
 
 // The server-backed history, driven against the real routing layer through a
 // stubbed fetch, so these check the actual contract -- paths, encodings, status
@@ -64,7 +64,7 @@ async function record(
   options?: Parameters<ServerHistory['record']>[3],
 ) {
   serverNow = now
-  await stores.files.write(USER, filename, new TextEncoder().encode(contents))
+  await stores.files.write(SCRATCH, filename, new TextEncoder().encode(contents))
   return await history.record(filename, contents, now, options)
 }
 

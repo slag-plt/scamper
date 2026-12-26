@@ -7,7 +7,7 @@ import * as Connectivity from '../../../src/app/web/connectivity'
 import { liveEvaluation } from '../../../src/app/web/run-prefs'
 import * as FS from '../../../src/fs'
 import { initialize } from '../../../src/scamper'
-import { USER } from '../../stubs/file-server'
+import { SCRATCH } from '../../stubs/file-server'
 import { LiveServer } from '../../stubs/live-server'
 import { mockEditorHandle } from '../../stubs/mock-editor-handle'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
@@ -111,11 +111,11 @@ const isStored = (files: Record<string, string>) =>
 
 const versionsOf = async (name: string) => {
   const { history } = server.stores
-  const { snapshots } = await history.index(USER, name)
-  return Promise.all(snapshots.map(({ id }) => history.read(USER, name, id)))
+  const { snapshots } = await history.index(SCRATCH, name)
+  return Promise.all(snapshots.map(({ id }) => history.read(SCRATCH, name, id)))
 }
 
-const fileNamed = (name: string) => ({ projectId: USER, name })
+const fileNamed = (name: string) => ({ projectId: SCRATCH, name })
 
 // What was fixed for files that are saved as wholes, which must not come back.
 describe.each([['live', true], ['as wholes', false]])('files saved %s', (_, isLive) => {

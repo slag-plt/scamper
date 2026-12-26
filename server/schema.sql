@@ -5,34 +5,57 @@
 --
 -- Note that these are `IF NOT EXISTS`: they create a schema, they do not
 -- migrate one. A change here needs an explicit ALTER against any database that
--- already exists.
+-- already exists, as in db.ts and migrate-projects.ts.
 --
 -- BetterAuth owns the authentication tables (user, session, account,
 -- verification) and its CLI creates them -- `npm run db:migrate --workspace
 -- @scamper/server`. The tables below reference `user`, so that has to have run
 -- first; db.ts says so if it hasn't.
 
--- A user's files. One row per file, replaced in place on save.
+-- What files are in (#903). Constraints have names of their own in the whole database,
+-- so never use one for a second table.
+CREATE TABLE IF NOT EXISTS projects (
+  -- Random, and never used again. Compared to the letter, unlike the ids of accounts.
+  id         CHAR(36) COLLATE utf8mb4_nopad_bin PRIMARY KEY,
+  owner_id   VARCHAR(36)  NOT NULL,
+  -- For people to read. Two projects may have the same.
+  name       VARCHAR(255) NOT NULL,
+  -- The owner again, if this is the Scratch project that every account has, or NULL.
+  -- Unique, so that nobody has two.
+  scratch_of VARCHAR(36)  NULL,
+  created_at DATETIME(3)  NOT NULL,
+
+  UNIQUE KEY uniq_scratch (scratch_of),
+  KEY idx_owner (owner_id),
+  CONSTRAINT chk_scratch CHECK (scratch_of IS NULL OR scratch_of = owner_id),
+  -- Not CASCADE: whoever deletes an account has to say first what becomes of its
+  -- projects. See `deleteAccount`.
+  CONSTRAINT fk_project_owner FOREIGN KEY (owner_id) REFERENCES user (id)
+    ON DELETE RESTRICT
+);
+
+-- The files of a project. One row per file, replaced in place on save. They belonged to
+-- an account at first, and migrate-projects.ts moves them.
 CREATE TABLE IF NOT EXISTS files (
   id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id    VARCHAR(36)  NOT NULL,
+  project_id CHAR(36) COLLATE utf8mb4_nopad_bin NOT NULL,
   -- Binary collation, because these are filenames. MariaDB's default is
   -- case- and accent-insensitive, which would make Homework.scm and
   -- homework.scm one row -- silently keeping one file's contents under the
   -- other's name -- and neither OPFS nor the Node backend behaves that way.
   name       VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
-  -- Bytes, not text: a user's files include images and other things that are
-  -- not UTF-8, and a text column would reject or mangle them (#385). Text
+  -- Bytes, not text: files include images and other things that are not
+  -- UTF-8, and a text column would reject or mangle them (#385). Text
   -- files are simply their UTF-8 bytes. A database made before this change is
   -- widened by the guarded ALTER in db.ts, since a CREATE ... IF NOT EXISTS
   -- cannot migrate an existing column.
   contents   LONGBLOB     NOT NULL,
   updated_at DATETIME(3)  NOT NULL,
 
-  -- Every file operation is scoped to one user and one name, which is exactly
+  -- Every file operation is scoped to one project and one name, which is exactly
   -- the FS interface: load, save, delete, rename, and exists all key on it.
-  UNIQUE KEY uniq_user_name (user_id, name),
-  CONSTRAINT fk_file_user FOREIGN KEY (user_id) REFERENCES user (id)
+  UNIQUE KEY uniq_project_name (project_id, name),
+  CONSTRAINT fk_file_project FOREIGN KEY (project_id) REFERENCES projects (id)
     ON DELETE CASCADE
 );
 
@@ -57,47 +80,17 @@ CREATE TABLE IF NOT EXISTS documents (
     ON DELETE CASCADE
 );
 
--- This table and the next are not used. They were for sharing single files, and go when
--- files move into projects, which are shared instead (#903).
---
--- The links that let others open a file (#903), at most one of each kind.
-CREATE TABLE IF NOT EXISTS file_links (
-  file_id BIGINT UNSIGNED      NOT NULL,
-  access  ENUM('edit', 'view') NOT NULL,
-  -- Random, and all that it takes to follow the link. Compared to the letter.
-  token   CHAR(22) COLLATE utf8mb4_nopad_bin NOT NULL,
-
-  PRIMARY KEY (file_id, access),
-  UNIQUE KEY uniq_token (token),
-  CONSTRAINT fk_link_file FOREIGN KEY (file_id) REFERENCES files (id)
-    ON DELETE CASCADE
-);
-
--- Who has followed one, and so may open the file until its owner or they end that.
-CREATE TABLE IF NOT EXISTS file_members (
-  file_id   BIGINT UNSIGNED      NOT NULL,
-  user_id   VARCHAR(36)          NOT NULL,
-  access    ENUM('edit', 'view') NOT NULL,
-  joined_at DATETIME(3)          NOT NULL,
-
-  PRIMARY KEY (file_id, user_id),
-  CONSTRAINT fk_member_file FOREIGN KEY (file_id) REFERENCES files (id)
-    ON DELETE CASCADE,
-  CONSTRAINT fk_member_user FOREIGN KEY (user_id) REFERENCES user (id)
-    ON DELETE CASCADE
-);
-
 -- A file's save history, kept separate from `files` on purpose: a history
 -- outlives the file it belongs to, so a student can recover an accidental
 -- delete (#42). `deleted_at` is that tombstone, not a row-deletion marker.
 CREATE TABLE IF NOT EXISTS histories (
   id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id    VARCHAR(36)  NOT NULL,
+  project_id CHAR(36) COLLATE utf8mb4_nopad_bin NOT NULL,
   filename   VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
   deleted_at DATETIME(3)  NULL,
 
-  UNIQUE KEY uniq_user_file (user_id, filename),
-  CONSTRAINT fk_hist_user FOREIGN KEY (user_id) REFERENCES user (id)
+  UNIQUE KEY uniq_project_file (project_id, filename),
+  CONSTRAINT fk_hist_project FOREIGN KEY (project_id) REFERENCES projects (id)
     ON DELETE CASCADE
 );
 
@@ -107,7 +100,7 @@ CREATE TABLE IF NOT EXISTS histories (
 -- files have a history meant reading every snapshot of every file, and adding
 -- one meant rewriting the other forty-nine. As rows:
 --
---   list    SELECT filename, deleted_at FROM histories WHERE user_id = ?
+--   list    SELECT filename, deleted_at FROM histories WHERE project_id = ?
 --   index   SELECT id, taken_at FROM snapshots WHERE history_id = ?
 --             ORDER BY taken_at DESC, id DESC
 --   read    SELECT contents FROM snapshots WHERE id = ? AND history_id = ?
