@@ -11,10 +11,10 @@ import { fromNodeHeaders } from 'better-auth/node'
 import type { IncomingHttpHeaders } from 'node:http'
 
 import type { Auth } from './auth'
+import type { User } from './people'
 
 /**
- * @returns the id of the user this request is for, or null if it carries no
- *          usable session
+ * @returns the user this request is for, or null if it carries no usable session
  *
  * Null covers two cases the caller must then tell apart: nobody is signed in,
  * and the session could not be read at all. Reading one is a database query,
@@ -33,20 +33,21 @@ import type { Auth } from './auth'
  * @param watching true if this only asks whether the session is still there,
  *        which does not put off its end, as using it does
  */
-export async function sessionUserId(
+export async function sessionUser(
   auth: Auth,
   headers: IncomingHttpHeaders,
   onError: (error: unknown) => void = () => undefined,
   watching = false,
-): Promise<string | null> {
+): Promise<User | null> {
   try {
     const session = await auth.api.getSession({
       headers: fromNodeHeaders(headers),
       query: { disableRefresh: watching },
     })
-    const id = session?.user.id ?? null
+    if (session === null) return null
+    const { id, name } = session.user
     const account = headers['scamper-account']
-    return account === undefined || account === id ? id : null
+    return account === undefined || account === id ? { id, name } : null
   } catch (error) {
     onError(error)
     return null

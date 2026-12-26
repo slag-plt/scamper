@@ -1,6 +1,6 @@
 // Two people who have a project together (#903). See `scamper.ts` for what it needs.
 
-import type { Browser, Page } from 'playwright'
+import type { Browser, Locator, Page } from 'playwright'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import {
@@ -119,7 +119,9 @@ describe.each(BROWSERS)('two people with %s', (browserName) => {
     const text = await page.locator('.cm-content').first().evaluateHandle((content) => {
       const last = { text: '' }
       new MutationObserver(() => {
-        const lines = [...content.querySelectorAll('.cm-line')].map((line) => line.textContent)
+        const copy = content.cloneNode(true) as HTMLElement
+        for (const cursor of copy.querySelectorAll('.cm-ySelectionCaret')) cursor.remove()
+        const lines = [...copy.querySelectorAll('.cm-line')].map((line) => line.textContent)
         // Not what it says once the file is closed.
         if (lines.at(-1) === '; two') last.text = lines.join('\n')
       }).observe(content, { childList: true, subtree: true, characterData: true })
@@ -153,6 +155,33 @@ describe.each(BROWSERS)('two people with %s', (browserName) => {
       await isSaved(page)
     }
     expect(await stored('lab.scm')).toBe(expected)
+  })
+
+  test('each sees where the other is, by name and color, for as long as they are there', async () => {
+    await openFile(owner, 'lab.scm')
+    await follow(await share('edit'))
+    await type(partner, 2, '!')
+    await partner.keyboard.press('Shift+Home')
+    const here = owner.getByRole('list', { name: 'Also in this file' })
+    await here.getByText(names.partner).waitFor()
+    await partner.getByRole('list', { name: 'Also in this file' })
+      .getByText(names.owner).waitFor()
+
+    const second = owner.locator('.cm-line').nth(1)
+    const flag = second.locator('.cm-ySelectionInfo')
+    expect(await flag.innerText()).toBe(names.partner)
+    await expect.poll(() => owner.locator('.cm-ySelection').innerText()).toBe('; two!')
+    const colorOf = (element: Locator) =>
+      element.evaluate((node) => getComputedStyle(node).backgroundColor)
+    expect(await colorOf(flag)).toBe(await colorOf(here.getByText(names.partner)))
+    // One's own is not there.
+    expect(await owner.locator('.cm-ySelectionInfo').count()).toBe(1)
+
+    await openFile(owner, 'lab.scm')
+    await partner.close()
+    await here.waitFor({ state: 'detached' })
+    await flag.waitFor({ state: 'detached' })
+    partner = await signIn(browser, PARTNER)
   })
 
   test('a file that one makes is there for a program of the other', async () => {

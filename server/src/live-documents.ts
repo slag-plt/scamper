@@ -8,6 +8,7 @@ import * as Y from 'yjs'
 
 import type { Role } from '../../src/fs/projects'
 import type { Closed, PageMessage, ServerMessage } from '../../src/live/messages'
+import type { Presence } from '../../src/live/person'
 import { textIn, TEXT_NAME } from '../../src/live/text'
 import {
   copyWith,
@@ -15,6 +16,7 @@ import {
   MAX_LENGTH,
   type Stored,
 } from './documents'
+import { presenceOf, type User } from './people'
 import type { Stores } from './stores'
 
 /** How long after an edit to store it, and the longest to put that off. */
@@ -29,8 +31,8 @@ const MAX_FILES_AT_ONCE = 1000
 
 /** What Hocuspocus is told about a socket: whose page it is, and what that shows. */
 interface Context {
-  userId: string
-  /** The id of a project, or undefined for the Scratch project of `userId`. */
+  user: User
+  /** The id of a project, or undefined for the Scratch project of `user`. */
   projectId: string | undefined
 }
 
@@ -82,6 +84,9 @@ export function createLiveDocuments(
         document.store.pendingStructs = null
         document.store.pendingDs = null
       })
+      // Yjs takes someone out who has said nothing for half a minute, and a browser lets a
+      // page that is hidden do so only once a minute. They leave with their connection.
+      clearInterval(document.awareness._checkInterval as NodeJS.Timeout)
       await documents
         .load(id, document, {
           onStored: (stored) => {
@@ -95,7 +100,7 @@ export function createLiveDocuments(
           },
           onAccessChanged: async (userId) => {
             const affected = document.getConnections().filter(({ context }) =>
-              userId === undefined || (context as Context).userId === userId)
+              userId === undefined || (context as Context).user.id === userId)
             await Promise.all(affected.map(checkAccess))
             tell(document, { is: 'project-changed' })
           },
@@ -137,6 +142,29 @@ export function createLiveDocuments(
         : Promise.resolve()
     },
 
+    // A page says where its own cursor is. Whose that is, the server says, or anyone
+    // could pass for somebody else, or for a thousand people.
+    beforeHandleAwareness({ states, removedClients, document, connection }) {
+      if (connection === undefined) return Promise.resolve()
+      const { user } = connection.context
+      const here = document.awareness.getStates() as ReadonlyMap<number, Presence>
+      let own = ([...document.getClients(connection)] as number[]).at(0)
+      const isOwn = (client: number) => {
+        // One that is here already is of this page too, if it comes back before its last
+        // connection is seen to be gone.
+        if ((here.get(client)?.user?.id ?? user.id) === user.id) own ??= client
+        return client === own
+      }
+      for (const [client, state] of states) {
+        if (isOwn(client)) states.set(client, presenceOf(user, state))
+        else states.delete(client)
+      }
+      for (const client of removedClients) {
+        if (!isOwn(client)) removedClients.delete(client)
+      }
+      return Promise.resolve()
+    },
+
     async onStateless({ payload, document, connection }) {
       const asked = readMessage(payload)
       if (asked === undefined) return
@@ -170,13 +198,13 @@ export function createLiveDocuments(
    * @returns what whoever a page is of may do with a document
    * @throws a {@link DocumentEnded} if nothing, or if it is not in the project shown
    */
-  async function roleIn(id: string, { userId, projectId }: Context): Promise<Role> {
+  async function roleIn(id: string, { user, projectId }: Context): Promise<Role> {
     const isIn = await documents.projectOf(id)
     if (isIn === undefined) throw new DocumentEnded('replaced')
-    const role = await projects.roleOf(userId, isIn)
+    const role = await projects.roleOf(user.id, isIn)
     if (role === undefined) throw new DocumentEnded('replaced')
     // Or this page would go on with a file that is not in its project any more.
-    const shown = projectId ?? (await projects.scratchOf(userId))
+    const shown = projectId ?? (await projects.scratchOf(user.id))
     if (isIn !== shown) throw new DocumentEnded(`moved:${isIn}`)
     return role
   }

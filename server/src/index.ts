@@ -14,7 +14,7 @@ import { createLiveChannel, LIVE_SERVER_OPTIONS, type LiveUser } from './live'
 import { createLiveDocuments } from './live-documents'
 import { mariaDbStores } from './mariadb-stores'
 import { memoryStores } from './store'
-import { sessionUserId } from './session-user'
+import { sessionUser } from './session-user'
 import type { Stores } from './stores'
 
 /** The port to listen on. PORT overrides it wherever this gets deployed. */
@@ -137,21 +137,22 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 async function userOf(req: IncomingMessage): Promise<string | null> {
   if (auth === null) return STUB_USER_ID
 
-  return sessionUserId(auth, req.headers, (error) => {
+  const user = await sessionUser(auth, req.headers, (error) => {
     console.error('Could not read the session:', error)
   })
+  return user?.id ?? null
 }
 
 /** @returns whose session `headers` carry, for a live socket */
 async function liveUserOf(headers: IncomingHttpHeaders): Promise<LiveUser> {
-  if (auth === null) return { id: STUB_USER_ID }
+  if (auth === null) return { id: STUB_USER_ID, name: STUB_USER_ID }
 
   let noUser: LiveUser = 'signedOut'
-  const id = await sessionUserId(auth, headers, (error) => {
+  const user = await sessionUser(auth, headers, (error) => {
     console.error('Could not read the session:', error)
     noUser = 'unavailable'
   }, true)
-  return id === null ? noUser : { id }
+  return user ?? noUser
 }
 
 const server = createServer(LIVE_SERVER_OPTIONS, (req, res) => {

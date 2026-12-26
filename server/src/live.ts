@@ -15,6 +15,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 
 import { API_ROOT } from './api'
 import type { LiveDocuments } from './live-documents'
+import type { User } from './people'
 
 export const LIVE_PATH = `${API_ROOT}/live`
 
@@ -50,7 +51,7 @@ interface LiveOptions {
   beatMs?: number
 }
 
-export type LiveUser = { id: string } | 'signedOut' | 'unavailable'
+export type LiveUser = User | 'signedOut' | 'unavailable'
 
 export interface LiveChannel {
   /** Stores every open file, then closes every socket. `server.close` waits for them. */
@@ -111,7 +112,7 @@ export function createLiveChannel(
       if (typeof user === 'string') {
         ws.close(CLOSED[user], user)
       } else {
-        documents.connect(ws, { userId: user.id, projectId: asked(request, 'project') })
+        documents.connect(ws, { user, projectId: asked(request, 'project') })
         watch(ws)
         sessions.set(ws, headers)
       }

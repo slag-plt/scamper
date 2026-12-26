@@ -37,7 +37,7 @@ export const webSocketOf = (options: ClientOptions) =>
 export class LiveServer {
   stores: ReturnType<typeof memoryStores>
   /** Whose session a page has, for those that connect and those that are here. */
-  user: LiveUser = { id: USER }
+  user: LiveUser = { id: USER, name: USER }
   private port = 0
   private server: Server | null = null
   private live: LiveChannel | null = null

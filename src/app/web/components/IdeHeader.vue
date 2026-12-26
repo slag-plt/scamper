@@ -2,11 +2,13 @@
 import { computed, ref } from 'vue'
 import { useScamperSession } from '../composables/use-scamper-session'
 import type { OpenFile } from '../../../live/open-file'
+import type { Person } from '../../../live/person'
 import type { MenuItem } from '../menu'
 import type { LiveStatus } from '../composables/use-live-evaluation'
 import { toggleLiveEvaluation } from '../run-prefs'
 import { appShortcut } from '../edit-commands'
 import ThemeToggle from '../../shared/ThemeToggle.vue'
+import PeopleHere from './PeopleHere.vue'
 import PopupMenu from './PopupMenu.vue'
 import ShortcutsHelp from './ShortcutsHelp.vue'
 
@@ -28,11 +30,13 @@ const props = withDefaults(
     isReplInView?: boolean
     /** What became of the open file's edits, or null to say nothing of it. */
     saveState?: OpenFile['state'] | null
+    /** Everyone else who has the open file open (#903). */
+    others?: readonly Person[]
   }>(),
   // `canRun` defaults true rather than being left absent: Vue casts a missing
   // boolean prop to false, which would disable Run for every caller that does
   // not pass it.
-  { liveStatus: 'off', canRun: true, saveState: null },
+  { liveStatus: 'off', canRun: true, saveState: null, others: () => [] },
 )
 
 const emit = defineEmits<{
@@ -276,6 +280,7 @@ function searchOpenWindow(searchTerm: string) {
       />
     </div>
     <div class="header-right">
+      <PeopleHere :people="others" />
       <span v-if="saveState !== null" class="save-state">
         {{ SAVE_LABELS[saveState] }}
       </span>
@@ -327,6 +332,13 @@ function searchOpenWindow(searchTerm: string) {
   opacity: 0.85;
 }
 
+/* In a narrow window, that width would cover the buttons beside it. */
+@media (max-width: 60rem) {
+  .save-state {
+    min-width: 0;
+  }
+}
+
 /*
  * Was size="30", i.e. ~250-280px of intrinsic width in a group that could not
  * shrink -- the single thing that forced the header to wrap. It now takes what
@@ -334,7 +346,7 @@ function searchOpenWindow(searchTerm: string) {
  */
 .header-search {
   flex: 0 1 16rem;
-  min-width: 4rem;
+  min-width: 1rem;
 }
 
 /*

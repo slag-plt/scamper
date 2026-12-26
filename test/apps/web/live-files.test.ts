@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { Awareness } from 'y-protocols/awareness'
 
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { FileSession } from '../../../src/app/web/file-session'
@@ -7,6 +8,8 @@ import { LiveFiles } from '../../../src/app/web/live-files'
 import { Turns } from '../../../src/app/web/turns'
 import { bringBack, UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import { serverBackend } from '../../../src/fs'
+import { setAccount } from '../../../src/fs/account'
+import type { OpenProject } from '../../../src/fs/backend'
 import { NotSignedInError } from '../../../src/fs/session'
 import { editTo } from '../../../src/live/text'
 import { MAX_LENGTH } from '../../../server/src/documents'
@@ -29,8 +32,8 @@ class Page {
   readonly session: FileSession
   readonly unsaved = new UnsavedEdits(USER, `visit ${pages.length}`)
 
-  constructor() {
-    const backend = serverBackend(server.url)
+  constructor(project?: OpenProject) {
+    const backend = serverBackend(server.url, project)
     this.live = new LiveFiles(server.url, backend, () => this.said.push('signed out'))
     this.session = new FileSession(backend, {
       liveFiles: this.live,
@@ -45,8 +48,8 @@ class Page {
     pages.push(this)
   }
 
-  static async open(name: string): Promise<Page> {
-    const page = new Page()
+  static async open(name: string, project?: OpenProject): Promise<Page> {
+    const page = new Page(project)
     await page.open(name)
     return page
   }
@@ -806,6 +809,125 @@ describe('edits of a page that was closed before they were stored', () => {
     saving.mockRestore()
     expect(await page.bringBack()).toEqual([null])
     expect(await server.files()).toEqual({ 'lab.scm': 'two' })
+  })
+})
+
+describe('the people who have a file open', () => {
+  const LAB: OpenProject = {
+    id: 'lab', name: 'Lab', owner: USER, role: 'owner', others: [], isScratch: false,
+  }
+  const lab = { projectId: LAB.id, name: 'lab.scm' }
+
+  /** Does something with the session of someone else, on a computer of their own. */
+  async function as<T>(id: string, action: () => Promise<T>): Promise<T> {
+    server.user = { id, name: `${id} Lovelace` }
+    const result = await action()
+    server.user = { id: USER, name: USER }
+    return result
+  }
+
+  const openLab = () => Page.open('lab.scm', LAB)
+  const openAs = (id: string) => as(id, openLab)
+
+  async function reconnect(page: Page) {
+    page.connect()
+    await vi.waitFor(() => { expect(page.isConnected).toBe(true) }, { timeout: 5000 })
+  }
+
+  const others = ({ file }: Page) => file.others.map(({ name }) => name)
+
+  const see = (page: Page, ...names: string[]) =>
+    vi.waitFor(() => { expect(others(page)).toEqual(names) }, { timeout: 2000 })
+
+  beforeEach(async () => {
+    const { projects, documents, shares } = server.stores
+    await projects.create({ id: LAB.id, ownerId: USER, name: LAB.name })
+    await documents.write(lab, new TextEncoder().encode('one'))
+    await shares.addLink(LAB.id, 'view')
+    const { links } = await shares.sharingOf(LAB.id)
+    for (const id of ['Ada', 'Grace']) await shares.follow(id, links.view ?? '')
+    setAccount(USER)
+  })
+
+  afterEach(() => { setAccount(null) })
+
+  test('are named once each, without oneself, from when they come until they leave', async () => {
+    const [here] = [await openLab(), await openLab()]
+    expect(others(here)).toEqual([])
+    const [grace, ada] = [await openAs('Grace'), await openAs('Ada')]
+    const again = await openAs('Ada')
+    await see(here, 'Ada Lovelace', 'Grace Lovelace')
+    ada.close()
+    grace.close()
+    await see(here, 'Ada Lovelace')
+    again.close()
+    await see(here)
+  })
+
+  test('are there again as soon as the connection is', async () => {
+    const [here, ada] = [await openLab(), await openAs('Ada')]
+    await see(here, 'Ada Lovelace')
+    await ada.disconnect()
+    await see(here)
+    await as('Ada', () => reconnect(ada))
+    await see(here, 'Ada Lovelace')
+    await here.disconnect()
+    await see(here)
+    await reconnect(here)
+    await see(here, 'Ada Lovelace')
+  })
+
+  test('stay while their page is hidden, where a browser lets it say little', async () => {
+    const all = vi.spyOn(Awareness.prototype, 'setLocalState')
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const [here, ada] = [await openLab(), await openAs('Ada')]
+    await see(here, 'Ada Lovelace')
+    const seen: string[][] = []
+    here.file.awareness?.on('change', () => seen.push(others(here)))
+
+    // As if nobody, the server included, had heard of anyone for an hour.
+    const known = all.mock.contexts as Awareness[]
+    expect(new Set(known).size).toBeGreaterThanOrEqual(3)
+    for (const { meta } of known) for (const each of meta.values()) each.lastUpdated -= 3_600_000
+    // In steps, so that each page still answers when the server asks whether it is there.
+    for (let step = 0; step < 20; step++) {
+      vi.advanceTimersByTime(200)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    ada.file.awareness?.setLocalStateField('edits', 1)
+    await vi.waitFor(() => { expect(seen).not.toEqual([]) })
+    expect(new Set(seen.flat())).toEqual(new Set(['Ada Lovelace']))
+    expect(seen).not.toContainEqual([])
+  })
+
+  test('say that they are there now and then, which keeps their connection', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const { file } = await openLab()
+    const said = vi.fn()
+    file.awareness?.on('update', said)
+    vi.advanceTimersByTime(60_000)
+    expect(said).toHaveBeenCalledTimes(4)
+  })
+
+  // The client takes them out itself when a page is left, which the browser may keep.
+  test('are there again when they come back to a page that they had left', async () => {
+    const [here, ada] = [await openLab(), await openAs('Ada')]
+    await see(here, 'Ada Lovelace')
+    window.dispatchEvent(new Event('pagehide'))
+    await ada.disconnect()
+    await see(here)
+    await as('Ada', () => reconnect(ada))
+    await see(here, 'Ada Lovelace')
+  })
+
+  test('are not said to be there once the file is not live any more', async () => {
+    const [here] = [await openLab(), await openAs('Ada')]
+    await see(here, 'Ada Lovelace')
+    const { awareness } = here.file
+    await server.stores.documents.remove(lab, new Date())
+    await vi.waitFor(() => { expect(here.isWhole).toBe(true) })
+    expect(others(here)).toEqual([])
+    expect(awareness?.getStates().size).toBe(0)
   })
 })
 

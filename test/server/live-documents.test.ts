@@ -9,9 +9,11 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
+import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
 import type { Access } from '../../src/fs/projects'
+import type { Presence } from '../../src/live/person'
 import { TEXT_NAME, textIn } from '../../src/live/text'
 import { MAX_LENGTH } from '../../server/src/documents'
 import {
@@ -43,7 +45,7 @@ async function start() {
   server = createServer(LIVE_SERVER_OPTIONS).listen(port, '127.0.0.1')
   live = createLiveChannel(server, {
     isTrusted: ({ origin }) => Promise.resolve(origin === ORIGIN),
-    userOf: ({ cookie = '' }) => Promise.resolve({ id: cookie }),
+    userOf: ({ cookie = '' }) => Promise.resolve({ id: cookie, name: `${cookie} Lovelace` }),
     documents: createLiveDocuments(stores, RETRY_MS),
   })
   await once(server, 'listening')
@@ -290,7 +292,6 @@ describe('a file does not open', () => {
   })
 })
 
-// Each would stay in the document for good. The editor knows only text.
 describe('a file of a project that is shared', () => {
   let lab: string
   let inLab: { projectId: string; name: string }
@@ -530,6 +531,118 @@ describe('a file of a project that is shared', () => {
   })
 })
 
+describe('the people who have a file open', () => {
+  /** @returns what `page` knows of everyone else, by name */
+  function others({ provider }: LivePage): Partial<Record<string, Presence>> {
+    const { awareness } = provider
+    if (awareness === null) throw new Error('It does not say who is there')
+    return Object.fromEntries([...awareness.getStates() as Map<number, Presence>]
+      .filter(([client]) => client !== awareness.clientID)
+      .map(([, { user, ...rest }]) => [user?.name ?? '', rest]))
+  }
+
+  /** Has `page` say `state` of the client that `client` is, or that it has left. */
+  function pretend(page: LivePage, client: number, state: Presence | null) {
+    const forged = new Awareness(new Y.Doc())
+    forged.clientID = client
+    forged.states.set(client, state ?? {})
+    forged.meta.set(client, { clock: 1000, lastUpdated: 0 })
+    if (state === null) forged.states.delete(client)
+    const update = encodeAwarenessUpdate(forged, [client])
+    forged.destroy()
+    if (page.provider.awareness === null) return
+    applyAwarenessUpdate(page.provider.awareness, update, 'this page')
+  }
+
+  const cursorAt = (clock: number) => {
+    const place = { tname: TEXT_NAME, item: { client: 1, clock }, assoc: 0 }
+    return { anchor: place, head: place }
+  }
+  const AT_TOP = { cursor: cursorAt(0), edits: 0 }
+
+  let lab: string
+
+  beforeEach(async () => {
+    lab = await makeLab()
+    await stores.documents.write({ projectId: lab, name: 'a.scm' }, new TextEncoder().encode('one'))
+    await stores.shares.addLink(lab, 'view')
+    const { links } = await stores.shares.sharingOf(lab)
+    await stores.shares.follow(GRACE, links.view ?? '')
+  })
+
+  const openBoth = () =>
+    Promise.all([openIn(lab, 'a.scm'), openIn(lab, 'a.scm', GRACE)])
+
+  test('are told of each other, those who only view it included', async () => {
+    const [ada, grace] = await openBoth()
+    ada.provider.setAwarenessField('cursor', AT_TOP.cursor)
+    grace.provider.setAwarenessField('edits', 1)
+    await vi.waitFor(() => {
+      expect(others(grace)).toEqual({ 'user-ada Lovelace': AT_TOP })
+      expect(others(ada)).toEqual({ 'user-grace Lovelace': { cursor: null, edits: 1 } })
+    })
+    grace.provider.destroy()
+    await vi.waitFor(() => { expect(others(ada)).toEqual({}) })
+  })
+
+  test('cannot pass for someone else', async () => {
+    const [ada, grace] = await openBoth()
+    grace.provider.setAwarenessField('user', { id: ADA, name: 'the instructor' })
+    grace.provider.setAwarenessField('more', 'x')
+    grace.provider.setAwarenessField('edits', 1)
+    await vi.waitFor(() => {
+      expect(others(ada)).toEqual({ 'user-grace Lovelace': { cursor: null, edits: 1 } })
+    })
+  })
+
+  test('are not more than they are', async () => {
+    const [ada, grace] = await openBoth()
+    const says = async (edits: number) => {
+      grace.provider.setAwarenessField('edits', edits)
+      await vi.waitFor(() => { expect(others(ada)['user-grace Lovelace']?.edits).toBe(edits) })
+    }
+    await says(1)
+    for (let client = 1; client <= 5; client++) pretend(grace, client, AT_TOP)
+    // Said after it, so that has arrived too.
+    await says(2)
+    expect(ada.provider.awareness?.getStates().size).toBe(2)
+  })
+
+  test('stay when they come back before their last connection is seen to be gone', async () => {
+    const [ada, grace] = await openBoth()
+    ada.provider.setAwarenessField('edits', 1)
+    await vi.waitFor(() => { expect(others(grace)['user-ada Lovelace']?.edits).toBe(1) })
+    const again = await openIn(lab, 'a.scm')
+    pretend(again, ada.provider.document.clientID, { ...AT_TOP, edits: 2 })
+    await vi.waitFor(() => { expect(others(grace)['user-ada Lovelace']?.edits).toBe(2) })
+    // Without a word, as when the network is gone.
+    ada.provider.configuration.websocketProvider.disconnect()
+    await vi.waitFor(() => { expect(ada.provider.isSynced).toBe(false) })
+    grace.provider.setAwarenessField('edits', 1)
+    await vi.waitFor(() => { expect(others(again)['user-grace Lovelace']?.edits).toBe(1) })
+    expect(others(grace)['user-ada Lovelace']?.edits).toBe(2)
+  })
+
+  test('cannot move the cursor of someone else, or have them leave', async () => {
+    const [ada, grace] = await openBoth()
+    const alsoAda = await openIn(lab, 'a.scm')
+    ada.provider.setAwarenessField('cursor', AT_TOP.cursor)
+    const client = ada.provider.document.clientID
+    await vi.waitFor(() => { expect(others(alsoAda)['user-ada Lovelace']).toBeDefined() })
+    let edits = 0
+    for (const state of [{ cursor: cursorAt(1) }, null]) {
+      pretend(grace, client, state)
+      // Said after it, so that has arrived too.
+      grace.provider.setAwarenessField('edits', ++edits)
+      await vi.waitFor(() => {
+        expect(others(alsoAda)['user-grace Lovelace']?.edits).toBe(edits)
+      })
+      expect(others(alsoAda)['user-ada Lovelace']).toEqual(AT_TOP)
+    }
+  })
+})
+
+// Each would stay in the document for good. The editor knows only text.
 describe('a page that sends what is not text', () => {
   const edits: [string, (document: Y.Doc) => void][] = [
     ['a line break of Windows', (document) => { textIn(document).insert(0, 'a\r\nb') }],

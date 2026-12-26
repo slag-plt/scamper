@@ -110,6 +110,12 @@ Its owner makes one to edit it, one to view it, or both, and whoever follows one
 - With `SCAMPER_LIVE=off` members save whole files. If two change the same one, both are kept.
   And if a file of Scratch moves into a project to be shared, another tab that has it open makes it anew in Scratch with its next edit.
 
+**Whoever has a file open sees who else has, and where they are in it** (#903).
+That is Yjs's awareness, which is passed on and never stored.
+A page says where its own cursor is, and the server adds whose it is (`server/src/people.ts`), or anyone could pass for somebody else.
+`PeopleHere.vue` names everyone at the top of the page, and `codemirror/flags.ts` at their cursors.
+A file that is saved as a whole has nobody to show.
+
 **A folder is a part of its files' names** (#570).
 `labs/lab1.scm` is the file `lab1.scm` in the folder `labs`, and the server neither knows nor stores more than that.
 It has always taken such names, so releases from before there were folders list these files by their full names.

@@ -76,10 +76,13 @@ export async function dismiss(page: Page): Promise<void> {
   if (await page.locator('dialog[open]').count() > 0) await page.keyboard.press('Escape')
 }
 
-/** @returns the text that `page` shows in the editor */
+/** @returns the text that `page` shows in the editor, without the names at the cursors */
 export const textOf = (page: Page) =>
-  page.locator('.cm-content').first().evaluate((content) =>
-    [...content.querySelectorAll('.cm-line')].map((line) => line.textContent).join('\n'))
+  page.locator('.cm-content').first().evaluate((content) => {
+    const copy = content.cloneNode(true) as HTMLElement
+    for (const cursor of copy.querySelectorAll('.cm-ySelectionCaret')) cursor.remove()
+    return [...copy.querySelectorAll('.cm-line')].map((line) => line.textContent).join('\n')
+  })
 
 export const saveState = (page: Page) => page.locator('.save-state').innerText()
 
