@@ -32,7 +32,10 @@ export interface PageMessage {
 export type Closed =
   /** It was deleted. */
   | 'gone'
-  /** The file has another document by now, or none. Asking for it again tells. */
+  /**
+   * The file has another document by now, or none, or this page may do more or less with
+   * it than before. Asking for it again tells.
+   */
   | 'replaced'
   /** It is in another project than the page shows, whose id follows. */
   | `moved:${string}`

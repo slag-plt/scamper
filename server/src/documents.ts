@@ -78,6 +78,8 @@ export interface Watcher {
   onRenamed(name: string): void
   /** Its project has other files now, or other names for them. */
   onFilesChanged(): void
+  /** Who may do what in its project has changed. */
+  onAccessChanged(): Promise<void>
   onEnded(why: Ended): void
 }
 
@@ -278,6 +280,12 @@ export class Documents {
       if (isRemoved) for (const open of this.loadedIn(projectId)) this.end(open, 'gone')
       return isRemoved
     })
+  }
+
+  /** Has the pages that have files of a project open checked again. */
+  async accessChanged(projectId: string): Promise<void> {
+    await Promise.all(
+      this.loadedIn(projectId).map(({ watcher }) => watcher.onAccessChanged()))
   }
 
   /** Does `action` when nothing else is done to the files of either project. */

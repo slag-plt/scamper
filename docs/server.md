@@ -190,15 +190,20 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`    | `/api/v1/projects`                | `{ projects: ProjectEntry[] }`, the last changed first |
 | `POST`   | `/api/v1/projects`                | `{ name, from? }`: a new project's `{ id }`, with copies of the files in `from` (`ProjectFiles`); or 404 for one that is missing, and 409 for two of one name |
 | `PATCH`  | `/api/v1/projects/{id}`           | `{ name }`                                  |
-| `DELETE` | `/api/v1/projects/{id}`           | delete it for good, with all that is in it  |
+| `DELETE` | `/api/v1/projects/{id}`           | delete it for good, with all that is in it; or 409 while others have it |
 | `PUT`, `DELETE` | `/api/v1/projects/{id}/archived` | put it out of the way in one's own list, or back |
 | `POST`   | `/api/v1/projects/{id}/files`     | `{ from }`: copy files into it; or 409 and the name that is `{ taken }` |
 | *        | `/api/v1/projects/{id}/fs/…`, `/history/…`, `/documents` | as above, for the files of that project |
+| `GET`, `DELETE` | `/api/v1/projects/{id}/sharing` | its `{ links, members }` (`Sharing`); no longer share it with anyone |
+| `PUT`, `DELETE` | `/api/v1/projects/{id}/sharing/links/{access}` | make its link to `edit` or `view`, unless there is one; end that link |
+| `DELETE` | `/api/v1/projects/{id}/sharing/members/{user}` | remove one person, which ends the links too |
+| `POST`   | `/api/v1/projects/join`           | `{ link }`: become a member of the project whose `{ id }` this answers |
+| `DELETE` | `/api/v1/projects/{id}/membership` | give up a project that someone else owns   |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.
-A project that one has no part in answers 404, as one that does not exist does.
-A Scratch project answers 403 to being renamed, archived or deleted, and files move out of no other.
+A project that one has no part in answers 404, as one that does not exist does, and 403 for what one's role in it does not allow.
+A Scratch project answers 403 to being renamed, archived, deleted or shared, and files move out of no other.
 `src/fs/projects.ts` has the types.
 
 The listing carries each file's preview.

@@ -1,7 +1,8 @@
 import type { FileEntry } from '../../src/fs/fs'
-import type { ProjectEntry, Role } from '../../src/fs/projects'
+import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import { Documents } from './documents'
 import { MemoryHistoryStore } from './history-store'
+import { Shares } from './shares'
 import {
   checksum,
   mayReplace,
@@ -12,6 +13,7 @@ import {
   type NewProject,
   type Projects,
   type Refused,
+  type SharingStore,
   type StoredDocument,
   type Transfers,
 } from './stores'
@@ -27,7 +29,9 @@ export function memoryStores(isLive = false) {
   const projects = new MemoryProjects(files, history)
   const documents = new Documents(
     { projects, files, documents: documentStore, history }, isLive)
-  return { projects, files, history, documentStore, documents }
+  const sharingStore = new MemorySharingStore(projects)
+  const shares = new Shares(sharingStore, projects, documents)
+  return { projects, sharingStore, shares, files, history, documentStore, documents }
 }
 
 interface StoredProject {
@@ -37,10 +41,14 @@ interface StoredProject {
   createdAt: Date
   /** The ids of those who have put it out of the way. */
   archivedBy: Set<string>
+  /** The token of each link. */
+  links: Map<Access, string>
+  /** What each member may do, by their ids. */
+  members: Map<string, Access>
 }
 
 class MemoryProjects implements Projects {
-  private readonly projects = new Map<string, StoredProject>()
+  readonly projects = new Map<string, StoredProject>()
 
   constructor(
     private readonly files: MemoryFileStore,
@@ -55,25 +63,31 @@ class MemoryProjects implements Projects {
   }
 
   roleOf(userId: string, projectId: string): Promise<Role | undefined> {
-    const isOwner = this.projects.get(projectId)?.ownerId === userId
-    return Promise.resolve(isOwner ? 'owner' : undefined)
+    const project = this.projects.get(projectId)
+    const isOwner = project?.ownerId === userId
+    return Promise.resolve(isOwner ? 'owner' : project?.members.get(userId))
   }
 
-  list(userId: string): Promise<ProjectEntry[]> {
-    const entries = [...this.projects]
-      .filter(([, { ownerId }]) => ownerId === userId)
-      .map(([id, { ownerId, name, isScratch, createdAt, archivedBy }]) => ({
+  async list(userId: string): Promise<ProjectEntry[]> {
+    const entries: ProjectEntry[] = []
+    for (const [id, project] of this.projects) {
+      const role = await this.roleOf(userId, id)
+      if (role === undefined) continue
+      const { ownerId, name, isScratch, createdAt, archivedBy, members } = project
+      entries.push({
         id,
         name,
         // There are no accounts here, and so no other name.
         owner: ownerId,
-        role: 'owner' as const,
+        role,
+        others: [ownerId, ...members.keys()].filter((other) => other !== userId),
         isScratch,
         isArchived: archivedBy.has(userId),
         changedAt: this.changedAt(id, createdAt).toISOString(),
-      }))
-    return Promise.resolve(entries.sort((a, b) =>
-      b.changedAt.localeCompare(a.changedAt) || a.id.localeCompare(b.id)))
+      })
+    }
+    return entries.sort((a, b) =>
+      b.changedAt.localeCompare(a.changedAt) || a.id.localeCompare(b.id))
   }
 
   async create(project: NewProject, files?: Transfers): Promise<Refused | undefined> {
@@ -119,6 +133,7 @@ class MemoryProjects implements Projects {
   }
 
   remove(projectId: string): Promise<boolean> {
+    if (this.projects.get(projectId)?.members.size !== 0) return Promise.resolve(false)
     return this.change(projectId, () => {
       this.projects.delete(projectId)
       this.files.projects.delete(projectId)
@@ -128,7 +143,8 @@ class MemoryProjects implements Projects {
 
   private add({ id, ownerId, name }: NewProject, isScratch: boolean): void {
     this.projects.set(id, {
-      ownerId, name, isScratch, createdAt: new Date(), archivedBy: new Set(),
+      ownerId, name, isScratch, createdAt: new Date(),
+      archivedBy: new Set(), links: new Map(), members: new Map(),
     })
     this.files.projects.set(id, new Map())
     this.history.projects.set(id, new Map())
@@ -146,6 +162,68 @@ class MemoryProjects implements Projects {
     const isThere = project !== undefined && !project.isScratch
     if (isThere) action(project)
     return Promise.resolve(isThere)
+  }
+}
+
+class MemorySharingStore implements SharingStore {
+  constructor(private readonly projects: MemoryProjects) {}
+
+  sharingOf(projectId: string): Promise<Sharing> {
+    const { links, members } = this.get(projectId) ?? { links: [], members: [] }
+    return Promise.resolve({
+      links: Object.fromEntries(links),
+      members: [...members].map(([id, access]) => ({ id, name: id, access })),
+    })
+  }
+
+  addLink(projectId: string, access: Access, token: string): Promise<boolean> {
+    const project = this.get(projectId)
+    if (project === undefined || project.isScratch) return Promise.resolve(false)
+    if (!project.links.has(access)) project.links.set(access, token)
+    return Promise.resolve(true)
+  }
+
+  removeLink(projectId: string, access: Access): Promise<void> {
+    this.get(projectId)?.links.delete(access)
+    return Promise.resolve()
+  }
+
+  remove(projectId: string, userId?: string): Promise<void> {
+    const project = this.get(projectId)
+    project?.links.clear()
+    if (userId === undefined) project?.members.clear()
+    else project?.members.delete(userId)
+    return Promise.resolve()
+  }
+
+  linked(token: string): Promise<string | undefined> {
+    return Promise.resolve(this.follow(token)?.id)
+  }
+
+  join(userId: string, token: string): Promise<void> {
+    const link = this.follow(token)
+    if (link !== undefined && link.ownerId !== userId && link.members.get(userId) !== 'edit') {
+      link.members.set(userId, link.access)
+    }
+    return Promise.resolve()
+  }
+
+  leave(userId: string, projectId: string): Promise<boolean> {
+    return Promise.resolve(this.get(projectId)?.members.delete(userId) ?? false)
+  }
+
+  private get(projectId: string): StoredProject | undefined {
+    return this.projects.projects.get(projectId)
+  }
+
+  /** @returns the project that a link is to, and what it lets one do */
+  private follow(token: string) {
+    for (const [id, project] of this.projects.projects) {
+      for (const [access, each] of project.links) {
+        if (each === token) return { ...project, id, access }
+      }
+    }
+    return undefined
   }
 }
 

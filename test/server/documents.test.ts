@@ -116,6 +116,7 @@ describe.each([
         },
         onRenamed: (to) => { events.push(`renamed ${to}`) },
         onFilesChanged,
+        onAccessChanged: vi.fn(),
         onEnded: (why) => { events.push(why) },
       })
       const text = textIn(document)
@@ -218,7 +219,7 @@ describe.each([
         expect(await server.projectOf('none')).toBeUndefined()
         await expect(
           server.load('none', new Y.Doc(), {
-            onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded: vi.fn(),
+            onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onAccessChanged: vi.fn(), onEnded: vi.fn(),
           }),
         ).rejects.toThrow(DocumentEnded)
       })
@@ -427,7 +428,7 @@ describe.each([
         const docId = await idOf('a.txt')
         await put('a.txt', latin)
         const watcher = {
-          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded: vi.fn(),
+          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onAccessChanged: vi.fn(), onEnded: vi.fn(),
         }
         await expect(server.load(docId, new Y.Doc(), watcher)).rejects.toThrow('replaced')
         expect(await storage.files.read(ADA, 'a.txt')).toEqual(latin)
@@ -833,7 +834,7 @@ describe.each([
         vi.spyOn(storage.documents, 'projectOf').mockResolvedValueOnce(ADA)
         await server.addFiles(GRACE, { from: ADA, files: [move] })
         await expect(server.load(docId, new Y.Doc(), {
-          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded: vi.fn(),
+          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onAccessChanged: vi.fn(), onEnded: vi.fn(),
         })).rejects.toMatchObject({ why: `moved:${GRACE}` })
       })
     })
@@ -900,7 +901,8 @@ describe.each([
       const document = new Y.Doc()
       const onEnded = vi.fn()
       await server.load(docId, document, {
-        onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded,
+        onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(),
+        onAccessChanged: vi.fn(), onEnded,
       })
       editTo(textIn(document), 'two')
       await server.store(docId)

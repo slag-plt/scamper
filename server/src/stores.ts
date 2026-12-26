@@ -20,8 +20,9 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
-import type { ProjectEntry, Role } from '../../src/fs/projects'
+import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import type { Documents } from './documents'
+import type { Shares } from './shares'
 
 /** How many leading lines of a file the listing carries as its preview. */
 export const PREVIEW_LINES = 5
@@ -138,8 +139,36 @@ export interface Projects {
   /** Puts a project out of the way in the list of `userId`, or back. */
   setArchived(userId: string, projectId: string, isArchived: boolean): Promise<boolean>
 
-  /** Deletes a project for good, with its files and histories. */
+  /** Deletes a project for good, with its files and histories, but not one that others have. */
   remove(projectId: string): Promise<boolean>
+}
+
+/** Whom projects are shared with. What that lets them do is for {@link Projects} to say. */
+export interface SharingStore {
+  sharingOf(projectId: string): Promise<Sharing>
+
+  /**
+   * Makes a link to a project, unless there is one.
+   * @returns false for a Scratch project, which stays private
+   */
+  addLink(projectId: string, access: Access, token: string): Promise<boolean>
+
+  removeLink(projectId: string, access: Access): Promise<void>
+
+  /** Removes the member `userId`, or all of them, and every link: all or nothing. */
+  remove(projectId: string, userId?: string): Promise<void>
+
+  /** @returns the project that the link `token` is to, or undefined if there is none */
+  linked(token: string): Promise<string | undefined>
+
+  /**
+   * Makes `userId` a member through a link, if there still is one, unless the project is
+   * theirs. Whoever may edit already still may after following a link to view.
+   */
+  join(userId: string, token: string): Promise<void>
+
+  /** @returns whether `userId` was a member */
+  leave(userId: string, projectId: string): Promise<boolean>
 }
 
 /** A project's files, one row per file. Mirrors the `FS` interface in src/fs/fs.ts. */
@@ -285,6 +314,7 @@ export function checksum(contents: Uint8Array): string {
 /** The stores a request is dispatched against. */
 export interface Stores {
   projects: Projects
+  shares: Shares
   /** Only to list them. What they hold goes through `documents`. */
   files: Pick<FileStore, 'list'>
   history: HistoryStore

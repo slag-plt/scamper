@@ -48,6 +48,34 @@ CREATE TABLE IF NOT EXISTS archived_projects (
     ON DELETE CASCADE
 );
 
+-- The links that let others into a project, at most one of each kind.
+CREATE TABLE IF NOT EXISTS project_links (
+  project_id CHAR(36) COLLATE utf8mb4_nopad_bin NOT NULL,
+  access     ENUM('edit', 'view') NOT NULL,
+  -- Random, and all that it takes to follow the link. Compared to the letter.
+  token      CHAR(22) COLLATE utf8mb4_nopad_bin NOT NULL,
+
+  PRIMARY KEY (project_id, access),
+  UNIQUE KEY uniq_token (token),
+  CONSTRAINT fk_project_link FOREIGN KEY (project_id) REFERENCES projects (id)
+    ON DELETE CASCADE
+);
+
+-- Who has followed one, and so has the project until its owner or they end that. Never
+-- its owner.
+CREATE TABLE IF NOT EXISTS project_members (
+  project_id CHAR(36) COLLATE utf8mb4_nopad_bin NOT NULL,
+  user_id    VARCHAR(36)          NOT NULL,
+  access     ENUM('edit', 'view') NOT NULL,
+  joined_at  DATETIME(3)          NOT NULL,
+
+  PRIMARY KEY (project_id, user_id),
+  CONSTRAINT fk_project_member FOREIGN KEY (project_id) REFERENCES projects (id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_project_member_user FOREIGN KEY (user_id) REFERENCES user (id)
+    ON DELETE CASCADE
+);
+
 -- The files of a project. One row per file, replaced in place on save. They belonged to
 -- an account at first, and migrate-projects.ts moves them.
 CREATE TABLE IF NOT EXISTS files (
