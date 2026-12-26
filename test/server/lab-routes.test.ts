@@ -112,7 +112,7 @@ describe.each([
         editedAt: null,
       })
       expect(await listOf()).toEqual({ isInstructor: true, labs: [lab] })
-      expect(await describeLab(lab.id)).toEqual({ lab, staff: [] })
+      expect(await describeLab(lab.id)).toEqual({ lab, staff: [], groups: [] })
     })
 
     test('nobody else does', async () => {
@@ -162,7 +162,7 @@ describe.each([
       const theirs = await makeProject('Theirs', 'ada')
       await stores.shares.addLink(theirs, 'edit')
       const link = (await stores.shares.sharingOf(theirs)).links.edit ?? ''
-      expect(await stores.shares.follow('hart', link)).toBe(theirs)
+      expect(await stores.shares.follow('hart', link)).toEqual({ id: theirs })
       for (const starter of [theirs, await stores.projects.scratchOf('hart'), 'none', '']) {
         expect(await statusOf('POST', '/labs', { name: 'Lab 4', starter })).toBe(409)
         expect(await statusOf('PATCH', `/labs/${id}`, { name: 'Lab 4', starter })).toBe(409)
@@ -260,7 +260,7 @@ describe.each([
           expect(await statusOf(method, `/labs/${lab.id}${path}`, body, userId)).toBe(404)
         }
       }
-      expect(await describeLab(lab.id)).toEqual({ lab, staff: [] })
+      expect(await describeLab(lab.id)).toEqual({ lab, staff: [], groups: [] })
     })
 
     test('nor for those who are no instructors any more', async () => {
@@ -351,7 +351,7 @@ describe.each([
     async function join(project: string, access: Access, userId = 'grace') {
       await stores.shares.addLink(project, access)
       const link = (await stores.shares.sharingOf(project)).links[access] ?? ''
-      expect(await stores.shares.follow(userId, link)).toBe(project)
+      expect(await stores.shares.follow(userId, link)).toMatchObject({ id: project })
     }
 
     test('its link gives a student a project with the starter\'s files', async () => {

@@ -89,20 +89,20 @@ export class LiveServer {
 
   /** Stops it at once, so that what it has not stored is gone. */
   async kill(): Promise<void> {
-    const { projects, files, history, documentStore, documents } = this.stores
+    const { projects, files, history, labStore, documentStore, documents } = this.stores
     vi.spyOn(console, 'error').mockReturnValue()
     vi.spyOn(documents, 'store').mockRejectedValue(new Error('killed'))
     await this.stop()
     this.stores.documents = new Documents(
-      { projects, files, history, documents: documentStore }, true)
+      { projects, files, history, labs: labStore, documents: documentStore }, true)
   }
 
   /** Starts it again with live editing switched off, and the same files. */
   async switchOff(): Promise<void> {
     await this.stop()
-    const { projects, files, history, documentStore } = this.stores
+    const { projects, files, history, labStore, documentStore } = this.stores
     this.stores.documents = new Documents(
-      { projects, files, history, documents: documentStore }, false)
+      { projects, files, history, labs: labStore, documents: documentStore }, false)
     await this.start()
   }
 

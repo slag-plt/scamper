@@ -3,10 +3,16 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
-import type { Instructor, LabEntry } from '../../src/fs/labs'
+import type { Group, Instructor, LabEntry } from '../../src/fs/labs'
 import type { ProjectLab } from '../../src/fs/projects'
 import { fromSql, retrying, toSql } from './sql'
-import type { LabStore, LinkedLab, NewLab } from './stores'
+import type {
+  LabStore,
+  LinkedLab,
+  NewLab,
+  ProjectEdit,
+  StartedProject,
+} from './stores'
 
 /**
  * That someone runs one of `labs`: as its owner or as an assistant, and only while they are
@@ -134,6 +140,77 @@ export class MariaDbLabStore implements LabStore {
     return rows.map((row) => row.project_id as string)
   }
 
+  async groupsOf(id: string): Promise<Group[]> {
+    const [groups] = await this.sql.query<RowDataPacket[]>(
+      `SELECT lab_projects.project_id AS id, user.id AS ownerId, user.name AS owner,
+              started_at, edited_at, edited_place, files.name AS file, doc_id
+         FROM lab_projects
+         JOIN projects ON projects.id = lab_projects.project_id
+         JOIN user ON user.id = projects.owner_id
+         -- An id is never used again, so it is that file, or none any more.
+         LEFT JOIN files ON files.id = edited_file AND files.project_id = projects.id
+         LEFT JOIN documents ON documents.file_id = files.id
+        WHERE lab_id = ? ORDER BY user.name, projects.id`,
+      [id],
+    )
+    const [partners] = await this.sql.query<RowDataPacket[]>(
+      `SELECT lab_projects.project_id, user.id, user.name
+         FROM lab_projects
+         JOIN project_members ON project_members.project_id = lab_projects.project_id
+         JOIN user ON user.id = project_members.user_id
+        WHERE lab_id = ? AND access = 'edit' ORDER BY joined_at, user.id`,
+      [id],
+    )
+    return groups.map((row) => ({
+      id: row.id as string,
+      people: [
+        { id: row.ownerId as string, name: row.owner as string },
+        ...partners
+          .filter(({ project_id }) => project_id === row.id)
+          .map((partner) => ({ id: partner.id as string, name: partner.name as string })),
+      ],
+      startedAt: fromSql(row.started_at as Date | string),
+      editedAt: row.edited_at === null ? null : fromSql(row.edited_at as Date | string),
+      file: row.file as string | null,
+      doc: row.doc_id as string | null,
+      place: row.file === null ? null : row.edited_place as string | null,
+    }))
+  }
+
+  async isInLab(projectId: string): Promise<boolean> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT 1 FROM lab_projects WHERE project_id = ?',
+      [projectId],
+    )
+    return rows.length > 0
+  }
+
+  async noteEdit({ projectId, userId, at, where }: ProjectEdit): Promise<void> {
+    const time = toSql(at)
+    const [update, values] = where === undefined
+      ? ['UPDATE lab_projects SET edited_at = ?', [time]]
+      : [
+          `UPDATE lab_projects
+             LEFT JOIN files ON files.project_id = lab_projects.project_id AND files.name = ?
+              SET edited_at = ?, edited_file = files.id, edited_place = ?`,
+          [where.file, time, where.place],
+        ]
+    await retrying(() =>
+      this.sql.query(
+        `${update}
+          WHERE lab_projects.project_id = ? AND (edited_at IS NULL OR edited_at <= ?)
+            AND (
+              EXISTS (
+                SELECT 1 FROM projects WHERE id = lab_projects.project_id AND owner_id = ?)
+              OR EXISTS (
+                SELECT 1 FROM project_members
+                 WHERE project_members.project_id = lab_projects.project_id
+                   AND user_id = ? AND access = 'edit'))`,
+        [...values, projectId, time, userId, userId],
+      ),
+    )
+  }
+
   // ---------- for students ----------
 
   async linked(userId: string, token: string): Promise<LinkedLab | undefined> {
@@ -211,11 +288,38 @@ export class MariaDbLabStore implements LabStore {
         [projectId],
       ),
     )
+    return !(await this.isInLab(projectId))
+  }
+
+  async startedBeside(projectId: string, userId: string): Promise<StartedProject | undefined> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
-      'SELECT 1 FROM lab_projects WHERE project_id = ?',
-      [projectId],
+      `SELECT projects.id, projects.name
+         FROM lab_projects AS given
+         JOIN lab_projects AS started ON started.lab_id = given.lab_id
+         JOIN projects ON projects.id = started.project_id
+        WHERE given.project_id = ? AND started.started_by = ?`,
+      [projectId, userId],
     )
-    return rows.length === 0
+    const own = rows.at(0)
+    return own && { id: own.id as string, name: own.name as string }
+  }
+
+  async removeUntouched(projectId: string, userId: string): Promise<boolean> {
+    const [result] = await retrying(() =>
+      this.sql.query<ResultSetHeader>(
+        `DELETE projects FROM projects JOIN lab_projects ON project_id = projects.id
+          WHERE projects.id = ? AND owner_id = ? AND edited_at IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM project_members WHERE project_members.project_id = projects.id)
+            AND NOT EXISTS (SELECT 1 FROM labs WHERE starter_id = projects.id)
+            -- By an instructor, or by an older server, which notes nothing.
+            AND NOT EXISTS (
+              SELECT 1 FROM files WHERE files.project_id = projects.id
+                 AND updated_at > started_at)`,
+        [projectId, userId],
+      ),
+    )
+    return result.affectedRows > 0
   }
 }
 

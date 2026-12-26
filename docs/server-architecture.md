@@ -119,6 +119,14 @@ They have the role `instructor` in it, although nobody shared it with them.
   An administrator changes that in another process (`user-delete`, `user-instructor`), so the live channel also checks every open file once in 30 seconds.
 - Wherever Scamper says who has a project, it also says which instructors can see it, by name (`in-words.ts`): in the bar at the top, in the list of projects, and in `ShareDialog.vue`.
 
+**Those who run a lab see when and where a student last edited each of its projects** (#904).
+A student is its owner, or a member who may edit; what an instructor changes does not count.
+
+- `documents.ts` notes it in `lab_projects` wherever it changes files, once that is stored. For what is typed, it keeps each person's last edit until then.
+- The place is a Yjs relative position, so it stays at the same text while others type before it. A file that was saved whole while nobody had it open has none.
+- An edit that cannot be noted is stored all the same. One that was typed is noted with a later store, if there is one.
+- A student who joins a partner loses the project that they started themselves, but only if it is untouched (`Documents.removeUntouched`): nothing was noted in it, no file is newer than its start, nobody else has it, and no lab starts from it.
+
 **Whoever has a file open sees who else has, and where they are in it** (#903).
 That is Yjs's awareness, which is passed on and never stored.
 A page says where its own cursor is, and the server adds whose it is (`server/src/people.ts`), or anyone could pass for somebody else.

@@ -195,7 +195,7 @@ async function routeProjects(
     const joined = await shares.follow(userId, link)
     return joined === undefined
       ? { status: 404, body: { error: 'That link leads nowhere' } }
-      : { status: 200, body: { id: joined } }
+      : { status: 200, body: joined }
   }
 
   const [encoded, ...rest] = path.slice(PROJECTS_ROOT.length + 1).split('/')
@@ -259,7 +259,7 @@ async function routeProjects(
       }
       const transfers = await transfersOf(files, userId, projects)
       if ('status' in transfers) return transfers
-      const refused = await documents.addFiles(id, transfers)
+      const refused = await documents.addFiles(id, transfers, userId)
       return refused === undefined ? { status: 204 } : refusal(refused)
     }
 
@@ -397,7 +397,7 @@ async function routeFiles(
       return badRequest('rename needs string `from` and `to` fields')
     }
 
-    return (await stores.documents.rename({ projectId, name: from }, to))
+    return (await stores.documents.rename({ projectId, name: from }, to, request.userId))
       ? { status: 204 }
       : notFound(from)
   }
@@ -470,7 +470,7 @@ async function routeFile(
     }
 
     case 'DELETE':
-      return (await documents.remove(file, now))
+      return (await documents.remove(file, now, userId))
         ? { status: 204 }
         : notFound(name)
 

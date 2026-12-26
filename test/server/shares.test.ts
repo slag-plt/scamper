@@ -32,7 +32,8 @@ async function linkTo(access: Access, project = lab): Promise<string> {
 }
 
 async function join(userId: string, access: Access, project = lab): Promise<void> {
-  expect(await stores.shares.follow(userId, await linkTo(access, project))).toBe(project)
+  expect(await stores.shares.follow(userId, await linkTo(access, project)))
+    .toEqual({ id: project })
 }
 
 /** @returns what `userId` is in a project, which their list has to agree with */
@@ -319,7 +320,7 @@ describe.skipIf(DATABASE_URL === undefined)('when an owner\'s account goes', () 
         .mockRejectedValueOnce(Object.assign(new Error('Deadlock found'), { errno: 1213 }))
       return connection
     })
-    expect(await stores.shares.follow(GRACE, link)).toBe(lab)
+    expect(await stores.shares.follow(GRACE, link)).toEqual({ id: lab })
     vi.restoreAllMocks()
   })
 

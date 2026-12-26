@@ -1,7 +1,13 @@
-import type { Instructor, LabEntry } from '../../src/fs/labs'
+import type { Group, Instructor, LabEntry } from '../../src/fs/labs'
 import type { ProjectLab } from '../../src/fs/projects'
-import type { MemoryProjects } from './store'
-import type { LabStore, LinkedLab, NewLab } from './stores'
+import type { MemoryFileStore, MemoryProjects } from './store'
+import type {
+  LabStore,
+  LinkedLab,
+  NewLab,
+  ProjectEdit,
+  StartedProject,
+} from './stores'
 
 export interface StoredLab extends Omit<NewLab, 'token'> {
   token: string | null
@@ -18,7 +24,10 @@ export class MemoryLabStore implements LabStore {
   private readonly labs: Map<string, StoredLab>
   private readonly instructors: Set<string>
 
-  constructor(private readonly projects: MemoryProjects) {
+  constructor(
+    private readonly projects: MemoryProjects,
+    private readonly files: MemoryFileStore,
+  ) {
     this.labs = projects.labs
     this.instructors = projects.instructors
   }
@@ -88,6 +97,45 @@ export class MemoryLabStore implements LabStore {
     return Promise.resolve(this.projects.inLab(id).map(([projectId]) => projectId))
   }
 
+  groupsOf(id: string): Promise<Group[]> {
+    const groups = this.projects.inLab(id)
+      .sort(([a, { ownerId }], [b, other]) =>
+        ownerId.localeCompare(other.ownerId) || a.localeCompare(b))
+      .map(([projectId, { ownerId, members, createdAt, edited }]) => {
+        const file = [...this.files.filesOf(projectId)].find(([, each]) => each === edited?.file)
+        const partners = [...members].filter(([, access]) => access === 'edit')
+        return {
+          id: projectId,
+          people: [ownerId, ...partners.map(([userId]) => userId)]
+            .map((userId) => ({ id: userId, name: userId })),
+          startedAt: createdAt.toISOString(),
+          editedAt: edited?.at.toISOString() ?? null,
+          file: file?.[0] ?? null,
+          doc: file?.[1].document?.id ?? null,
+          place: (file && edited?.place) ?? null,
+        }
+      })
+    return Promise.resolve(groups)
+  }
+
+  isInLab(projectId: string): Promise<boolean> {
+    return Promise.resolve(this.projects.projects.get(projectId)?.labId !== undefined)
+  }
+
+  noteEdit({ projectId, userId, at, where }: ProjectEdit): Promise<void> {
+    const project = this.projects.projects.get(projectId)
+    if (project?.labId === undefined) return Promise.resolve()
+    const { ownerId, members, edited } = project
+    const isStudent = ownerId === userId || members.get(userId) === 'edit'
+    if (isStudent && (edited === undefined || edited.at <= at)) {
+      const file = where && this.files.filesOf(projectId).get(where.file)
+      project.edited = where === undefined
+        ? { place: null, ...edited, at }
+        : { at, file, place: where.place }
+    }
+    return Promise.resolve()
+  }
+
   // ---------- for students ----------
 
   linked(userId: string, token: string): Promise<LinkedLab | undefined> {
@@ -132,6 +180,26 @@ export class MemoryLabStore implements LabStore {
     return Promise.resolve(project?.labId === undefined)
   }
 
+  startedBeside(projectId: string, userId: string): Promise<StartedProject | undefined> {
+    const labId = this.projects.projects.get(projectId)?.labId
+    const own = labId === undefined ? undefined : this.projects.inLab(labId)
+      .find(([, { ownerId }]) => ownerId === userId)
+    return Promise.resolve(own && { id: own[0], name: own[1].name })
+  }
+
+  removeUntouched(projectId: string, userId: string): Promise<boolean> {
+    const project = this.projects.projects.get(projectId)
+    if (project === undefined) return Promise.resolve(false)
+    const { ownerId, labId, edited, createdAt } = project
+    const isUntouched = labId !== undefined && edited === undefined &&
+      this.projects.changedAt(projectId, createdAt) <= createdAt &&
+      [...this.labs.values()].every(({ starterId }) => starterId !== projectId)
+    // Which leaves one that somebody else has.
+    return ownerId === userId && isUntouched
+      ? this.projects.remove(projectId)
+      : Promise.resolve(false)
+  }
+
   private instructorsOf({ ownerId, staff }: StoredLab): string[] {
     return [ownerId, ...staff].filter((userId) => this.instructors.has(userId))
   }
@@ -143,6 +211,8 @@ export class MemoryLabStore implements LabStore {
   }
 
   private entryOf({ id, name, ownerId, starterId, token }: StoredLab, userId: string): LabEntry {
+    const projects = this.projects.inLab(id)
+    const edits = projects.flatMap(([, { edited }]) => edited?.at.toISOString() ?? [])
     return {
       id,
       name,
@@ -150,8 +220,8 @@ export class MemoryLabStore implements LabStore {
       isOwner: ownerId === userId,
       starter: starterId === null ? null : this.starterOf(starterId),
       link: token,
-      groups: this.projects.inLab(id).length,
-      editedAt: null,
+      groups: projects.length,
+      editedAt: edits.sort().at(-1) ?? null,
     }
   }
 

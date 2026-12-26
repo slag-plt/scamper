@@ -204,12 +204,12 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`, `DELETE` | `/api/v1/projects/{id}/sharing` | its `{ links, members }` (`Sharing`); no longer share it with anyone |
 | `PUT`, `DELETE` | `/api/v1/projects/{id}/sharing/links/{access}` | make its link to `edit` or `view`, unless there is one; end that link |
 | `DELETE` | `/api/v1/projects/{id}/sharing/members/{user}` | remove one person, which ends the links too |
-| `POST`   | `/api/v1/projects/join`           | `{ link }`: become a member of the project whose `{ id }` this answers |
+| `POST`   | `/api/v1/projects/join`           | `{ link }`: become a member of the project whose `{ id }` this answers (`JoinedProject`) |
 | `DELETE` | `/api/v1/projects/{id}/lab`       | take it out of the lab that it was started from; or 409 while the lab's link works |
 | `DELETE` | `/api/v1/projects/{id}/membership` | give up a project that someone else owns   |
 | `GET`    | `/api/v1/labs`                    | `{ isInstructor, labs: LabEntry[] }`: those that one runs, the newest first |
 | `POST`   | `/api/v1/labs`                    | `{ name, starter? }`: the new lab, which has a link. Its students start with the files of the project `starter` |
-| `GET`    | `/api/v1/labs/{id}`               | `{ lab, staff }` (`LabDetail`)              |
+| `GET`    | `/api/v1/labs/{id}`               | `{ lab, staff, groups }` (`LabDetail`): the groups are the projects started from it, each with who has it and their last edit |
 | `PATCH`  | `/api/v1/labs/{id}`               | `{ name?, starter? }`: the lab as it is then; no starter if that is `null` |
 | `PUT`, `DELETE` | `/api/v1/labs/{id}/link`   | make another link, which ends the one before; end it; and answer the lab as it is then |
 | `PUT`    | `/api/v1/labs/{id}/staff`         | `{ email }`: add another instructor, and answer the `{ staff }` |
@@ -228,6 +228,7 @@ A lab is there for its owner and for the instructors that they added, and answer
 Only its owner may change it; the others get a 403.
 It starts with a project of its owner's other than Scratch, or a 409 says so.
 Each student starts one project of a lab at most, however often they ask to.
+Whoever then follows a link to edit a partner's project of the same lab keeps their own only if something has happened in it, and the answer says which.
 `src/fs/labs.ts` has the types.
 
 The listing carries each file's preview.

@@ -35,7 +35,9 @@ export class Labs {
   }
 
   async describe(lab: LabEntry): Promise<LabDetail> {
-    return { lab, staff: await this.store.staffOf(lab.id) }
+    const [staff, groups] =
+      await Promise.all([this.store.staffOf(lab.id), this.store.groupsOf(lab.id)])
+    return { lab, staff, groups }
   }
 
   /**

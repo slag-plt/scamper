@@ -24,7 +24,9 @@ import {
   type DocumentStore,
   type FileStore,
   type HistoryStore,
+  type LabStore,
   type NewProject,
+  type ProjectEdit,
   type Projects,
   type RecordOutcome,
   type Refused,
@@ -100,6 +102,16 @@ interface Loaded extends FileName {
   head: Snapshot | null
   /** The ids of who edited it since then. */
   authors: Set<string>
+  /**
+   * The last edit of each person that its lab was not told of (#904), by their ids. Always
+   * empty for a file of a project that is in none.
+   */
+  unnoted: Map<string, { at: Date; place: string | null }>
+}
+
+/** What Yjs calls the origin of an edit, for one made by saving a whole file. */
+class Saving {
+  constructor(readonly author: string | undefined) {}
 }
 
 /** Why a document cannot be loaded, other than that something failed. */
@@ -125,6 +137,7 @@ export class Documents {
       files: Omit<FileStore, 'list'>
       documents: DocumentStore
       history: HistoryStore
+      labs: Pick<LabStore, 'isInLab' | 'noteEdit' | 'removeUntouched'>
     },
     readonly isLive: boolean,
   ) {
@@ -175,6 +188,7 @@ export class Documents {
         this.loadedIn(file.projectId).length > 0 &&
         !(await files.exists(file.projectId, file.name))
       const isSaved = await files.write(file.projectId, file.name, bytes, expected)
+      if (isSaved) await this.note(file.projectId, author, { file: file.name, place: null })
       if (isSaved && isNew) this.tellFilesChanged(file.projectId)
       return isSaved
     }
@@ -190,14 +204,16 @@ export class Documents {
     if (expected === undefined || contents === undefined) await this.keepVersion(open)
     if (contents === undefined) {
       await this.stores.files.write(file.projectId, file.name, bytes)
+      await this.note(file.projectId, author, { file: file.name, place: null })
       await this.stores.documents.drop(open.id)
       this.end(open, 'replaced')
       return true
     }
-    editTo(textIn(open.document), contents, MAX_COMPARED)
+    open.document.transact(() => {
+      editTo(textIn(open.document), contents, MAX_COMPARED)
+    }, new Saving(author))
     // Also if only the line breaks differ, which are no edit of the text.
     open.edits++
-    if (author !== undefined && !isThere) open.authors.add(author)
     // The last page can have left during any of this, or the file have been replaced.
     // Then the edit went nowhere.
     return (await this.save(open)) || this.writeNow(file, bytes, expected, author)
@@ -224,8 +240,11 @@ export class Documents {
     })
   }
 
-  /** Renames a file, as `FileStore.rename` does. Pages that have it open keep it. */
-  rename(file: FileName, to: string): Promise<boolean> {
+  /**
+   * Renames a file, as `FileStore.rename` does. Pages that have it open keep it.
+   * @param author the id of who does, as for `remove` and `addFiles`
+   */
+  rename(file: FileName, to: string, author?: string): Promise<boolean> {
     return this.turn(file.projectId, async () => {
       const open = await this.loadedOf(file)
       const replaced = await this.loadedOf({ ...file, name: to })
@@ -237,6 +256,7 @@ export class Documents {
       const isRenamed = await this.orAskAgain(
         [open, replaced], this.stores.files.rename(file.projectId, file.name, to))
       if (!isRenamed) return false
+      await this.note(file.projectId, author)
       if (replaced !== undefined) this.end(replaced, 'gone')
       if (open !== undefined) {
         open.name = to
@@ -249,15 +269,17 @@ export class Documents {
   }
 
   /** Deletes a file, as `FileStore.remove` does, with its last text as a version. */
-  remove(file: FileName, now: Date): Promise<boolean> {
+  remove(file: FileName, now: Date, author?: string): Promise<boolean> {
     return this.turn(file.projectId, async () => {
       const open = await this.loadedOf(file)
       if (open !== undefined) await this.save(open, 'forced')
 
       const isRemoved = await this.stores.files.remove(file.projectId, file.name, now)
-      if (isRemoved && open !== undefined) this.end(open, 'gone')
-      if (isRemoved) this.tellFilesChanged(file.projectId)
-      return isRemoved
+      if (!isRemoved) return false
+      await this.note(file.projectId, author)
+      if (open !== undefined) this.end(open, 'gone')
+      this.tellFilesChanged(file.projectId)
+      return true
     })
   }
 
@@ -278,9 +300,12 @@ export class Documents {
   }
 
   /** Copies or moves files into a project, as `Projects.addFiles` does. */
-  addFiles(projectId: string, files: Transfers): Promise<Refused | undefined> {
-    return this.transfer(projectId, files, () =>
-      this.stores.projects.addFiles(projectId, files))
+  addFiles(projectId: string, files: Transfers, author?: string): Promise<Refused | undefined> {
+    return this.transfer(projectId, files, async () => {
+      const refused = await this.stores.projects.addFiles(projectId, files)
+      if (refused === undefined) await this.note(projectId, author)
+      return refused
+    })
   }
 
   /** Has `work` copy or move files into the project `to`, with what was just typed. */
@@ -309,8 +334,26 @@ export class Documents {
 
   /** Deletes a project, as `Projects.remove` does. */
   removeProject(projectId: string): Promise<boolean> {
+    return this.removing(projectId, () => this.stores.projects.remove(projectId))
+  }
+
+  /**
+   * Deletes a project if nothing has happened in it, as `LabStore.removeUntouched` does. An
+   * edit that arrives in the middle of that is left to its page, as for any project that
+   * is deleted.
+   */
+  removeUntouched(projectId: string, userId: string): Promise<boolean> {
+    return this.removing(projectId, async () => {
+      // The database does not know yet of what was just typed. Asked only now, since that
+      // may have been while this waited for its turn.
+      const isEdited = this.loadedIn(projectId).some(({ unnoted }) => unnoted.size > 0)
+      return !isEdited && this.stores.labs.removeUntouched(projectId, userId)
+    })
+  }
+
+  private removing(projectId: string, remove: () => Promise<boolean>): Promise<boolean> {
     return this.turn(projectId, async () => {
-      const isRemoved = await this.stores.projects.remove(projectId)
+      const isRemoved = await remove()
       if (isRemoved) for (const open of this.loadedIn(projectId)) this.end(open, 'gone')
       return isRemoved
     })
@@ -403,12 +446,23 @@ export class Documents {
         editsStored: 0,
         head: null,
         authors: new Set(),
+        unnoted: new Map(),
       }
+      const madeBy = (origin: unknown) =>
+        origin instanceof Saving ? origin.author : authorOf(origin)
       document.on('update', (_: Uint8Array, origin: unknown) => {
         open.edits++
-        const author = authorOf(origin)
+        const author = madeBy(origin)
         if (author !== undefined) open.authors.add(author)
       })
+      // Not for every project, since finding the place goes through all of the text.
+      if (await this.stores.labs.isInLab(projectId)) {
+        textIn(document).observe((event, { origin }) => {
+          const author = madeBy(origin)
+          if (author === undefined) return
+          open.unnoted.set(author, { at: new Date(), place: placeOf(event) })
+        })
+      }
       document.on('destroy', () => {
         if (this.loaded.get(docId) === open) this.loaded.delete(docId)
       })
@@ -503,6 +557,7 @@ export class Documents {
       this.end(open, 'replaced')
       return false
     }
+    await this.noteEdits(open)
     await this.addVersion(open, version)
     return this.loaded.get(open.id) === open
   }
@@ -549,6 +604,35 @@ export class Documents {
       // it must not be made as well as the next.
     }
     throw new Error(`The file of document ${docId} changed each time that it was read`)
+  }
+
+  /** Tells the lab of a document's project who has edited it. */
+  private async noteEdits({ projectId, name, unnoted }: Loaded): Promise<void> {
+    for (const [author, edit] of [...unnoted]) {
+      const isNoted = await this.note(projectId, author, { file: name, place: edit.place }, edit.at)
+      // Unless they have edited it again meanwhile. What fails is tried with the next store.
+      if (isNoted && unnoted.get(author) === edit) unnoted.delete(author)
+    }
+  }
+
+  /**
+   * Tells the lab of a project, if it is in one, that `author` has changed something in it.
+   * @returns false if that failed. What was changed is stored all the same.
+   */
+  private async note(
+    projectId: string,
+    author: string | undefined,
+    where?: ProjectEdit['where'],
+    at = new Date(),
+  ): Promise<boolean> {
+    if (author === undefined) return true
+    try {
+      await this.stores.labs.noteEdit({ projectId, userId: author, at, where })
+      return true
+    } catch (error) {
+      console.error('Could not note an edit:', error)
+      return false
+    }
   }
 
   /** @returns false if the document is over */
@@ -679,6 +763,23 @@ export function revive(state: Uint8Array, bytes: Uint8Array) {
   const wasBehind = known !== normalise(contents)
   if (wasBehind) editTo(text, contents, MAX_COMPARED)
   return { document, wasBehind }
+}
+
+/**
+ * @returns where an edit left off, after what was put in or taken out last in the text, as
+ *          `Group` has it; or null if nothing of it is left to see
+ */
+function placeOf({ delta, target }: Y.YTextEvent): string | null {
+  let index = 0
+  let end: number | null = null
+  for (const { retain, insert } of delta) {
+    index += retain ?? (typeof insert === 'string' ? insert.length : 0)
+    if (retain === undefined) end = index
+  }
+  // Tied to the character before it (-1), which is the one that was typed.
+  return end === null
+    ? null
+    : JSON.stringify(Y.createRelativePositionFromTypeIndex(target, end, -1))
 }
 
 /** @returns a copy of `document` that also has the edits in `update` */

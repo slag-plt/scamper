@@ -124,12 +124,13 @@ export function mariaDbStores(sql: SqlPool, isLive: boolean): Stores {
   const projects = new MariaDbProjects(sql)
   const files = new MariaDbFileStore(sql)
   const history = new MariaDbHistoryStore(sql)
+  const labs = new MariaDbLabStore(sql)
   const documents = new Documents(
-    { projects, files, history, documents: new MariaDbDocumentStore(sql) }, isLive)
+    { projects, files, history, labs, documents: new MariaDbDocumentStore(sql) }, isLive)
   return {
     projects,
-    shares: new Shares(new MariaDbSharingStore(sql), projects, documents),
-    labs: new Labs(new MariaDbLabStore(sql), files, documents),
+    shares: new Shares(new MariaDbSharingStore(sql), projects, labs, documents),
+    labs: new Labs(labs, files, documents),
     files,
     history,
     documents,
