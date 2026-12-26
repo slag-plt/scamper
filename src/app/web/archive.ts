@@ -11,13 +11,17 @@ import { visibleFolders } from './folders'
 // The DOM work of handing the zip to the browser lives at the call site
 // (IdeApp.vue); this module stays framework-free and unit-testable.
 
-/** The archive's date-stamped name, e.g. `scamper-files-2026-08-07.zip`. */
-export function archiveFilename(now: Date = new Date()): string {
+/**
+ * @param what what is in it, such as the name of a project
+ * @returns the archive's date-stamped name, e.g. `scamper-lab 3-2026-08-07.zip`
+ */
+export function archiveFilename(what = 'files', now: Date = new Date()): string {
   const pad = (n: number) => n.toString().padStart(2, '0')
   // Local time, not UTC: the stamp should match the day the student sees on
   // their own clock.
   const date = `${now.getFullYear().toString()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-  return `scamper-files-${date}.zip`
+  // Without what some systems do not take in the name of a file.
+  return `scamper-${what.replace(/[\p{Cc}\\/:*?"<>|]/gu, '-')}-${date}.zip`
 }
 
 /**

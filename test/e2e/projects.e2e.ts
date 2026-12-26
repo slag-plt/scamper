@@ -13,6 +13,7 @@ import {
   saveState,
   SCAMPER_URL,
   signIn,
+  signInByHand,
   start,
   storedIn,
   textOf,
@@ -94,4 +95,75 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     await expect.poll(() => textOf(page)).toBe('; one two')
     expect(await storedIn(page, 'moving.scm')).toBeNull()
   })
+
+  const nameShown = () => page.getByRole('navigation', { name: 'Project' }).innerText()
+
+  test('one is made, put away and deleted on the page that lists them', async () => {
+    await start(page)
+    await page.getByRole('link', { name: 'Projects' }).click()
+    await makeByHand(page, `Lab of ${name}`)
+    await page.locator('.loading').waitFor({ state: 'hidden' })
+    expect(await nameShown()).toContain(`Lab of ${name}`)
+    expect(await page.getByRole('button', { name: /^Actions for / }).count()).toBe(0)
+
+    await page.getByRole('link', { name: 'Projects' }).click()
+    await pick(page, `Lab of ${name}`, 'Archive')
+    await page.getByRole('button', { name: 'Show archived' }).click()
+    await pick(page, `Lab of ${name}`, 'Delete…')
+    await page.getByRole('dialog').getByRole('textbox').fill(`Lab of ${name}`)
+    await page.getByRole('button', { name: 'Delete for Good' }).click()
+    await page.getByText(`Deleted Lab of ${name}.`).waitFor()
+    expect(await page.getByRole('link', { name: `Lab of ${name}` }).count()).toBe(0)
+  })
+
+  test('its address leads to it once one has signed in', async () => {
+    const lab = await make({ names: ['lab.scm'] })
+    const stranger = await (await browser.newContext()).newPage()
+    await stranger.goto(`${SCAMPER_URL}/?project=${lab}`)
+    // WebKit has no files here (see `signIn`), which is said first.
+    if (name === 'webkit') await stranger.getByRole('link', { name: 'Sign in' }).click()
+    await stranger.getByText('The project that you wanted to open is not here.').waitFor()
+    await stranger.getByRole('button', { name: 'sign in', exact: true }).click()
+    await signInByHand(stranger)
+    await stranger.getByRole('button', { name: 'Open lab.scm' }).waitFor()
+    expect(new URL(stranger.url()).searchParams.get('project')).toBe(lab)
+    await stranger.context().close()
+  })
+
+  test.skipIf(name === 'webkit')('those of a browser are left and found again', async () => {
+    const alone = await (await browser.newContext()).newPage()
+    await alone.goto(`${SCAMPER_URL}/projects.html`)
+    await makeByHand(alone, 'Lab 3')
+    await alone.locator('.loading').waitFor({ state: 'hidden' })
+    await dismiss(alone)
+    await alone.getByRole('button', { name: 'Create file' }).click()
+    await alone.getByRole('dialog').getByRole('textbox').fill('lab.scm')
+    await alone.keyboard.press('Enter')
+    await expect.poll(() => textOf(alone)).toBe('; lab.scm')
+    await type(alone, 1, ' and more')
+    // At once, so before the file is saved by itself.
+    await alone.getByRole('link', { name: 'Projects' }).click()
+    // Which only works if the page that was left has let go of them.
+    await pick(alone, 'Lab 3', 'Rename…')
+    await alone.getByRole('dialog').getByRole('textbox').fill('Lab 4')
+    await alone.keyboard.press('Enter')
+    await alone.getByRole('link', { name: 'Lab 4' }).click()
+    await alone.getByRole('button', { name: 'Open lab.scm' }).click()
+    await expect.poll(() => textOf(alone)).toBe('; lab.scm and more')
+    await alone.context().close()
+  })
 })
+
+/** Makes the project `name` on the page that lists them, which opens it. */
+async function makeByHand(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'New Project…' }).click()
+  await page.getByRole('dialog').getByRole('textbox').fill(name)
+  await page.getByRole('button', { name: 'Create' }).click()
+  await page.waitForURL(/index\.html\?project=/)
+}
+
+/** Picks something in the menu of the project `name` on that page. */
+async function pick(page: Page, name: string, label: string): Promise<void> {
+  await page.getByRole('button', { name: `Actions for ${name}` }).click()
+  await page.getByRole('menuitem', { name: label }).click()
+}

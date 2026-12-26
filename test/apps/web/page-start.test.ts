@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { memoryStores } from '../../../server/src/store'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { readStoredConfig, writeStoredConfig } from '../../../src/app/web/ide-config'
-import { missingProject, projectInAddress, withLastProject } from '../../../src/app/web/page-project'
+import { projectInAddress, withLastProject } from '../../../src/app/web/page-project'
 import {
   initializeBackend,
   restart,
@@ -14,62 +13,22 @@ import { getBackend } from '../../../src/fs'
 import { getAccount, setAccount } from '../../../src/fs/account'
 import { BrowserProjects } from '../../../src/fs/browser-projects'
 import { ServerProjects } from '../../../src/fs/server-projects'
-import { answer, BASE_URL, SCRATCH, USER } from '../../stubs/file-server'
+import { BASE_URL, SCRATCH, USER } from '../../stubs/file-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 import { installStorage, uninstallStorage } from '../../stubs/opfs'
+import { Site } from '../../stubs/site'
 
 // Which project a page opens as it starts (#903): on which side the files are (#357),
 // and what the page's address and the browser say about it.
 
-/** What there is at the other end. */
-interface Site {
-  /** Whether it has a server for files at all. */
-  hasServer: boolean
-  /** Whether that lets people sign in, unlike the one for development. */
-  hasAccounts: boolean
-  /** Whose session the browser has. */
-  user: string | null
-  /** Which requests get no answer, by a part of their address. */
-  isAway: (url: string) => boolean
-  /** Whether those take for ever, rather than fail. */
-  isSilent: boolean
-}
-
 let site: Site
-let stores: ReturnType<typeof memoryStores>
 let sayAway: ReturnType<typeof vi.fn<() => void>>
-
-function respond(input: string | URL | Request, init?: RequestInit): Promise<Response> {
-  const url = input instanceof Request ? input.url : String(input)
-  if (site.isAway(url)) {
-    return new Promise((_, reject) => {
-      const fail = () => { reject(new TypeError('Failed to fetch')) }
-      if (site.isSilent) init?.signal?.addEventListener('abort', fail)
-      else fail()
-    })
-  }
-  if (url.endsWith('/config.json')) {
-    return Promise.resolve(site.hasServer
-      ? Response.json({ serverUrl: BASE_URL })
-      : new Response('', { status: 404 }))
-  }
-  if (url.endsWith('/auth/methods')) {
-    return Promise.resolve(Response.json({ password: site.hasAccounts }))
-  }
-  if (url.endsWith('/get-session')) {
-    const { user } = site
-    return Promise.resolve(Response.json(user && { session: { id: 's' }, user: { id: user } }))
-  }
-  return answer(stores, url, init)
-}
 
 beforeEach(() => {
   installMemoryStorage()
   installStorage()
-  site = { hasServer: true, hasAccounts: true, user: USER, isAway: () => false, isSilent: false }
-  stores = memoryStores()
+  site = Site.install()
   sayAway = vi.fn()
-  vi.stubGlobal('fetch', respond)
 })
 
 afterEach(() => {
@@ -83,10 +42,13 @@ afterEach(() => {
   uninstallMemoryStorage()
 })
 
-/** Loads the page at `address`. @returns the id of the project that it opens */
-async function load(address: string): Promise<string | undefined> {
+/**
+ * Loads the page at `address`.
+ * @returns the id of the project that it opens, or null if the one in `address` is missing
+ */
+async function load(address: string): Promise<string | null | undefined> {
   window.history.replaceState(null, '', address)
-  await initializeBackend(sayAway)
+  if (!(await initializeBackend(sayAway))) return null
   const id = getBackend().project?.id
   expect(projectInAddress()).toBe(id)
   return id
@@ -140,7 +102,7 @@ describe.each([
     expect(await load(`/ide.html?a=1&project=${id}`)).toBe(id)
     expect(window.location.pathname + window.location.search)
       .toBe(`/ide.html?a=1&project=${id}`)
-    expect([getBackend().project?.name, missingProject()]).toEqual(['lab', null])
+    expect(getBackend().project?.name).toBe('lab')
   })
 
   test('the one that was used last if its address has none', async () => {
@@ -148,18 +110,17 @@ describe.each([
     used('theirs', 'someone else')
     used(id, user ?? '')
     expect(await load('/')).toBe(id)
-    expect(missingProject()).toBeNull()
   })
 
   test('Scratch if that is not there any more', async () => {
     used(DELETED, user ?? '')
     expect(await load('/')).toBe(scratch)
-    expect(missingProject()).toBeNull()
   })
 
-  test('another one if the one in its address is not there, and tells', async () => {
-    expect(await load(`/?project=${DELETED}`)).toBe(scratch)
-    expect(missingProject()).toBe(DELETED)
+  test('none if the one in its address is not there', async () => {
+    used(scratch, user ?? '')
+    expect(await load(`/?project=${DELETED}`)).toBeNull()
+    expect(projectInAddress()).toBe(DELETED)
     expect(sayAway).not.toHaveBeenCalled()
     // It is not made for that.
     expect(await new BrowserProjects().open(DELETED)).toBeUndefined()
@@ -171,13 +132,11 @@ test('the browser\'s Scratch in the address is as good as none for an account', 
   const id = await inAccount('lab')
   used(id, USER)
   expect(await load('/?project=scratch')).toBe(id)
-  expect(missingProject()).toBeNull()
 })
 
 test('a project in the browser is not shown to an account', async () => {
   const id = await inBrowser('lab')
-  expect(await load(`/?project=${id}`)).toBe(SCRATCH)
-  expect(missingProject()).toBe(id)
+  expect(await load(`/?project=${id}`)).toBeNull()
 })
 
 test('what one account has used last is not that of another', () => {
@@ -215,7 +174,6 @@ describe('while the server is away', () => {
     const project = await inAccount('lab')
     expect(await loadLate(`/?project=${project}`, isAway))
       .toEqual({ id: project, before: `?project=${project}` })
-    expect(missingProject()).toBeNull()
   })
 
   test('so does any page once it knows that someone is signed in', async () => {
@@ -240,12 +198,11 @@ describe('while the server is away', () => {
     installStorage()
   })
 
-  test('whoever is signed out by the time that it is back has the browser\'s files', async () => {
+  test('it is missing for whoever is signed out by the time that it is back', async () => {
     const project = await inAccount('lab')
     const late = loadLate(`/?project=${project}`, () => true)
     site.user = null
-    expect((await late).id).toBe('scratch')
-    expect(missingProject()).toBe(project)
+    expect((await late).id).toBeNull()
   })
 
   // Which is where the page that waits offers to go.

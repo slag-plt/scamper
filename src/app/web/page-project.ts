@@ -26,32 +26,55 @@ export function addressWith(id: string | null): string {
 
 /** Leaves this page for one that shows the project `id`. */
 export function goToProject(id: string): void {
-  window.location.assign(addressWith(id))
+  leaveFor(addressWith(id))
 }
 
-let missing: string | null = null
+/**
+ * Leaves this page.
+ * @param how 'replace' if the back button should not lead here again
+ */
+export function leaveFor(address: string, how: 'assign' | 'replace' = 'assign'): void {
+  window.location[how](address)
+}
 
-/** @returns the project that was in the address, if it is not here and another is open */
+/** The page that lists the projects (`src/app/projects/`), next to this one. */
+export const PROJECTS_PAGE = 'projects.html'
+
+/** @returns the address of the IDE for the project `id`, as that page links to it */
+export function ideWith(id: string): string {
+  return `index.html?${new URLSearchParams({ [PARAMETER]: id }).toString()}`
+}
+
+const MISSING_PARAMETER = 'missing'
+
+/** @returns the address of that page, where it says that there is no project `missing` */
+export function projectsPageWithout(missing: string | null): string {
+  if (missing === null) return PROJECTS_PAGE
+  return `${PROJECTS_PAGE}?${new URLSearchParams({ [MISSING_PARAMETER]: missing }).toString()}`
+}
+
+/** @returns the project that is not here, if someone came to that page for this */
 export function missingProject(): string | null {
-  return missing
+  return new URLSearchParams(window.location.search).get(MISSING_PARAMETER)
 }
 
 /**
  * Opens the project in the page's address. Without one it is the project that was used
  * last in this browser, and the first time it is Scratch.
+ * @returns 'missing' if the one in the address is not among `projects`
  */
-export async function openPageProject(projects: Projects): Promise<Backend> {
+export async function openPageProject(projects: Projects): Promise<Backend | 'missing'> {
   const asked = projectInAddress()
+  const found = asked === null ? undefined : await projects.open(asked)
+  // The browser's Scratch is in the bookmarks of those who were not signed in yet.
+  if (asked !== null && asked !== BROWSER_SCRATCH && found === undefined) return 'missing'
+
   const last = readStoredConfig()?.lastProject?.[getAccount() ?? '']
-  const backend =
-    (asked === null ? undefined : await projects.open(asked)) ??
+  const backend = found ??
     (last === undefined ? undefined : await projects.open(last)) ??
     (await projects.openScratch())
-
-  const id = backend.project?.id ?? null
-  // The browser's Scratch is in the bookmarks of those who were not signed in yet.
-  missing = asked === BROWSER_SCRATCH || asked === id ? null : asked
-  window.history.replaceState(window.history.state, '', addressWith(id))
+  window.history.replaceState(
+    window.history.state, '', addressWith(backend.project?.id ?? null))
   return backend
 }
 

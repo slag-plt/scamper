@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import PopupMenu from './PopupMenu.vue'
 import type { MenuItem } from '../menu'
 import { placesFor, type DrawerItem } from '../folders'
+import { PROJECTS_PAGE } from '../page-project'
 import { useScamperSession } from '../composables/use-scamper-session'
 import { useEditor } from '../composables/editor-context'
 import type { CodeMirrorEditorAdapter } from '../composables/codemirror-editor-adapter'
@@ -53,6 +54,9 @@ import { currentTheme, toggleTheme } from '../../../theme'
  * editor, which are provided to the whole tree.
  */
 const props = defineProps<{
+  /** The project whose files these are, and the way to the others (#903). */
+  projectName?: string
+  openProjects?: () => void
   currentFile?: string | null
   /** Whether this deployment has a file server, and whether one can sign in. */
   hasServer?: boolean
@@ -210,6 +214,8 @@ const fileMenu = computed<MenuItem[]>(() => {
     { separator: true },
     { label: 'File History…', run: () => props.history?.() },
     { label: 'Export All as Zip…', run: () => props.archive?.() },
+    { separator: true },
+    { label: 'All Projects', run: () => props.openProjects?.() },
   ]
   // Flat rather than the submenu a desktop editor would use, since PopupMenu
   // has one level. At five entries a section reads fine; a submenu would be
@@ -624,7 +630,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="barRef" class="ide-menu-bar" @keydown="onTitleKey">
+  <div ref="barRef" class="ide-menu-bar">
     <!-- Outside the menubar role: it is a wordmark, not a command, and a
          menubar's children have to be menuitems. It used to head the file
          drawer, where it cost a whole row of a narrow column to say something
@@ -632,39 +638,50 @@ onUnmounted(() => {
     <span class="brand">
       Scamper<span v-if="version" class="brand-version">{{ version }}</span>
     </span>
-    <div class="menu-titles" role="menubar">
-    <button
-      v-for="menu in menus"
-      :key="menu.title"
-      type="button"
-      role="menuitem"
-      class="menu-title"
-      :class="{ open: openTitle === menu.title }"
-      :data-menu="menu.title"
-      aria-haspopup="menu"
-      :aria-expanded="openTitle === menu.title"
-      :tabindex="tabStop === menu.title ? 0 : -1"
-      @mousedown.stop
-      @focus="focusedTitle = menu.title"
-      @click="toggleMenu(menu.title, $event)"
-      @mouseenter="onTitleEnter(menu.title, $event)"
-    ><span :class="{ accelerator: altHeld }">{{ menu.title[0] }}</span
-      >{{ menu.title.slice(1) }}</button>
+    <!-- Around the open menu as well, which has the focus while its keys are used. -->
+    <div @keydown="onTitleKey">
+      <div class="menu-titles" role="menubar">
+        <button
+          v-for="menu in menus"
+          :key="menu.title"
+          type="button"
+          role="menuitem"
+          class="menu-title"
+          :class="{ open: openTitle === menu.title }"
+          :data-menu="menu.title"
+          aria-haspopup="menu"
+          :aria-expanded="openTitle === menu.title"
+          :tabindex="tabStop === menu.title ? 0 : -1"
+          @mousedown.stop
+          @focus="focusedTitle = menu.title"
+          @click="toggleMenu(menu.title, $event)"
+          @mouseenter="onTitleEnter(menu.title, $event)"
+        ><span :class="{ accelerator: altHeld }">{{ menu.title[0] }}</span
+          >{{ menu.title.slice(1) }}</button>
+      </div>
+      <PopupMenu
+        v-if="openTitle !== null"
+        :x="menuPos.x"
+        :y="menuPos.y"
+        :items="openItems"
+        :auto-activate="openedByKeyboard"
+        @close="openTitle = null"
+      />
     </div>
-    <PopupMenu
-      v-if="openTitle !== null"
-      :x="menuPos.x"
-      :y="menuPos.y"
-      :items="openItems"
-      :auto-activate="openedByKeyboard"
-      @close="openTitle = null"
-    />
+    <nav v-if="projectName" class="project" aria-label="Project">
+      <!-- A click saves first. Any other way to follow it is the browser's. -->
+      <a :href="PROJECTS_PAGE" @click.exact.prevent="openProjects?.()">Projects</a>
+      <span aria-hidden="true">/</span>
+      <span class="project-name" :title="projectName">{{ projectName }}</span>
+    </nav>
   </div>
 </template>
 
 <style scoped>
 .ide-menu-bar {
   display: flex;
+  /* In a narrow window the project has a line of its own. */
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
   padding: 0 var(--space-sm);
@@ -719,5 +736,27 @@ onUnmounted(() => {
 
 .accelerator {
   text-decoration: underline;
+}
+
+.project {
+  display: flex;
+  gap: var(--space-sm);
+  min-width: 0;
+  margin-inline-start: auto;
+  padding-inline: var(--space-sm);
+  font-size: var(--text-md);
+  white-space: nowrap;
+}
+
+.project a {
+  color: inherit;
+}
+
+.project-name {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--fg);
 }
 </style>

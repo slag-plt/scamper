@@ -118,6 +118,7 @@ request has to decide which release it belongs to.
     - `src/app/cli/` — Node-based command-line entry point for running Scamper programs outside the browser.
     - `src/app/docs/` — Vue app rendering the searchable API/library documentation site (`docs.html`).
     - `src/app/files/` — The browser-storage rescue page (#130), at `files.html`: it lists everything in OPFS, downloads it, and deletes it, so a student wedged by an oversized file need not clear the site's data. Reachable **by URL only** — nothing in the IDE links to it, deliberately. See `docs/browser-files.md`.
+    - `src/app/projects/` — The page with the list of a user's projects (#903), at `projects.html`: making, renaming, copying, archiving and deleting them. The IDE shows one project at a time, and links here. It borrows the dialogs, menus and sign-in of `src/app/web/`, and loads nothing of the language.
     - `src/app/search/` — Only `search.html`, a redirect. Search was its own app until #403 folded it into the docs page; the URL stays so older links keep working.
     - `src/app/web/` — Browser-facing UI: the IDE and its Vue components.
       - `src/app/web/embed/` — The transcript widget a reading embeds (#375): a `.scamper-transcript` block becomes its code interleaved with its output. See `docs/embedding.md`.
@@ -168,6 +169,7 @@ Scamper programs as a collection of fibers of execution. See `docs/language.md`.
 
 + `src/app/web`: the main web IDE
 + `src/app/cli`: the command-line driver for console-based execution of Scamper programs
++ `src/app/projects`: the list of a user's projects, at `projects.html`
 + `src/app/docs`: the standard library documentation pages 
 + `src/app/search`: a redirect to the docs page, which absorbed search in #403
 + `src/app/files`: the browser-storage rescue page, at `files.html` (e.g. `http://localhost:5173/files.html`). Not linked from anywhere in the UI — the URL is the only way in
