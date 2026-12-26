@@ -1,0 +1,1 @@
+function e(e){throw Error(e)}export{e as t};

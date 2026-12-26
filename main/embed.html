@@ -1,0 +1,52 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-store" />
+  <title>Scamper transcripts</title>
+  <link href="/scamper/main/css/normalize.css" rel="stylesheet">
+  <link href="/scamper/main/css/scamper-highlight.css" rel="stylesheet">
+  <link href="/scamper/main/css/scamper-transcript.css" rel="stylesheet">
+  <script type="module" crossorigin src="/scamper/main/assets/scamper-transcript-demo-4.11.0-main-c8a27a2.js"></script>
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/modulepreload-polyfill-4.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/rolldown-runtime-4.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/fs-4.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/preload-helper-4.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/dark-mode-4.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/json-4.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/dist-4.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/lib-4.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/dist-42.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/source-highlight-4.11.0-main-c8a27a2.js">
+  <link rel="modulepreload" crossorigin href="/scamper/main/assets/html-4.11.0-main-c8a27a2.js">
+</head>
+<body>
+  <!-- A demonstration page, and what the browser test drives. A reading does
+       the same thing: one stylesheet, one module, and a div per example. -->
+  <h1>Scamper transcripts</h1>
+
+  <div class="scamper-transcript" id="factorial">
+    <script type="text/scamper">
+(define factorial
+  (lambda (n)
+    (if (zero? n) 1 (* n (factorial (- n 1))))))
+
+(factorial 5)
+    </script>
+  </div>
+
+  <div class="scamper-transcript" data-continues>
+(map factorial (range 6))
+  </div>
+
+  <div class="scamper-transcript" data-height="8em">
+    <script type="text/scamper-preamble">(import image)</script>
+    <script type="text/scamper">
+(rectangle 60 30 "solid" "teal")
+    </script>
+  </div>
+
+</body>
+</html>

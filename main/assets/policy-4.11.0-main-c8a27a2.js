@@ -1,0 +1,1 @@
+function e(e,t,n,r){return e===null?!1:e.contents===t||!r&&n.getTime()-Date.parse(e.time)<6e4}export{e as t};
