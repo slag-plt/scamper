@@ -36,6 +36,18 @@ CREATE TABLE IF NOT EXISTS projects (
     ON DELETE RESTRICT
 );
 
+-- That someone has put a project out of the way, in their own list only.
+CREATE TABLE IF NOT EXISTS archived_projects (
+  user_id    VARCHAR(36) NOT NULL,
+  project_id CHAR(36) COLLATE utf8mb4_nopad_bin NOT NULL,
+
+  PRIMARY KEY (user_id, project_id),
+  CONSTRAINT fk_archived_project FOREIGN KEY (project_id) REFERENCES projects (id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_archived_user FOREIGN KEY (user_id) REFERENCES user (id)
+    ON DELETE CASCADE
+);
+
 -- The files of a project. One row per file, replaced in place on save. They belonged to
 -- an account at first, and migrate-projects.ts moves them.
 CREATE TABLE IF NOT EXISTS files (

@@ -24,12 +24,18 @@ export interface LivePage {
 /**
  * Asks the server at `port` for a document, without waiting for it.
  * @param options what a browser sends along, the origin and cookies
+ * @param query what the address ends in
  */
-export function connectPage(id: string, port: number, options: ClientOptions): LivePage {
+export function connectPage(
+  id: string,
+  port: number,
+  options: ClientOptions,
+  query = '',
+): LivePage {
   const said: ServerMessage[] = []
   const closed: string[] = []
   const provider = new HocuspocusProvider({
-    url: `ws://127.0.0.1:${port}${LIVE_PATH}`,
+    url: `ws://127.0.0.1:${port}${LIVE_PATH}${query}`,
     name: id,
     delay: 30,
     minDelay: 30,

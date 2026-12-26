@@ -10,16 +10,9 @@ import { API_ROOT, route } from './api'
 import { createAuth, type Auth } from './auth'
 import { applySchema, connect } from './db'
 import { authBaseUrl, authSecret, extraTrustedOrigins } from './env'
-import { Documents } from './documents'
 import { createLiveChannel, LIVE_SERVER_OPTIONS, type LiveUser } from './live'
 import { createLiveDocuments } from './live-documents'
-import {
-  MariaDbDocumentStore,
-  MariaDbFileStore,
-  MariaDbHistoryStore,
-  MariaDbProjects,
-  ping,
-} from './mariadb-stores'
+import { mariaDbStores } from './mariadb-stores'
 import { memoryStores } from './store'
 import { sessionUserId } from './session-user'
 import type { Stores } from './stores'
@@ -81,17 +74,8 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
 
   await applySchema(url)
   const db = connect(url)
-  const files = new MariaDbFileStore(db.sql)
-  const history = new MariaDbHistoryStore(db.sql)
-  const documents = new MariaDbDocumentStore(db.sql)
   return {
-    stores: {
-      projects: new MariaDbProjects(db.sql),
-      files,
-      history,
-      documents: new Documents({ files, history, documents }, IS_LIVE),
-      reachable: () => ping(db.sql),
-    },
+    stores: mariaDbStores(db.sql, IS_LIVE),
     auth: createAuth(
       db.pool,
       authSecret(),

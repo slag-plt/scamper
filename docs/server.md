@@ -187,7 +187,19 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `POST`   | `/api/v1/history/rename`          | nothing: renaming the file moves it         |
 | `POST`   | `/api/v1/documents`               | `{ name }`: the file's `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
 | `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |
+| `GET`    | `/api/v1/projects`                | `{ projects: ProjectEntry[] }`, the last changed first |
+| `POST`   | `/api/v1/projects`                | `{ name, from? }`: a new project's `{ id }`, with copies of the files in `from` (`ProjectFiles`); or 404 for one that is missing, and 409 for two of one name |
+| `PATCH`  | `/api/v1/projects/{id}`           | `{ name }`                                  |
+| `DELETE` | `/api/v1/projects/{id}`           | delete it for good, with all that is in it  |
+| `PUT`, `DELETE` | `/api/v1/projects/{id}/archived` | put it out of the way in one's own list, or back |
+| `POST`   | `/api/v1/projects/{id}/files`     | `{ from }`: copy files into it; or 409 and the name that is `{ taken }` |
+| *        | `/api/v1/projects/{id}/fs/…`, `/history/…`, `/documents` | as above, for the files of that project |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
+
+Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.
+A project that one has no part in answers 404, as one that does not exist does.
+A Scratch project answers 403 to being renamed, archived or deleted, and files move out of no other.
+`src/fs/projects.ts` has the types.
 
 The listing carries each file's preview.
 A `PUT` with an `If-Match` header is refused with a 412 if the file holds other text than the client expects.
@@ -212,6 +224,7 @@ See `server/schema.sql` for the queries these stand in for.
 Pages edit a file together (#902), unless the server has `SCAMPER_LIVE=off`.
 
 A page asks `POST /documents` for the id of the file's document, and opens that over its one socket, the live channel, with [Hocuspocus](https://tiptap.dev/docs/hocuspocus)'s client.
+The address of the socket ends in `?project={id}` if the page shows another project than Scratch.
 From then on it sends edits rather than the file, and gets everyone else's.
 `src/live/messages.ts` lists what else the two tell each other, such as that the edits are stored.
 

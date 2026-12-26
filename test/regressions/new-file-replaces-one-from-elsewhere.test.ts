@@ -7,7 +7,7 @@ import * as FS from '../../src/fs'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerHistory } from '../../src/history/server'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
 import { initialize } from '../../src/scamper'
 
 // Regression for issue #887: whatever makes a file asked whether its name was
@@ -43,6 +43,7 @@ async function onServer(filename: string): Promise<string> {
 // The IDE has lab.scm open, and then new.scm is made on another computer.
 beforeEach(async () => {
   stores = memoryStores()
+  await stores.projects.scratchOf(USER)
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
     answer(stores, input, init))
   await write('lab.scm', 'lab')

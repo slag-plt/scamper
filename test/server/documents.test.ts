@@ -16,9 +16,16 @@ import {
   MariaDbDocumentStore,
   MariaDbFileStore,
   MariaDbHistoryStore,
+  MariaDbProjects,
 } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
-import type { DocumentStore, FileStore, HistoryStore } from '../../server/src/stores'
+import {
+  ProjectGone,
+  type DocumentStore,
+  type FileStore,
+  type HistoryStore,
+  type Projects,
+} from '../../server/src/stores'
 import { DATABASE_URL, emptyDatabase } from './database'
 
 const ADA = 'user-ada'
@@ -30,6 +37,7 @@ const decode = (contents: Uint8Array | undefined) =>
   contents && new TextDecoder('utf-8', { ignoreBOM: true }).decode(contents)
 
 interface Storage {
+  projects: Projects
   files: FileStore
   history: HistoryStore
   documents: DocumentStore
@@ -58,13 +66,16 @@ describe.each([
         await sql.query('DELETE FROM files')
         await sql.query('DELETE FROM histories')
         storage = {
+          projects: new MariaDbProjects(sql),
           files: new MariaDbFileStore(sql),
           history: new MariaDbHistoryStore(sql),
           documents: new MariaDbDocumentStore(sql),
         }
       } else {
-        const { files, history, documentStore } = memoryStores()
-        storage = { files, history, documents: documentStore }
+        const { projects, files, history, documentStore } = memoryStores()
+        storage = { projects, files, history, documents: documentStore }
+        await projects.create({ id: ADA, ownerId: 'ada', name: 'Test' })
+        await projects.create({ id: GRACE, ownerId: 'grace', name: 'Test' })
       }
       server = new Documents(storage, true)
     })
@@ -98,15 +109,18 @@ describe.each([
       const docId = await idOf(name, documents)
       const document = new Y.Doc()
       const events: string[] = []
+      const onFilesChanged = vi.fn()
       await documents.load(docId, document, {
         onStored: ({ fingerprint: print }) => {
           events.push(print === fingerprint(textIn(document).toJSON()) ? 'stored' : 'behind')
         },
         onRenamed: (to) => { events.push(`renamed ${to}`) },
+        onFilesChanged,
         onEnded: (why) => { events.push(why) },
       })
       const text = textIn(document)
       return {
+        onFilesChanged,
         docId,
         document,
         events,
@@ -204,7 +218,7 @@ describe.each([
         expect(await server.projectOf('none')).toBeUndefined()
         await expect(
           server.load('none', new Y.Doc(), {
-            onStored: vi.fn(), onRenamed: vi.fn(), onEnded: vi.fn(),
+            onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded: vi.fn(),
           }),
         ).rejects.toThrow(DocumentEnded)
       })
@@ -412,7 +426,9 @@ describe.each([
         await put('a.txt', 'one')
         const docId = await idOf('a.txt')
         await put('a.txt', latin)
-        const watcher = { onStored: vi.fn(), onRenamed: vi.fn(), onEnded: vi.fn() }
+        const watcher = {
+          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded: vi.fn(),
+        }
         await expect(server.load(docId, new Y.Doc(), watcher)).rejects.toThrow('replaced')
         expect(await storage.files.read(ADA, 'a.txt')).toEqual(latin)
         await put('a.txt', 'two')
@@ -732,6 +748,209 @@ describe.each([
           expect(await storage.history.has(projectId, name, text)).toBe(false)
         }
       })
+    })
+
+    describe('moving a file to another project', () => {
+      const move = { name: 'labs/a.scm', as: 'a.scm', isMoved: true }
+      const copy = { name: 'labs/b.scm', as: 'b.scm', isMoved: false }
+      const inGrace = async (name: string) => decode(await storage.files.read(GRACE, name))
+
+      test('takes along what was just typed, its history and its document', async () => {
+        await put('labs/a.scm', 'one')
+        await put('labs/b.scm', 'helper')
+        await storage.history.record(ADA, 'labs/a.scm', 'first', new Date(), true)
+        await storage.history.record(ADA, 'labs/b.scm', 'helper', new Date(), true)
+        // Nobody else's history of that name comes along.
+        await storage.history.record(GRACE, 'labs/a.scm', 'hers', new Date(), true)
+        const [file, helper] = [await open('labs/a.scm'), await open('labs/b.scm')]
+        file.type('typed just now')
+        helper.type('also typed')
+
+        expect(await server.addFiles(GRACE, { from: ADA, files: [move, copy] })).toBeUndefined()
+        expect(await inGrace('a.scm')).toBe('typed just now')
+        expect(await inGrace('b.scm')).toBe('also typed')
+        expect(await stored('labs/a.scm')).toBeUndefined()
+        expect(await stored('labs/b.scm')).toBe('also typed')
+        expect(await storage.history.index(ADA, 'labs/a.scm')).toEqual({ snapshots: [] })
+        expect(await storage.history.has(GRACE, 'a.scm', 'first')).toBe(true)
+        // Also what was there as it moved, as when the last page closes it.
+        expect(await storage.history.has(GRACE, 'a.scm', 'typed just now')).toBe(true)
+        expect(await storage.history.has(GRACE, 'labs/a.scm', 'hers')).toBe(true)
+        expect(await storage.history.index(GRACE, 'b.scm')).toEqual({ snapshots: [] })
+
+        // The pages that had it open let go of it, and can open it there.
+        expect(file.events.at(-1)).toBe(`moved:${GRACE}`)
+        expect(await server.projectOf(file.docId)).toBe(GRACE)
+        expect(helper.events).toEqual(['stored'])
+        file.type('typed too late')
+        await server.store(file.docId)
+        expect(await inGrace('a.scm')).toBe('typed just now')
+      })
+
+      test('does all of it or nothing', async () => {
+        await put('labs/a.scm', 'one')
+        const file = await open('labs/a.scm')
+        expect(await server.addFiles(GRACE, { from: ADA, files: [move, copy] }))
+          .toEqual({ missing: 'labs/b.scm' })
+        await put('labs/b.scm', 'helper')
+        await storage.files.write(GRACE, 'b.scm', bytes('another'))
+        expect(await server.addFiles(GRACE, { from: ADA, files: [move, copy] }))
+          .toEqual({ taken: 'b.scm' })
+
+        expect(await stored('labs/a.scm')).toBe('one')
+        expect(await inGrace('a.scm')).toBeUndefined()
+        expect(await inGrace('b.scm')).toBe('another')
+        file.type('two')
+        await file.store()
+        expect(file.events).toEqual(['stored'])
+        expect(await stored('labs/a.scm')).toBe('two')
+      })
+
+      test('does not replace the history of a file that was deleted', async () => {
+        await put('labs/a.scm', 'one')
+        await storage.history.record(ADA, 'labs/a.scm', 'one', new Date(), true)
+        await storage.history.record(GRACE, 'a.scm', 'before', new Date(), true)
+        expect(await server.addFiles(GRACE, { from: ADA, files: [move] }))
+          .toEqual({ taken: 'a.scm' })
+        expect(await stored('labs/a.scm')).toBe('one')
+      })
+
+      test('as another goes the other way', async () => {
+        await put('labs/a.scm', 'one')
+        await storage.files.write(GRACE, 'c.scm', bytes('three'))
+        const back = { name: 'c.scm', as: 'c.scm', isMoved: true }
+        await Promise.all([
+          server.addFiles(GRACE, { from: ADA, files: [move] }),
+          server.addFiles(ADA, { from: GRACE, files: [back] }),
+        ])
+        expect([await inGrace('a.scm'), await stored('c.scm')]).toEqual(['one', 'three'])
+      })
+
+      test('does not load it under the project that it was in', async () => {
+        await put('labs/a.scm', 'one')
+        const docId = await idOf('labs/a.scm')
+        // The page asks just before, and its turn comes just after.
+        vi.spyOn(storage.documents, 'projectOf').mockResolvedValueOnce(ADA)
+        await server.addFiles(GRACE, { from: ADA, files: [move] })
+        await expect(server.load(docId, new Y.Doc(), {
+          onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded: vi.fn(),
+        })).rejects.toMatchObject({ why: `moved:${GRACE}` })
+      })
+    })
+
+    test.each([
+      ['moved', () => server.addFiles(
+        GRACE, { from: ADA, files: [{ name: 'a.scm', as: 'a.scm', isMoved: true }] })],
+      ['renamed', () => server.rename({ projectId: ADA, name: 'a.scm' }, 'b.scm')],
+    ])('pages ask again if nobody knows whether their file was %s', async (_, change) => {
+      await put('a.scm', 'one')
+      const file = await open('a.scm')
+      const lost = new Error('The answer was lost')
+      const { projects, files } = storage
+      const [addFiles, rename] = [projects.addFiles.bind(projects), files.rename.bind(files)]
+      vi.spyOn(projects, 'addFiles')
+        .mockImplementation((...args) => addFiles(...args).then(() => { throw lost }))
+      vi.spyOn(files, 'rename')
+        .mockImplementation((...args) => rename(...args).then(() => { throw lost }))
+      await expect(change()).rejects.toThrow('lost')
+      expect(file.events).toEqual(['replaced'])
+    })
+
+    test.each([
+      ['the project that files leave', ADA], ['the one that they go to', GRACE],
+    ])('moving files waits for a save in %s', async (_, busy) => {
+      await put('a.scm', 'one')
+      const move = vi.spyOn(storage.projects, 'addFiles')
+      const finish = saveSlowly(busy)
+      const moved = server.addFiles(
+        GRACE, { from: ADA, files: [{ name: 'a.scm', as: 'a.scm', isMoved: true }] })
+      await aWhile()
+      expect(move).not.toHaveBeenCalled()
+      finish()
+      expect(await moved).toBeUndefined()
+    })
+
+    test('deleting a project waits for a save in it', async () => {
+      const remove = vi.spyOn(storage.projects, 'remove').mockResolvedValue(true)
+      const finish = saveSlowly(ADA)
+      const removed = server.removeProject(ADA)
+      await aWhile()
+      expect(remove).not.toHaveBeenCalled()
+      finish()
+      expect(await removed).toBe(true)
+    })
+
+    const aWhile = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+    /** Starts to save a file, which goes on until what this returns is called. */
+    function saveSlowly(projectId: string): () => void {
+      let finish = () => { /* replaced below */ }
+      vi.spyOn(storage.files, 'write').mockImplementationOnce(
+        () => new Promise((resolve) => { finish = () => { resolve(true) } }))
+      void server.write({ projectId, name: 'slow.scm' }, bytes('one'))
+      return () => { finish() }
+    }
+
+    test('a document ends if its project was deleted by something else', async () => {
+      const project = { id: 'gone', ownerId: isMariaDb ? `owner of ${ADA}` : 'ada', name: 'Lab' }
+      await storage.projects.create(project)
+      const file = { projectId: 'gone', name: 'a.scm' }
+      await server.write(file, bytes('one'))
+      const { docId } = (await server.open(file)) as { docId: string }
+      const document = new Y.Doc()
+      const onEnded = vi.fn()
+      await server.load(docId, document, {
+        onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(), onEnded,
+      })
+      editTo(textIn(document), 'two')
+      await server.store(docId)
+      await storage.projects.remove('gone')
+      // Or the server would try for ever to add a version.
+      await server.leave(docId)
+      expect(onEnded).toHaveBeenCalledExactlyOnceWith('replaced')
+      await expect(server.write(file, bytes('three'))).rejects.toThrow(ProjectGone)
+    })
+
+    test('a project ends for those who have a file of it open', async () => {
+      await put('a.scm', 'one')
+      await storage.files.write(GRACE, 'a.scm', bytes('other'))
+      const file = await open('a.scm')
+      const remove = vi.spyOn(storage.projects, 'remove').mockResolvedValue(false)
+      expect(await server.removeProject(ADA)).toBe(false)
+      expect(file.events).toEqual([])
+      remove.mockResolvedValue(true)
+      expect(await server.removeProject(GRACE)).toBe(true)
+      expect(file.events).toEqual([])
+      expect(await server.removeProject(ADA)).toBe(true)
+      expect(file.events).toEqual(['gone'])
+    })
+
+    test('pages are told when there are other files in the project', async () => {
+      await put('open.scm', 'one')
+      const { onFilesChanged } = await open('open.scm')
+      const inAda = (name: string) => ({ projectId: ADA, name })
+      const changes: [string, number, () => Promise<unknown>][] = [
+        ['made', 1, () => server.write(inAda('a.scm'), bytes('one'))],
+        ['saved', 0, () => server.write(inAda('a.scm'), bytes('two'))],
+        ['refused', 0, () => server.write(inAda('a.scm'), bytes('x'), fingerprint('one'))],
+        ['renamed', 1, () => server.rename(inAda('a.scm'), 'b.scm')],
+        ['renamed itself', 1, () => server.rename(inAda('open.scm'), 'c.scm')],
+        ['copied away', 0, () => server.addFiles(
+          GRACE, { from: ADA, files: [{ name: 'b.scm', as: 'b.scm', isMoved: false }] })],
+        ['copied here', 1, () => server.addFiles(
+          ADA, { from: GRACE, files: [{ name: 'b.scm', as: 'd.scm', isMoved: false }] })],
+        ['moved away', 1, () => server.addFiles(
+          GRACE, { from: ADA, files: [{ name: 'd.scm', as: 'd.scm', isMoved: true }] })],
+        ['deleted', 1, () => server.remove(inAda('b.scm'), new Date())],
+        ['not there', 0, () => server.remove(inAda('b.scm'), new Date())],
+        ['made elsewhere', 0, () =>
+          server.write({ projectId: GRACE, name: 'e.scm' }, bytes('one'))],
+      ]
+      for (const [what, times, change] of changes) {
+        onFilesChanged.mockClear()
+        await change()
+        expect(onFilesChanged, what).toHaveBeenCalledTimes(times)
+      }
     })
 
     test('without live editing, one file does not wait for another', async () => {
