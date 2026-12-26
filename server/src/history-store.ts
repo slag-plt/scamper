@@ -12,7 +12,7 @@ import type {
 import type { HistoryStore, RecordOutcome } from './stores'
 
 /**
- * Save history in memory, per user.
+ * Save history in memory, per project.
  *
  * Mirrors the row shape `MariaDbHistoryStore` uses -- histories keyed by
  * filename with a deletion mark, each holding snapshots newest-first -- so the
@@ -34,13 +34,13 @@ interface StoredHistory {
 }
 
 export class MemoryHistoryStore implements HistoryStore {
-  private readonly users = new Map<string, Map<string, StoredHistory>>()
+  private readonly projects = new Map<string, Map<string, StoredHistory>>()
 
   /** Stands in for the table's auto-increment column. */
   private nextId = 1
 
-  list(userId: string): Promise<HistoryFile[]> {
-    const files = [...this.historiesOf(userId).entries()]
+  list(projectId: string): Promise<HistoryFile[]> {
+    const files = [...this.historiesOf(projectId).entries()]
       .filter(([, history]) => history.snapshots.length > 0)
       .map(([filename, history]) =>
         history.deletedAt === undefined
@@ -53,8 +53,8 @@ export class MemoryHistoryStore implements HistoryStore {
     )
   }
 
-  index(userId: string, filename: string): Promise<HistoryIndex> {
-    const history = this.historiesOf(userId).get(filename)
+  index(projectId: string, filename: string): Promise<HistoryIndex> {
+    const history = this.historiesOf(projectId).get(filename)
     if (history === undefined) return Promise.resolve({ snapshots: [] })
 
     const snapshots: SnapshotRef[] = history.snapshots.map((snapshot) => ({
@@ -69,23 +69,23 @@ export class MemoryHistoryStore implements HistoryStore {
     )
   }
 
-  read(userId: string, filename: string, id: string): Promise<string | null> {
-    const found = this.historiesOf(userId)
+  read(projectId: string, filename: string, id: string): Promise<string | null> {
+    const found = this.historiesOf(projectId)
       .get(filename)
       ?.snapshots.find((snapshot) => snapshot.id.toString() === id)
 
     return Promise.resolve(found?.contents ?? null)
   }
 
-  has(userId: string, filename: string, contents: string): Promise<boolean> {
-    const history = this.historiesOf(userId).get(filename)
+  has(projectId: string, filename: string, contents: string): Promise<boolean> {
+    const history = this.historiesOf(projectId).get(filename)
     return Promise.resolve(
       history?.snapshots.some((snapshot) => snapshot.contents === contents) ?? false,
     )
   }
 
   record(
-    userId: string,
+    projectId: string,
     filename: string,
     contents: string,
     now: Date,
@@ -96,7 +96,7 @@ export class MemoryHistoryStore implements HistoryStore {
       return Promise.resolve({ recorded: false, head: null })
     }
 
-    const histories = this.historiesOf(userId)
+    const histories = this.historiesOf(projectId)
     const history = histories.get(filename) ?? { snapshots: [] }
     const head =
       history.snapshots.length === 0
@@ -131,10 +131,10 @@ export class MemoryHistoryStore implements HistoryStore {
   }
 
   /** Moves `from`'s history onto `to`, as `FileStore.rename` describes. */
-  rename(userId: string, from: string, to: string): void {
+  rename(projectId: string, from: string, to: string): void {
     if (isHiddenName(from) || isHiddenName(to)) return
 
-    const histories = this.historiesOf(userId)
+    const histories = this.historiesOf(projectId)
     const history = histories.get(from)
     if (history === undefined) return
 
@@ -143,19 +143,19 @@ export class MemoryHistoryStore implements HistoryStore {
   }
 
   /** Marks a file's history deleted, as `FileStore.remove` describes. */
-  markDeleted(userId: string, filename: string, now: Date): void {
-    const history = this.historiesOf(userId).get(filename)
+  markDeleted(projectId: string, filename: string, now: Date): void {
+    const history = this.historiesOf(projectId).get(filename)
     if (history !== undefined && history.snapshots.length > 0) {
       history.deletedAt = now.toISOString()
     }
   }
 
-  /** @returns `userId`'s histories, creating the namespace on first write. */
-  private historiesOf(userId: string): Map<string, StoredHistory> {
-    let histories = this.users.get(userId)
+  /** @returns `projectId`'s histories, creating the namespace on first write. */
+  private historiesOf(projectId: string): Map<string, StoredHistory> {
+    let histories = this.projects.get(projectId)
     if (histories === undefined) {
       histories = new Map<string, StoredHistory>()
-      this.users.set(userId, histories)
+      this.projects.set(projectId, histories)
     }
     return histories
   }

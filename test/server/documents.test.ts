@@ -88,7 +88,7 @@ describe.each([
     }
 
     async function idOf(name: string, documents = server): Promise<string> {
-      const opened = await documents.open({ owner: ADA, name })
+      const opened = await documents.open({ projectId: ADA, name })
       if (typeof opened !== 'object') throw new Error(`Did not open: ${String(opened)}`)
       return opened.docId
     }
@@ -161,16 +161,16 @@ describe.each([
         await put('latin.txt', new Uint8Array([0x63, 0x61, 0x66, 0xe9]))
         await put('large.txt', 'x'.repeat(MAX_NEW_LENGTH + 1))
         for (const name of ['a.png', 'labs/.hidden', 'latin.txt', 'large.txt']) {
-          expect(await server.open({ owner: ADA, name }), name).toBe('not-a-document')
+          expect(await server.open({ projectId: ADA, name }), name).toBe('not-a-document')
         }
-        expect(await server.open({ owner: ADA, name: 'none.scm' })).toBeUndefined()
-        expect(await server.open({ owner: GRACE, name: 'a.png' })).toBeUndefined()
+        expect(await server.open({ projectId: ADA, name: 'none.scm' })).toBeUndefined()
+        expect(await server.open({ projectId: GRACE, name: 'a.png' })).toBeUndefined()
       })
 
       test('is not offered where live editing is off', async () => {
         await put('a.scm', 'one')
         const off = new Documents(storage, false)
-        expect(await off.open({ owner: ADA, name: 'a.scm' })).toBe('off')
+        expect(await off.open({ projectId: ADA, name: 'a.scm' })).toBe('off')
       })
 
       test('a document that has grown past the limit for new ones still opens', async () => {
@@ -194,14 +194,14 @@ describe.each([
         await put('a.scm', 'one')
         const id = await idOf('a.scm')
         for (const other of [id.toUpperCase(), `${id} `, '\u00e9']) {
-          expect(await server.ownerOf(other)).toBeUndefined()
+          expect(await server.projectOf(other)).toBeUndefined()
         }
       })
 
-      test('tells whose a document is', async () => {
+      test('tells which project a document is in', async () => {
         await put('a.scm', 'one')
-        expect(await server.ownerOf(await idOf('a.scm'))).toBe(ADA)
-        expect(await server.ownerOf('none')).toBeUndefined()
+        expect(await server.projectOf(await idOf('a.scm'))).toBe(ADA)
+        expect(await server.projectOf('none')).toBeUndefined()
         await expect(
           server.load('none', new Y.Doc(), {
             onStored: vi.fn(), onRenamed: vi.fn(), onEnded: vi.fn(),
@@ -433,15 +433,15 @@ describe.each([
     })
 
     describe('a whole file, while it is open', () => {
-      const file = { owner: ADA, name: 'a.scm' }
+      const file = { projectId: ADA, name: 'a.scm' }
 
       test('is read as it is on the pages', async () => {
         await put('a.scm', 'one')
         const { type } = await open('a.scm')
         type('two')
         expect(decode(await server.read(file))).toBe('two')
-        expect(await server.read({ owner: GRACE, name: 'a.scm' })).toBeUndefined()
-        expect(await server.read({ owner: ADA, name: 'none.scm' })).toBeUndefined()
+        expect(await server.read({ projectId: GRACE, name: 'a.scm' })).toBeUndefined()
+        expect(await server.read({ projectId: ADA, name: 'none.scm' })).toBeUndefined()
       })
 
       test('is written as an edit, which is stored once that is answered', async () => {
@@ -640,7 +640,7 @@ describe.each([
         const { type, store, events } = await open('a.scm')
         const other = await open('b.scm')
         type('two')
-        expect(await server.rename({ owner: ADA, name: 'b.scm' }, 'a.scm')).toBe(true)
+        expect(await server.rename({ projectId: ADA, name: 'b.scm' }, 'a.scm')).toBe(true)
         expect(events).toEqual(['stored', 'gone'])
         type('three')
         await store()
@@ -653,7 +653,7 @@ describe.each([
       test('stays open when a rename to its name fails', async () => {
         await put('a.scm', 'one')
         const { events } = await open('a.scm')
-        expect(await server.rename({ owner: ADA, name: 'none.scm' }, 'a.scm')).toBe(false)
+        expect(await server.rename({ projectId: ADA, name: 'none.scm' }, 'a.scm')).toBe(false)
         expect(await server.rename(file, 'a.scm')).toBe(false)
         expect(events).toEqual([])
         expect(await stored('a.scm')).toBe('one')
@@ -678,7 +678,7 @@ describe.each([
         await put('a.scm', 'one')
         const { type } = await open('a.scm')
         type('two')
-        expect(decode(await server.read({ owner: ADA, name: 'a.scm ' }))).toBe('two')
+        expect(decode(await server.read({ projectId: ADA, name: 'a.scm ' }))).toBe('two')
       })
     })
 
@@ -717,7 +717,7 @@ describe.each([
         expect(logged).toHaveBeenCalled()
         await expect(file.store('forced')).rejects.toThrow('locked')
         // Or its text would be nowhere.
-        await expect(server.remove({ owner: ADA, name: 'a.scm' }, new Date()))
+        await expect(server.remove({ projectId: ADA, name: 'a.scm' }, new Date()))
           .rejects.toThrow('locked')
         expect(await stored('a.scm')).toBe('two')
       })
@@ -726,10 +726,10 @@ describe.each([
         await storage.history.record(ADA, 'a.scm', 'One', new Date(), true)
         await storage.history.record(ADA, 'a.scm', 'two', new Date(), true)
         expect(await storage.history.has(ADA, 'a.scm', 'One')).toBe(true)
-        for (const [owner, name, text] of [
+        for (const [projectId, name, text] of [
           [ADA, 'a.scm', 'one'], [ADA, 'b.scm', 'One'], [GRACE, 'a.scm', 'One'],
         ]) {
-          expect(await storage.history.has(owner, name, text)).toBe(false)
+          expect(await storage.history.has(projectId, name, text)).toBe(false)
         }
       })
     })
@@ -739,9 +739,9 @@ describe.each([
       let finish = () => { /* replaced below */ }
       const removing = vi.spyOn(storage.files, 'remove').mockImplementation(
         () => new Promise((resolve) => { finish = () => { resolve(true) } }))
-      const removed = off.remove({ owner: ADA, name: 'a.scm' }, new Date())
+      const removed = off.remove({ projectId: ADA, name: 'a.scm' }, new Date())
       await vi.waitFor(() => { expect(removing).toHaveBeenCalled() })
-      expect(await off.write({ owner: ADA, name: 'b.scm' }, bytes('one'))).toBe(true)
+      expect(await off.write({ projectId: ADA, name: 'b.scm' }, bytes('one'))).toBe(true)
       finish()
       await removed
     })
@@ -752,7 +752,7 @@ describe.each([
       file.type('never stored')
       file.document.destroy()
       expect(server.statusOf(file.docId)).toBeUndefined()
-      expect(decode(await server.read({ owner: ADA, name: 'a.scm' }))).toBe('one')
+      expect(decode(await server.read({ projectId: ADA, name: 'a.scm' }))).toBe('one')
       expect((await open('a.scm')).text()).toBe('one')
     })
   })

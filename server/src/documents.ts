@@ -47,9 +47,9 @@ const LARGE_STATE_BYTES = 5_000_000
 /** How often to take in what something else keeps writing. */
 const MAX_TRIES = 4
 
-/** A file, by whose it is and what they call it. */
+/** A file, by its project and what it is called there. */
 export interface FileName {
-  owner: string
+  projectId: string
   name: string
 }
 
@@ -100,7 +100,7 @@ export class Documents {
   private readonly loaded = new Map<string, Loaded>()
 
   /**
-   * One thing at a time for the files of each owner. Two stores of a document at
+   * One thing at a time for the files of each project. Two stores of a document at
    * once would each take the other for something else that writes the file.
    */
   private readonly turn: ReturnType<typeof takeTurns>
@@ -123,7 +123,7 @@ export class Documents {
   /** @returns what the file holds, or undefined if there is none */
   async read(file: FileName): Promise<Uint8Array | undefined> {
     const open = await this.loadedOf(file)
-    const bytes = await this.stores.files.read(file.owner, file.name)
+    const bytes = await this.stores.files.read(file.projectId, file.name)
     if (open === undefined || bytes === undefined) return bytes
     // Until it is edited, the file is as it was, with the line breaks that it had. What
     // something else has written since is not in the document yet, and whoever saves
@@ -138,7 +138,7 @@ export class Documents {
    * @returns whether it was saved, which it then is in the database too
    */
   write(file: FileName, bytes: Uint8Array, expected?: string): Promise<boolean> {
-    return this.turn(file.owner, () => this.writeNow(file, bytes, expected))
+    return this.turn(file.projectId, () => this.writeNow(file, bytes, expected))
   }
 
   private async writeNow(
@@ -148,7 +148,7 @@ export class Documents {
   ): Promise<boolean> {
     const open = await this.loadedOf(file)
     if (open === undefined) {
-      return this.stores.files.write(file.owner, file.name, bytes, expected)
+      return this.stores.files.write(file.projectId, file.name, bytes, expected)
     }
 
     const contents = decode(bytes, MAX_LENGTH)
@@ -161,7 +161,7 @@ export class Documents {
     // Whoever saves without saying over what may not know what they replace.
     if (expected === undefined || contents === undefined) await this.keepVersion(open)
     if (contents === undefined) {
-      await this.stores.files.write(file.owner, file.name, bytes)
+      await this.stores.files.write(file.projectId, file.name, bytes)
       await this.stores.documents.drop(open.id)
       this.end(open, 'replaced')
       return true
@@ -176,13 +176,13 @@ export class Documents {
 
   /** Renames a file, as `FileStore.rename` does. Pages that have it open keep it. */
   rename(file: FileName, to: string): Promise<boolean> {
-    return this.turn(file.owner, async () => {
+    return this.turn(file.projectId, async () => {
       const open = await this.loadedOf(file)
-      const replaced = await this.loadedOf({ owner: file.owner, name: to })
+      const replaced = await this.loadedOf({ ...file, name: to })
       // The version stays only if `file` has no history to bring along.
       if (replaced !== undefined) await this.save(replaced, 'forced')
 
-      if (!(await this.stores.files.rename(file.owner, file.name, to))) return false
+      if (!(await this.stores.files.rename(file.projectId, file.name, to))) return false
       if (replaced !== undefined) this.end(replaced, 'gone')
       if (open !== undefined) {
         open.name = to
@@ -195,11 +195,11 @@ export class Documents {
 
   /** Deletes a file, as `FileStore.remove` does, with its last text as a version. */
   remove(file: FileName, now: Date): Promise<boolean> {
-    return this.turn(file.owner, async () => {
+    return this.turn(file.projectId, async () => {
       const open = await this.loadedOf(file)
       if (open !== undefined) await this.save(open, 'forced')
 
-      const isRemoved = await this.stores.files.remove(file.owner, file.name, now)
+      const isRemoved = await this.stores.files.remove(file.projectId, file.name, now)
       if (isRemoved && open !== undefined) this.end(open, 'gone')
       return isRemoved
     })
@@ -217,18 +217,18 @@ export class Documents {
     if (!this.isLive) return 'off'
 
     const { files, documents } = this.stores
-    return this.turn(file.owner, async () => {
-      const bytes = await files.read(file.owner, file.name)
+    return this.turn(file.projectId, async () => {
+      const bytes = await files.read(file.projectId, file.name)
       if (bytes === undefined) return undefined
 
-      const existing = await documents.idOf(file.owner, file.name)
+      const existing = await documents.idOf(file.projectId, file.name)
       const isNew = existing === undefined
       const contents = decode(bytes, isNew ? MAX_NEW_LENGTH : MAX_LENGTH)
       if (contents === undefined || !isDocumentName(file.name)) return 'not-a-document'
       if (!isNew) return { docId: existing }
 
       const docId = await documents.create(
-        file.owner,
+        file.projectId,
         file.name,
         randomUUID(),
         newState(contents),
@@ -237,9 +237,9 @@ export class Documents {
     })
   }
 
-  /** @returns whose file the document is of, or undefined if there is none */
-  ownerOf(docId: string): Promise<string | undefined> {
-    return this.stores.documents.ownerOf(docId)
+  /** @returns the project with the document's file, or undefined if there is none */
+  projectOf(docId: string): Promise<string | undefined> {
+    return this.stores.documents.projectOf(docId)
   }
 
   /**
@@ -248,10 +248,10 @@ export class Documents {
    * @throws DocumentEnded if there is no such document, or not any more
    */
   async load(docId: string, document: Y.Doc, watcher: Watcher): Promise<void> {
-    const owner = await this.ownerOf(docId)
-    if (owner === undefined) throw new DocumentEnded('replaced')
+    const projectId = await this.projectOf(docId)
+    if (projectId === undefined) throw new DocumentEnded('replaced')
 
-    await this.turn(owner, async () => {
+    await this.turn(projectId, async () => {
       const { name, contents, state } = await this.readUpToDate(docId)
       if (state.length > LARGE_STATE_BYTES) {
         console.warn(`Document ${docId} takes ${state.length} bytes`)
@@ -259,7 +259,7 @@ export class Documents {
       Y.applyUpdate(document, state)
       const open: Loaded = {
         id: docId,
-        owner,
+        projectId,
         name,
         document,
         watcher,
@@ -286,7 +286,7 @@ export class Documents {
    */
   async store(docId: string, version: 'due' | 'forced' = 'due'): Promise<void> {
     const open = this.loaded.get(docId)
-    if (open !== undefined) await this.turn(open.owner, () => this.save(open, version))
+    if (open !== undefined) await this.turn(open.projectId, () => this.save(open, version))
   }
 
   /** @returns whether the database has every edit of a document, or it is not loaded */
@@ -308,10 +308,10 @@ export class Documents {
   // ---------- what follows is only done in a turn ----------
 
   /** @returns the document of a file, if that is loaded */
-  private async loadedOf({ owner, name }: FileName): Promise<Loaded | undefined> {
+  private async loadedOf({ projectId, name }: FileName): Promise<Loaded | undefined> {
     if (this.loaded.size === 0) return undefined
     // Asked of the database, for which `a.scm` and `a.scm ` are the same file.
-    const docId = await this.stores.documents.idOf(owner, name)
+    const docId = await this.stores.documents.idOf(projectId, name)
     return docId === undefined ? undefined : this.loaded.get(docId)
   }
 
@@ -328,7 +328,7 @@ export class Documents {
   private async isExpected(open: Loaded, expected: string): Promise<boolean> {
     const current = textIn(open.document).toJSON()
     if (fingerprint(current) === expected) return true
-    const bytes = await this.stores.files.read(open.owner, open.name)
+    const bytes = await this.stores.files.read(open.projectId, open.name)
     const contents = bytes && decodeText(bytes)
     return (
       contents !== undefined &&
@@ -440,8 +440,8 @@ export class Documents {
     const isDue = open.edits > 0 && !addsNothing(open.head, contents, now, false)
     if (!isForced && !isDue) return
     try {
-      const { owner, name } = open
-      const { head } = await this.stores.history.record(owner, name, contents, now, isForced)
+      const { projectId, name } = open
+      const { head } = await this.stores.history.record(projectId, name, contents, now, isForced)
       open.head = head
     } catch (error) {
       if (isForced) throw error

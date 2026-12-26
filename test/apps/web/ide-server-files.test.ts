@@ -115,7 +115,7 @@ const versionsOf = async (name: string) => {
   return Promise.all(snapshots.map(({ id }) => history.read(USER, name, id)))
 }
 
-const fileNamed = (name: string) => ({ owner: USER, name })
+const fileNamed = (name: string) => ({ projectId: USER, name })
 
 // What was fixed for files that are saved as wholes, which must not come back.
 describe.each([['live', true], ['as wholes', false]])('files saved %s', (_, isLive) => {
