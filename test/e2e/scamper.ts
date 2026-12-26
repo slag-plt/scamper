@@ -37,6 +37,14 @@ export async function signIn(browser: Browser): Promise<Page> {
   return context.newPage()
 }
 
+/** Signs in with the dialog that `page` shows. */
+export async function signInByHand(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Sign in to Scamper' })
+  await dialog.getByLabel('Email').fill(setting('SCAMPER_EMAIL'))
+  await dialog.getByLabel('Password').fill(setting('SCAMPER_PASSWORD'))
+  await dialog.getByRole('button', { name: 'Sign in' }).click()
+}
+
 /** Opens Scamper on `page`, and waits until it has the files. */
 export async function start(page: Page, query = ''): Promise<void> {
   await page.goto(`${SCAMPER_URL}/${query}`)

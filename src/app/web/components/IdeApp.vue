@@ -112,8 +112,9 @@ import PreferencesModal from './PreferencesModal.vue'
 import FileHistoryModal from './FileHistoryModal.vue'
 import SignInModal from './SignInModal.vue'
 import { restart, serverSession, usesServerFiles } from '../server-session'
-import { goToProject, missingProject, withLastProject } from '../page-project'
+import { goToProject, leaveFor, PROJECTS_PAGE, withLastProject } from '../page-project'
 import { signInWithPassword, signOut } from '../auth-client'
+import { maySignOut } from '../signing-out'
 import * as Connectivity from '../connectivity'
 import { isNotSignedIn, NotSignedInError } from '../../../fs/session'
 import { isUnreachable } from '../../../fs/unreachable'
@@ -164,6 +165,8 @@ const currentFile = ref<string | null>(null)
 const isDirty = ref(false)
 const files = ref<FileEntry[]>([])
 const folders = ref<string[]>([])
+// What the project is called that has them (#903).
+const projectName = ref('')
 // Whether a folder is being moved or deleted, file by file.
 const isChangingFolder = ref(false)
 // Recently opened files that aren't the one already open, and still exist: one can be
@@ -919,25 +922,11 @@ function showPatchNotesIfNeeded() {
 async function handleSignOut() {
   if (fileServer === null) return
   if (!(await finishOpenFile('Sign out'))) return
-  if (!(await mayLeaveOtherTabs())) return
+  if (!(await maySignOut(unsavedEdits))) return
   // Edits given up on must not make the browser ask as well when this restarts.
   closeOpenFile()
   if (await signOut(fileServer.client)) announceAccountChange()
   restart()
-}
-
-/** Asks about edits in other tabs that are not saved, which signing out leaves here. */
-async function mayLeaveOtherTabs(): Promise<boolean> {
-  const names = unsavedEdits?.earlier().map(({ filename }) => filename) ?? []
-  if (names.length === 0) return true
-  return modalConfirm({
-    title: 'Sign out before everything is saved?',
-    message:
-      `Changes to ${[...new Set(names)].join(', ')} in another tab are not saved yet. If ` +
-      'you sign out now, they stay in this browser, and are saved the next time you sign ' +
-      'in on this computer.',
-    confirmLabel: 'Sign out',
-  })
 }
 
 function openSignIn() {
@@ -963,10 +952,7 @@ let isRestarting = false
 /** @param keepsProject whether whoever is signed in then may well have this project */
 function restartForAccount(keepsProject = fileServer?.user != null) {
   isRestarting = unsavedEdits?.isKeeping ?? false
-  // What the page was opened for can be in the account of whoever has signed in.
-  const missing = fileServer?.user == null ? missingProject() : null
-  if (missing === null) restart(keepsProject)
-  else goToProject(missing)
+  restart(keepsProject)
 }
 
 async function handleSignInPassword(email: string, password: string) {
@@ -985,17 +971,9 @@ async function handleSignInPassword(email: string, password: string) {
   restartForAccount()
 }
 
-/** Says that the project in the page's address is not here, and what is open instead. */
-function announceOtherProject() {
-  const { name } = backend?.project ?? { name: 'Scratch' }
-  void modalAlert({
-    title: 'That project is not here',
-    message: hasServer && fileServer.user === null
-      ? 'The project in the address is not in this browser. If it is in your account, ' +
-        `sign in to open it.\n\nThis is the project ${name} in this browser.`
-      : 'You do not have the project in the address. It may have been deleted, or be in ' +
-        `another account.\n\nThis is your project ${name}.`,
-  })
+/** Leaves for the page with the list of projects, once the open file is saved. */
+async function openProjects() {
+  if (await finishOpenFile('Leave')) leaveFor(PROJECTS_PAGE)
 }
 
 /**
@@ -2303,7 +2281,7 @@ async function handleArchive() {
   if (!(await requireServer('Exporting your files'))) return
   const ok = await modalConfirm({
     title: 'Export files',
-    message: 'Download all of your files as a zip archive?',
+    message: 'Download all files of this project as a zip archive?',
     confirmLabel: 'Download',
   })
   if (!ok) return
@@ -2312,7 +2290,7 @@ async function handleArchive() {
     // Autosave writes no other file that is read here.
     await saveCurrentFile()
     const url = URL.createObjectURL(await buildArchive(fs))
-    startDownload(archiveFilename(), url)
+    startDownload(archiveFilename(backend?.project?.name), url)
     // The browser takes its own reference to the blob shortly after the click,
     // not during it, so revoking immediately can cancel the download. Hold the
     // URL well past that point, then let the blob go.
@@ -2659,6 +2637,7 @@ onMounted(async () => {
   await FS.initialize()
   backend = FS.getBackend()
   fileHistory = backend.history
+  projectName.value = backend.project?.name ?? ''
   fs = withOpenFile(backend.fs, () => fileSession?.getOpenFile() ?? null, writeToOpenFile)
   // Programs use this one too.
   FS.setBackend({ ...backend, fs })
@@ -2767,7 +2746,6 @@ onMounted(async () => {
   isLoading.value = false
   Scamper.getInstance().calibrateScheduler()
 
-  if (missingProject() !== null) announceOtherProject()
   showPatchNotesIfNeeded()
   // Not while another tab asks, since all of them start when someone signs in.
   await ifFree('scamper-offering-files', offerLocalFiles)
@@ -2854,6 +2832,8 @@ onUnmounted(() => {
     <main class="ide-main">
       <IdeMenuBar
         :version="appVersion"
+        :project-name="projectName"
+        :open-projects="openProjects"
         :current-file="currentFile"
         :has-server="hasServer"
         :can-sign-in="canSignIn"

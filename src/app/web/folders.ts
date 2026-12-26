@@ -1,4 +1,4 @@
-import { baseName, folderOf, nameIn, type FileEntry } from '../../fs/fs'
+import { baseName, folderOf, isUserFile, nameIn, type FileEntry } from '../../fs/fs'
 import { fileOfHistory } from '../../history/flat-file'
 
 /*
@@ -96,4 +96,11 @@ export function movedWith(name: string, from: string, to: string): string {
 /** @returns whether the file `name` is one that New Folder made */
 export function isFolderFile(name: string): boolean {
   return baseName(name) === FOLDER_FILE
+}
+
+/** @returns the names of what a copy of `files` has: the user's own, and all folders */
+export function filesToCopy(files: readonly FileEntry[]): string[] {
+  return files
+    .filter((file) => isUserFile(file) || isFolderFile(file.name))
+    .map((file) => file.name)
 }

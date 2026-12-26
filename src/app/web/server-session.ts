@@ -66,26 +66,30 @@ const RETRY_MS = 3000
  * then, unless the page's address has a project that is not here.
  *
  * @param sayAway called once if that page has to wait for the server
+ * @returns whether there is a project to show, or else the one in the address is not here
  */
 export async function initializeBackend(
   sayAway: () => void = () => undefined,
-): Promise<void> {
+): Promise<boolean> {
   const onServer = await openOnServer(sayAway)
   filesOnServer = onServer !== undefined
-  FS.setBackend(onServer ?? (await openPageProject(new BrowserProjects())))
+  const opened = onServer ?? (await openPageProject(new BrowserProjects()))
+  if (opened === 'missing') return false
+  FS.setBackend(opened)
+  return true
 }
 
 /** @returns the project that the page shows, or undefined if it is not on the server */
-async function openOnServer(sayAway: () => void): Promise<FS.Backend | undefined> {
+async function openOnServer(
+  sayAway: () => void,
+): Promise<FS.Backend | 'missing' | undefined> {
   const asked = projectInAddress()
   let hasFiles = false
   for (let tries = 0; ; tries++) {
     try {
-      const config = await loadServerConfig()
-      if (config === null) return undefined
-      if (config === undefined) throw new ServerUnreachableError()
-      hasFiles = await connect(config.serverUrl)
-      return hasFiles ? await openPageProject(new ServerProjects(config.serverUrl)) : undefined
+      const projects = await serverProjects()
+      hasFiles = projects !== undefined
+      return projects && (await openPageProject(projects))
     } catch (e) {
       // The first is what the page offers while it waits, so it must not wait again.
       if (asked === BROWSER_SCRATCH || (!hasFiles && (await isInBrowser(asked)))) {
@@ -98,6 +102,19 @@ async function openOnServer(sayAway: () => void): Promise<FS.Backend | undefined
     if (tries === 0) sayAway()
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
   }
+}
+
+/**
+ * @returns the projects of whoever is signed in, or undefined if nobody is, or if there
+ *          is no server to sign in to
+ * @throws ServerUnreachableError if there is no telling
+ */
+export async function serverProjects(): Promise<FS.Projects | undefined> {
+  const config = await loadServerConfig()
+  if (config === null) return undefined
+  if (config === undefined) throw new ServerUnreachableError()
+  const { serverUrl } = config
+  return (await connect(serverUrl)) ? new ServerProjects(serverUrl) : undefined
 }
 
 /**

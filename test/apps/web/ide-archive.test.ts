@@ -111,6 +111,19 @@ describe('IDE zip export', () => {
     }
   })
 
+  test('is called like its project (#903)', async () => {
+    FS.setBackend(FS.localBackend(fs, { id: '1', name: 'lab 3', role: 'owner', isScratch: false }))
+    await fs.saveFile('hello.scm', '1')
+    const wrapper = await mountIde()
+    try {
+      await exportFiles()
+      await downloadedArchive()
+      expect(downloads[0].name).toMatch(/^scamper-lab 3-/)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('has the same folders as the drawer (#570)', async () => {
     await fs.saveFile('labs/week 1/lab1.scm', '1')
     await fs.saveFile('empty/.folder', '')

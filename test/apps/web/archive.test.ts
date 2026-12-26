@@ -76,8 +76,14 @@ describe('buildArchive', () => {
 describe('archiveFilename', () => {
   test('stamps the archive with the local date, zero-padded', () => {
     // Late enough in the day that a UTC-based stamp would name the next one.
-    expect(archiveFilename(new Date(2026, 0, 5, 23, 30))).toBe(
+    expect(archiveFilename(undefined, new Date(2026, 0, 5, 23, 30))).toBe(
       'scamper-files-2026-01-05.zip',
     )
+  })
+
+  test('has the name of its project, as far as a file can', () => {
+    const now = new Date(2026, 0, 5)
+    expect(archiveFilename('Übung 3', now)).toBe('scamper-Übung 3-2026-01-05.zip')
+    expect(archiveFilename('a/b\\c: "d"?\n', now)).toBe('scamper-a-b-c- -d----2026-01-05.zip')
   })
 })

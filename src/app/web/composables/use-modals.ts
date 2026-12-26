@@ -138,6 +138,8 @@ export interface PromptOptions {
   cursorAtStart?: boolean
   confirmLabel?: string
   cancelLabel?: string
+  /** Styles the confirm button as a destructive action. */
+  danger?: boolean
 }
 
 /** Shows a text-input modal. Resolves the entered string, or null if cancelled. */
@@ -149,7 +151,7 @@ export function modalPrompt(opts: PromptOptions): Promise<string | null> {
       message: opts.message,
       confirmLabel: opts.confirmLabel ?? 'OK',
       cancelLabel: opts.cancelLabel ?? 'Cancel',
-      danger: false,
+      danger: opts.danger ?? false,
       defaultValue: opts.defaultValue,
       placeholder: opts.placeholder,
       cursorAtStart: opts.cursorAtStart,

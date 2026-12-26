@@ -43,13 +43,13 @@ vi.mock('../../../src/app/web/server-session', () => ({
   restart: session.restart,
 }))
 const address = vi.hoisted(() => ({
-  missing: null as string | null,
   goToProject: vi.fn(),
+  leaveFor: vi.fn(),
 }))
 vi.mock('../../../src/app/web/page-project', async (original) => ({
   ...await original<object>(),
-  missingProject: () => address.missing,
   goToProject: address.goToProject,
+  leaveFor: address.leaveFor,
 }))
 
 await initialize()
@@ -77,7 +77,7 @@ afterEach(async () => {
   Connectivity.stop()
   setAccount(null)
   await server.stop()
-  address.missing = null
+  address.leaveFor.mockClear()
   address.goToProject.mockClear()
   session.restart.mockClear()
   vi.restoreAllMocks()
@@ -293,12 +293,45 @@ describe('edits from an earlier visit', () => {
   })
 })
 
-test('a page says that the project in its address is not there', async () => {
-  address.missing = 'gone'
-  await start(SCRATCH)
-  const text = await answer('That project is not here', 'OK')
-  expect(text).toContain('You do not have the project in the address')
-  expect(text).toContain('This is your project Scratch')
+describe('the menu bar', () => {
+  const link = () => getByRole(document.body, 'link', { name: 'Projects' })
+  const follow = (how: MouseEventInit = {}) =>
+    link().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...how }))
+
+  test('says which project it is, and leads to the others', async () => {
+    await start(lab)
+    expect(getByRole(document.body, 'navigation', { name: 'Project' }).textContent)
+      .toBe('Projects/lab 3')
+    expect(link().getAttribute('href')).toBe('projects.html')
+    follow()
+    await vi.waitFor(() => { expect(address.leaveFor.mock.calls).toEqual([['projects.html']]) })
+  })
+
+  test('has the open file saved before it leaves', async () => {
+    await start(lab)
+    await open('main.scm', '"main"')
+    fireEvent.input(editor(), { target: { value: '"mine"' } })
+    follow()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    expect(await filesIn(lab)).toEqual({ 'main.scm': '"mine"' })
+  })
+
+  test('leaves a new tab to the browser', async () => {
+    await start(lab)
+    // Which goes on with what nobody prevents.
+    expect(follow({ ctrlKey: true })).toBe(true)
+    expect(address.leaveFor).not.toHaveBeenCalled()
+  })
+
+  test('leads there with the keyboard as well, and does not open a menu then', async () => {
+    await start(lab)
+    fireEvent.keyDown(link(), { key: 'Enter' })
+    fireEvent.keyDown(link(), { key: 'ArrowDown' })
+    expect(queryByRole(document.body, 'menu')).toBeNull()
+    fireEvent.click(getByRole(document.body, 'menuitem', { name: 'File' }))
+    fireEvent.click(await findByRole(document.body, 'menuitem', { name: 'All Projects' }))
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+  })
 })
 
 test('this browser\'s files are copied to Scratch, whichever project is open', async () => {
@@ -372,15 +405,6 @@ describe('the page starts again', () => {
       await startOn(inBrowser())
       change()
       expect(session.restart.mock.calls).toEqual([[false]])
-    })
-
-    test('with the one that the page was opened for, if that was not here', async () => {
-      address.missing = lab
-      await startOn(inBrowser())
-      expect(await answer('That project is not here', 'OK')).toContain('sign in to open it')
-      change()
-      expect(address.goToProject.mock.calls).toEqual([[lab]])
-      expect(session.restart).not.toHaveBeenCalled()
     })
   })
 })
