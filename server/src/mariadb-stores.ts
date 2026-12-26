@@ -4,6 +4,9 @@
 // files have a history and indexing one file's versions never read a byte of
 // file contents. Only `read` selects `contents`, and only for the single
 // version being shown. That is the whole reason this replaced a flat file.
+//
+// The tables have no projects yet, and call a project's id `user_id`: until then it is
+// that of the account (see `projects.ts`).
 
 import { setTimeout } from 'node:timers/promises'
 
@@ -158,7 +161,7 @@ async function transactOnce<T>(
 export class MariaDbFileStore implements FileStore {
   constructor(private readonly sql: SqlPool) {}
 
-  async list(userId: string): Promise<FileEntry[]> {
+  async list(projectId: string): Promise<FileEntry[]> {
     // Only the opening bytes, not the whole file. A listing runs on every file
     // switch, and previews are five lines: pulling megabytes of image out of
     // the database to throw away was already wasteful for text and became
@@ -166,7 +169,7 @@ export class MariaDbFileStore implements FileStore {
     const [rows] = await this.sql.query<RowDataPacket[]>(
       `SELECT name, LEFT(contents, ${PREVIEW_BYTES.toString()}) AS contents
          FROM files WHERE user_id = ? ORDER BY name`,
-      [userId],
+      [projectId],
     )
     return rows.map((row) => ({
       name: row.name as string,
@@ -175,16 +178,16 @@ export class MariaDbFileStore implements FileStore {
     }))
   }
 
-  async read(userId: string, name: string): Promise<Uint8Array | undefined> {
+  async read(projectId: string, name: string): Promise<Uint8Array | undefined> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
       'SELECT contents FROM files WHERE user_id = ? AND name = ?',
-      [userId, name],
+      [projectId, name],
     )
     return rows.length === 0 ? undefined : toBytes(rows[0].contents)
   }
 
   async write(
-    userId: string,
+    projectId: string,
     name: string,
     contents: Uint8Array,
     expected?: string,
@@ -194,7 +197,7 @@ export class MariaDbFileStore implements FileStore {
       await this.sql.query(
         `INSERT INTO files (user_id, name, contents, updated_at) VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE contents = VALUES(contents), updated_at = VALUES(updated_at)`,
-        [userId, name, toBuffer(contents), toSql(new Date())],
+        [projectId, name, toBuffer(contents), toSql(new Date())],
       )
       return true
     }
@@ -203,25 +206,25 @@ export class MariaDbFileStore implements FileStore {
     // gap where it would go, which several saves can do at once, and then none of
     // them can create its file (#901).
     for (let tries = 1; tries <= MAX_TRIES; tries++) {
-      const saved = (await this.exists(userId, name))
-        ? await this.replace(userId, name, contents, expected)
-        : await this.create(userId, name, contents)
+      const saved = (await this.exists(projectId, name))
+        ? await this.replace(projectId, name, contents, expected)
+        : await this.create(projectId, name, contents)
       if (saved !== 'overtaken') return saved
     }
     throw new Error(`${name} came or went each time that it was to be saved`)
   }
 
-  private async exists(userId: string, name: string): Promise<boolean> {
+  private async exists(projectId: string, name: string): Promise<boolean> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
       'SELECT 1 FROM files WHERE user_id = ? AND name = ?',
-      [userId, name],
+      [projectId, name],
     )
     return rows.length > 0
   }
 
   /** @returns true, or 'overtaken' if there is a file `name` by now */
   private async create(
-    userId: string,
+    projectId: string,
     name: string,
     contents: Uint8Array,
   ): Promise<true | 'overtaken'> {
@@ -229,7 +232,7 @@ export class MariaDbFileStore implements FileStore {
       await retrying(() =>
         this.sql.query(
           'INSERT INTO files (user_id, name, contents, updated_at) VALUES (?, ?, ?, ?)',
-          [userId, name, toBuffer(contents), toSql(new Date())],
+          [projectId, name, toBuffer(contents), toSql(new Date())],
         ),
       )
       return true
@@ -245,7 +248,7 @@ export class MariaDbFileStore implements FileStore {
    *          'overtaken' if there is no such file by now
    */
   private replace(
-    userId: string,
+    projectId: string,
     name: string,
     contents: Uint8Array,
     expected: string,
@@ -255,7 +258,7 @@ export class MariaDbFileStore implements FileStore {
       // two saves that expect the same text, the second sees the first's.
       const [rows] = await connection.query<RowDataPacket[]>(
         'SELECT id, contents FROM files WHERE user_id = ? AND name = ? FOR UPDATE',
-        [userId, name],
+        [projectId, name],
       )
       if (rows.length === 0) return 'overtaken'
       if (!mayReplace(toBytes(rows[0].contents), expected)) return false
@@ -267,36 +270,36 @@ export class MariaDbFileStore implements FileStore {
     })
   }
 
-  async remove(userId: string, name: string, now: Date): Promise<boolean> {
+  async remove(projectId: string, name: string, now: Date): Promise<boolean> {
     return transact(this.sql, async (connection) => {
       const [result] = await connection.query<ResultSetHeader>(
         'DELETE FROM files WHERE user_id = ? AND name = ?',
-        [userId, name],
+        [projectId, name],
       )
       if (result.affectedRows === 0) return false
-      await markDeleted(connection, userId, name, now)
+      await markDeleted(connection, projectId, name, now)
       return true
     })
   }
 
-  async rename(userId: string, from: string, to: string): Promise<boolean> {
+  async rename(projectId: string, from: string, to: string): Promise<boolean> {
     // Delete-then-rename in one transaction: overwriting `to` and moving
     // `from` onto it must not be separately observable, or an interruption
     // leaves the user with two copies or none.
     return transact(this.sql, async (connection) => {
       await connection.query('DELETE FROM files WHERE user_id = ? AND name = ?', [
-        userId,
+        projectId,
         to,
       ])
       const [result] = await connection.query<ResultSetHeader>(
         'UPDATE files SET name = ? WHERE user_id = ? AND name = ?',
-        [to, userId, from],
+        [to, projectId, from],
       )
       // If there was no `from` to move, the delete above must not stand --
       // otherwise renaming a file that is already gone destroys whatever
       // happened to be sitting at the destination.
       if (result.affectedRows === 0) return false
-      await moveHistory(connection, userId, from, to)
+      await moveHistory(connection, projectId, from, to)
       return true
     })
   }
@@ -305,16 +308,16 @@ export class MariaDbFileStore implements FileStore {
 export class MariaDbDocumentStore implements DocumentStore {
   constructor(private readonly sql: SqlPool) {}
 
-  async idOf(userId: string, name: string): Promise<string | undefined> {
+  async idOf(projectId: string, name: string): Promise<string | undefined> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
       `SELECT doc_id FROM documents JOIN files ON files.id = file_id
         WHERE user_id = ? AND name = ?`,
-      [userId, name],
+      [projectId, name],
     )
     return rows.length === 0 ? undefined : (rows[0].doc_id as string)
   }
 
-  async ownerOf(id: string): Promise<string | undefined> {
+  async projectOf(id: string): Promise<string | undefined> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
       `SELECT user_id FROM documents JOIN files ON files.id = file_id
         WHERE doc_id = ?`,
@@ -332,7 +335,7 @@ export class MariaDbDocumentStore implements DocumentStore {
     return rows.length === 0
       ? undefined
       : {
-          owner: rows[0].user_id as string,
+          projectId: rows[0].user_id as string,
           name: rows[0].name as string,
           contents: toBytes(rows[0].contents),
           state: toBytes(rows[0].state),
@@ -340,7 +343,7 @@ export class MariaDbDocumentStore implements DocumentStore {
   }
 
   async create(
-    userId: string,
+    projectId: string,
     name: string,
     id: string,
     state: Uint8Array,
@@ -350,13 +353,13 @@ export class MariaDbDocumentStore implements DocumentStore {
         this.sql.execute(
           `INSERT INTO documents (file_id, doc_id, state, stored_at)
            SELECT id, ?, ?, ? FROM files WHERE user_id = ? AND name = ?`,
-          [id, toBuffer(state), toSql(new Date()), userId, name],
+          [id, toBuffer(state), toSql(new Date()), projectId, name],
         ),
       )
     } catch (error) {
       if (!isSqlError(error, DUPLICATE_KEY)) throw error
     }
-    return this.idOf(userId, name)
+    return this.idOf(projectId, name)
   }
 
   async save(
@@ -393,12 +396,12 @@ type Sql = SqlPool | PoolConnection
 /** @returns the history row for `filename`, or null if there is none yet. */
 async function findHistory(
   sql: Sql,
-  userId: string,
+  projectId: string,
   filename: string,
 ): Promise<{ id: number; deletedAt: Date | string | null } | null> {
   const [rows] = await sql.query<RowDataPacket[]>(
     'SELECT id, deleted_at FROM histories WHERE user_id = ? AND filename = ?',
-    [userId, filename],
+    [projectId, filename],
   )
   return rows.length === 0
     ? null
@@ -471,7 +474,7 @@ async function addSnapshot(
 /** Moves `from`'s history onto `to`, as `FileStore.rename` describes. */
 async function moveHistory(
   connection: PoolConnection,
-  userId: string,
+  projectId: string,
   from: string,
   to: string,
 ): Promise<void> {
@@ -483,11 +486,11 @@ async function moveHistory(
     `SELECT id FROM histories WHERE user_id = ? AND filename = ?
         AND EXISTS (SELECT 1 FROM snapshots WHERE history_id = histories.id)
         FOR UPDATE`,
-    [userId, from],
+    [projectId, from],
   )
   if (rows.length === 0) return
   await connection.query('DELETE FROM histories WHERE user_id = ? AND filename = ?', [
-    userId,
+    projectId,
     to,
   ])
   await connection.query('UPDATE histories SET filename = ? WHERE id = ?', [to, rows[0].id])
@@ -496,11 +499,11 @@ async function moveHistory(
 /** Marks a file's history deleted, as `FileStore.remove` describes. */
 async function markDeleted(
   connection: PoolConnection,
-  userId: string,
+  projectId: string,
   filename: string,
   now: Date,
 ): Promise<void> {
-  const history = await findHistory(connection, userId, filename)
+  const history = await findHistory(connection, projectId, filename)
   if (history === null) return
 
   // Only marks a history that has something in it: deleting a file that was
@@ -522,7 +525,7 @@ async function markDeleted(
 export class MariaDbHistoryStore implements HistoryStore {
   constructor(private readonly sql: SqlPool) {}
 
-  async list(userId: string): Promise<HistoryFile[]> {
+  async list(projectId: string): Promise<HistoryFile[]> {
     // Joined against snapshots so a history emptied by retention does not show
     // up as a file with no versions.
     const [rows] = await this.sql.query<RowDataPacket[]>(
@@ -530,7 +533,7 @@ export class MariaDbHistoryStore implements HistoryStore {
         WHERE h.user_id = ?
           AND EXISTS (SELECT 1 FROM snapshots s WHERE s.history_id = h.id)
         ORDER BY h.filename`,
-      [userId],
+      [projectId],
     )
     return rows.map((row) =>
       row.deleted_at === null
@@ -542,8 +545,8 @@ export class MariaDbHistoryStore implements HistoryStore {
     )
   }
 
-  async index(userId: string, filename: string): Promise<HistoryIndex> {
-    const history = await findHistory(this.sql, userId, filename)
+  async index(projectId: string, filename: string): Promise<HistoryIndex> {
+    const history = await findHistory(this.sql, projectId, filename)
     if (history === null) return { snapshots: [] }
 
     const [rows] = await this.sql.query<RowDataPacket[]>(
@@ -562,13 +565,13 @@ export class MariaDbHistoryStore implements HistoryStore {
   }
 
   async read(
-    userId: string,
+    projectId: string,
     filename: string,
     id: string,
   ): Promise<string | null> {
     // Scoped by history_id as well as id, so a guessed snapshot id from another
-    // user's history reads as absent rather than as their file.
-    const history = await findHistory(this.sql, userId, filename)
+    // project's history reads as absent rather than as their file.
+    const history = await findHistory(this.sql, projectId, filename)
     if (history === null) return null
 
     const [rows] = await this.sql.query<RowDataPacket[]>(
@@ -579,7 +582,7 @@ export class MariaDbHistoryStore implements HistoryStore {
   }
 
   async record(
-    userId: string,
+    projectId: string,
     filename: string,
     contents: string,
     now: Date,
@@ -589,7 +592,7 @@ export class MariaDbHistoryStore implements HistoryStore {
     if (isHiddenName(filename)) return { recorded: false, head: null }
 
     for (let tries = 1; tries <= MAX_TRIES; tries++) {
-      const historyId = await this.findOrCreate(userId, filename)
+      const historyId = await this.findOrCreate(projectId, filename)
       const outcome = await transact(this.sql, (connection) =>
         addSnapshot(connection, historyId, contents, now, force))
       if (outcome !== 'overtaken') return outcome
@@ -597,26 +600,26 @@ export class MariaDbHistoryStore implements HistoryStore {
     throw new Error(`The history of ${filename} went each time that it was to be added to`)
   }
 
-  async has(userId: string, filename: string, contents: string): Promise<boolean> {
+  async has(projectId: string, filename: string, contents: string): Promise<boolean> {
     // By checksum, since the column would call two texts that differ in case equal.
     const [rows] = await this.sql.query<RowDataPacket[]>(
       `SELECT 1 FROM snapshots JOIN histories ON histories.id = history_id
         WHERE user_id = ? AND filename = ? AND SHA2(contents, 256) = ? LIMIT 1`,
-      [userId, filename, checksum(encodeText(contents))],
+      [projectId, filename, checksum(encodeText(contents))],
     )
     return rows.length > 0
   }
 
   /** @returns the history row's id for `filename`, creating the row if absent. */
-  private async findOrCreate(userId: string, filename: string): Promise<number> {
-    const existing = await findHistory(this.sql, userId, filename)
+  private async findOrCreate(projectId: string, filename: string): Promise<number> {
+    const existing = await findHistory(this.sql, projectId, filename)
     if (existing !== null) return existing.id
 
     const [result] = await retrying(() =>
       this.sql.query<ResultSetHeader>(
         `INSERT INTO histories (user_id, filename, deleted_at) VALUES (?, ?, NULL)
          ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
-        [userId, filename],
+        [projectId, filename],
       ),
     )
     return result.insertId

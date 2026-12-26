@@ -2,10 +2,10 @@
 // `history-store.ts` keep everything in memory, for tests and for a checkout
 // with no database; `mariadb-stores.ts` is the durable one.
 //
-// Every method takes the id of the user whose files these are. Scoping is a
-// parameter rather than, say, a store built per request because it is the one
-// rule that must never be forgotten: a query that omits it returns somebody
-// else's work. Passing it explicitly means the type checker asks for it.
+// Every method takes the id of the project whose files these are (see `projects.ts`).
+// Scoping is a parameter rather than, say, a store built per request because it is the
+// one rule that must never be forgotten: a query that omits it returns somebody else's
+// work. Passing it explicitly means the type checker asks for it.
 
 import { createHash } from 'node:crypto'
 
@@ -77,22 +77,22 @@ export interface RecordOutcome {
   head: Snapshot | null
 }
 
-/** A user's files, one row per file. Mirrors the `FS` interface in src/fs/fs.ts. */
+/** A project's files, one row per file. Mirrors the `FS` interface in src/fs/fs.ts. */
 export interface FileStore {
   /**
-   * @returns every file of `userId`'s, ordered the way the file drawer expects:
+   * @returns every file of `projectId`'s, ordered the way the file drawer expects:
    *          by name, matching `src/fs/opfs.ts` so the two backends agree.
    */
-  list(userId: string): Promise<FileEntry[]>
+  list(projectId: string): Promise<FileEntry[]>
 
   /**
    * @returns the bytes of `name`, or undefined if it does not exist
    *
-   * Bytes rather than a string because a user's files are not all text (#385):
+   * Bytes rather than a string because files are not all text (#385):
    * an image has to survive a round trip through here unchanged, and text is
    * bytes that happen to be UTF-8.
    */
-  read(userId: string, name: string): Promise<Uint8Array | undefined>
+  read(projectId: string, name: string): Promise<Uint8Array | undefined>
 
   /**
    * Saves `bytes` to `name`, creating it if it does not already exist.
@@ -101,7 +101,7 @@ export interface FileStore {
    * @returns true iff it was saved
    */
   write(
-    userId: string,
+    projectId: string,
     name: string,
     bytes: Uint8Array,
     expected?: string,
@@ -112,7 +112,7 @@ export interface FileStore {
    * file with no history stays without one. Either both happen or neither does.
    * @returns true iff `name` existed
    */
-  remove(userId: string, name: string, now: Date): Promise<boolean>
+  remove(projectId: string, name: string, now: Date): Promise<boolean>
 
   /**
    * Renames `from` to `to`, overwriting `to` if it exists, and moves the history
@@ -121,22 +121,22 @@ export interface FileStore {
    * must not wipe out weeks of the destination's.
    * @returns true iff `from` existed
    */
-  rename(userId: string, from: string, to: string): Promise<boolean>
+  rename(projectId: string, from: string, to: string): Promise<boolean>
 }
 
 /**
- * A user's save history: one row per recorded version (issue #42). It is renamed
+ * A project's save history: one row per recorded version (issue #42). It is renamed
  * and marked deleted along with its file, by the {@link FileStore}.
  */
 export interface HistoryStore {
   /** @returns every file with a history, deleted ones included, by name. */
-  list(userId: string): Promise<HistoryFile[]>
+  list(projectId: string): Promise<HistoryFile[]>
 
   /** @returns `filename`'s snapshot times, newest first. No contents. */
-  index(userId: string, filename: string): Promise<HistoryIndex>
+  index(projectId: string, filename: string): Promise<HistoryIndex>
 
   /** @returns what `filename` held at `id`, or null if that row is gone. */
-  read(userId: string, filename: string, id: string): Promise<string | null>
+  read(projectId: string, filename: string, id: string): Promise<string | null>
 
   /**
    * Records `contents` unless the save adds nothing, applying the same rule the
@@ -146,7 +146,7 @@ export interface HistoryStore {
    *        matching neither -- the client's timestamp is deliberately not used.
    */
   record(
-    userId: string,
+    projectId: string,
     filename: string,
     contents: string,
     now: Date,
@@ -154,12 +154,12 @@ export interface HistoryStore {
   ): Promise<RecordOutcome>
 
   /** @returns whether any version of `filename` is exactly `contents` */
-  has(userId: string, filename: string, contents: string): Promise<boolean>
+  has(projectId: string, filename: string, contents: string): Promise<boolean>
 }
 
 /** A document as it is stored, with the file that it is of. */
 export interface StoredDocument {
-  owner: string
+  projectId: string
   name: string
   /** What the file holds, which something else may have written since. */
   contents: Uint8Array
@@ -173,10 +173,10 @@ export interface StoredDocument {
  */
 export interface DocumentStore {
   /** @returns the id of the document of `name`, or undefined if it has none */
-  idOf(userId: string, name: string): Promise<string | undefined>
+  idOf(projectId: string, name: string): Promise<string | undefined>
 
-  /** @returns whose file the document `id` is of, or undefined if it is gone */
-  ownerOf(id: string): Promise<string | undefined>
+  /** @returns the project with the file of the document `id`, or undefined if it is gone */
+  projectOf(id: string): Promise<string | undefined>
 
   read(id: string): Promise<StoredDocument | undefined>
 
@@ -186,7 +186,7 @@ export interface DocumentStore {
    *          such file
    */
   create(
-    userId: string,
+    projectId: string,
     name: string,
     id: string,
     state: Uint8Array,

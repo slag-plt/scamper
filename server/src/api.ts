@@ -1,6 +1,7 @@
 import { version } from '../package.json'
 import { isDocumentName } from '../../src/live/text'
 import type { FileName } from './documents'
+import { scratchOf } from './projects'
 import type { HistoryStore, Stores } from './stores'
 
 /**
@@ -64,7 +65,7 @@ export interface ApiRequest {
    */
   now: Date
   /**
-   * Whose files these are, or null if the request carried no session.
+   * Who is asking, or null if the request carried no session.
    *
    * Resolved by the HTTP layer and checked here rather than there, so the rule
    * that every route but `health` needs a session is stated where the routes
@@ -131,13 +132,15 @@ export async function route(
     }
   }
 
+  const projectId = scratchOf(userId)
+
   if (path.startsWith(`${HISTORY_ROOT}/`)) {
-    return routeHistory(method, path, body, now, userId, stores.history)
+    return routeHistory(method, path, body, now, projectId, stores.history)
   }
 
   if (path === `${FS_ROOT}/files`) {
     if (method !== 'GET') return methodNotAllowed(method)
-    return { status: 200, body: { files: await stores.files.list(userId) } }
+    return { status: 200, body: { files: await stores.files.list(projectId) } }
   }
 
   if (path === `${FS_ROOT}/rename`) {
@@ -149,7 +152,7 @@ export async function route(
       return badRequest('rename needs string `from` and `to` fields')
     }
 
-    return (await stores.documents.rename({ owner: userId, name: from }, to))
+    return (await stores.documents.rename({ projectId, name: from }, to))
       ? { status: 204 }
       : notFound(from)
   }
@@ -158,7 +161,7 @@ export async function route(
     // A filename is one percent-encoded path segment, so it round-trips names
     // holding slashes, spaces, or anything else a student types.
     const name = decodeURIComponent(path.slice(`${FS_ROOT}/files/`.length))
-    return routeFile(request, { owner: userId, name }, stores)
+    return routeFile(request, { projectId, name }, stores)
   }
 
   if (path === `${API_ROOT}/documents`) {
@@ -167,7 +170,7 @@ export async function route(
     const name = field(body, 'name')
     if (name === undefined) return badRequest('opening needs a string `name` field')
 
-    const opened = await stores.documents.open({ owner: userId, name })
+    const opened = await stores.documents.open({ projectId, name })
     if (opened === undefined) return notFound(name)
     return typeof opened === 'string'
       ? { status: 409, body: { reason: opened } }
@@ -255,7 +258,7 @@ async function isFromOldPage(
 
 /** Adds what was not saved to the history of `file`, once, unless it is not text. */
 async function keepVersion(
-  { owner, name }: FileName,
+  { projectId, name }: FileName,
   bytes: Uint8Array,
   now: Date,
   history: HistoryStore,
@@ -268,8 +271,8 @@ async function keepVersion(
   }
   // Any version, not only the newest: this text comes again and again, and would
   // push all the others out.
-  if (await history.has(owner, name, contents)) return
-  await history.record(owner, name, contents, now, true)
+  if (await history.has(projectId, name, contents)) return
+  await history.record(projectId, name, contents, now, true)
 }
 
 /**
@@ -286,7 +289,7 @@ async function routeHistory(
   path: string,
   body: unknown,
   now: Date,
-  userId: string,
+  projectId: string,
   history: HistoryStore,
 ): Promise<ApiResponse> {
   if (path === `${HISTORY_ROOT}/rename`) {
@@ -305,7 +308,7 @@ async function routeHistory(
 
   if (path === `${HISTORY_ROOT}/files`) {
     if (method !== 'GET') return methodNotAllowed(method)
-    return { status: 200, body: { files: await history.list(userId) } }
+    return { status: 200, body: { files: await history.list(projectId) } }
   }
 
   if (!path.startsWith(`${HISTORY_ROOT}/files/`)) {
@@ -320,7 +323,7 @@ async function routeHistory(
     if (method !== 'GET') return methodNotAllowed(method)
 
     const contents = await history.read(
-      userId,
+      projectId,
       name,
       decodeURIComponent(rest[1]),
     )
@@ -335,7 +338,7 @@ async function routeHistory(
 
   switch (method) {
     case 'GET':
-      return { status: 200, body: await history.index(userId, name) }
+      return { status: 200, body: await history.index(projectId, name) }
 
     case 'POST': {
       const contents = field(body, 'contents')
@@ -346,7 +349,7 @@ async function routeHistory(
       const force = (body as { force?: unknown }).force === true
       return {
         status: 200,
-        body: await history.record(userId, name, contents, now, force),
+        body: await history.record(projectId, name, contents, now, force),
       }
     }
 

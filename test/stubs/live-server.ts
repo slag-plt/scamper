@@ -111,7 +111,7 @@ export class LiveServer {
   /** Saves a file as something that saves whole ones does. */
   async put(name: string, contents: string | Uint8Array): Promise<void> {
     const bytes = typeof contents === 'string' ? new TextEncoder().encode(contents) : contents
-    await this.stores.documents.write({ owner: USER, name }, bytes)
+    await this.stores.documents.write({ projectId: USER, name }, bytes)
   }
 
   /** @returns what is stored, by name, whatever is open */
