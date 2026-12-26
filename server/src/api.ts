@@ -2,6 +2,7 @@ import { version } from '../package.json'
 import type { Access, ProjectFiles, Role } from '../../src/fs/projects'
 import { isDocumentName } from '../../src/live/text'
 import type { FileName } from './documents'
+import { badRequest, field, methodNotAllowed, type ApiResponse } from './replies'
 import {
   ProjectGone,
   type HistoryStore,
@@ -37,21 +38,6 @@ const HISTORY_ROOT = '/history'
 
 /** The longest name that a project can have, as in the database. */
 const MAX_PROJECT_NAME = 255
-
-/** A reply, with the status to send it under. A body of undefined sends none. */
-export interface ApiResponse {
-  status: number
-  body?: unknown
-  /**
-   * Raw bytes to send as `application/octet-stream` instead of a JSON body.
-   *
-   * How a file's contents travel (#385). A user's files are not all text, and
-   * wrapping bytes in JSON would mean base64 -- a third more traffic, four
-   * copies of a multi-megabyte payload per request, and an encoding no layer
-   * could tell from the filename without guessing.
-   */
-  bytes?: Uint8Array
-}
 
 /** A parsed request, independent of how it arrived over HTTP. */
 export interface ApiRequest {
@@ -94,15 +80,7 @@ export interface ApiRequest {
 /** A request with a session. */
 type SignedInRequest = ApiRequest & { userId: string }
 
-export type { Stores }
-
-/** @returns the string at `key` in `body`, or undefined if it is not one */
-function field(body: unknown, key: string): string | undefined {
-  if (typeof body !== 'object' || body === null) return undefined
-
-  const value = (body as Record<string, unknown>)[key]
-  return typeof value === 'string' ? value : undefined
-}
+export type { ApiResponse, Stores }
 
 /**
  * Dispatches one request against `store`.
@@ -615,14 +593,4 @@ function notFound(name: string): ApiResponse {
 /** @returns the 404 reply for a project that is not there, or not for whoever asks */
 function noProject(id: string): ApiResponse {
   return { status: 404, body: { error: `No such project: ${id}` } }
-}
-
-/** @returns the 400 reply for a request whose body is missing a field */
-function badRequest(message: string): ApiResponse {
-  return { status: 400, body: { error: message } }
-}
-
-/** @returns the 405 reply for a known path under an unsupported method */
-function methodNotAllowed(method: string): ApiResponse {
-  return { status: 405, body: { error: `Method not allowed: ${method}` } }
 }
