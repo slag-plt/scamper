@@ -27,14 +27,19 @@ export async function makeDatabase(name: string, statements: string): Promise<st
 
 /**
  * @param name as for {@link makeDatabase}
- * @param users the ids of its accounts
- * @returns a connection to an empty database with the tables that the server makes
+ * @param projects the ids of its projects, each of an account of its own
+ * @returns a connection to a database with the tables that the server makes, and no files
  */
-export async function emptyDatabase(name: string, users: string[]): Promise<SqlPool> {
-  const url = await makeDatabase(name,
-    // BetterAuth's, which ours refer to.
-    `CREATE TABLE user (id VARCHAR(36) PRIMARY KEY);
-     ${users.map((id) => `INSERT INTO user VALUES ('${id}');`).join('')}`)
+export async function emptyDatabase(name: string, projects: string[]): Promise<SqlPool> {
+  // BetterAuth's, which ours refer to.
+  const url = await makeDatabase(name, 'CREATE TABLE user (id VARCHAR(36) PRIMARY KEY)')
   await applySchema(url)
-  return connect(url).sql
+  const { sql } = connect(url)
+  for (const id of projects) {
+    await sql.query('INSERT INTO user VALUES (?)', [`owner of ${id}`])
+    await sql.query(
+      'INSERT INTO projects (id, owner_id, name, created_at) VALUES (?, ?, \'Test\', NOW())',
+      [id, `owner of ${id}`])
+  }
+  return sql
 }

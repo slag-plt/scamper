@@ -12,10 +12,9 @@ import {
   copyWith,
   DocumentEnded,
   MAX_LENGTH,
-  type Documents,
   type Stored,
 } from './documents'
-import { scratchOf } from './projects'
+import type { Stores } from './stores'
 
 /** How long after an edit to store it, and the longest to put that off. */
 const STORE_AFTER_MS = 500
@@ -48,7 +47,7 @@ class Refusal extends Error {
 
 /** @param retryMs overrides {@link RETRY_MS}, for the tests */
 export function createLiveDocuments(
-  documents: Documents,
+  { projects, documents }: Pick<Stores, 'projects' | 'documents'>,
   retryMs = RETRY_MS,
 ): LiveDocuments {
   let isStopping = false
@@ -67,7 +66,9 @@ export function createLiveDocuments(
     async onAuthenticate({ documentName: id, context: { userId } }) {
       if (!documents.isLive) throw new Refusal('off')
       const projectId = await documents.projectOf(id).catch(unavailable)
-      if (projectId !== scratchOf(userId)) throw new Refusal('replaced')
+      if (projectId === undefined) throw new Refusal('replaced')
+      const own = await projects.scratchOf(userId).catch(unavailable)
+      if (projectId !== own) throw new Refusal('replaced')
     },
 
     async onLoadDocument({ documentName: id, document }) {

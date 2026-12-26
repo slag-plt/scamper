@@ -8,7 +8,7 @@ import OPFSFileSystem from '../../src/fs/opfs'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerHistory } from '../../src/history/server'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, USER } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import { installMemoryStorage } from '../stubs/memory-storage'
 import { initialize } from '../../src/scamper'
@@ -98,9 +98,9 @@ async function click(name: string) {
 }
 
 async function inAccount(): Promise<Record<string, string>> {
-  const names = (await stores.files.list(USER)).map((file) => file.name).sort()
+  const names = (await stores.files.list(SCRATCH)).map((file) => file.name).sort()
   return Object.fromEntries(await Promise.all(names.map(async (name) =>
-    [name, new TextDecoder().decode((await stores.files.read(USER, name)) ?? undefined)] as const)))
+    [name, new TextDecoder().decode((await stores.files.read(SCRATCH, name)) ?? undefined)] as const)))
 }
 
 test('a picture is copied, and so are the files after it', async () => {
@@ -108,7 +108,7 @@ test('a picture is copied, and so are the files after it', async () => {
   expect(dialog(OFFER)?.textContent).toContain('so they follow you')
   await click('Copy')
   expect(Object.keys(await inAccount())).toEqual(['a.scm', 'photo.png', 'z.scm'])
-  expect(await stores.files.read(USER, 'photo.png')).toEqual(PICTURE)
+  expect(await stores.files.read(SCRATCH, 'photo.png')).toEqual(PICTURE)
   expect(queryByRole(document.body, 'dialog')).toBeNull()
 })
 
@@ -129,7 +129,7 @@ test('a file that is refused is named, and does not stop the others', async () =
 })
 
 test('the copy is offered again after the connection was lost', async () => {
-  await stores.files.write(USER, 'a.scm', new TextEncoder().encode('from class'))
+  await stores.files.write(SCRATCH, 'a.scm', new TextEncoder().encode('from class'))
   refuse = cutOff
   await loadPage()
   await click('Copy')
@@ -162,7 +162,7 @@ test('the copy is offered again after the connection was lost', async () => {
 test('a file made in the account while the copy runs is not replaced', async () => {
   refuse = (name) => {
     if (name === 'photo.png') {
-      void stores.files.write(USER, 'z.scm', new TextEncoder().encode('from home'))
+      void stores.files.write(SCRATCH, 'z.scm', new TextEncoder().encode('from home'))
     }
     return undefined
   }

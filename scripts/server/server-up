@@ -4,7 +4,8 @@
 #
 # It starts MariaDB, waits for it to be genuinely ready, runs the migrations to
 # completion, and only then replaces the server -- so this is the whole
-# deployment, first run included. If a migration fails, the site stays as it was.
+# deployment, first run included. If a migration fails, the site stays as it was, unless
+# it was half way through an upgrade of the database, which `db-migrate` then says.
 #
 #   scripts/server/server-up            # start, or apply .env changes
 #   scripts/server/server-up --build    # rebuild the image first, after a code change
@@ -19,6 +20,9 @@ if [ ! -f "${ROOT}/.env" ]; then
   echo "Copy it and fill it in: cp .env.example .env" >&2
   exit 1
 fi
+
+# Until the new server answers. A restore, for one, must not begin while it starts.
+wait_for_deployments
 
 # Before `up`, which stops the old server before it runs the migrations.
 "${ROOT}/scripts/server/db-migrate" "$@"

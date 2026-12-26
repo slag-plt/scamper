@@ -17,6 +17,7 @@ import {
   MariaDbDocumentStore,
   MariaDbFileStore,
   MariaDbHistoryStore,
+  MariaDbProjects,
   ping,
 } from './mariadb-stores'
 import { memoryStores } from './store'
@@ -85,6 +86,7 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
   const documents = new MariaDbDocumentStore(db.sql)
   return {
     stores: {
+      projects: new MariaDbProjects(db.sql),
       files,
       history,
       documents: new Documents({ files, history, documents }, IS_LIVE),
@@ -290,7 +292,7 @@ const live = createLiveChannel(server, {
       ? URL.canParse(origin) && new URL(origin).host === host
       : (await auth.$context).isTrustedOrigin(origin),
   userOf: liveUserOf,
-  documents: createLiveDocuments(stores.documents),
+  documents: createLiveDocuments(stores),
 })
 
 // `docker compose` sends this to stop the server. A save that is under way is

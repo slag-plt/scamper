@@ -18,7 +18,7 @@ scripts/server/user-add ada@example.edu "Ada Lovelace"
 ```
 
 That is the whole deployment.
-It pulls the three images, brings up MariaDB, waits for it, runs BetterAuth's migrations to completion, starts the API, starts Caddy in front of it, waits until the chain answers, and prints the URL.
+It pulls the three images, brings up MariaDB, waits for it, runs the migrations to completion, starts the API, starts Caddy in front of it, waits until the chain answers, and prints the URL.
 
 On a host that has never run a release, put `latest` in `SCAMPER_TAG` for the first deployment and move it to `release` once one exists.
 
@@ -35,7 +35,7 @@ A host with memory to spare can omit both and run `server-up --build` from the c
 | --- | --- |
 | `ghcr.io/slag-plt/scamper-web` | Caddy and the built front end |
 | `ghcr.io/slag-plt/scamper-server` | this API |
-| `ghcr.io/slag-plt/scamper-migrate` | BetterAuth's migration CLI |
+| `ghcr.io/slag-plt/scamper-migrate` | what makes the tables, and brings them up to date |
 
 Every build is tagged `latest` and with its own commit.
 A build whose commit changed the version in `package.json` — a release — is tagged with that version as well, and moves `release`.
@@ -122,11 +122,12 @@ See [Updating the front end alone](#updating-the-front-end-alone).
 
 `server-up` first fetches or builds all images, then runs the migrations, by `db-migrate`, and replaces the server only once they have worked.
 So if any of that fails, the old site stays up.
+Only if the database has to be upgraded too is the site down for a while: see [Versions of the database](#versions-of-the-database).
 A plain `docker compose up -d` stops the old server before the migrations, and goes past the checks that `db-migrate` makes.
 
 On a pinned host, put the new version in `SCAMPER_TAG` and run the same `server-up`.
 Rolling back is putting the old version back.
-The exception is a version from before projects, on a database that has them: see [Moving to projects](#moving-to-projects).
+If the database has been upgraded since, that also takes a dump from before, and `server-up` says so.
 
 Take a dump first if the change touches storage; see [Backups](#backups).
 
@@ -175,7 +176,7 @@ scripts/server/server-down          # stop; the database is kept
 scripts/server/server-down --wipe   # stop and destroy every account and file
 scripts/server/db-census            # how much is in the database, and signs of damage
 scripts/server/db-checks            # checksums, to compare before and after a migration
-scripts/server/db-migrate           # the migrations alone, without touching the site
+scripts/server/db-migrate           # the migrations alone, without starting the new version
 scripts/server/doc-check            # whether each file and its live document agree
 ```
 
@@ -221,20 +222,53 @@ Then take the line out again and run `server-up`.
 Run it now and then after that, too.
 If it finds a damaged file, make a dump with `--keep` first and then report the ids: the next page to open the file takes the file's text for the right one, and what was wrong can no longer be seen.
 
-## Moving to projects
+## Versions of the database
 
-The first version of Scamper with projects (#903) moves every file from its account into a project, called Scratch.
-Older versions cannot read the database after that.
-So this one upgrade is done by hand, and first rehearsed on a copy.
+The tables of the database have a version, apart from that of Scamper.
+It goes up when a table changes, and stays when there is only a new one.
 
-**Before that version is released,** pin the host to the version that it runs:
+| Version | What is new |
+| --- | --- |
+| 1 | what every release up to 4.11.0 has. The database does not name a version yet |
+| 2 | files belong to projects, and no longer to accounts (#903). Each account gets a project called Scratch with all of its files |
 
-1. Find out which one that is, as in [Image locations](#image-locations), and put it in `SCAMPER_TAG` in `.env`.
-2. Run `docker compose pull`, so that the images are here under that name, should they be needed again.
-3. Comment `server-sync` out in the crontab.
-   The tag alone is not enough, since `server-sync` also pulls the compose file and the scripts.
+The database keeps its version in the table `schema_versions`, and `db-census` prints it.
+The images have the one that they need, in `server/schema.sql`.
+`server-up` compares the two, also when `server-sync` runs it.
+If the database is newer, it refuses, and leaves the site as it was.
+If it is older, `server-up` upgrades it:
 
-**The rehearsal** is on another machine, or at least in another folder.
+1. It checks that the disk has room for 2.5 times the largest table, and stops the server.
+   Pages that are open say that the server does not answer, and keep trying.
+2. It makes a dump in `dumps/kept/`, whose name ends in `before-version-2.sql.gz` for that version, and takes checksums of every file and every saved version of one.
+3. It changes the tables.
+   For version 2, that takes about half a minute for each GB.
+4. It takes the checksums again.
+   Only if every file and every saved version is still there, with the same owner, name, time, and contents, does the site open again.
+
+**So on a host with `server-sync`, the site is down for a while within minutes of such a release.**
+Make the release when nobody works on the server.
+Copy the dump to another machine afterwards.
+
+If something goes wrong, the output of `server-up` or the log of `server-sync` says which of these it is:
+
+| What happened | The site | What to do |
+| --- | --- | --- |
+| The disk had no room to begin with | was never down | Make room. `server-sync` keeps trying |
+| It ended before the database was changed, as when no dump could be written | is back, with the old version | Put right what the message says, and run `server-up --no-build`. `server-sync` tries this version once and then leaves it, or the site would be down every five minutes |
+| It stopped half way | stays down | Nothing is lost. Put right what the message says, and the next `server-up` or `server-sync` goes on from there |
+| The checksums differ | stays down | Make another dump with `--keep`, to find out why, and then go back |
+
+After a power cut or a crash there may be no message.
+The next `server-up` or `server-sync` finds out which it is, and either starts the old version again or goes on.
+
+Until it is done, use these scripts and not `docker compose up`, which opens the site without comparing anything.
+
+**To go back,** first put the old version in `SCAMPER_TAG`, and then restore the dump with `server-restore`.
+The other way round, it would be upgraded again at once.
+What was done since the dump is lost.
+
+**To try it on a copy first,** use another machine, or at least another folder.
 There, `COMPOSE_PROJECT_NAME` is what keeps it away from a real server on the same machine.
 
 ```console
@@ -243,7 +277,7 @@ cd scamper-rehearsal
 cp .env.example .env
 ```
 
-In `.env`, set new passwords and a new secret, and `SCAMPER_TAG` to the version that the host runs.
+In `.env`, set new passwords and a new secret, and `SCAMPER_TAG` to the version of Scamper to try.
 Change these three, and add the last:
 
 ```
@@ -254,70 +288,16 @@ COMPOSE_PROJECT_NAME=scamper-rehearsal
 ```
 
 The address in `WEB_PORT` keeps other machines out, since these are real accounts and files.
-
-Then load a dump of the real database, and follow the steps below on this copy:
+Then restore a dump of the real database, which is upgraded as it is restored:
 
 ```console
 scripts/server/server-up --pull always --no-build
 scripts/server/server-restore <dump copied from the host>
 ```
 
-After them, give one account a new password with `user-chpwd`, sign in as it, and open a file, its history, and the history of a deleted file.
+Give one account a new password with `user-chpwd`, sign in as it, and open a file, its history, and the history of a deleted file.
 At the end, `scripts/server/server-down --wipe` removes the database.
 Then delete the whole folder: the dumps in it hold everyone's files and password hashes.
-
-**The steps,** at a time when nobody works on the server:
-
-1. Close the site.
-   From here on, nothing changes.
-
-   ```console
-   git pull
-   docker compose stop web server
-   ```
-
-2. Make a dump, and copy it to another machine.
-   Take the checksums.
-
-   ```console
-   scripts/server/server-dump --keep pre-projects
-   scripts/server/db-checks > before.txt
-   ```
-
-3. Put the new version in `SCAMPER_TAG`, and migrate.
-   It takes about half a minute for each GB of files, and that much free disk space.
-
-   ```console
-   scripts/server/db-migrate --pull always --no-build
-   ```
-
-4. Compare the checksums.
-   This prints nothing if every file and every version is still there, with the same owner, name, time, and contents.
-
-   ```console
-   scripts/server/db-checks | diff before.txt -
-   ```
-
-5. Open the site.
-
-   ```console
-   scripts/server/server-up --no-build
-   ```
-
-**If the migration fails,** put the old version back in `SCAMPER_TAG` and run `server-up --no-build`.
-If that refuses, the migration stopped after it had moved the files and before the histories.
-Then either run it again with the new version, or go back as below.
-
-**If the checksums differ,** leave the site closed, and make another dump with `--keep` to find out why.
-Then go back.
-Nothing is lost, since nobody has worked since.
-
-**To go back,** first put the old version back in `SCAMPER_TAG`, and then restore the dump from step 2 with `server-restore`.
-The other way round, the dump would be migrated again at once.
-What was done since step 2 is lost.
-
-Put `server-sync` back into the crontab once `SCAMPER_TAG` names a version with projects.
-`release` does so from the release after 4.11.0 on.
 
 ## Keeping up with main
 
@@ -337,7 +317,7 @@ What it last deployed is in `.sync.deployed`; delete that file to have it deploy
 On the default `release`, merges accumulate and a version bump is what ships.
 A run with nothing to do exits silently, so the log holds one entry per deployment rather than one every five minutes.
 When there is something to do, it dumps the database and hands over to `server-up --no-build`.
-If that fails, the next run tries again.
+If that fails, the next run tries again, with [one exception](#versions-of-the-database).
 After `server-down` it does nothing until the next `server-up`.
 A server stopped with `docker compose stop` is left alone until there is something new to deploy.
 

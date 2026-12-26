@@ -1,7 +1,6 @@
 import { version } from '../package.json'
 import { isDocumentName } from '../../src/live/text'
 import type { FileName } from './documents'
-import { scratchOf } from './projects'
 import type { HistoryStore, Stores } from './stores'
 
 /**
@@ -132,7 +131,7 @@ export async function route(
     }
   }
 
-  const projectId = scratchOf(userId)
+  const projectId = await stores.projects.scratchOf(userId)
 
   if (path.startsWith(`${HISTORY_ROOT}/`)) {
     return routeHistory(method, path, body, now, projectId, stores.history)

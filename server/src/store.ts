@@ -7,6 +7,7 @@ import {
   previewOf,
   type DocumentStore,
   type FileStore,
+  type Projects,
   type StoredDocument,
 } from './stores'
 
@@ -19,7 +20,14 @@ export function memoryStores(isLive = false) {
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
   const documents = new Documents({ files, documents: documentStore, history }, isLive)
-  return { files, history, documentStore, documents }
+  return { projects: new MemoryProjects(), files, history, documentStore, documents }
+}
+
+class MemoryProjects implements Projects {
+  /** An id that tells whose it is, but is not that of the account. */
+  scratchOf(userId: string): Promise<string> {
+    return Promise.resolve(`scratch-of-${userId}`)
+  }
 }
 
 interface StoredFile {

@@ -10,9 +10,10 @@ source "$(dirname "$0")/lib.sh"
 
 require_database
 
+VERSION="$(database_version)"
 BY="$(owner_column files)"
 if [ "$(owner_column histories)" != "${BY}" ]; then
-  echo "A migration did not finish. To finish it: scripts/server/db-migrate" >&2
+  echo "A migration did not finish. To finish it: scripts/server/server-up" >&2
   exit 1
 fi
 
@@ -20,6 +21,7 @@ in_database sh -c 'exec mariadb -u root --table "${MARIADB_DATABASE:-scamper}"' 
 START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
 
 SELECT VERSION() AS mariadb,
+       ${VERSION} AS version_of_tables,
        (SELECT COUNT(*) FROM user) AS accounts,
        (SELECT COUNT(*) FROM files) AS files,
        (SELECT COUNT(*) FROM histories) AS histories,

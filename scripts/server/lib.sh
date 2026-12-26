@@ -46,11 +46,10 @@ require_database() {
   fi
 }
 
-# Starts the database alone if it is not running, and waits until it answers.
+# Starts the database alone if it is not running, and waits until it answers, which it
+# does not either for a while after a crash.
 start_database() {
-  if [ -z "$(compose ps --status running --quiet db 2>/dev/null)" ]; then
-    compose up -d --no-build --wait db
-  fi
+  compose --progress quiet up -d --no-build --no-recreate --wait db
 }
 
 # Runs a program in the database's container, as the database's root user.
@@ -79,6 +78,31 @@ owner_column() {
     SELECT COLUMN_NAME FROM information_schema.COLUMNS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '$1'
        AND COLUMN_NAME IN ('user_id', 'project_id') AND IS_NULLABLE = 'NO'"
+}
+
+# Prints the version of the tables in the text of a schema.sql. Those from before there
+# were versions are 1.
+version_in() {
+  local version
+  version="$(sed -n '/^-- Version [0-9][0-9]*$/ { s/^-- Version //p; q; }' <<< "$1")"
+  echo "${version:-1}"
+}
+
+# Prints the version of the database's tables, which it can be half way to. It is 0 if
+# they have not all been made, so that there is nothing in them to keep.
+#
+# Fails if the database does not answer. Bash goes on after that, unless the caller
+# assigns this to a variable first.
+database_version() {
+  local tables
+  tables="$(ask_database 'SHOW TABLES')" || return
+  if ! grep -qx snapshots <<< "${tables}"; then
+    echo 0
+  elif ! grep -qx schema_versions <<< "${tables}"; then
+    echo 1
+  else
+    ask_database 'SELECT COALESCE(MAX(version), 1) FROM schema_versions'
+  fi
 }
 
 DUMPS="${ROOT}/dumps"
@@ -136,11 +160,23 @@ keep_newest_dumps() {
 # Anything else that must not meet a deployment takes it too. Where there is no
 # `flock`, as on a Mac, there is no server-sync either.
 #
+# A script that one of them runs inherits the open file, and the lock with it. Opening
+# the file once more would have it wait for the script that is waiting for it.
+#
 # @param @ options for flock, such as -n not to wait
 lock_deployments() {
   command -v flock > /dev/null || return 0
-  exec 9> "${ROOT}/.sync.lock"
+  if ! [ /dev/fd/9 -ef "${ROOT}/.sync.lock" ]; then
+    exec 9> "${ROOT}/.sync.lock"
+  fi
   flock "$@" 9
+}
+
+# Waits for its turn, and says so.
+wait_for_deployments() {
+  lock_deployments -n && return
+  echo "Waiting for a deployment to finish..."
+  lock_deployments
 }
 
 # While this file is there, a restore has begun and not ended, and the database
@@ -158,6 +194,61 @@ refuse_unfinished_restore() {
     exit 1
   fi
 }
+
+# While this file is there, the database is on its way to a newer version, and the server
+# is stopped. Its lines are:
+#
+#   1. the dump that holds what was there before, with the checksums beside it
+#   2. the version of the database before
+#   3. the id of the server's container, or nothing if none was running
+UNFINISHED_UPGRADE="${ROOT}/.sync.upgrading"
+
+# What the containers that run a migration are labelled with.
+MIGRATION_LABEL="scamper.migration=${ROOT}"
+
+# Makes sure that no migration is running. One goes on without the script that began it.
+# Without its program, the database still ends the statement that it is at, and has the
+# migration's lock until then.
+end_migrations() {
+  docker ps --quiet --filter "label=${MIGRATION_LABEL}" | while read -r container; do
+    docker rm --force "${container}" > /dev/null || true
+  done
+  local lock="SELECT GET_LOCK(CONCAT('scamper-migration ', DATABASE()), "
+  if [ "$(ask_database "${lock} 0)")" = 1 ]; then return; fi
+  echo "Waiting for the database to end a migration that was cut off..." >&2 || true
+  if [ "$(ask_database "${lock} 7200)")" != 1 ]; then
+    echo "It has not in two hours." >&2
+    exit 1
+  fi
+}
+
+# Ends an upgrade that was cut off early, while the database was still of the version
+# before: the old server goes on. Otherwise that server could not read it any more, so
+# the file above stays.
+undo_early_upgrade() {
+  if [ ! -f "${UNFINISHED_UPGRADE}" ]; then return; fi
+  start_database
+  end_migrations
+  local before old server now
+  { read -r before; read -r old; read -r server; } < "${UNFINISHED_UPGRADE}" || true
+  now="$(database_version)" || return 0
+  if [ "${now}" != "${old}" ]; then return; fi
+
+  # In this order, so that if this is cut off too, the next run does the rest. And not with
+  # `compose start`, which runs the new migration first if its container is a new one.
+  if [ -n "$(docker ps --all --quiet --no-trunc --filter "id=${server:-none}")" ]; then
+    docker start "${server}" > /dev/null
+  fi
+  # The dump is of what is in the database anyway.
+  rm -f "${before}" "${before}.partial" "${before}.checks" "${UNFINISHED_UPGRADE}"
+  echo "An upgrade was cut off before it changed anything, so the old version goes on."
+}
+
+# What `server-sync` has deployed, and what could not be. Each try to upgrade the
+# database takes the site down for a while, so it leaves the latter alone until somebody
+# runs `server-up`, or there is something newer.
+DEPLOYED="${ROOT}/.sync.deployed"
+REFUSED="${ROOT}/.sync.refused"
 
 # Runs server/src/admin.ts inside the running server container.
 #

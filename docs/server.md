@@ -64,7 +64,7 @@ A deployment builds nothing and runs what CI published; see `docs/server-deploym
 | Service   | What it is                                                     |
 | --------- | -------------------------------------------------------------- |
 | `db`      | MariaDB. Its port is deliberately unpublished                  |
-| `migrate` | BetterAuth's CLI; runs to completion at every start, then exits |
+| `migrate` | Brings the tables up to date at every start, then exits        |
 | `server`  | this API, on loopback only                                      |
 | `web`     | Caddy: serves the built front end, proxies `/api` to `server`   |
 
@@ -84,14 +84,38 @@ When migrating data, there are two sets of tables to consider, in this order:
    It owns them and its CLI creates them.
    The `migrate` service runs that CLI to completion before the server starts, so `up` does it for you.
    It is additive and skips what exists, so it is a no-op on every start after the first.
-2. **Scamper's data** (`files`, `histories`, `snapshots`, in `server/schema.sql`), which reference `user`.
-   `server/src/db.ts` applies them at every start; every statement is `IF NOT EXISTS`.
+2. **Scamper's data** (`projects`, `files`, `histories`, `snapshots` and `documents`, in `server/schema.sql`), which reference `user`.
+   `applySchema` in `server/src/db.ts` makes the tables that are absent, and changes those of an older version (below).
+   The `migrate` service runs it after BetterAuth's CLI, and the server again when it starts, which matters only without Docker.
 
 The CLI (the `auth` package) is a separate build stage, and is kept out of the image that serves requests.
 On an empty database it logs `ERROR [Better Auth]: Database schema mismatch` and then makes the tables, which is what a first deployment looks like.
 
 Accounts do not use it: `server/src/admin.ts` goes through BetterAuth's runtime internals.
 See `docs/dependencies.md` before upgrading either.
+
+### Changing the tables
+
+**A new table** only has to be added to `server/schema.sql`.
+Every start makes the tables that are absent, and one can still go back to an older server.
+Its rows have to go with what they refer to (`ON DELETE CASCADE`), since the older server deletes that without knowing of them.
+
+**Anything else** about Scamper's tables, such as a new column or data that moves, needs a new version of the database:
+
+1. Change `server/schema.sql`, and raise the number in its line `-- Version`.
+2. Add a step to that version in `server/src/migrations.ts`, which says what each half of a step may do.
+   `server/src/migrate-projects.ts` is an example.
+   A step runs before `schema.sql` is applied, so it finds the tables as the version before left them, and makes itself those that it needs.
+   A new database goes through no steps.
+3. Make a dump of a database of the version before, and have the tests upgrade it, as `test/server/migrate-projects.test.ts` does.
+   One of them compares the result with a new database, which finds what the step forgets.
+   Use `mariadb-dump --ignore-table-data=scamper.session scamper` in the database's container.
+   What `server-dump` makes also names the database, so the tests would restore it over that one.
+4. See that `scripts/server/db-checks` and `db-census` can read both versions.
+   They come from main, and the database from the last release.
+   `db-checks` has to print the same before and after the step, or the site does not open again.
+   If a step is to change what it prints, such as a name, leave that out of it for both versions.
+5. Add the version to the table in `docs/server-deployment.md`, which also says what happens to the site.
 
 ### Running without Docker
 

@@ -1,4 +1,5 @@
 import { route, type Stores } from '../../server/src/api'
+import { memoryStores } from '../../server/src/store'
 import { CLIENT_HEADER } from '../../src/fs/unreachable'
 
 /** The API root the client under test is created with. */
@@ -6,6 +7,9 @@ export const BASE_URL = 'https://files.example/api/v1'
 
 /** The signed-in user that every request is from. */
 export const USER = 'user-1'
+
+/** Their project, which has the files that they see. */
+export const SCRATCH = await memoryStores().projects.scratchOf(USER)
 
 /**
  * Answers one `fetch` with the server's own routes, so that a test of the client

@@ -4,7 +4,7 @@ import { ServerFileSystem } from '../../src/fs/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { serverBackend } from '../../src/fs'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, USER } from '../stubs/file-server'
+import { answer, BASE_URL, SCRATCH } from '../stubs/file-server'
 
 /** One request the client made, as the fake server saw it. */
 interface Seen {
@@ -196,7 +196,7 @@ describe('fileExists stays off the network', () => {
 
   test('concurrent cold lookups collapse into one request', async () => {
     const fs = ServerFileSystem.create(BASE_URL)
-    await stores.files.write(USER, 'a.scm', bytes('x'))
+    await stores.files.write(SCRATCH, 'a.scm', bytes('x'))
 
     const answers = await Promise.all([
       fs.fileExists('a.scm'),
@@ -246,7 +246,7 @@ describe('fileExists stays off the network', () => {
     await fs.fileExists('elsewhere.scm')
 
     // Something outside this tab writes a file.
-    await stores.files.write(USER, 'elsewhere.scm', bytes('x'))
+    await stores.files.write(SCRATCH, 'elsewhere.scm', bytes('x'))
 
     expect(await fs.fileExists('elsewhere.scm')).toBe(false)
     await fs.getFileList()
@@ -335,7 +335,7 @@ describe('failures surface rather than corrupt', () => {
 
     // Once the network returns, the next lookup must retry rather than answer
     // from a cache that was never filled.
-    await stores.files.write(USER, 'a.scm', bytes('x'))
+    await stores.files.write(SCRATCH, 'a.scm', bytes('x'))
     installFakeServer()
     expect(await fs.fileExists('a.scm')).toBe(true)
   })

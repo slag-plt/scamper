@@ -38,10 +38,9 @@ wanted_state() {
   git -C "${ROOT}" rev-parse HEAD:docker-compose.yml
 }
 
-# What was last deployed, and what the newest dump was made for. Written down
+# What the newest dump was made for. This and what was last deployed are written down
 # rather than compared across the pull, so that a deployment that failed is tried
 # again by the next run.
-DEPLOYED="${ROOT}/.sync.deployed"
 DUMPED="${ROOT}/.sync.dumped"
 
 # A function, because `git pull` may replace this file while it runs, and bash
@@ -57,6 +56,9 @@ sync() {
 
   # `server-down` was used, or nothing was ever started here.
   if [ -z "$(compose ps --all --quiet)" ]; then exit 0; fi
+
+  # First, so that the site is not down for as long as nothing can be pulled.
+  undo_early_upgrade
 
   # `git pull` is for the files this host reads for itself -- the compose file
   # and these scripts. Not the code: that arrives in the images, which is what
@@ -78,12 +80,13 @@ sync() {
   local wanted
   wanted="$(wanted_state)"
   if [ "${wanted}" = "$(cat "${DEPLOYED}" 2>/dev/null)" ]; then exit 0; fi
+  if [ "${wanted}" = "$(cat "${REFUSED}" 2>/dev/null)" ]; then exit 0; fi
 
   echo "=== $(date -u '+%Y-%m-%d %H:%M:%S')Z deploying $(git -C "${ROOT}" rev-parse --short HEAD)"
 
   # From here on the host may be half way. If this fails, whatever comes next is
   # deployed, even if it is what ran before.
-  rm -f "${DEPLOYED}"
+  rm -f "${DEPLOYED}" "${REFUSED}"
 
   # It may be down because of what this deployment puts right.
   start_database
@@ -103,7 +106,13 @@ sync() {
   # whole chain to answer, and prints both halves' last words when it does not,
   # so a failed deployment leaves something readable in the log. The next run
   # tries again.
-  "${ROOT}/scripts/server/server-up" --no-build
+  local status=0
+  "${ROOT}/scripts/server/server-up" --no-build || status=$?
+  if [ "${status}" -eq 3 ]; then
+    printf '%s\n' "${wanted}" > "${REFUSED}"
+    echo "This is not tried again by itself. To do so: scripts/server/server-up --no-build"
+  fi
+  if [ "${status}" -ne 0 ]; then exit "${status}"; fi
 
   # The next of the same is a new deployment, so it gets a dump of its own.
   rm -f "${DUMPED}"

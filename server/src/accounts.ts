@@ -149,8 +149,7 @@ export async function resetPassword(
 
 /**
  * Changes the name shown for an account. The address is the identifier and is
- * left alone: it is what they sign in with, and what every file they own is
- * keyed to through `user.id`.
+ * left alone: it is what they sign in with.
  *
  * @throws if there is no account with this address
  */
@@ -194,11 +193,13 @@ export async function describeAccount(
   const sessions = await ctx.internalAdapter.listSessions(user.id)
   const [rows] = await sql.query<RowDataPacket[]>(
     `SELECT
-       (SELECT COUNT(*) FROM files WHERE user_id = ?)      AS files,
-       (SELECT COUNT(*) FROM histories WHERE user_id = ?)  AS histories,
-       (SELECT COUNT(*) FROM snapshots s
-          JOIN histories h ON h.id = s.history_id
-         WHERE h.user_id = ?)                              AS snapshots`,
+       (SELECT COUNT(*) FROM projects p JOIN files f ON f.project_id = p.id
+         WHERE p.owner_id = ?) AS files,
+       (SELECT COUNT(*) FROM projects p JOIN histories h ON h.project_id = p.id
+         WHERE p.owner_id = ?) AS histories,
+       (SELECT COUNT(*) FROM projects p JOIN histories h ON h.project_id = p.id
+          JOIN snapshots s ON s.history_id = h.id
+         WHERE p.owner_id = ?) AS snapshots`,
     [user.id, user.id, user.id],
   )
 
@@ -233,14 +234,15 @@ export async function listAccounts(auth: Auth): Promise<AccountSummary[]> {
 }
 
 /**
- * Removes an account, and with it the person's files: `files` and `histories`
- * are `ON DELETE CASCADE` from `user` (see schema.sql), so this is not
- * recoverable.
+ * Removes an account, and with it the person's projects, whose files and histories go
+ * with them (see schema.sql). This is not recoverable. If it fails, it can be tried
+ * again.
  *
  * @returns true iff there was an account to remove
  */
 export async function deleteAccount(
   auth: Auth,
+  sql: SqlPool,
   email: string,
 ): Promise<boolean> {
   const ctx = await auth.$context
@@ -248,6 +250,10 @@ export async function deleteAccount(
   const found = await ctx.internalAdapter.findUserByEmail(email)
   if (found === null) return false
 
+  // The projects before the account, which cannot go while it has any. The sessions
+  // before those, or a page that is open would be given a new Scratch project.
+  await ctx.internalAdapter.deleteUserSessions(found.user.id)
+  await sql.query('DELETE FROM projects WHERE owner_id = ?', [found.user.id])
   await ctx.internalAdapter.deleteUser(found.user.id)
   return true
 }
