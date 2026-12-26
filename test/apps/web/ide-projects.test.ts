@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
+import { FileSession, UnsavedEditsError } from '../../../src/app/web/file-session'
 import { readStoredConfig, writeStoredConfig } from '../../../src/app/web/ide-config'
 import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import * as FS from '../../../src/fs'
@@ -433,7 +434,7 @@ describe('Copy to Project…', () => {
     await start(SCRATCH)
     const { options } = await copy('lab.scm')
     expect([...options].map(({ text }) => text).sort())
-      .toEqual(['A new project…', 'Ben\'s to edit', 'lab 3'])
+      .toEqual(['A new project…', 'Ben\'s to edit (from Ben)', 'lab 3'])
   })
 
   test('copies the file as it is in the editor, out of its folder', async () => {
@@ -455,7 +456,49 @@ describe('Copy to Project…', () => {
     choose(await copy('lab.scm'), 'lab 3')
     await answer('Copy to a project', 'Copy')
     await answer('Copied lab.scm', 'Open That Project')
-    await vi.waitFor(() => { expect(address.goToProject.mock.calls).toEqual([[lab]]) })
+    await vi.waitFor(() => {
+      expect(address.leaveFor.mock.calls).toEqual([[expect.stringMatching(`\\?project=${lab}$`)]])
+    })
+  })
+
+  test('has the open file saved before it goes there', async () => {
+    await start(SCRATCH)
+    await open('lab.scm', '"lab"')
+    choose(await copy('lab.scm'), 'lab 3')
+    await answer('Copy to a project', 'Copy')
+    await findByRole(document.body, 'dialog', { name: 'Copied lab.scm' }, { timeout: 5000 })
+    fireEvent.input(editor(), { target: { value: '"later"' } })
+    await answer('Copied lab.scm', 'Open That Project')
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    expect(await filesIn(SCRATCH)).toEqual({ 'lab.scm': '"later"' })
+    // The copy is one of its own.
+    expect(await filesIn(lab)).toEqual({ 'main.scm': '"main"', 'lab.scm': '"lab"' })
+  })
+
+  test('copies no file that is not saved as it is in the editor', async () => {
+    await start(SCRATCH)
+    await open('lab.scm', '"lab"')
+    const list = await copy('lab.scm')
+    vi.spyOn(FileSession.prototype, 'finishOpenFile').mockRejectedValue(new UnsavedEditsError())
+    choose(list, 'lab 3')
+    await answer('Copy to a project', 'Copy')
+    await answer('Could not save lab.scm', 'OK')
+    expect(await filesIn(lab)).toEqual({ 'main.scm': '"main"' })
+  })
+
+  test('needs the server', async () => {
+    await start(SCRATCH)
+    await isListed('lab.scm')
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => {
+      expect(document.querySelector('.account-offline')).not.toBeNull()
+    })
+    const list = vi.spyOn(ServerProjects.prototype, 'list')
+    getByRole(document.body, 'button', { name: 'Actions for lab.scm' }).click()
+    ;(await findByRole(document.body, 'menuitem', { name: 'Copy to Project…' })).click()
+    await answer('Scamper is offline', 'OK')
+    expect(list).not.toHaveBeenCalled()
   })
 
   test('makes a new project for it', async () => {

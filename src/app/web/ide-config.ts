@@ -26,6 +26,8 @@ export interface Config {
    * Per-machine because the files are: another computer has its own.
    */
   localFilesOffered: boolean
+  /** The account that has a part of them, if copying them there broke off. */
+  localFilesCopy?: { account: string; project: string }
   /**
    * The id of the project that was used last, by account and with '' for the browser's
    * own. It opens if the address has none (#903).

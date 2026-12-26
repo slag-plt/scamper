@@ -8,7 +8,7 @@
 // turns out to be the wrong one, nothing has been lost.
 
 import type { Backend } from '../../fs/backend'
-import { BrowserProjects } from '../../fs/browser-projects'
+import { BrowserProjects, type Offer } from '../../fs/browser-projects'
 import type { FS } from '../../fs/fs'
 import type { ProjectEntry, Projects } from '../../fs/projects'
 import { isNotSignedIn } from '../../fs/session'
@@ -20,21 +20,33 @@ import { inWords } from './in-words'
 import { saveKeepingBoth } from './keep-both'
 import { ifFree } from './locks'
 
-/** A project in this browser, and the files that a copy of it has. */
+/** A project in this browser that is offered. */
 interface LocalProject {
   entry: ProjectEntry
   fs: FS
+  /** The files that a copy of it has. */
   names: string[]
+  /** What became of an earlier offer. If one has a copy begun, that broke off. */
+  offer?: Offer
 }
 
-/** What was copied, for the message afterwards. */
+/** What became of one of them, for the message afterwards. */
 interface Copied {
-  /** The names of the projects that the account has now. */
-  projects: string[]
+  project: LocalProject
+  /** Whether there is no more to do for it, so that it is not offered again. */
+  isOver: boolean
   /** Files that arrived under a new name because the account had that one. */
   renamed: { from: string; to: string }[]
-  /** Files that could not be copied, and why. */
+  /** What could not be copied, and why. */
   failed: { name: string; reason: string }[]
+}
+
+/** What the page that makes the offer does with it. */
+interface Page {
+  /** Whether it shows the files of the account's Scratch, so that what arrives is seen. */
+  showsScratch: boolean
+  /** Called when the copying begins, and when it is over. */
+  onCopying?: (isCopying: boolean) => void
 }
 
 const local = new BrowserProjects()
@@ -49,41 +61,48 @@ const local = new BrowserProjects()
  * @throws if the server cannot be reached or the session has ended, since everything else
  *         would fail as well. The next visit offers what is left.
  */
-export async function offerLocalProjects(target: Projects, account: string): Promise<boolean> {
+export async function offerLocalProjects(
+  target: Projects,
+  account: string,
+  page: Page,
+): Promise<boolean> {
   let isWanted = false
   await ifFree('scamper-offering-files', async () => {
-    const all = await projectsToSettle()
+    const all = await projectsToOffer(account)
     const found = all.filter(({ names }) => countOf(names) > 0)
     isWanted = found.length > 0 && (await modalConfirm({
       title: 'Copy your files into your account?',
-      message:
-        `You have ${describeLocal(found)} saved in this browser from before you signed ` +
-        'in. Copy everything into your account, so that you have it on every computer?' +
-        '\n\nWhat is in this browser stays where it is.',
+      message: describeOffer(found),
       confirmLabel: 'Copy',
       cancelLabel: 'Not now',
     }))
     if (isWanted) {
-      const message = describeCopied(await copyInto(target, account, found))
-      if (message !== null) await modalAlert(message)
+      await copyAll(target, account, found, page)
+    } else {
+      // Unless a part of it is in the account, which looks like all of it there.
+      for (const project of found) if (project.offer?.copy === undefined) await settle(project)
     }
+    // Also if it is empty: what comes later can be someone else's.
     for (const project of all) {
-      // Scratch also if it is empty: what comes later can be someone else's.
-      if (project.entry.isScratch || found.includes(project)) await settle(project.entry)
+      if (project.entry.isScratch && !found.includes(project)) await settle(project)
     }
   })
   return isWanted
 }
 
-/** @returns the projects in this browser that were not offered yet, if they can be read */
-async function projectsToSettle(): Promise<LocalProject[]> {
+/** @returns the projects in this browser to offer to `account`, if they can be read */
+async function projectsToOffer(account: string): Promise<LocalProject[]> {
   const found: LocalProject[] = []
   // There are none where a browser keeps no files.
   for (const entry of await local.list().catch(() => [])) {
     try {
-      const opened = (await isSettled(entry)) ? undefined : await local.open(entry.id)
+      const offer = await offerOf(entry)
+      // Whoever has begun to copy it is the one to go on, on a computer that many use.
+      const isTheirs = offer?.copy !== undefined && offer.copy.account !== account
+      const opened = offer?.isSettled || isTheirs ? undefined : await local.open(entry.id)
       if (opened === undefined) continue
-      found.push({ entry, fs: opened.fs, names: filesToCopy(await opened.fs.getFileList()) })
+      const names = filesToCopy(await opened.fs.getFileList())
+      found.push({ entry, fs: opened.fs, names, offer })
     } catch (e) {
       // Another visit may be able to.
       console.warn(`Could not read the project ${entry.name}:`, e)
@@ -92,51 +111,96 @@ async function projectsToSettle(): Promise<LocalProject[]> {
   return found
 }
 
-async function isSettled({ id, isScratch }: ProjectEntry): Promise<boolean> {
-  return (isScratch
-    ? readStoredConfig()?.localFilesOffered
-    : (await local.offerOf(id))?.isSettled) ?? false
+/** @returns what became of the offer of a project. That of Scratch is in the config. */
+async function offerOf({ id, isScratch }: ProjectEntry): Promise<Offer | undefined> {
+  if (!isScratch) return local.offerOf(id)
+  const config = readStoredConfig()
+  return config === null
+    ? undefined
+    : { isSettled: config.localFilesOffered, copy: config.localFilesCopy }
+}
+
+async function setOffer({ id, isScratch }: ProjectEntry, offer: Offer): Promise<void> {
+  if (!isScratch) return local.setOffer(id, offer)
+  writeStoredConfig({
+    ...(readStoredConfig() ?? firstConfig()),
+    localFilesOffered: offer.isSettled,
+    localFilesCopy: offer.copy,
+  })
 }
 
 /** Remembers that a project needs no other offer. */
-async function settle({ id, isScratch }: ProjectEntry): Promise<void> {
-  if (isScratch) {
-    writeStoredConfig({ ...(readStoredConfig() ?? firstConfig()), localFilesOffered: true })
-  } else {
-    await local.setOffer(id, { isSettled: true })
+async function settle({ entry }: LocalProject): Promise<void> {
+  try {
+    await setOffer(entry, { isSettled: true })
+  } catch (e) {
+    // There may be no room. Then it is offered once more.
+    console.warn(`Could not remember the offer of ${entry.name}:`, e)
   }
 }
 
-async function copyInto(
+// ---------- copying ----------
+
+/** Copies what was offered, and says what became of it. */
+async function copyAll(
   target: Projects,
   account: string,
   found: LocalProject[],
+  { showsScratch, onCopying }: Page,
+): Promise<void> {
+  const done: Copied[] = []
+  onCopying?.(true)
+  window.addEventListener('beforeunload', askToStay)
+  try {
+    for (const project of found) done.push(await copyProject(target, account, project))
+  } finally {
+    window.removeEventListener('beforeunload', askToStay)
+    onCopying?.(false)
+    // Also if this broke off: what is done is not offered again.
+    const message = describeCopied(done, showsScratch)
+    if (message !== null) await modalAlert(message)
+    for (const { project, isOver } of done) if (isOver) await settle(project)
+  }
+}
+
+const askToStay = (e: BeforeUnloadEvent) => { e.preventDefault() }
+
+/** @throws if there is no use in going on with any other project either */
+async function copyProject(
+  target: Projects,
+  account: string,
+  project: LocalProject,
 ): Promise<Copied> {
-  const copied: Copied = { projects: [], renamed: [], failed: [] }
-  for (const { entry, fs, names } of found) {
-    const { name: project, isScratch, isArchived } = entry
-    const copy = isScratch
-      ? await target.openScratch()
-      : await openCopy(target, account, entry)
-    const place = isScratch ? '' : `${project}/`
-    for (const name of names) {
+  const { entry: { id, name, isScratch, isArchived }, fs, names } = project
+  const copied: Copied = { project, isOver: false, renamed: [], failed: [] }
+  const fail = (what: string, e: unknown) => {
+    if (isUnreachable(e) || isNotSignedIn(e)) throw e
+    copied.failed.push({ name: what, reason: e instanceof Error ? e.message : String(e) })
+  }
+
+  try {
+    // Someone can have deleted it since the question.
+    if ((await local.open(id)) === undefined) return copied
+    const copy = await openCopy(target, account, project)
+    // It has to know them, not to make a file that is called like a folder there.
+    await copy.fs.getFileList()
+    for (const file of names) {
+      const place = isScratch ? '' : `${name}/`
       try {
         // As bytes, whatever the file is: a picture is not text (#889).
-        const to = await saveKeepingBoth(copy.fs, name, await fs.loadBytes(name))
-        if (to !== name) copied.renamed.push({ from: place + name, to: place + to })
+        const to = await saveKeepingBoth(copy.fs, file, await fs.loadBytes(file))
+        if (to !== file) copied.renamed.push({ from: place + file, to: place + to })
       } catch (e) {
-        if (isUnreachable(e) || isNotSignedIn(e)) throw e
-        copied.failed.push({
-          name: place + name, reason: e instanceof Error ? e.message : String(e),
-        })
+        fail(place + file, e)
       }
     }
-    if (isScratch) continue
     if (isArchived && copy.project) await target.setArchived(copy.project.id, true)
-    copied.projects.push(project)
-    // Now, and not at the end, since a later one can break off.
-    await settle(entry)
+    copied.isOver = true
+  } catch (e) {
+    fail(isScratch ? 'Your files' : `The project ${name}`, e)
   }
+  // Now, since a later one can break off. If there is something to tell, only after that.
+  if (copied.isOver && copied.renamed.length + copied.failed.length === 0) await settle(project)
   return copied
 }
 
@@ -144,18 +208,25 @@ async function copyInto(
 async function openCopy(
   target: Projects,
   account: string,
-  { id, name }: ProjectEntry,
+  { entry, offer }: LocalProject,
 ): Promise<Backend> {
-  const begun = (await local.offerOf(id))?.copy
-  const found = begun?.account === account ? await target.open(begun.project) : undefined
-  if (found !== undefined) return found
-
-  const project = await target.create(name)
-  await local.setOffer(id, { isSettled: false, copy: { account, project } })
-  const made = await target.open(project)
-  if (made === undefined) throw new Error(`There is no copy of ${name}`)
-  return made
+  const found = entry.isScratch
+    ? await target.openScratch()
+    : offer?.copy && (await target.open(offer.copy.project))
+  const project = found?.project?.id ?? (await target.create(entry.name))
+  try {
+    await setOffer(entry, { isSettled: false, copy: { account, project } })
+  } catch (e) {
+    // Without that, each visit would make another one.
+    if (found === undefined) await target.remove(project)
+    throw e
+  }
+  const copy = found ?? (await target.open(project))
+  if (copy === undefined) throw new Error(`There is no copy of ${entry.name}`)
+  return copy
 }
+
+// ---------- what to say ----------
 
 /** @returns how many of `names` are files to a student, unlike what keeps a folder */
 function countOf(names: readonly string[]): number {
@@ -176,11 +247,32 @@ function describeProjects(names: string[]): string {
   return `the project${names.length === 1 ? '' : 's'} ${inWords(names)}`
 }
 
+function describeOffer(found: LocalProject[]): string {
+  const begun = found.filter(({ offer }) => offer?.copy !== undefined)
+    .map(({ entry }) => (entry.isScratch ? 'your files' : entry.name))
+  return [
+    ...(begun.length === 0 ? [] : [
+      `Copying ${inWords(begun)} broke off the last time, so your account may have only a part.`,
+    ]),
+    `You have ${describeLocal(found)} saved in this browser from before you signed in. ` +
+      'Copy everything into your account, so that you have it on every computer?',
+    'What is in this browser stays where it is. Earlier versions of your files are only here.',
+  ].join('\n\n')
+}
+
 /** @returns what to tell the student, or null if everything is where they see it */
 function describeCopied(
-  { projects, renamed, failed }: Copied,
+  done: Copied[],
+  showsScratch: boolean,
 ): { title: string; message: string } | null {
+  const over = done.filter(({ isOver }) => isOver).map(({ project }) => project)
+  const projects = over.filter(({ entry }) => !entry.isScratch).map(({ entry }) => entry.name)
+  const renamed = done.flatMap((copied) => copied.renamed)
+  const failed = done.flatMap((copied) => copied.failed)
   const paragraphs: string[] = []
+  if (!showsScratch && over.some(({ entry }) => entry.isScratch)) {
+    paragraphs.push('Your files are in your project Scratch now.')
+  }
   if (projects.length > 0) {
     paragraphs.push(`Your account has ${describeProjects(projects)} now, under Projects.`)
   }
@@ -201,7 +293,7 @@ function describeCopied(
   return {
     title: failed.length > 0
       ? 'Some files were not copied'
-      : renamed.length > 0 ? 'Some copies were renamed' : 'Copied your projects',
+      : renamed.length > 0 ? 'Some copies were renamed' : 'Copied your files',
     message: paragraphs.join('\n\n'),
   }
 }

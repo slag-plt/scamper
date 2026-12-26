@@ -112,11 +112,19 @@ import PreferencesModal from './PreferencesModal.vue'
 import FileHistoryModal from './FileHistoryModal.vue'
 import SignInModal from './SignInModal.vue'
 import { restart, serverSession, usesServerFiles } from '../server-session'
-import { goToProject, leaveFor, PROJECTS_PAGE, withLastProject } from '../page-project'
+import {
+  addressWith,
+  goToProject,
+  leaveFor,
+  PROJECTS_PAGE,
+  withLastProject,
+} from '../page-project'
 import { signInWithPassword, signOut } from '../auth-client'
 import { maySignOut } from '../signing-out'
+import { whoHas } from '../in-words'
 import { askForProjectName, NEW_PROJECT_PROMPT } from '../project-name'
 import * as Connectivity from '../connectivity'
+import type { ProjectEntry } from '../../../fs/projects'
 import { isNotSignedIn, NotSignedInError } from '../../../fs/session'
 import { isUnreachable } from '../../../fs/unreachable'
 import { offerLocalProjects } from '../local-import'
@@ -970,14 +978,14 @@ async function handleSignInPassword(email: string, password: string) {
   restartForAccount()
 }
 
-/** Leaves for the page with the list of projects, once the open file is saved. */
-async function openProjects() {
+/** Leaves this page for `address`, once the open file is saved. */
+async function leaveTo(address: string) {
   // Not before a folder that is moved file by file is complete.
   await inTurn(async () => {
     if (!(await finishOpenFile('Leave'))) return
     // As for signing out.
     closeOpenFile()
-    leaveFor(PROJECTS_PAGE)
+    leaveFor(address)
   })
 }
 
@@ -995,7 +1003,8 @@ async function offerLocalFiles() {
   if (user === null) return
   let isCopied = true
   try {
-    isCopied = await offerLocalProjects(projects, user.id)
+    const showsScratch = backend?.project?.isScratch ?? true
+    isCopied = await offerLocalProjects(projects, user.id, { showsScratch })
   } catch (e) {
     reportError(e, "Could not copy your browser's files")
   }
@@ -2174,6 +2183,10 @@ function handleDuplicate(target: string) {
 /** What stands for a new project where one is chosen. None has that id. */
 const NEW_PROJECT = ''
 
+/** @returns the name of a project, with who can see what is put there */
+const labelOf = (project: ProjectEntry) =>
+  project.others.length === 0 ? project.name : `${project.name} (${whoHas(project)})`
+
 /** Copies a file to another project, where it is in no folder. */
 async function handleCopyToProject(filename: string) {
   const here = backend?.project
@@ -2186,7 +2199,7 @@ async function handleCopyToProject(filename: string) {
       title: 'Copy to a project',
       message: `Choose the project for a copy of ${base}`,
       choices: [
-        ...others.map(({ id, name }) => ({ value: id, label: name })),
+        ...others.map((project) => ({ value: project.id, label: labelOf(project) })),
         { value: NEW_PROJECT, label: 'A new project…' },
       ],
       confirmLabel: 'Copy',
@@ -2196,7 +2209,7 @@ async function handleCopyToProject(filename: string) {
     if (newName === null) return
 
     // What is copied is the file as it was saved.
-    if (filename === currentFile.value) await saveCurrentFile()
+    if (filename === currentFile.value) await fileSession?.finishOpenFile()
     const files = { project: here.id, folder: folderOf(filename), names: [filename] }
     let id = chosen
     if (chosen === NEW_PROJECT) id = await projects.create(newName, files)
@@ -2209,7 +2222,7 @@ async function handleCopyToProject(filename: string) {
       confirmLabel: 'Open That Project',
       cancelLabel: 'Stay Here',
     })
-    if (isWanted && (await finishOpenFile('Leave'))) goToProject(id)
+    if (isWanted) await leaveTo(addressWith(id))
   } catch (e) {
     reportError(e, `Could not copy ${filename}`)
   }
@@ -2849,7 +2862,7 @@ onUnmounted(() => {
       <IdeMenuBar
         :version="appVersion"
         :project-name="projectName"
-        :open-projects="openProjects"
+        :open-projects="() => leaveTo(PROJECTS_PAGE)"
         :current-file="currentFile"
         :has-server="hasServer"
         :can-sign-in="canSignIn"

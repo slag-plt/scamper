@@ -116,13 +116,23 @@ let hasOffered = false
 
 /** Offers whoever is signed in to copy what is in this browser, as the IDE does. */
 async function offerOnce() {
-  if (hasOffered || projects.value === null || user.value === null) return
+  const { value: all } = projects
+  if (hasOffered || all === null || user.value === null) return
   hasOffered = true
-  try {
-    if (await offerLocalProjects(projects.value, user.value.id)) await refresh()
-  } catch (e) {
-    reportChange('Copying your files', e)
-  }
+  const { id } = user.value
+  const isCopied = await turns.take(async () => {
+    try {
+      return await offerLocalProjects(all, id, {
+        showsScratch: false,
+        onCopying: (isCopying) => { notice.value = isCopying ? 'Copying your files…' : '' },
+      })
+    } catch (e) {
+      reportChange('Copying your files', e)
+      // Some of it can be there.
+      return true
+    }
+  })
+  if (isCopied) await refresh()
 }
 
 /** Goes on as if nobody was signed in, while the server does not answer. */

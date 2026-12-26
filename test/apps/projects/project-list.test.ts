@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
-import {
-  howLongAgo,
-  listed,
-  whoHas,
-} from '../../../src/app/projects/project-list'
-import { inWords } from '../../../src/app/web/in-words'
+import { howLongAgo, listed } from '../../../src/app/projects/project-list'
+import { inWords, whoHas } from '../../../src/app/web/in-words'
 import { MAX_NAME_LENGTH, problemWithProjectName } from '../../../src/app/web/project-name'
 import type { ProjectEntry } from '../../../src/fs/projects'
 import { ServerProjects } from '../../../src/fs/server-projects'

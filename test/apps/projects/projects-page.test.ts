@@ -698,13 +698,46 @@ describe('signing in and out', () => {
   test('someone signed in is offered what is in this browser', async () => {
     const here = new BrowserProjects()
     await write(here, await here.create('Lab 3'), { 'main.scm': '1' })
+    const respond = globalThis.fetch
+    const shown: (string | null)[] = []
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') shown.push(status())
+      return respond(input, init)
+    })
     await start()
     const question = await answer('Copy your files into your account?', 'Copy')
     expect(question).toContain('the project Lab 3')
-    await answer('Copied your projects', 'OK')
+    await findByRole(document.body, 'dialog', { name: 'Copied your files' })
+    expect([...shown, status()]).toEqual(['Copying your files…', ''])
+    await answer('Copied your files', 'OK')
     await isListed('Scratch', 'Lab 3')
     const there = new ServerProjects(BASE_URL)
     expect(await filesOf(there, await idOf(there, 'Lab 3'))).toEqual(['main.scm'])
+  })
+
+  test('a copy that breaks off is reported, listed, and offered once for each visit', async () => {
+    const here = new BrowserProjects()
+    await write(here, await here.create('Lab 3'), { 'a.scm': '1', 'b.scm': '2' })
+    const respond = globalThis.fetch
+    let saved = 0
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+      init?.method === 'PUT' && ++saved > 1
+        ? Promise.reject(new TypeError('away'))
+        : respond(input, init))
+    await start()
+    await answer('Copy your files into your account?', 'Copy')
+    await answer('Copying your files did not work', 'OK')
+    await isListed('Scratch', 'Lab 3')
+
+    unmount?.()
+    document.body.innerHTML = ''
+    await start()
+    expect(await answer('Copy your files into your account?', 'Not now')).toContain('broke off')
+    const lists = vi.spyOn(ServerProjects.prototype, 'list')
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => { expect(lists).toHaveBeenCalled() })
+    await new Promise((resolve) => { setTimeout(resolve, 50) })
+    expect(document.querySelector('dialog[open]')).toBeNull()
   })
 
   test('whoever is signed in does not have a project that is not theirs', async () => {

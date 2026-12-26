@@ -1,5 +1,4 @@
 import type { ProjectEntry } from '../../fs/projects'
-import { inWords } from '../web/in-words'
 
 // What the list says about projects (#903). Free of the DOM, so that it tests by itself.
 
@@ -21,18 +20,6 @@ export function listed(
     ],
     archived: others.filter(({ isArchived }) => isArchived),
   }
-}
-
-/** @returns who has `project`, as in "with Ben", or "from Cleo, with Ben, view only" */
-export function whoHas({ role, owner, others }: ProjectEntry): string {
-  // The others begin with the owner, unless that is who asks.
-  const rest = role === 'owner' ? others : others.slice(1)
-  const parts = [
-    ...(role === 'owner' ? [] : [`from ${owner}`]),
-    ...(rest.length === 0 ? [] : [`with ${inWords(rest)}`]),
-    ...(role === 'view' ? ['view only'] : []),
-  ]
-  return parts.length === 0 ? 'only you' : parts.join(', ')
 }
 
 const ago = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })

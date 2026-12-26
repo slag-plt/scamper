@@ -312,10 +312,12 @@ describe('projects', () => {
     root.files.set('hello.scm', { contents: '', lastModified: 0 })
     expect((await listProjects(dir())).map(({ id, name }) => [id, name]))
       .toEqual([[null, 'Scratch']])
-    makeProjects({ 1: '{"name":"Lab 3"}', 2: null, 3: 'not JSON', 4: '{"name":"Art"}' })
+    makeProjects({
+      1: '{"name":"Lab 3"}', 2: null, 3: 'not JSON', 4: '{"name":"Art"}', 5: '{"isArchived":true}',
+    })
     expect((await listProjects(dir())).map(({ id, name }) => [id, name])).toEqual([
       [null, 'Scratch'], ['4', 'Art'], ['1', 'Lab 3'], ['2', 'Unnamed project'],
-      ['3', 'Unnamed project'],
+      ['3', 'Unnamed project'], ['5', 'Unnamed project'],
     ])
   })
 
