@@ -405,6 +405,19 @@ describe('a file of a project that is shared', () => {
     expect(ada.closed).toEqual([])
   })
 
+  test('tells everyone else that the project has other people', async () => {
+    await put('b.scm', '')
+    const [ada, elsewhere] = [await open(), await openIn(SCRATCH, 'b.scm')]
+    const isTold = (times: number) => vi.waitFor(() => {
+      expect(ada.said.filter(({ is }) => is === 'project-changed')).toHaveLength(times)
+    })
+    await share('edit')
+    await isTold(1)
+    await stores.shares.leave(GRACE, lab)
+    await isTold(2)
+    expect(elsewhere.said).not.toContainEqual({ is: 'project-changed' })
+  })
+
   test('is opened again by whoever may edit it from now on', async () => {
     await share('view')
     const grace = await open(GRACE)
@@ -758,6 +771,6 @@ describe('a page that shows a project', () => {
     await put('a.scm', 'one')
     const page = await open('a.scm')
     await put('b.scm', 'one')
-    await vi.waitFor(() => { expect(page.said).toContainEqual({ is: 'files-changed' }) })
+    await vi.waitFor(() => { expect(page.said).toContainEqual({ is: 'project-changed' }) })
   })
 })

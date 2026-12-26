@@ -102,6 +102,7 @@ import { appShortcut } from '../edit-commands'
 import { archiveFilename, buildArchive } from '../archive'
 import ModalHost from './ModalHost.vue'
 import {
+  allModalsAnswered,
   modalAlert,
   modalChoice,
   modalConfirm,
@@ -110,6 +111,7 @@ import {
 import PatchNotesModal from './PatchNotesModal.vue'
 import PreferencesModal from './PreferencesModal.vue'
 import FileHistoryModal from './FileHistoryModal.vue'
+import ShareDialog from './ShareDialog.vue'
 import SignInModal from './SignInModal.vue'
 import { restart, serverSession, usesServerFiles } from '../server-session'
 import {
@@ -159,7 +161,7 @@ const appVersion = `(${APP_VERSION})`
 let backend: FS.Backend | null = null
 let fs: FS.t | null = null
 // The project that they are of, and the others (#903).
-let projects: FS.Projects = new BrowserProjects()
+let projects: BrowserProjects | ServerProjects = new BrowserProjects()
 let fileHistory: History | null = null
 let fileSession: FileSession | null = null
 let config: Config = { ...DEFAULT_CONFIG }
@@ -174,8 +176,11 @@ const currentFile = ref<string | null>(null)
 const isDirty = ref(false)
 const files = ref<FileEntry[]>([])
 const folders = ref<string[]>([])
-// What the project is called that has them (#903).
-const projectName = ref('')
+// The project that has them, as it is in the list of all (#903).
+const project = shallowRef<FS.OpenProject | null>(null)
+const isViewOnly = computed(() => project.value?.role === 'view')
+// Set while the dialog is open that says who has it.
+const sharing = shallowRef<ServerProjects | null>(null)
 // Whether a folder is being moved or deleted, file by file.
 const isChangingFolder = ref(false)
 // Recently opened files that aren't the one already open, and still exist: one can be
@@ -237,6 +242,9 @@ const canSignIn = signInMethods.password
 // going away costs them nothing and must not block anything.
 const filesOnServer = usesServerFiles()
 const connection = Connectivity.connection
+// Only its owner shares a project, and that takes an account. Scratch stays private.
+const canShare = computed(() =>
+  canSignIn && project.value?.role === 'owner' && !project.value.isScratch)
 const signedInAs = ref<string | null>(fileServer?.user?.email ?? null)
 const showSignIn = ref(false)
 const signInBusy = ref(false)
@@ -830,10 +838,14 @@ const refreshFileDrawer = oneAtATime(async () => {
   try {
     await populateFileDrawer()
   } catch (e) {
-    if (isUnreachable(e)) Connectivity.reportUnreachable()
-    else reportServerError(e)
+    noteFailedListing(e)
   }
 })
+
+function noteFailedListing(e: unknown) {
+  if (isUnreachable(e)) Connectivity.reportUnreachable()
+  else reportServerError(e)
+}
 
 // Turning it on has to reveal what is already there, rather than waiting for
 // the next thing that happens to repopulate the drawer.
@@ -852,6 +864,100 @@ const saveState = computed(() => {
   if (!filesOnServer || fileStatus.value?.access !== 'edit') return null
   return saveProblem.value === null ? fileStatus.value.state : 'kept'
 })
+
+// ---------- the project ----------
+
+/** Set once this page cannot go on with its project, and is left or loads again. */
+let isProjectOver = false
+
+/**
+ * Asks who has the project by now, and what whoever is here may do with it. If they may
+ * only look at it now, or are free to edit it, the page loads again.
+ */
+const refreshProject = oneAtATime(async () => {
+  const before = project.value
+  if (!filesOnServer || before === null || isProjectOver) return
+  let now: FS.OpenProject | undefined
+  try {
+    now = (await projects.list()).find(({ id }) => id === before.id)
+  } catch (e) {
+    noteFailedListing(e)
+    return
+  }
+  if (now === undefined) {
+    isProjectOver = true
+    await leaveLostProject(before)
+  } else if ((now.role === 'view') !== isViewOnly.value) {
+    isProjectOver = true
+    const isKept = await keepLastEdits(
+      `You can only look at ${now.name} now`, `${now.owner} has changed that.`)
+    if (isKept) restartForAccount(true)
+  } else {
+    project.value = now
+  }
+})
+
+/**
+ * Keeps what was typed until now, which the project does not take any more.
+ * @param title what became of the project, and `why`
+ * @returns whether that worked. If not, it says so, and the editor has to stay open.
+ */
+async function keepLastEdits(title: string, why: string): Promise<boolean> {
+  // It keeps them at once, before it tries to save.
+  void saveCurrentFile()
+  if (unsavedEdits?.isKeeping !== false) return true
+  await modalAlert({
+    title,
+    message:
+      `${why} Your last changes are not in it, and this browser has no room to keep ` +
+      'them. Please copy them from the editor before you close this page.',
+  })
+  return false
+}
+
+/**
+ * Leaves for the other projects, since whoever is here does not have this one any more.
+ * What could not be saved in it goes to Scratch.
+ */
+async function leaveLostProject({ name, role, owner }: FS.OpenProject) {
+  sharing.value = null
+  const title = `You do not have ${name} any more`
+  const why = role === 'owner'
+    ? 'It was deleted, perhaps in another tab.'
+    : `${owner} does not share it with you any more, or you have left it in another tab.`
+  if (!(await keepLastEdits(title, why))) return
+  // Closed rather than discarded, which would forget them.
+  fileSession?.getOpenFile()?.close()
+  unsavedEdits?.setAside()
+  closeOpenFile()
+  void modalAlert({ title, message: why })
+  // Or they would be saved to the one that is gone.
+  if (backend !== null) backend = { ...backend, project: undefined }
+  await bringBackEdits()
+  await allModalsAnswered()
+  leaveFor(PROJECTS_PAGE, 'replace')
+}
+
+/** Asks how to share the project, or first to sign in. */
+async function handleShare() {
+  if (project.value === null || !(await requireServer('Sharing a project'))) return
+  if (projects instanceof ServerProjects) {
+    sharing.value = projects
+    return
+  }
+  const { id, name } = project.value
+  const isWanted = await modalConfirm({
+    title: `Share ${name}`,
+    message:
+      'To share a project, you need an account. Sign in, and Scamper offers to copy the ' +
+      `projects of this browser into it. Then open ${name} there to share it.`,
+    confirmLabel: 'Sign In…',
+  })
+  if (!isWanted) return
+  // Also if that was declined before.
+  await projects.setOffer(id, { ...(await projects.offerOf(id)), isSettled: false })
+  openSignIn()
+}
 
 // ---------- config persistence ----------
 
@@ -1153,6 +1259,8 @@ function showOpenFile() {
 
 /** Opens a file again that has another document, or lets go of it if it is gone. */
 async function handleEnded(file: LiveDocument) {
+  await refreshProject()
+  if (isProjectOver || fileSession?.getOpenFile() !== file) return
   // Then it is about to be left anyway. If not, `takeNewerVersion` gets here again.
   if (isLoadingFile) return
   if (file.movedTo !== null) {
@@ -1362,7 +1470,7 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
         editor().openDocument(
           text, { readOnly: access === 'view', filename: name, isAgain })
       })
-      if (isCurrentFileReadOnly.value && !isHiddenName(filename)) {
+      if (isCurrentFileReadOnly.value && !isViewOnly.value && !isHiddenName(filename)) {
         void offerDownload(filename)
       }
       if (find !== undefined) {
@@ -1453,6 +1561,8 @@ function reportError(error: unknown, title: string): void {
   }
   const message = error instanceof Error ? error.message : String(error)
   void modalAlert({ title, message })
+  // Which can be the reason.
+  void refreshProject()
 }
 
 // Set while the message below is on screen, so that whatever finds the file not
@@ -1461,7 +1571,7 @@ let saveProblemAnnounced = false
 
 /** Says why the open file cannot be saved. */
 async function announceSaveProblem(): Promise<void> {
-  if (saveProblemAnnounced) return
+  if (saveProblemAnnounced || isProjectOver) return
   if (saveProblem.value === null) {
     // Those two have a message of their own.
     if (sessionLapsed.value || connection.value === 'offline') return
@@ -2319,7 +2429,7 @@ async function handleArchive() {
     // Autosave writes no other file that is read here.
     await saveCurrentFile()
     const url = URL.createObjectURL(await buildArchive(fs))
-    startDownload(archiveFilename(backend?.project?.name), url)
+    startDownload(archiveFilename(project.value?.name), url)
     // The browser takes its own reference to the blob shortly after the click,
     // not during it, so revoking immediately can cancel the download. Hold the
     // URL well past that point, then let the blob go.
@@ -2656,7 +2766,9 @@ const focusWrapper = () => {
   void takeNewerVersion()
   // What others did to the files is only told to a page that has one open.
   const canList = filesOnServer && connection.value === 'online' && !sessionLapsed.value
-  if (canList && !isLoading.value) void refreshFileDrawer()
+  if (!canList || isLoading.value) return
+  void refreshProject()
+  void refreshFileDrawer()
 }
 
 // ---------- lifecycle ----------
@@ -2666,7 +2778,7 @@ onMounted(async () => {
   await FS.initialize()
   backend = FS.getBackend()
   fileHistory = backend.history
-  projectName.value = backend.project?.name ?? ''
+  project.value = backend.project ?? null
   fs = withOpenFile(backend.fs, () => fileSession?.getOpenFile() ?? null, writeToOpenFile)
   // Programs use this one too.
   FS.setBackend({ ...backend, fs })
@@ -2684,7 +2796,12 @@ onMounted(async () => {
         // Only the first time, since autosave tries again every few seconds.
         const isNew = saveProblem.value === null
         saveProblem.value = { filename: currentFile.value ?? '', reason: error.message }
-        if (isNew) void announceSaveProblem()
+        // It can be that the project is gone, which has a message of its own.
+        if (isNew) {
+          void refreshProject().then(() => {
+            if (saveProblem.value !== null) void announceSaveProblem()
+          })
+        }
       },
       onSaved: () => {
         saveProblem.value = null
@@ -2692,7 +2809,10 @@ onMounted(async () => {
       },
       onChange: showOpenFile,
       onEnded: (file) => { void handleEnded(file) },
-      onFilesChanged: () => { void refreshFileDrawer() },
+      onProjectChanged: () => {
+        void refreshProject()
+        void refreshFileDrawer()
+      },
       liveFiles,
       onKeptBoth: (filename, copy) => {
         void handleKeptBoth(filename, copy)
@@ -2720,6 +2840,7 @@ onMounted(async () => {
         // Not while starting, which does it too.
         if (isLoading.value) return
         await bringBackEdits()
+        await refreshProject()
         await refreshFileDrawer()
       })
       .then(takeNewerVersion)
@@ -2831,6 +2952,7 @@ onUnmounted(() => {
         :files="files"
         :folders="folders"
         :is-busy="isChangingFolder"
+        :is-view-only="isViewOnly"
         :current-file="currentFile"
         :has-server="hasServer"
         :can-sign-in="canSignIn"
@@ -2861,8 +2983,10 @@ onUnmounted(() => {
     <main class="ide-main">
       <IdeMenuBar
         :version="appVersion"
-        :project-name="projectName"
+        :project="project"
         :open-projects="() => leaveTo(PROJECTS_PAGE)"
+        :can-share="canShare"
+        :share="handleShare"
         :current-file="currentFile"
         :has-server="hasServer"
         :can-sign-in="canSignIn"
@@ -3059,6 +3183,14 @@ onUnmounted(() => {
     :error="signInError"
     @password="handleSignInPassword"
     @close="closeSignIn"
+  />
+  <ShareDialog
+    v-if="sharing !== null && project !== null"
+    :project="project"
+    :projects="sharing"
+    :on-change="refreshProject"
+    :on-problem="(error) => { reportError(error, 'Could not share the project') }"
+    @close="sharing = null"
   />
   <ModalHost />
   <PatchNotesModal

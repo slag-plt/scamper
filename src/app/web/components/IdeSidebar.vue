@@ -18,6 +18,8 @@ const props = defineProps<{
   folders?: string[]
   /** Whether the files are changing, so that what is shown may not be there. */
   isBusy?: boolean
+  /** Whether the project is only for looking at. */
+  isViewOnly?: boolean
   currentFile?: string | null
   /** Whether this deployment has a file server at all; hides the account block. */
   hasServer?: boolean
@@ -150,7 +152,7 @@ async function keepingFocus(
 const { dropFolder, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd } =
   useDrawerDrag({
     folders: () => props.folders ?? [],
-    isBusy: () => props.isBusy,
+    isBusy: () => props.isBusy || props.isViewOnly,
     moveFile: (name, folder) => {
       // Someone who sorts files wants to see the next one, not where this one went.
       void keepingFocus(
@@ -168,45 +170,56 @@ const { dropFolder, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd } =
 const menuFor = ref<DrawerItem | null>(null)
 const menuPos = ref({ x: 0, y: 0 })
 
+/** @returns `item`, which changes the project, and is not for those who only look at it */
+function changing(item: MenuItem): MenuItem {
+  return props.isViewOnly ? { ...item, disabled: true } : item
+}
+
 const menuItems = computed<MenuItem[]>(() => {
   if (menuFor.value === null) return []
   const item = menuFor.value
-  const move: MenuItem = {
+  const move = changing({
     label: 'Move to…',
     disabled: placesFor(item, props.folders ?? []).length === 0,
     run: () => keepingFocus(item, () => props.move?.(item)),
-  }
+  })
   if (item.kind === 'folder') {
     const folder = item.name
     return [
-      { label: 'New File…', run: () => props.create?.(folder) },
-      { label: 'New Folder…', run: () => props.createFolder?.(folder) },
-      { label: 'Upload File…', run: () => props.upload?.(folder) },
+      changing({ label: 'New File…', run: () => props.create?.(folder) }),
+      changing({ label: 'New Folder…', run: () => props.createFolder?.(folder) }),
+      changing({ label: 'Upload File…', run: () => props.upload?.(folder) }),
       { separator: true },
-      { label: 'Rename…', run: () => keepingFocus(item, () => props.renameFolder?.(folder)) },
+      changing({
+        label: 'Rename…',
+        run: () => keepingFocus(item, () => props.renameFolder?.(folder)),
+      }),
       move,
       { separator: true },
-      {
+      changing({
         label: 'Delete',
         danger: true,
         run: () => keepingFocus(item, () => props.deleteFolder?.(folder)),
-      },
+      }),
     ]
   }
   const filename = item.name
   return [
-    { label: 'Rename…', run: () => keepingFocus(item, () => props.rename?.(filename)) },
+    changing({
+      label: 'Rename…',
+      run: () => keepingFocus(item, () => props.rename?.(filename)),
+    }),
     move,
-    { label: 'Duplicate…', run: () => props.duplicate?.(filename) },
+    changing({ label: 'Duplicate…', run: () => props.duplicate?.(filename) }),
     { label: 'Copy to Project…', run: () => props.copyToProject?.(filename) },
     { label: 'Download', run: () => props.download?.(filename) },
-    { label: 'History…', run: () => props.history?.(filename) },
+    changing({ label: 'History…', run: () => props.history?.(filename) }),
     { separator: true },
-    {
+    changing({
       label: 'Delete',
       danger: true,
       run: () => keepingFocus(item, () => props.deleteFile?.(filename)),
-    },
+    }),
   ]
 })
 
@@ -290,6 +303,7 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
         class="icon-button fa-solid fa-file"
         title="Create file"
         aria-label="Create file"
+        :disabled="isViewOnly"
         @click="create?.()"
       ></button>
       <button
@@ -297,6 +311,7 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
         class="icon-button fa-solid fa-folder-plus"
         title="Create folder"
         aria-label="Create folder"
+        :disabled="isViewOnly"
         @click="createFolder?.()"
       ></button>
       <button
@@ -304,6 +319,7 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
         class="icon-button fa-solid fa-upload"
         title="Upload file"
         aria-label="Upload file"
+        :disabled="isViewOnly"
         @click="upload?.()"
       ></button>
       <button
@@ -321,6 +337,7 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
         class="icon-button fa-solid fa-clock-rotate-left"
         title="File history"
         aria-label="File history"
+        :disabled="isViewOnly"
         @click="history?.()"
       ></button>
     </div>

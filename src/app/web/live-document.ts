@@ -70,8 +70,8 @@ export interface LiveOptions extends SavingOptions {
    * if it has another document.
    */
   onEnded?: (file: LiveDocument) => void
-  /** Called when the project has other files now, or other names for them. */
-  onFilesChanged?: () => void
+  /** Called when the project may have other files now, or other people. */
+  onProjectChanged?: () => void
 }
 
 /**
@@ -84,7 +84,6 @@ export interface LiveOptions extends SavingOptions {
  */
 export class LiveDocument implements OpenFile {
   readonly text: Y.Text
-  readonly access = 'edit'
   private readonly docId: string
   private filename: string
   private readonly provider: HocuspocusProvider
@@ -102,6 +101,8 @@ export class LiveDocument implements OpenFile {
   private readonly prints = new Set<string>()
   /** Whether each edit reaches the server as it is made. */
   private isConnected = false
+  /** What the server let this page do as it opened the file. */
+  access: OpenFile['access'] = 'edit'
   /** What saves the file once it is not live any more. */
   private whole: WholeFileDocument | null = null
   /** Whether to open the file again to see what is in it, once its edits are saved. */
@@ -170,11 +171,18 @@ export class LiveDocument implements OpenFile {
       // Or the file could not be opened again before the server has let go of it.
       sessionAwareness: true,
       onSynced: () => {
+        const access = this.provider.authorizedScope === 'readonly' ? 'view' : 'edit'
+        if (this.phase === 'opening') this.access = access
+        // That has changed while there was no connection.
+        if (this.access !== access) {
+          this.closedBy('replaced')
+          return
+        }
         this.isConnected = true
         this.noteText()
         if (this.phase === 'opening') this.phase = 'open'
         // Which nobody could tell this page while it was not connected.
-        else this.options.onFilesChanged?.()
+        else this.options.onProjectChanged?.()
         this.settleReady('ready')
         this.changed()
       },
@@ -270,8 +278,8 @@ export class LiveDocument implements OpenFile {
       case 'renamed':
         this.filename = message.name
         break
-      case 'files-changed':
-        this.options.onFilesChanged?.()
+      case 'project-changed':
+        this.options.onProjectChanged?.()
         return
       case 'answer':
         this.asked.get(message.n)?.(message.isStored)
@@ -323,7 +331,7 @@ export class LiveDocument implements OpenFile {
       isSaid = true
     }
     this.whole = new WholeFileDocument(
-      filename, isSaved ? text.toJSON() : '', 'edit', backend, turns,
+      filename, isSaved ? text.toJSON() : '', this.access, backend, turns,
       { ...options, onSaved }, text, isSaved ? undefined : prints)
     this.disconnected()
     this.release()

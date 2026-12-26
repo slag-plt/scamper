@@ -84,7 +84,7 @@ Such a change gives the database a new version: see "Changing the tables" in `do
 - Files only ever move out of one's own Scratch, into a new project, and take their history along.
   Everything else copies, and a copy starts without a history.
   Both go through `Documents`, which does all of it or nothing, along with making the project if that is new.
-- When a project gets other files, or other names for them, every page that has a file of it open is told (`files-changed`), so that it can list them again.
+- When a project gets other files, other names for them, or other people, every page that has a file of it open is told (`project-changed`), and asks for what it shows.
 
 **A project is shared by a link** (#903).
 Its owner makes one to edit it, one to view it, or both, and whoever follows one while signed in is a member from then on, also after the link has ended.
@@ -94,6 +94,11 @@ Its owner makes one to edit it, one to view it, or both, and whoever follows one
 - Whoever may edit can change, add, rename and delete files, and see earlier versions.
   Whoever may only view gets a read-only connection, and a 403 for all of these.
   Only the owner shares, renames and deletes the project, and a project that others have is not deleted.
+- A link leads to the page that lists the projects, `projects.html?join=...`, which follows it once someone is signed in and then opens the IDE.
+- `ShareDialog.vue` makes and ends links, and removes people. Both pages have it.
+- A page that shows a project asks for it again whenever it is told of a change, gets the focus, or could not do something.
+  If the project is gone, it says why, saves what it could not store to Scratch, and leaves for the list.
+  If one may only view it now, or edit it again, the page loads again.
 - A change is in the database first, and then each page of whom it is about is checked again, and has its file closed if it may do more or less than before.
   The page asks for the file again, and so learns what it may do now.
   A document can take a while to load, so a page is also checked once it is connected, or someone removed meanwhile would get in.

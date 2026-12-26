@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- You can now work on a project together: click Share at the top right of any project but Scratch to make a link, and whoever follows it and signs in sees your changes as you type, and you see theirs.
 - When you sign in, Scamper now offers to copy the projects that you made in this browser into your account, and Copy to Project in the File menu puts a copy of the open file into another project.
 - Your files can now be in projects, such as one for each lab: click Projects at the top right to make one, and find your files from before in the project Scratch.
 - If you are signed in and the server does not answer when you reload Scamper, it now says so and keeps trying, instead of showing the files that are only in your browser.

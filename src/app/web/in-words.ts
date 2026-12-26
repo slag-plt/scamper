@@ -15,7 +15,9 @@ export function inWords(names: readonly string[]): string {
 }
 
 /** @returns who has `project`, as in "with Ben", or "from Cleo, with Ben, view only" */
-export function whoHas({ role, owner, others }: ProjectEntry): string {
+export function whoHas(
+  { role, owner, others }: Pick<ProjectEntry, 'role' | 'owner' | 'others'>,
+): string {
   // The others begin with the owner, unless that is who asks.
   const rest = role === 'owner' ? others : others.slice(1)
   const parts = [

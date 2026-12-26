@@ -1,5 +1,5 @@
 import { historyFilename } from '../history/flat-file'
-import type { Backend } from './backend'
+import type { Backend, OpenProject } from './backend'
 import { isHiddenName, type FS } from './fs'
 import { localBackend } from '.'
 import { OPFSFileSystem } from './opfs'
@@ -40,14 +40,15 @@ export class BrowserProjects implements Projects {
   }
 
   private async entryOf(id: string): Promise<ProjectEntry> {
-    const { fs, about: { name, createdAt, isArchived } } = await this.load(id)
+    const { fs, about } = await this.load(id)
+    const { createdAt, isArchived } = about
     const saved = [...(await fs.lastSaved())]
       .filter(([file]) => !isHiddenName(file))
       .map(([, time]) => time.toISOString())
     const times = createdAt === undefined ? saved : [...saved, createdAt]
     return {
-      id, name, owner: 'You', role: 'owner', others: [], isArchived,
-      isScratch: id === BROWSER_SCRATCH,
+      ...opened(id, about),
+      isArchived,
       changedAt: times.sort().at(-1) ?? new Date().toISOString(),
     }
   }
@@ -97,13 +98,16 @@ export class BrowserProjects implements Projects {
   async open(id: string): Promise<Backend | undefined> {
     if (id === BROWSER_SCRATCH) return this.openScratch()
     if (!(await this.ids()).includes(id)) return undefined
-    const { fs, about: { name } } = await this.load(id)
-    return localBackend(fs, { id, name, role: 'owner', isScratch: false })
+    return this.backendOf(id)
   }
 
-  async openScratch(): Promise<Backend> {
-    const { fs, about: { name } } = await this.load(BROWSER_SCRATCH)
-    return localBackend(fs, { id: BROWSER_SCRATCH, name, role: 'owner', isScratch: true })
+  openScratch(): Promise<Backend> {
+    return this.backendOf(BROWSER_SCRATCH)
+  }
+
+  private async backendOf(id: string): Promise<Backend> {
+    const { fs, about } = await this.load(id)
+    return localBackend(fs, opened(id, about))
   }
 
   /** @returns the ids of all projects but Scratch */
@@ -165,6 +169,13 @@ export class BrowserProjects implements Projects {
     // if this fails, as while its history is being written: undoing what is done would
     // delete the only copy.
     for (const [from] of moves) await source.deleteFile(from).catch(() => undefined)
+  }
+}
+
+/** @returns the project `id`, which is only for whoever uses this browser */
+function opened(id: string, { name }: About): OpenProject {
+  return {
+    id, name, owner: 'You', role: 'owner', others: [], isScratch: id === BROWSER_SCRATCH,
   }
 }
 

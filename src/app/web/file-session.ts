@@ -120,7 +120,8 @@ export class FileSession {
     const contents = await backend.fs.loadFile(filename)
     // An internal file is viewable but never written back (#178). These hold
     // Scamper's own state -- a file's saved history above all.
-    const isViewOnly = file === 'not-a-document' || isHiddenName(filename)
+    const isViewOnly =
+      file === 'not-a-document' || isHiddenName(filename) || backend.project?.role === 'view'
     return new WholeFileDocument(
       filename, contents, isViewOnly ? 'view' : 'edit', backend, turns, options)
   }

@@ -112,7 +112,9 @@ describe('IDE zip export', () => {
   })
 
   test('is called like its project (#903)', async () => {
-    FS.setBackend(FS.localBackend(fs, { id: '1', name: 'lab 3', role: 'owner', isScratch: false }))
+    FS.setBackend(FS.localBackend(fs, {
+      id: '1', name: 'lab 3', owner: 'Ada', role: 'owner', others: [], isScratch: false,
+    }))
     await fs.saveFile('hello.scm', '1')
     const wrapper = await mountIde()
     try {

@@ -1,10 +1,11 @@
 // What the tests in real browsers do with Scamper's page. They need the compose stack,
-// and an account in it: SCAMPER_URL, SCAMPER_EMAIL and SCAMPER_PASSWORD.
+// and accounts in it: SCAMPER_URL, SCAMPER_EMAIL and SCAMPER_PASSWORD, and for sharing
+// SCAMPER_PARTNER, the address of someone else with the same password.
 
-import { chromium, firefox, webkit, type Browser, type Page } from 'playwright'
+import { chromium, firefox, webkit, type Browser, type Page, type Request } from 'playwright'
 import { expect } from 'vitest'
 
-const setting = (name: string): string => {
+export const setting = (name: string): string => {
   const value = process.env[name]
   if (value === undefined) throw new Error(`Set ${name} (see the top of scamper.ts)`)
   return value
@@ -24,30 +25,48 @@ export async function openBrowser(name: string): Promise<Browser> {
   return server === undefined ? type.launch() : type.connect(server)
 }
 
-/** @returns a page at a computer of its own, where the account is signed in */
-export async function signIn(browser: Browser): Promise<Page> {
+/** @returns a page at a computer of its own, where `email` is signed in */
+export async function signIn(
+  browser: Browser,
+  email = setting('SCAMPER_EMAIL'),
+): Promise<Page> {
   const context = await browser.newContext()
   // Not on the page, which first needs files of its own in the browser. WebKit has
   // none in a context like this one, as in Safari's private windows.
   const signedIn = await context.request.post(`${SCAMPER_URL}/api/auth/sign-in/email`, {
     headers: { origin: SCAMPER_URL },
-    data: { email: setting('SCAMPER_EMAIL'), password: setting('SCAMPER_PASSWORD') },
+    data: { email, password: setting('SCAMPER_PASSWORD') },
   })
   expect(signedIn.status()).toBe(200)
   return context.newPage()
 }
 
 /** Signs in with the dialog that `page` shows. */
-export async function signInByHand(page: Page): Promise<void> {
+export async function signInByHand(
+  page: Page,
+  email = setting('SCAMPER_EMAIL'),
+): Promise<void> {
   const dialog = page.getByRole('dialog', { name: 'Sign in to Scamper' })
-  await dialog.getByLabel('Email').fill(setting('SCAMPER_EMAIL'))
+  await dialog.getByLabel('Email').fill(email)
   await dialog.getByLabel('Password').fill(setting('SCAMPER_PASSWORD'))
   await dialog.getByRole('button', { name: 'Sign in' }).click()
 }
 
 /** Opens Scamper on `page`, and waits until it has the files. */
 export async function start(page: Page, query = ''): Promise<void> {
-  await page.goto(`${SCAMPER_URL}/${query}`)
+  // Chromium drops what it is loading when a network of this computer comes or goes, as
+  // one does with each container that is started.
+  const dropped = new Set<string>()
+  const onFailure = (request: Request) => {
+    if (request.failure()?.errorText === 'net::ERR_NETWORK_CHANGED') dropped.add(request.url())
+  }
+  page.on('requestfailed', onFailure)
+  do {
+    dropped.clear()
+    await page.goto(`${SCAMPER_URL}/${query}`)
+      .catch((error: unknown) => { if (dropped.size === 0) throw error })
+  } while (dropped.size > 0)
+  page.off('requestfailed', onFailure)
   await page.getByRole('button', { name: 'Sign out' }).waitFor()
   await page.locator('.loading').waitFor({ state: 'hidden' })
 }

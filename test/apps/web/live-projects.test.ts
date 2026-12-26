@@ -9,6 +9,7 @@ import {
 } from '../../../src/app/web/unsaved-edits'
 import { serverBackend, type Backend } from '../../../src/fs'
 import { fingerprint } from '../../../src/fs/fs'
+import type { Access } from '../../../src/fs/projects'
 import { ServerProjects } from '../../../src/fs/server-projects'
 import { editTo } from '../../../src/live/text'
 import { required } from '../../dom'
@@ -40,7 +41,7 @@ class Page {
       liveFiles: this.live,
       onSaveError: () => undefined,
       onEnded: ({ movedTo }) => { this.moves.push(movedTo) },
-      onFilesChanged: () => { this.timesChanged++ },
+      onProjectChanged: () => { this.timesChanged++ },
       autosaveIntervalMs: 50,
       unsavedEdits: this.unsaved,
     })
@@ -226,6 +227,72 @@ describe('a file that is moved to another project while it is open', () => {
     const later = await Page.of(SCRATCH)
     expect(await later.bringBack()).toEqual(saved('lab.scm', { project: 'lab' }))
     expect([await filesIn(SCRATCH), await filesIn(id)]).toEqual([{}, { 'lab.scm': 'one, two' }])
+  })
+})
+
+describe('a file in a project of someone else', () => {
+  const theirs = 'theirs'
+
+  beforeEach(async () => {
+    const { projects: all, files } = server.stores
+    await all.create({ id: theirs, ownerId: 'grace', name: 'theirs' })
+    await files.write(theirs, 'lab.scm', new TextEncoder().encode('one'))
+  })
+
+  /** Lets this user do that with it from now on. */
+  async function allow(access: Access) {
+    const { shares, sharingStore } = server.stores
+    await sharingStore.remove(theirs)
+    await sharingStore.addLink(theirs, access, access)
+    await shares.follow(USER, access)
+  }
+
+  /** The owner replaces what is in it. */
+  const replace = (contents: string) => server.stores.documents.write(
+    { projectId: theirs, name: 'lab.scm' }, new TextEncoder().encode(contents))
+
+  test('can be edited, or only looked at, as the server says', async () => {
+    await allow('edit')
+    expect((await Page.of(theirs, 'lab.scm')).file.access).toBe('edit')
+    await allow('view')
+    const page = await Page.of(theirs, 'lab.scm')
+    expect(page.file.access).toBe('view')
+    await replace('two')
+    await vi.waitFor(() => { expect(page.file.text.toJSON()).toBe('two') })
+    expect(page.file.state).toBe('saved')
+  })
+
+  test.each<[Access, Access]>([
+    ['edit', 'view'],
+    ['view', 'edit'],
+  ])('ends if one may %s it, and %s it once the connection is back', async (before, after) => {
+    await allow(before)
+    const page = await Page.of(theirs, 'lab.scm')
+    await page.disconnect()
+    await allow(after)
+    page.connect()
+    // It is in no other project. What it is now is for the page to ask.
+    await vi.waitFor(() => { expect(page.moves).toEqual([null]) })
+    await page.session.switchTo('lab.scm', () => undefined)
+    expect(page.file.access).toBe(after)
+  })
+
+  test('is not written if it can only be looked at, live or not', async () => {
+    await allow('view')
+    const page = await Page.of(theirs, 'lab.scm')
+    await page.disconnect()
+    await server.switchOff()
+    page.connect()
+    await vi.waitFor(() => { expect(Reflect.get(page.file, 'whole')).not.toBeNull() })
+    const put = vi.spyOn(globalThis, 'fetch')
+    for (const each of [page, await Page.of(theirs, 'lab.scm')]) {
+      expect(each.file.access).toBe('view')
+      // Which the editor does not let anyone do.
+      each.type('mine')
+      await each.file.settled()
+    }
+    expect(put.mock.calls.filter(([, init]) => init?.method === 'PUT')).toEqual([])
+    expect(await filesIn(theirs)).toEqual({ 'lab.scm': 'one' })
   })
 })
 

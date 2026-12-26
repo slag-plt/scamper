@@ -91,12 +91,13 @@ export function createLiveDocuments(
             tell(document, { is: 'renamed', name })
           },
           onFilesChanged: () => {
-            tell(document, { is: 'files-changed' })
+            tell(document, { is: 'project-changed' })
           },
           onAccessChanged: async (userId) => {
             const affected = document.getConnections().filter(({ context }) =>
               userId === undefined || (context as Context).userId === userId)
             await Promise.all(affected.map(checkAccess))
+            tell(document, { is: 'project-changed' })
           },
           onEnded: (reason) => {
             for (const connection of document.getConnections()) {

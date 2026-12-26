@@ -3,7 +3,7 @@ import type { FS } from './fs'
 import type { ProjectEntry } from './projects'
 
 /** What a page knows about the project that it has open. */
-export type OpenProject = Pick<ProjectEntry, 'id' | 'name' | 'role' | 'isScratch'>
+export type OpenProject = Omit<ProjectEntry, 'isArchived' | 'changedAt'>
 
 /**
  * Where the files of a project live, and where their save history lives with them.

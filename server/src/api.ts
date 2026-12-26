@@ -353,7 +353,10 @@ function changed(isChanged: boolean): ApiResponse {
 
 /** @returns the reply to what someone may not do with a project, though they have it */
 function notAllowed(role: Role): ApiResponse {
-  return { status: 403, body: { error: `That is not for the role: ${role}` } }
+  const error = role === 'view'
+    ? 'You can only look at this project'
+    : 'Only the owner of this project can do that'
+  return { status: 403, body: { error } }
 }
 
 /**
