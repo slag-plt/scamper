@@ -7,15 +7,17 @@ import {
   queryAllByRole,
   queryByRole,
 } from '@testing-library/dom'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import ProjectsApp from '../../../src/app/projects/ProjectsApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
+import { ideWith } from '../../../src/app/web/page-project'
 import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
-import { setAccount } from '../../../src/fs/account'
+import { getAccount, setAccount } from '../../../src/fs/account'
 import { BROWSER_SCRATCH, BrowserProjects } from '../../../src/fs/browser-projects'
 import type { Projects } from '../../../src/fs/projects'
+import { OPFSFileSystem } from '../../../src/fs/opfs'
 import { ServerProjects } from '../../../src/fs/server-projects'
 import { required } from '../../dom'
 import { BASE_URL, SCRATCH, USER } from '../../stubs/file-server'
@@ -88,7 +90,9 @@ const button = (name: string | RegExp) => getByRole(document.body, 'button', { n
 
 /** Opens the menu of the project `name`. @returns what is in it */
 async function menuOf(name: string): Promise<string[]> {
-  button(`Actions for ${name}`).click()
+  const opener = button(`Actions for ${name}`)
+  opener.click()
+  await vi.waitFor(() => { expect(opener.getAttribute('aria-expanded')).toBe('true') })
   return (await findAllByRole(document.body, 'menuitem')).map((item) => item.textContent)
 }
 
@@ -129,6 +133,27 @@ test('without a server, there are only those in this browser', async () => {
   expect(document.body.textContent).toContain('It may have been deleted, or be on another computer.')
   expect(queryByRole(document.body, 'button', { name: /sign in/i })).toBeNull()
 })
+
+/** Has calls of `method` wait. @returns what lets them go on, and how many have begun */
+function holdBack<T extends object>(target: T, method: keyof T & string) {
+  const original = target[method] as (...args: unknown[]) => Promise<unknown>
+  const waiting: (() => void)[] = []
+  const calls = { begun: 0 }
+  vi.spyOn(target as Record<string, () => unknown>, method)
+    .mockImplementation(async function (this: T, ...args: unknown[]) {
+      calls.begun++
+      await new Promise<void>((resolve) => { waiting.push(resolve) })
+      return original.apply(this, args)
+    })
+  return { calls, goOn: () => { waiting.shift()?.() } }
+}
+
+/** @returns whether the browser asks before it leaves the page */
+function asksToLeave(): boolean {
+  const leaving = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(leaving)
+  return leaving.defaultPrevented
+}
 
 describe.each([
   ['an account', () => new ServerProjects(BASE_URL), SCRATCH],
@@ -197,6 +222,12 @@ describe.each([
     await answer('Rename project', 'Rename', 'Lab 4')
     await isListed('Scratch', 'Lab 4')
     expect(status()).toBe('Lab 3 is now called Lab 4.')
+    // No change is none.
+    const rename = vi.spyOn(Object.getPrototypeOf(projects) as Projects, 'rename')
+    await pick('Lab 4', 'Rename…')
+    await answer('Rename project', 'Rename', ' Lab 4 ')
+    await flushPromises()
+    expect(rename).not.toHaveBeenCalled()
     expect(await idOf(projects, 'Lab 4')).toBe(id)
   })
 
@@ -246,7 +277,7 @@ describe.each([
     expect(await projects.open(id)).toBeDefined()
 
     await pick('Lab 3', 'Delete…')
-    await answer('Delete Lab 3 for good?', 'Delete for Good', 'Lab 3')
+    await answer('Delete Lab 3 for good?', 'Delete for Good', ' Lab 3')
     await isListed('Scratch')
     expect(status()).toBe('Deleted Lab 3.')
     expect(await projects.open(id)).toBeUndefined()
@@ -274,6 +305,55 @@ describe.each([
     await answer('Renaming Lab 3 did not work', 'OK')
     await isListed('Scratch')
     expect(status()).toBe('')
+  })
+
+  test('are copied only if they are still there', async () => {
+    const id = await projects.create('Lab 3')
+    await start()
+    await projects.remove(id)
+    await pick('Lab 3', 'Make a Copy…')
+    await answer('Copy project', 'Copy')
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Copying Lab 3 did not work' })
+    await isListed('Scratch')
+    // Not behind the message.
+    expect(document.activeElement).not.toBe(button('New Project…'))
+    expect(dialog.textContent).toContain('any more')
+    getByRole(dialog, 'button', { name: 'OK' }).click()
+    await vi.waitFor(() => { expect(document.activeElement).toBe(button('New Project…')) })
+  })
+
+  test('are searched with the archived ones', async () => {
+    await projects.setArchived(await projects.create('Lab 3'), true)
+    await start()
+    fireEvent.input(getByRole(document.body, 'searchbox'), { target: { value: 'lab' } })
+    await isListed()
+    expect(document.body.textContent).not.toContain('No projects match.')
+    button('Show archived (1)').click()
+    await isListed('Lab 3')
+  })
+
+  test('leave the focus where it is, unless its row is gone', async () => {
+    await projects.create('Lab 3')
+    await projects.create('Lab 4')
+    await start()
+    // The menu gives it back to the button that opened it, also if it was open before.
+    await menuOf('Lab 3')
+    await menuOf('Lab 4')
+    expect(getAllByRole(document.body, 'menu')).toHaveLength(1)
+    fireEvent.keyDown(getAllByRole(document.body, 'menuitem')[0], { key: 'Escape' })
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(button('Actions for Lab 4'))
+    })
+    // Its button closes it as well.
+    await menuOf('Lab 4')
+    button('Actions for Lab 4').click()
+    await vi.waitFor(() => { expect(queryByRole(document.body, 'menu')).toBeNull() })
+    getByRole(document.body, 'searchbox').focus()
+    await pick('Lab 3', 'Archive')
+    getByRole(document.body, 'searchbox').focus()
+    await vi.waitFor(() => { expect(names()).not.toContain('Lab 3') })
+    await new Promise((resolve) => { setTimeout(resolve, 20) })
+    expect(document.activeElement).toBe(getByRole(document.body, 'searchbox'))
   })
 
   test('lead to the one that the IDE did not find, if it is there now', async () => {
@@ -310,6 +390,54 @@ describe('the projects in this browser', () => {
     await vi.waitFor(() => { expect(status()).toContain('is archived') })
     expect(archive).toHaveBeenCalledOnce()
     expect([held, locks.names()]).toEqual([[['scamper-single-instance']], []])
+  })
+
+  test('change one after the other, and not while the page goes away', async () => {
+    const projects = new BrowserProjects()
+    await projects.create('Lab 3')
+    await projects.create('Lab 4')
+    await start()
+    const { calls, goOn } = holdBack(BrowserProjects.prototype, 'setArchived')
+    expect(asksToLeave()).toBe(false)
+    await pick('Lab 3', 'Archive')
+    await pick('Lab 4', 'Archive')
+    await new Promise((resolve) => { setTimeout(resolve, 20) })
+    expect(status()).toBe('Archiving Lab 3…')
+    // The first would free the lock of the second.
+    expect([calls.begun, locks.names()]).toEqual([1, ['scamper-single-instance']])
+    expect(asksToLeave()).toBe(true)
+    window.dispatchEvent(new StorageEvent('storage', { key: 'scamper-account-changed', newValue: '1' }))
+    goOn()
+    await vi.waitFor(() => { expect(calls.begun).toBe(2) })
+    expect(address.restart).not.toHaveBeenCalled()
+    goOn()
+    await vi.waitFor(() => { expect(address.restart).toHaveBeenCalledOnce() })
+    expect(asksToLeave()).toBe(false)
+  })
+
+  test('do not look whole if a copy breaks off', async () => {
+    const projects = new BrowserProjects()
+    const lab = await projects.create('Lab 3')
+    await write(projects, lab, { 'a.scm': '1', 'b.scm': '2' })
+    const { calls, goOn } = holdBack(OPFSFileSystem.prototype, 'saveBytes')
+    void projects.create('Lab 3 copy', { project: lab, folder: '', names: ['a.scm', 'b.scm'] })
+    await vi.waitFor(() => { expect(calls.begun).toBe(1) })
+    goOn()
+    await vi.waitFor(() => { expect(calls.begun).toBe(2) })
+    // As if the page was closed now.
+    expect((await projects.list()).map(({ name }) => name).sort())
+      .toEqual(['Lab 3', 'Scratch', 'Unnamed project'])
+  })
+
+  test('are not said to be impossible once they were listed', async () => {
+    await start()
+    const list = vi.spyOn(BrowserProjects.prototype, 'list').mockRejectedValue(new Error('gone'))
+    window.dispatchEvent(new Event('focus'))
+    await says('Scamper cannot list your projects. (gone)')
+    expect(names()).toEqual(['Scratch'])
+    list.mockRestore()
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => { expect(document.body.textContent).not.toContain('cannot list') })
   })
 
   test('are not there where a browser keeps no files, and one can sign in', async () => {
@@ -419,6 +547,39 @@ describe('while the server is away', () => {
     expect(names()).toEqual(['Scratch', 'Lab 3'])
   })
 
+  test('also if it still says who is signed in', async () => {
+    await new BrowserProjects().create('Lab 3')
+    site.isAway = (url) => url.endsWith('/projects')
+    locks.hold('scamper-single-instance')
+    openPage()
+    await says('The server does not answer at the moment.')
+    button('Show the projects in this browser instead').click()
+    await isListed('Scratch', 'Lab 3')
+    expect(document.body.textContent).toContain('in this browser only')
+    expect(document.body.textContent).not.toContain('Who has it')
+    expect(button('Sign in')).toBeDefined()
+    expect(getAccount()).toBeNull()
+    vi.useRealTimers()
+    await pick('Lab 3', 'Archive')
+    expect(await answer('Archiving Lab 3 did not work', 'OK')).toContain('open in another tab')
+  })
+
+  test('also if the list comes right after that', async () => {
+    site.isAway = (url) => url.endsWith('/projects')
+    openPage()
+    await says('The server does not answer at the moment.')
+    site.isAway = () => false
+    const { calls, goOn } = holdBack(ServerProjects.prototype, 'list')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(calls.begun).toBe(1)
+    button('Show the projects in this browser instead').click()
+    await isListed('Scratch')
+    goOn()
+    await vi.advanceTimersByTimeAsync(10_000)
+    // That of the account begins the same.
+    expect(links()[0].getAttribute('href')).toBe(ideWith(BROWSER_SCRATCH))
+  })
+
   test('also if the server answers right after that', async () => {
     openPage()
     await says('The server does not answer at the moment.')
@@ -492,13 +653,46 @@ describe('signing in and out', () => {
     site.user = null
     await start('?missing=gone')
     expect(document.body.textContent).toContain('If it is in your account')
+    // Or does not.
+    button('sign in').click()
+    ;(await findByRole(document.body, 'button', { name: /^Keep working in this browser/ })).click()
+    await flushPromises()
+    expect(address.restart).not.toHaveBeenCalled()
     button('sign in').click()
     const dialog = await signIn('wrong')
     await vi.waitFor(() => { expect(dialog.textContent).toContain('Wrong password') })
     expect(address.restart).not.toHaveBeenCalled()
+    // Going to another window for the right one does not end the message.
+    const list = vi.spyOn(BrowserProjects.prototype, 'list')
+    window.dispatchEvent(new Event('focus'))
+    expect(list).not.toHaveBeenCalled()
     await signIn(PASSWORD)
     await vi.waitFor(() => { expect(address.restart.mock.calls).toEqual([[true]]) })
     expect(localStorage.getItem('scamper-account-changed')).not.toBeNull()
+  })
+
+  test('someone signed in can leave during a change, which the server completes', async () => {
+    await new ServerProjects(BASE_URL).create('Lab 3')
+    await start()
+    const { calls, goOn } = holdBack(ServerProjects.prototype, 'setArchived')
+    await pick('Lab 3', 'Archive')
+    await vi.waitFor(() => { expect(calls.begun).toBe(1) })
+    expect(asksToLeave()).toBe(false)
+    goOn()
+    await isListed('Scratch')
+  })
+
+  test('someone signed in is told if the project is in this browser', async () => {
+    const id = await new BrowserProjects().create('Lab 3')
+    await start(`?missing=${id}`)
+    expect(document.body.textContent).toContain('is in this browser, and not in your account')
+    expect(address.leaveFor).not.toHaveBeenCalled()
+  })
+
+  test('a server that fails says why', async () => {
+    vi.spyOn(ServerProjects.prototype, 'list').mockRejectedValue(new Error('It broke'))
+    openPage()
+    await says('Scamper cannot list your projects. (It broke)')
   })
 
   test('whoever is signed in does not have a project that is not theirs', async () => {
@@ -529,7 +723,7 @@ describe('signing in and out', () => {
   test('the page starts again if that happens in another tab', async () => {
     await start()
     window.dispatchEvent(new StorageEvent('storage', { key: 'scamper-account-changed', newValue: '1' }))
-    expect(address.restart.mock.calls).toEqual([[true]])
+    await vi.waitFor(() => { expect(address.restart.mock.calls).toEqual([[true]]) })
   })
 
   test.each([

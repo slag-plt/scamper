@@ -55,8 +55,10 @@ export class BrowserProjects implements Projects {
     const id = crypto.randomUUID()
     const fs = await OPFSFileSystem.create([PROJECTS_DIRECTORY, id], { create: true })
     try {
-      await writeAbout(fs, { name, createdAt: new Date().toISOString(), isArchived: false })
       if (files !== undefined) await this.transfer(fs, files)
+      // Last, so that a copy that breaks off as the page closes has no name, and does not
+      // look whole.
+      await writeAbout(fs, { name, createdAt: new Date().toISOString(), isArchived: false })
     } catch (e) {
       await this.remove(id)
       throw e

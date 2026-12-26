@@ -9,6 +9,7 @@ import * as localImport from '../../../src/app/web/local-import'
 import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import * as FS from '../../../src/fs'
 import { setAccount } from '../../../src/fs/account'
+import ServerFileSystem from '../../../src/fs/server'
 import { ServerProjects } from '../../../src/fs/server-projects'
 import { initialize } from '../../../src/scamper'
 import { required } from '../../dom'
@@ -314,6 +315,57 @@ describe('the menu bar', () => {
     follow()
     await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
     expect(await filesIn(lab)).toEqual({ 'main.scm': '"mine"' })
+  })
+
+  test('waits until a folder has moved with all its files', async () => {
+    await server.put('labs/a.scm', '1')
+    await server.put('labs/b.scm', '2')
+    await start(SCRATCH)
+    getByRole(document.body, 'button', { name: 'Actions for labs' }).click()
+    ;(await findByRole(document.body, 'menuitem', { name: 'Rename…' })).click()
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Rename folder' })
+    fireEvent.input(getByRole(dialog, 'textbox'), { target: { value: 'old labs' } })
+    const { prototype } = ServerFileSystem
+    const rename = Reflect.get(prototype, 'renameFile') as (...names: string[]) => Promise<void>
+    let goOn = () => { /* none is held yet */ }
+    const renames = vi.spyOn(prototype, 'renameFile')
+      .mockImplementation(async function (this: ServerFileSystem, from, to) {
+        // Someone leaves before the second file has moved.
+        if (renames.mock.calls.length === 2) await new Promise<void>((go) => { goOn = go })
+        return rename.call(this, from, to)
+      })
+    fireEvent.submit(required(dialog.querySelector('form'), 'the form'))
+    await vi.waitFor(() => { expect(renames).toHaveBeenCalledTimes(2) })
+    follow()
+    await new Promise((resolve) => { setTimeout(resolve, 50) })
+    expect(address.leaveFor).not.toHaveBeenCalled()
+    goOn()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    expect(await filesIn(SCRATCH))
+      .toEqual({ 'lab.scm': '"lab"', 'old labs/a.scm': '1', 'old labs/b.scm': '2' })
+    renames.mockRestore()
+  })
+
+  test('asks if that cannot be saved', async () => {
+    await start(lab)
+    await open('main.scm', '"main"')
+    await server.stop()
+    const setItem = vi.spyOn(localStorage, 'setItem')
+      .mockImplementation(() => { throw new Error('full') })
+    fireEvent.input(editor(), { target: { value: '"mine"' } })
+    follow()
+    await answer('Leave without saving?', 'Cancel')
+    expect(address.leaveFor).not.toHaveBeenCalled()
+    expect(editor().value).toBe('"mine"')
+    follow()
+    await answer('Leave without saving?', 'Leave and lose changes')
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    // The browser does not ask as well.
+    const leaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leaving)
+    expect(leaving.defaultPrevented).toBe(false)
+    setItem.mockRestore()
+    await server.start()
   })
 
   test('leaves a new tab to the browser', async () => {

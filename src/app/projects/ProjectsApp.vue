@@ -23,6 +23,7 @@ import { filesToCopy } from '../web/folders'
 import type { MenuItem } from '../web/menu'
 import { ideWith, leaveFor, missingProject, PROJECTS_PAGE } from '../web/page-project'
 import {
+  isInBrowser,
   restart,
   serverProjects,
   serverSession,
@@ -64,6 +65,8 @@ const found = computed(() => listed(entries.value ?? [], search.value))
 
 /** The project that the IDE was opened for, if that is why it came here. */
 const missing = missingProject()
+/** Whether it is in this browser, and so not for whoever is signed in. */
+const isMissingHere = ref(false)
 
 const user = computed(() => session.value?.user ?? null)
 const canSignIn = computed(() =>
@@ -92,11 +95,17 @@ async function find() {
 }
 
 async function list() {
-  const all = await projects.value?.list() ?? null
-  // Whoever has signed in meanwhile can have it.
-  if (missing !== null && all?.some(({ id }) => id === missing)) {
-    leaveFor(ideWith(missing), 'replace')
-    return
+  const from = projects.value
+  const all = await from?.list() ?? null
+  // As in `find`.
+  if (projects.value !== from) return
+  if (missing !== null) {
+    // Whoever has signed in meanwhile can have it.
+    if (all?.some(({ id }) => id === missing)) {
+      leaveFor(ideWith(missing), 'replace')
+      return
+    }
+    isMissingHere.value = isOnServer.value && (await isInBrowser(missing))
   }
   entries.value = all
   now.value = new Date()
@@ -104,9 +113,11 @@ async function list() {
   error.value = null
 }
 
-/** Goes on with the projects in this browser, while the server does not answer. */
+/** Goes on as if nobody was signed in, while the server does not answer. */
 async function useBrowser() {
   setAccount(null)
+  if (session.value !== null) session.value = { ...session.value, user: null }
+  isOnServer.value = false
   projects.value = new BrowserProjects()
   await list().catch(reportList)
 }
@@ -117,11 +128,12 @@ function reportList(e: unknown) {
   isAway.value = isUnreachable(e)
   if (isAway.value) retry = setTimeout(() => { void refresh() }, RETRY_MS)
   else if (isNotSignedIn(e)) askToSignInAgain()
-  else if (isOnServer.value) error.value = `Scamper cannot list your projects. (${messageOf(e)})`
   else {
-    error.value =
-      'Scamper cannot keep projects in this browser, as in some private windows. ' +
-      `(${messageOf(e)})`
+    // Unless they were listed before.
+    const hasNoStorage = !isOnServer.value && entries.value === null
+    error.value = hasNoStorage
+      ? `Scamper cannot keep projects in this browser, as in some private windows. (${messageOf(e)})`
+      : `Scamper cannot list your projects. (${messageOf(e)})`
   }
 }
 
@@ -194,7 +206,9 @@ async function handleNew() {
     confirmLabel: 'Create',
   })
   if (name === null) return
-  await change(`Creating ${name}`, async (all) => { leaveFor(ideWith(await all.create(name))) })
+  let id: string | undefined
+  await change(`Creating ${name}`, async (all) => { id = await all.create(name) })
+  if (id !== undefined) leaveFor(ideWith(id))
 }
 
 async function handleRename({ id, name }: ProjectEntry) {
@@ -286,12 +300,16 @@ const menuItems = computed<MenuItem[]>(() => {
 })
 
 /** Opens the menu below its button, or closes it. */
-function toggleMenu(project: ProjectEntry, event: MouseEvent) {
-  if (menuFor.value?.id === project.id) {
-    menuFor.value = null
-    return
-  }
-  const { left, bottom } = (event.currentTarget as HTMLElement).getBoundingClientRect()
+async function toggleMenu(project: ProjectEntry, event: MouseEvent) {
+  const button = event.currentTarget as HTMLElement
+  const isOpen = menuFor.value?.id === project.id
+  // That of another project too. It gives the focus back to its own button, and the next
+  // menu to whatever has it as it opens.
+  menuFor.value = null
+  if (isOpen) return
+  await nextTick()
+  button.focus()
+  const { left, bottom } = button.getBoundingClientRect()
   menuPos.value = { x: left, y: bottom + 2 }
   menuFor.value = project
 }
@@ -315,8 +333,14 @@ function askToSignInAgain() {
 function closeSignIn() {
   showSignIn.value = false
   // Whoever was signed in is not any more, and has those in this browser now.
-  if (user.value !== null) restart(true)
+  if (user.value !== null) void startAgain()
 }
+
+/** Loads the page again, but not in the middle of a change. */
+const startAgain = () => turns.take(() => {
+  restart(true)
+  return Promise.resolve()
+})
 
 async function handleSignIn(email: string, password: string) {
   if (session.value === null) return
@@ -325,7 +349,7 @@ async function handleSignIn(email: string, password: string) {
   signInBusy.value = false
   if (signInError.value !== null) return
   announceAccountChange()
-  restart(true)
+  await startAgain()
 }
 
 async function handleSignOut() {
@@ -338,14 +362,22 @@ async function handleSignOut() {
 // ---------- the page ----------
 
 // Another tab, or someone else, can have changed the projects.
-const onFocus = () => { void refresh() }
+const onFocus = () => {
+  // Which would replace what the dialog says, as after a wrong password.
+  if (!showSignIn.value) void refresh()
+}
 const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) void refresh() }
+/** Asks before a change in this browser breaks off. The server completes its own. */
+const onBeforeUnload = (e: BeforeUnloadEvent) => {
+  if (!isOnServer.value && turns.areTaken()) e.preventDefault()
+}
 let stopWatchingAccount: () => void
 
 onMounted(() => {
-  stopWatchingAccount = onAccountChange(() => { restart(true) })
+  stopWatchingAccount = onAccountChange(() => { void startAgain() })
   window.addEventListener('focus', onFocus)
   window.addEventListener('pageshow', onPageShow)
+  window.addEventListener('beforeunload', onBeforeUnload)
   void refresh()
 })
 
@@ -353,6 +385,7 @@ onUnmounted(() => {
   stopWatchingAccount()
   window.removeEventListener('focus', onFocus)
   window.removeEventListener('pageshow', onPageShow)
+  window.removeEventListener('beforeunload', onBeforeUnload)
   clearTimeout(retry)
 })
 </script>
@@ -393,16 +426,22 @@ onUnmounted(() => {
       </div>
 
       <p v-if="missing !== null && (entries ?? error) !== null" class="banner" role="alert">
-        The project that you wanted to open is not here.
-        <template v-if="isOnServer">
-          It may have been deleted, or be in another account.
+        <template v-if="isMissingHere">
+          The project that you wanted to open is in this browser, and not in your account.
+          Sign out to open it.
         </template>
-        <template v-else-if="canSignIn">
-          If it is in your account,
-          <button type="button" class="link" @click="openSignIn">sign in</button>
-          to open it.
+        <template v-else>
+          The project that you wanted to open is not here.
+          <template v-if="isOnServer">
+            It may have been deleted, or be in another account.
+          </template>
+          <template v-else-if="canSignIn">
+            If it is in your account,
+            <button type="button" class="link" @click="openSignIn">sign in</button>
+            to open it.
+          </template>
+          <template v-else>It may have been deleted, or be on another computer.</template>
         </template>
-        <template v-else>It may have been deleted, or be on another computer.</template>
       </p>
       <p v-if="error !== null" class="banner banner--error" role="alert">{{ error }}</p>
       <p v-if="isAway" class="banner" role="alert">
@@ -428,7 +467,7 @@ onUnmounted(() => {
           :menu-for="menuFor?.id"
           @menu="toggleMenu"
         />
-        <p v-else class="aside">No projects match.</p>
+        <p v-else-if="found.archived.length === 0" class="aside">No projects match.</p>
 
         <template v-if="found.archived.length > 0">
           <button

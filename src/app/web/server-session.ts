@@ -151,7 +151,7 @@ async function connect(serverUrl: string): Promise<boolean> {
 }
 
 /** @returns whether this browser has the project `id`, or would if there is none */
-async function isInBrowser(id: string | null): Promise<boolean> {
+export async function isInBrowser(id: string | null): Promise<boolean> {
   if (id === null) return true
   const found = await new BrowserProjects().open(id).catch(() => undefined)
   return found !== undefined

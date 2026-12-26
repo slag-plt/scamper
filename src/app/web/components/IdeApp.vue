@@ -973,7 +973,13 @@ async function handleSignInPassword(email: string, password: string) {
 
 /** Leaves for the page with the list of projects, once the open file is saved. */
 async function openProjects() {
-  if (await finishOpenFile('Leave')) leaveFor(PROJECTS_PAGE)
+  // Not before a folder that is moved file by file is complete.
+  await inTurn(async () => {
+    if (!(await finishOpenFile('Leave'))) return
+    // As for signing out.
+    closeOpenFile()
+    leaveFor(PROJECTS_PAGE)
+  })
 }
 
 /**

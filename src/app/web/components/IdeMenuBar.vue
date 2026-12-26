@@ -640,33 +640,33 @@ onUnmounted(() => {
     </span>
     <!-- Around the open menu as well, which has the focus while its keys are used. -->
     <div @keydown="onTitleKey">
-    <div class="menu-titles" role="menubar">
-    <button
-      v-for="menu in menus"
-      :key="menu.title"
-      type="button"
-      role="menuitem"
-      class="menu-title"
-      :class="{ open: openTitle === menu.title }"
-      :data-menu="menu.title"
-      aria-haspopup="menu"
-      :aria-expanded="openTitle === menu.title"
-      :tabindex="tabStop === menu.title ? 0 : -1"
-      @mousedown.stop
-      @focus="focusedTitle = menu.title"
-      @click="toggleMenu(menu.title, $event)"
-      @mouseenter="onTitleEnter(menu.title, $event)"
-    ><span :class="{ accelerator: altHeld }">{{ menu.title[0] }}</span
-      >{{ menu.title.slice(1) }}</button>
-    </div>
-    <PopupMenu
-      v-if="openTitle !== null"
-      :x="menuPos.x"
-      :y="menuPos.y"
-      :items="openItems"
-      :auto-activate="openedByKeyboard"
-      @close="openTitle = null"
-    />
+      <div class="menu-titles" role="menubar">
+        <button
+          v-for="menu in menus"
+          :key="menu.title"
+          type="button"
+          role="menuitem"
+          class="menu-title"
+          :class="{ open: openTitle === menu.title }"
+          :data-menu="menu.title"
+          aria-haspopup="menu"
+          :aria-expanded="openTitle === menu.title"
+          :tabindex="tabStop === menu.title ? 0 : -1"
+          @mousedown.stop
+          @focus="focusedTitle = menu.title"
+          @click="toggleMenu(menu.title, $event)"
+          @mouseenter="onTitleEnter(menu.title, $event)"
+        ><span :class="{ accelerator: altHeld }">{{ menu.title[0] }}</span
+          >{{ menu.title.slice(1) }}</button>
+      </div>
+      <PopupMenu
+        v-if="openTitle !== null"
+        :x="menuPos.x"
+        :y="menuPos.y"
+        :items="openItems"
+        :auto-activate="openedByKeyboard"
+        @close="openTitle = null"
+      />
     </div>
     <nav v-if="projectName" class="project" aria-label="Project">
       <!-- A click saves first. Any other way to follow it is the browser's. -->
