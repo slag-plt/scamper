@@ -112,13 +112,16 @@ import PatchNotesModal from './PatchNotesModal.vue'
 import PreferencesModal from './PreferencesModal.vue'
 import FileHistoryModal from './FileHistoryModal.vue'
 import ShareDialog from './ShareDialog.vue'
+import ShareFileDialog from './ShareFileDialog.vue'
 import SignInModal from './SignInModal.vue'
 import { restart, serverSession, usesServerFiles } from '../server-session'
 import {
+  addressToShare,
   addressWith,
   goToProject,
   leaveFor,
   PROJECTS_PAGE,
+  takeFileToShare,
   withLastProject,
 } from '../page-project'
 import { signInWithPassword, signOut } from '../auth-client'
@@ -129,7 +132,8 @@ import * as Connectivity from '../connectivity'
 import type { ProjectEntry } from '../../../fs/projects'
 import { isNotSignedIn, NotSignedInError } from '../../../fs/session'
 import { isUnreachable } from '../../../fs/unreachable'
-import { offerLocalProjects } from '../local-import'
+import { filesToShare, type FilesToShare } from '../files-to-share'
+import { offerAgain, offerLocalProjects, type ProjectId } from '../local-import'
 import { bringBackToProject, UnsavedEdits } from '../unsaved-edits'
 import { oneAtATime } from '../turns'
 import type { History, HistoryFile, SnapshotRef } from '../../../history'
@@ -181,6 +185,9 @@ const project = shallowRef<FS.OpenProject | null>(null)
 const isViewOnly = computed(() => project.value?.role === 'view')
 // Set while the dialog is open that says who has it.
 const sharing = shallowRef<ServerProjects | null>(null)
+/** The file of Scratch that the dialog is open for that makes a project of it. */
+const fileToShare = shallowRef<{ filename: string; files: FilesToShare } | null>(null)
+const isMovingToShare = ref(false)
 // Whether a folder is being moved or deleted, file by file.
 const isChangingFolder = ref(false)
 // Recently opened files that aren't the one already open, and still exist: one can be
@@ -242,9 +249,8 @@ const canSignIn = signInMethods.password
 // going away costs them nothing and must not block anything.
 const filesOnServer = usesServerFiles()
 const connection = Connectivity.connection
-// Only its owner shares a project, and that takes an account. Scratch stays private.
-const canShare = computed(() =>
-  canSignIn && project.value?.role === 'owner' && !project.value.isScratch)
+// Only its owner shares a project, and that takes an account.
+const canShare = computed(() => canSignIn && project.value?.role === 'owner')
 const signedInAs = ref<string | null>(fileServer?.user?.email ?? null)
 const showSignIn = ref(false)
 const signInBusy = ref(false)
@@ -938,24 +944,103 @@ async function leaveLostProject({ name, role, owner }: FS.OpenProject) {
   leaveFor(PROJECTS_PAGE, 'replace')
 }
 
-/** Asks how to share the project, or first to sign in. */
+/** Asks how to share the project, or the open file if this is Scratch. */
 async function handleShare() {
+  if (project.value?.isScratch) {
+    if (currentFile.value !== null) return handleShareFile(currentFile.value)
+    return modalAlert({
+      title: 'Share a file',
+      message:
+        'Scratch is only for you, and you share files out of it one by one. Open the file ' +
+        'that you want to share, and click Share… again.',
+    })
+  }
   if (project.value === null || !(await requireServer('Sharing a project'))) return
-  if (projects instanceof ServerProjects) {
-    sharing.value = projects
+  if (projects instanceof ServerProjects) sharing.value = projects
+  else await signInToShare(project.value, project.value.name)
+}
+
+/** Asks how a file of Scratch becomes a project, which is what one can share. */
+async function handleShareFile(filename: string) {
+  if (project.value === null || !fs || !(await requireServer('Sharing a file'))) return
+  if (!(projects instanceof ServerProjects)) {
+    await signInToShare(project.value, baseName(filename))
     return
   }
-  const { id, name } = project.value
+  try {
+    const here = fs
+    const along = await filesToShare(
+      filename, await here.getFileList(), (name) => here.loadFile(name))
+    fileToShare.value = { filename, files: along }
+  } catch (e) {
+    reportError(e, `Could not share ${filename}`)
+  }
+}
+
+/** Moves `fileToShare` into a new project with copies of `names`, and goes there. */
+async function moveToShare(name: string, names: string[]) {
+  const here = project.value
+  if (fileToShare.value === null || here === null) return
+  const { filename } = fileToShare.value
+  isMovingToShare.value = true
+  const id = await inTurn(async () => {
+    const wasOpen = filename === currentFile.value
+    try {
+      // What goes there is what is saved, also of a file that is copied along. If that
+      // does not work, nothing moves, and the edits stay in the editor.
+      stopRuns()
+      await fileSession?.finishOpenFile()
+      if (wasOpen) {
+        // It was changed elsewhere too, so the edits are in another file now, as
+        // `handleKeptBoth` says. Which of the two to share is for the student to decide.
+        if (filename !== currentFile.value) return
+        // Or it would say here that the file was moved in another tab.
+        closeOpenFile()
+      }
+      const from = { project: here.id, folder: folderOf(filename) }
+      return await projects.create(name, { ...from, names, move: filename })
+    } catch (e) {
+      await refreshFileDrawer()
+      const isHere = files.value.some((file) => file.name === filename)
+      if (isHere && !isUnreachable(e)) {
+        reportError(e, `Could not share ${filename}`)
+        if (wasOpen && currentFile.value === null) await switchToFile(filename)
+        return
+      }
+      // It can have moved although the answer was lost.
+      void modalAlert({
+        title: `Could not go to ${name}`,
+        message: isHere
+          ? `The server does not answer. Once it does, ${filename} is either still here, ` +
+            `or in the project ${name}, which you then find under Projects.`
+          : `${filename} is in the project ${name} now, which you find under Projects.`,
+      })
+    }
+  })
+  isMovingToShare.value = false
+  fileToShare.value = null
+  if (id !== undefined) await leaveTo(addressToShare(id, baseName(filename)))
+}
+
+/** Goes on where `moveToShare` has left the page before, if it has. */
+async function shareOnArrival() {
+  const filename = takeFileToShare()
+  if (filename === null || project.value?.isScratch || !canShare.value) return
+  if (files.value.some(({ name }) => name === filename)) await switchToFile(filename)
+  await handleShare()
+}
+
+/** Asks to sign in, which one needs to share `name`, something in the project `entry`. */
+async function signInToShare(entry: ProjectId, name: string) {
   const isWanted = await modalConfirm({
     title: `Share ${name}`,
     message:
-      'To share a project, you need an account. Sign in, and Scamper offers to copy the ' +
-      `projects of this browser into it. Then open ${name} there to share it.`,
+      `To share ${name}, you need an account. Sign in, and Scamper offers to copy what is ` +
+      `in this browser into it. Then open ${name} there to share it.`,
     confirmLabel: 'Sign In…',
   })
   if (!isWanted) return
-  // Also if that was declined before.
-  await projects.setOffer(id, { ...(await projects.offerOf(id)), isSettled: false })
+  await offerAgain(entry)
   openSignIn()
 }
 
@@ -2898,6 +2983,7 @@ onMounted(async () => {
 
   showPatchNotesIfNeeded()
   await offerLocalFiles()
+  await shareOnArrival()
 })
 
 let paneObserver: ResizeObserver | null = null
@@ -2970,6 +3056,7 @@ onUnmounted(() => {
         :rename="handleRename"
         :duplicate="handleDuplicate"
         :copy-to-project="handleCopyToProject"
+        :share-file="canShare && project?.isScratch ? handleShareFile : undefined"
         :delete-file="handleDelete"
         :download="handleDownload"
         :archive="handleArchive"
@@ -3191,6 +3278,14 @@ onUnmounted(() => {
     :on-change="refreshProject"
     :on-problem="(error) => { reportError(error, 'Could not share the project') }"
     @close="sharing = null"
+  />
+  <ShareFileDialog
+    v-if="fileToShare !== null"
+    :key="fileToShare.filename"
+    v-bind="fileToShare"
+    :is-busy="isMovingToShare"
+    @share="moveToShare"
+    @close="fileToShare = null"
   />
   <ModalHost />
   <PatchNotesModal

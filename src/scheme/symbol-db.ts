@@ -140,7 +140,7 @@ function structsIn(prog: A.Prog): Struct[] {
 }
 
 /** @returns the file-import statements in `prog`, in source order */
-function fileImportStmts(prog: A.Prog): A.Import[] {
+export function fileImportStmts(prog: A.Prog): A.Import[] {
   return prog.filter(
     (stmt): stmt is A.Import => stmt.tag === 'import' && stmt.kind === 'file',
   )

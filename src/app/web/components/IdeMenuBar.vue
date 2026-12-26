@@ -59,7 +59,7 @@ const props = defineProps<{
   /** The project whose files these are, and the way to the others (#903). */
   project?: OpenProject | null
   openProjects?: () => void
-  /** Whether whoever is here may share the project, and what then asks how. */
+  /** Whether whoever is here may share it, or a file of Scratch, and what then asks how. */
   canShare?: boolean
   share?: () => void
   currentFile?: string | null
@@ -237,7 +237,12 @@ const fileMenu = computed<MenuItem[]>(() => {
     changing({ label: 'File History…', run: () => props.history?.() }),
     { label: 'Export All as Zip…', run: () => props.archive?.() },
     { separator: true },
-    ...(props.canShare ? [{ label: 'Share Project…', run: () => props.share?.() }] : []),
+    ...(props.canShare
+      ? [{
+          label: props.project?.isScratch ? 'Share File…' : 'Share Project…',
+          run: () => props.share?.(),
+        }]
+      : []),
     { label: 'All Projects', run: () => props.openProjects?.() },
   ]
   // Flat rather than the submenu a desktop editor would use, since PopupMenu

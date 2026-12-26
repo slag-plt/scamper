@@ -20,6 +20,9 @@ import { inWords } from './in-words'
 import { saveKeepingBoth } from './keep-both'
 import { ifFree } from './locks'
 
+/** What it takes to find out about the offer of a project. */
+export type ProjectId = Pick<ProjectEntry, 'id' | 'isScratch'>
+
 /** A project in this browser that is offered. */
 interface LocalProject {
   entry: ProjectEntry
@@ -112,7 +115,7 @@ async function projectsToOffer(account: string): Promise<LocalProject[]> {
 }
 
 /** @returns what became of the offer of a project. That of Scratch is in the config. */
-async function offerOf({ id, isScratch }: ProjectEntry): Promise<Offer | undefined> {
+async function offerOf({ id, isScratch }: ProjectId): Promise<Offer | undefined> {
   if (!isScratch) return local.offerOf(id)
   const config = readStoredConfig()
   return config === null
@@ -120,7 +123,12 @@ async function offerOf({ id, isScratch }: ProjectEntry): Promise<Offer | undefin
     : { isSettled: config.localFilesOffered, copy: config.localFilesCopy }
 }
 
-async function setOffer({ id, isScratch }: ProjectEntry, offer: Offer): Promise<void> {
+/** Has a project offered at the next sign-in, also if that was declined before. */
+export async function offerAgain(entry: ProjectId): Promise<void> {
+  await setOffer(entry, { ...(await offerOf(entry)), isSettled: false })
+}
+
+async function setOffer({ id, isScratch }: ProjectId, offer: Offer): Promise<void> {
   if (!isScratch) return local.setOffer(id, offer)
   writeStoredConfig({
     ...(readStoredConfig() ?? firstConfig()),
