@@ -1,0 +1,63 @@
+/* The pages beside the IDE that list something (#903). For `<style scoped src>`. */
+
+.content {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: var(--space-2xl) var(--space-xl);
+}
+
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-lg);
+  margin-bottom: var(--space-xl);
+}
+
+h1 {
+  margin: 0;
+  margin-inline-end: auto;
+  font-size: 1.5rem;
+}
+
+.new {
+  padding: var(--space-sm) var(--space-lg);
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-fg);
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.banner {
+  margin: 0 0 var(--space-lg);
+  padding: var(--space-md) var(--space-lg);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  line-height: var(--leading-normal);
+}
+
+.banner--error {
+  background: var(--test-error-bg);
+}
+
+p:empty {
+  margin: 0;
+}
+
+.aside {
+  color: var(--syntax-comment);
+}
+
+.link {
+  padding: 0;
+  font: inherit;
+  color: var(--link);
+  text-decoration: underline;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
