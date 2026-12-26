@@ -57,7 +57,9 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 + `scripts/server/server-down [--wipe]`: stops it. The database survives; `--wipe` destroys it, after a typed confirmation
 + `scripts/server/server-dump [--keep <label> | --nightly | <file>]`: dumps the whole database, by default to `dumps/scamper-<timestamp>.sql.gz`
 + `scripts/server/server-restore <dump>`: replaces the whole database with a dump, after dumping what is there. If it fails halfway, nothing starts the server until it is put right
++ `scripts/server/db-migrate`: runs the migrations alone, as `server-up` does before it touches the site. It refuses images that are older than the database's tables (#903)
 + `scripts/server/db-census`: counts what is in the database, and changes nothing
++ `scripts/server/db-checks`: prints checksums of every file and version, to compare before and after a migration, and changes nothing
 + `scripts/server/doc-check`: checks every file against its live document (#902), and changes nothing
 + `scripts/server/live-check <address> <email>`: tells whether WebSockets reach the server through its public address, by holding one open for ten minutes
 + `scripts/server/user-{add,list,info,rename,chpwd,delete}`: account management, each running `server/src/admin.ts` inside the container. There is no sign-up, so `user-add` is the only way in. `BETTER_AUTH_URL` in `.env` must match the origin the browser is on, port included, or sign-in fails with `Invalid origin`

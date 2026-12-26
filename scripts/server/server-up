@@ -2,9 +2,9 @@
 
 # Brings up the file server and its database, and waits until it answers.
 #
-# Compose starts MariaDB, waits for it to be genuinely ready, runs BetterAuth's
-# migrations to completion, and only then starts the server -- so this is the
-# whole deployment, first run included.
+# It starts MariaDB, waits for it to be genuinely ready, runs the migrations to
+# completion, and only then replaces the server -- so this is the whole
+# deployment, first run included. If a migration fails, the site stays as it was.
 #
 #   scripts/server/server-up            # start, or apply .env changes
 #   scripts/server/server-up --build    # rebuild the image first, after a code change
@@ -20,7 +20,8 @@ if [ ! -f "${ROOT}/.env" ]; then
   exit 1
 fi
 
-refuse_unfinished_restore
+# Before `up`, which stops the old server before it runs the migrations.
+"${ROOT}/scripts/server/db-migrate" "$@"
 
 # `up -d` on its own recreates containers whose configuration changed, which is
 # what picks up an edited .env -- `restart` would not, since environment is
@@ -34,7 +35,7 @@ printf 'Waiting for the app to answer'
 # it proves the whole chain -- Caddy serving the front end, the proxy, the
 # server, and its database. `/api/v1/health` reports the database too, so a 200
 # here means everything is genuinely up.
-PORT="$(env_value WEB_PORT 8080)"
+PORT="$(web_port)"
 for _ in $(seq 1 60); do
   if curl -fsS "http://127.0.0.1:${PORT}/api/v1/health" >/dev/null 2>&1; then
     echo ' ok'

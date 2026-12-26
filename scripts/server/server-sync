@@ -97,17 +97,12 @@ sync() {
     printf '%s\n' "${wanted}" > "${DUMPED}"
   fi
 
-  # Before the site is touched, so that one that fails leaves the old site up.
-  if ! compose run --rm --no-deps -T migrate < /dev/null; then
-    echo "The migration failed, so the site was left as it was. The next run tries again."
-    exit 1
-  fi
-
   # `--no-build` for the reason the deployment uses it: a missing image should
   # say so rather than start the front-end build this host cannot finish.
-  # `server-up` waits for the whole chain to answer and prints both halves' last
-  # words when it does not, so a failed deployment leaves something readable in
-  # the log.
+  # `server-up` runs the migrations before it touches the site, waits for the
+  # whole chain to answer, and prints both halves' last words when it does not,
+  # so a failed deployment leaves something readable in the log. The next run
+  # tries again.
   "${ROOT}/scripts/server/server-up" --no-build
 
   # The next of the same is a new deployment, so it gets a dump of its own.
