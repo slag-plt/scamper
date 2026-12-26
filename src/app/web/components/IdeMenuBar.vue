@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import PopupMenu from './PopupMenu.vue'
 import type { MenuItem } from '../menu'
+import type { OpenProject } from '../../../fs'
+import { whoHas } from '../in-words'
 import { placesFor, type DrawerItem } from '../folders'
 import { PROJECTS_PAGE } from '../page-project'
 import { useScamperSession } from '../composables/use-scamper-session'
@@ -55,8 +57,11 @@ import { currentTheme, toggleTheme } from '../../../theme'
  */
 const props = defineProps<{
   /** The project whose files these are, and the way to the others (#903). */
-  projectName?: string
+  project?: OpenProject | null
   openProjects?: () => void
+  /** Whether whoever is here may share the project, and what then asks how. */
+  canShare?: boolean
+  share?: () => void
   currentFile?: string | null
   /** Whether this deployment has a file server, and whether one can sign in. */
   hasServer?: boolean
@@ -163,6 +168,15 @@ function refreshEditorStatus() {
 
 const isRunning = computed(() => session.currentRun.value !== null)
 
+/** Whether nobody but whoever is here has the project. */
+const isPrivate = computed(() =>
+  props.project?.role === 'owner' && props.project.others.length === 0)
+
+/** @returns `item`, which changes the project, and is not for those who only look at it */
+function changing(item: MenuItem): MenuItem {
+  return props.project?.role === 'view' ? { ...item, disabled: true } : item
+}
+
 /** Opens `url` in its own tab, the way the toolbar's links do. */
 function openPage(url: string) {
   window.open(url, '_blank')
@@ -172,26 +186,26 @@ const fileMenu = computed<MenuItem[]>(() => {
   const file = props.currentFile ?? null
   const open: DrawerItem | null = file === null ? null : { kind: 'file', name: file }
   const items: MenuItem[] = [
-    { label: 'New File…', run: () => props.create?.() },
-    { label: 'New Folder…', run: () => props.createFolder?.() },
-    { label: 'Upload File…', run: () => props.upload?.() },
+    changing({ label: 'New File…', run: () => props.create?.() }),
+    changing({ label: 'New Folder…', run: () => props.createFolder?.() }),
+    changing({ label: 'Upload File…', run: () => props.upload?.() }),
     { separator: true },
-    { label: 'Save', kbd: appShortcut.save, disabled: file === null, run: () => props.save?.() },
-    { label: 'Save As…', disabled: file === null, run: () => props.saveAs?.() },
-    {
+    changing({ label: 'Save', kbd: appShortcut.save, disabled: file === null, run: () => props.save?.() }),
+    changing({ label: 'Save As…', disabled: file === null, run: () => props.saveAs?.() }),
+    changing({
       label: 'Rename…',
       disabled: file === null,
       run: () => {
         if (file !== null) props.rename?.(file)
       },
-    },
-    {
+    }),
+    changing({
       label: 'Move to…',
       disabled: open === null || placesFor(open, props.folders ?? []).length === 0,
       run: () => {
         if (open !== null) props.move?.(open)
       },
-    },
+    }),
     {
       label: 'Copy to Project…',
       disabled: file === null,
@@ -206,23 +220,24 @@ const fileMenu = computed<MenuItem[]>(() => {
         if (file !== null) props.download?.(file)
       },
     },
-    {
+    changing({
       label: 'Delete',
       danger: true,
       disabled: file === null,
       run: () => {
         if (file !== null) props.deleteFile?.(file)
       },
-    },
+    }),
     {
       label: 'Close File',
       disabled: file === null,
       run: () => props.closeFile?.(),
     },
     { separator: true },
-    { label: 'File History…', run: () => props.history?.() },
+    changing({ label: 'File History…', run: () => props.history?.() }),
     { label: 'Export All as Zip…', run: () => props.archive?.() },
     { separator: true },
+    ...(props.canShare ? [{ label: 'Share Project…', run: () => props.share?.() }] : []),
     { label: 'All Projects', run: () => props.openProjects?.() },
   ]
   // Flat rather than the submenu a desktop editor would use, since PopupMenu
@@ -676,11 +691,16 @@ onUnmounted(() => {
         @close="openTitle = null"
       />
     </div>
-    <nav v-if="projectName" class="project" aria-label="Project">
+    <nav v-if="project" class="project" aria-label="Project">
       <!-- A click saves first. Any other way to follow it is the browser's. -->
       <a :href="PROJECTS_PAGE" @click.exact.prevent="openProjects?.()">Projects</a>
       <span aria-hidden="true">/</span>
-      <span class="project-name" :title="projectName">{{ projectName }}</span>
+      <span class="project-name" :title="project.name">{{ project.name }}</span>
+      <!-- Always in sight, since they can read whatever is typed here. -->
+      <span v-if="!isPrivate" class="project-people" :title="project.others.join(', ')">{{
+        whoHas(project)
+      }}</span>
+      <button v-if="canShare" type="button" class="share" @click="share?.()">Share…</button>
     </nav>
   </div>
 </template>
@@ -760,11 +780,25 @@ onUnmounted(() => {
   color: inherit;
 }
 
-.project-name {
+.project-name,
+.project-people {
   max-width: 16rem;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.project-name {
   font-weight: 600;
   color: var(--fg);
+}
+
+.share {
+  padding: 0 var(--space-md);
+  font: inherit;
+  color: var(--accent-fg);
+  background: var(--accent);
+  border: none;
+  border-radius: var(--radius-md);
+  cursor: pointer;
 }
 </style>

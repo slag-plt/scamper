@@ -3,7 +3,13 @@ import * as Connectivity from '../../src/app/web/connectivity'
 import { LiveFiles } from '../../src/app/web/live-files'
 import { Turns } from '../../src/app/web/turns'
 import { setAccount } from '../../src/fs/account'
-import { getBackend, getFS, localBackend, serverBackend } from '../../src/fs'
+import {
+  getBackend,
+  getFS,
+  localBackend,
+  serverBackend,
+  type OpenProject,
+} from '../../src/fs'
 import { FlatFileHistory } from '../../src/history/flat-file'
 import { ServerHistory } from '../../src/history/server'
 import ServerFileSystem from '../../src/fs/server'
@@ -37,7 +43,9 @@ describe('backend pairing', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
     try {
-      const project = { id: 'a/b', name: 'lab', role: 'owner', isScratch: false } as const
+      const project = {
+        id: 'a/b', name: 'lab', owner: 'Ada', role: 'owner', others: [], isScratch: false,
+      } satisfies OpenProject
       for (const backend of [serverBackend('/api/v1/'), serverBackend('/api/v1', project)]) {
         await backend.fs.getFileList()
         await backend.history.list()

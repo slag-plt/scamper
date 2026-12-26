@@ -98,6 +98,7 @@ label {
 
 input {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   margin-top: 0.25rem;
   padding: 0.4rem;

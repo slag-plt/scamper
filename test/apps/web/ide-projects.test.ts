@@ -304,7 +304,7 @@ describe('the menu bar', () => {
   test('says which project it is, and leads to the others', async () => {
     await start(lab)
     expect(getByRole(document.body, 'navigation', { name: 'Project' }).textContent)
-      .toBe('Projects/lab 3')
+      .toBe('Projects/lab 3Share…')
     expect(link().getAttribute('href')).toBe('projects.html')
     follow()
     await vi.waitFor(() => { expect(address.leaveFor.mock.calls).toEqual([['projects.html']]) })
@@ -573,7 +573,7 @@ describe('the page starts again', () => {
       setAccount(null)
     })
     const inBrowser = () => FS.localBackend(new MockFileSystem(), {
-      id: 'scratch', name: 'Scratch', role: 'owner', isScratch: true,
+      id: 'scratch', name: 'Scratch', owner: 'You', role: 'owner', others: [], isScratch: true,
     })
 
     test('with the one that they used last', async () => {

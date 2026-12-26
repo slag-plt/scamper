@@ -10,8 +10,11 @@ export type ServerMessage =
   | { is: 'unstored' }
   /** What the file is called now. Also said to each page that comes, or comes back. */
   | { is: 'renamed'; name: string }
-  /** Its project has other files now, or other names for them, so list them again. */
-  | { is: 'files-changed' }
+  /**
+   * Its project has other files now, or other names for them, or other people have it.
+   * What exactly is for the page to ask.
+   */
+  | { is: 'project-changed' }
   /**
    * To the page that asked with number `n`: whether all that the server has is stored.
    * It may not have every edit of the page yet, which only `snapshot` tells.

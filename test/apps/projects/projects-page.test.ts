@@ -3,6 +3,7 @@ import {
   findByRole,
   fireEvent,
   getAllByRole,
+  getByLabelText,
   getByRole,
   queryAllByRole,
   queryByRole,
@@ -13,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import ProjectsApp from '../../../src/app/projects/ProjectsApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { ideWith } from '../../../src/app/web/page-project'
+import { shareLink } from '../../../src/app/web/share-link'
 import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import { getAccount, setAccount } from '../../../src/fs/account'
 import { BROWSER_SCRATCH, BrowserProjects } from '../../../src/fs/browser-projects'
@@ -263,7 +265,8 @@ describe.each([
   test('are only deleted if they are archived and their name is typed', async () => {
     const id = await projects.create('Lab 3')
     await start()
-    expect(await menuOf('Lab 3')).toEqual(['Rename…', 'Make a Copy…', 'Archive'])
+    expect(await menuOf('Lab 3')).toEqual(
+      [...(isBrowser ? [] : ['Share…']), 'Rename…', 'Make a Copy…', 'Archive'])
     getByRole(document.body, 'menuitem', { name: 'Archive' }).click()
     await isListed('Scratch')
     button('Show archived (1)').click()
@@ -480,12 +483,26 @@ describe('a project of someone else', () => {
     await share('view')
     await start()
     expect(getAllByRole(document.body, 'row')[2].textContent).toContain('from Ben, view only')
-    expect(await menuOf('Lab 3')).toEqual(['Make a Copy…', 'Archive'])
+    expect(await menuOf('Lab 3')).toEqual(['Make a Copy…', 'Archive', 'Leave…'])
     getByRole(document.body, 'menuitem', { name: 'Archive' }).click()
     await isListed('Scratch')
     button('Show archived (1)').click()
     await isListed('Scratch', 'Lab 3')
-    expect(await menuOf('Lab 3')).toEqual(['Unarchive', 'Make a Copy…'])
+    expect(await menuOf('Lab 3')).toEqual(['Unarchive', 'Make a Copy…', 'Leave…'])
+  })
+
+  test('can be left, and is still there for its owner', async () => {
+    await share('edit')
+    await start()
+    await pick('Lab 3', 'Leave…')
+    await answer('Leave Lab 3?', 'Cancel')
+    await flushPromises()
+    expect(await site.stores.projects.roleOf(USER, 'bens')).toBe('edit')
+    await pick('Lab 3', 'Leave…')
+    expect(await answer('Leave Lab 3?', 'Leave')).toContain('Ben keeps it')
+    await isListed('Scratch')
+    expect(status()).toBe('You have left Lab 3.')
+    expect(await site.stores.projects.roleOf('Ben', 'bens')).toBe('owner')
   })
 
   test('can be copied by those who may only look at it', async () => {
@@ -509,8 +526,141 @@ describe('a project of someone else', () => {
     button('Show archived (1)').click()
     await isListed('Scratch', 'Lab 3')
     await pick('Lab 3', 'Delete…')
-    expect(await answer('Others have Lab 3', 'OK')).toContain('Ben would lose this project')
-    expect(queryByRole(document.body, 'textbox', { name: /type its name/ })).toBeNull()
+    expect(await answer('Others have Lab 3', 'Stop Sharing…'))
+      .toContain('Ben would lose this project')
+
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Share Lab 3' })
+    await vi.waitFor(() => { expect(dialog.textContent).toContain('Ben can edit') })
+    expect(queryByRole(document.body, 'dialog', { name: 'Delete Lab 3 for good?' })).toBeNull()
+    await shares.follow('Cleo', required(edit, 'the link'))
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => { expect(dialog.textContent).toContain('Cleo can edit') })
+    getByRole(dialog, 'button', { name: 'Stop sharing' }).click()
+    await vi.waitFor(() => { expect(dialog.textContent).toContain('Nobody but you yet.') })
+    // Also in the list behind it, and so for deleting the project.
+    await vi.waitFor(() => {
+      expect(getAllByRole(document.body, 'row').at(-1)?.textContent).toContain('only you')
+    })
+    getByRole(dialog, 'button', { name: 'Done' }).click()
+    await pick('Lab 3', 'Delete…')
+    await answer('Delete Lab 3 for good?', 'Delete for Good', 'Lab 3')
+    await isListed('Scratch')
+  })
+})
+
+describe('the link to a project', () => {
+  let link: string
+
+  beforeEach(async () => {
+    const { projects, shares } = site.stores
+    await projects.create({ id: 'bens', ownerId: 'Ben', name: 'Lab 3' })
+    await shares.addLink('bens', 'edit')
+    link = required((await shares.sharingOf('bens')).links.edit, 'the link')
+    // As the dialog has it, for whoever is to copy it.
+    link = new URL(shareLink(link)).search
+  })
+
+  const banner = () => getByRole(document.body, 'alert').textContent
+
+  test('opens the project, and the back button does not lead here again', async () => {
+    openPage(link)
+    await vi.waitFor(() => {
+      expect(address.leaveFor.mock.calls).toEqual([[ideWith('bens'), 'replace']])
+    })
+    expect(await site.stores.projects.roleOf(USER, 'bens')).toBe('edit')
+  })
+
+  test('says so if it has ended, and is not followed again', async () => {
+    await site.stores.shares.removeLink('bens', 'edit')
+    await start(link)
+    expect(banner()).toContain('does not lead to a project any more')
+    expect(window.location.search).toBe('')
+    await isListed('Scratch')
+    expect(address.leaveFor).not.toHaveBeenCalled()
+  })
+
+  test('has someone sign in first, and is still there after that', async () => {
+    site.user = null
+    await start(link)
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
+    expect(dialog.textContent).toContain('Sign in to open the project that is shared with you.')
+    fireEvent.input(getByLabelText(dialog, 'Email'), { target: { value: 'ada@example.edu' } })
+    fireEvent.input(getByLabelText(dialog, 'Password'), { target: { value: PASSWORD } })
+    getByRole(dialog, 'button', { name: 'Sign in' }).click()
+    await vi.waitFor(() => { expect(address.restart.mock.calls).toEqual([[true]]) })
+    expect(window.location.search).toBe(link)
+  })
+
+  test('asks to sign in only once, but says how', async () => {
+    site.user = null
+    await start(link)
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
+    getByRole(dialog, 'button', { name: 'Keep working in this browser instead' }).click()
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(queryByRole(document.body, 'dialog')).toBeNull()
+    expect(banner()).toContain('Someone shares a project with you.')
+    getByRole(getByRole(document.body, 'alert'), 'button', { name: 'Sign in' }).click()
+    await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
+  })
+
+  test('is followed once the server is back', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    site.isAway = (url) => url.endsWith('/join')
+    openPage(link)
+    await says('The server does not answer at the moment.')
+    site.isAway = () => false
+    await vi.advanceTimersByTimeAsync(3000)
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+  })
+
+  test('is followed once the server is back, also if it took it without answering', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    site.isAway = (url) => url.endsWith('/join')
+    site.isSilent = true
+    let giveUp = () => { /* until it is asked */ }
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const controller = new AbortController()
+      giveUp = () => { controller.abort() }
+      return controller.signal
+    })
+    openPage(link)
+    await vi.advanceTimersByTimeAsync(0)
+    giveUp()
+    await says('The server does not answer at the moment.')
+    site.isAway = () => false
+    await vi.advanceTimersByTimeAsync(3000)
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+  })
+
+  test('says why it cannot be followed, and is once the page is looked at again', async () => {
+    const respond = globalThis.fetch
+    vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => `${input}`.endsWith('/join')
+      ? Promise.resolve(Response.json({ error: 'It broke' }, { status: 500 }))
+      : respond(input, init))
+    await start(link)
+    expect(banner()).toContain('could not open the project that is shared with you. (It broke)')
+    await isListed('Scratch')
+    vi.stubGlobal('fetch', respond)
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+  })
+
+  test('does not ask whoever has chosen the projects in this browser to sign in', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    site.isAway = (url) => url.endsWith('/join')
+    openPage(link)
+    await says('The server does not answer at the moment.')
+    button('Show the projects in this browser instead').click()
+    await says('These projects are in this browser only')
+    await vi.advanceTimersByTimeAsync(10_000)
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect(banner()).toContain('Someone shares a project with you.')
   })
 })
 

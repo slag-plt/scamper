@@ -5,6 +5,7 @@ import type { Projects } from '../../fs'
 import { setAccount } from '../../fs/account'
 import { BrowserProjects } from '../../fs/browser-projects'
 import type { ProjectEntry } from '../../fs/projects'
+import { ServerProjects } from '../../fs/server-projects'
 import { isNotSignedIn } from '../../fs/session'
 import { isUnreachable } from '../../fs/unreachable'
 import ThemeToggle from '../shared/ThemeToggle.vue'
@@ -12,8 +13,14 @@ import { announceAccountChange, onAccountChange } from '../web/account-change'
 import { signInWithPassword, signOut } from '../web/auth-client'
 import ModalHost from '../web/components/ModalHost.vue'
 import PopupMenu from '../web/components/PopupMenu.vue'
+import ShareDialog from '../web/components/ShareDialog.vue'
 import SignInModal from '../web/components/SignInModal.vue'
-import { allModalsAnswered, modalAlert, modalPrompt } from '../web/composables/use-modals'
+import {
+  allModalsAnswered,
+  modalAlert,
+  modalConfirm,
+  modalPrompt,
+} from '../web/composables/use-modals'
 import { filesToCopy } from '../web/folders'
 import { inWords } from '../web/in-words'
 import { offerLocalProjects } from '../web/local-import'
@@ -27,6 +34,7 @@ import {
   serverSession,
   type ServerSession,
 } from '../web/server-session'
+import { dropLinkInAddress, linkInAddress } from '../web/share-link'
 import { maySignOut } from '../web/signing-out'
 import { acquireLock, releaseLock } from '../web/single-instance'
 import { oneAtATime, Turns } from '../web/turns'
@@ -66,6 +74,14 @@ const missing = missingProject()
 /** Whether it is in this browser, and so not for whoever is signed in. */
 const isMissingHere = ref(false)
 
+/** The link that someone sent to share a project, if this page was opened by one. */
+const link = linkInAddress()
+/** Whether it leads nowhere. */
+const isLinkDead = ref(false)
+/** Why it could not be followed, if the server said so. */
+const linkError = ref<string | null>(null)
+let hasAskedToSignIn = false
+
 const user = computed(() => session.value?.user ?? null)
 const canSignIn = computed(() =>
   user.value === null && session.value?.methods.password === true)
@@ -76,6 +92,7 @@ const canSignIn = computed(() =>
 const refresh = oneAtATime(async () => {
   try {
     if (projects.value === null) await find()
+    if (await followLink()) return
     await list()
     void offerOnce()
   } catch (e) {
@@ -91,6 +108,39 @@ async function find() {
   session.value = serverSession()
   projects.value = onServer ?? new BrowserProjects()
   isOnServer.value = onServer !== undefined
+}
+
+/**
+ * Opens the project that this page's address is a link to, if it is one. Whoever is not
+ * signed in is asked to do that first, which loads this page again.
+ * @returns whether this page is left for that
+ */
+async function followLink(): Promise<boolean> {
+  if (link === null || isLinkDead.value) return false
+  if (!(projects.value instanceof ServerProjects)) {
+    if (canSignIn.value && !hasAskedToSignIn) {
+      hasAskedToSignIn = true
+      openSignIn()
+      signInError.value = 'Sign in to open the project that is shared with you.'
+    }
+    return false
+  }
+  let id: string | undefined
+  try {
+    id = await projects.value.join(link)
+  } catch (e) {
+    // The list has the same trouble then, and says so.
+    if (isUnreachable(e) || isNotSignedIn(e)) throw e
+    linkError.value = messageOf(e)
+    return false
+  }
+  if (id !== undefined) {
+    leaveFor(ideWith(id), 'replace')
+    return true
+  }
+  isLinkDead.value = true
+  dropLinkInAddress()
+  return false
 }
 
 async function list() {
@@ -137,6 +187,9 @@ async function offerOnce() {
 
 /** Goes on as if nobody was signed in, while the server does not answer. */
 async function useBrowser() {
+  clearTimeout(retry)
+  // The page says how to sign in for a link. Nobody who chose this wants to be asked.
+  hasAskedToSignIn = true
   setAccount(null)
   if (session.value !== null) session.value = { ...session.value, user: null }
   isOnServer.value = false
@@ -261,14 +314,37 @@ async function handleArchive({ id, name, isArchived }: ProjectEntry) {
   )
 }
 
-async function handleDelete({ id, name, others }: ProjectEntry) {
+/** The id of the project that the dialog is open for that says who has it. */
+const sharingId = ref<string | null>(null)
+const sharing = computed(() =>
+  entries.value?.find(({ id }) => id === sharingId.value) ?? null)
+
+async function handleLeave({ id, name, owner }: ProjectEntry) {
+  const isWanted = await modalConfirm({
+    title: `Leave ${name}?`,
+    message:
+      `It goes from your list, and ${owner} keeps it. To have it again, you need a link ` +
+      'from them. If you want to keep the files, make a copy first.',
+    confirmLabel: 'Leave',
+    danger: true,
+  })
+  if (!isWanted) return
+  await change(`Leaving ${name}`, async (all) => {
+    if (all instanceof ServerProjects) await all.leave(id)
+  }, `You have left ${name}.`)
+}
+
+async function handleDelete(project: ProjectEntry) {
+  const { id, name, others } = project
   if (others.length > 0) {
-    await modalAlert({
+    const isWanted = await modalConfirm({
       title: `Others have ${name}`,
       message:
         `${inWords(others)} would lose this project as well. Stop sharing it before you ` +
         'delete it.',
+      confirmLabel: 'Stop Sharing…',
     })
+    if (isWanted) sharingId.value = id
     return
   }
   const typed = await modalPrompt({
@@ -298,16 +374,27 @@ const menuItems = computed<MenuItem[]>(() => {
   const { role, isArchived } = project
   const forOwner = (item: MenuItem) => (role === 'owner' ? [item] : [])
   const copy = { label: 'Make a Copy…', run: () => handleCopy(project) }
+  // Which takes an account.
+  const share = user.value !== null
+    ? forOwner({ label: 'Share…', run: () => { sharingId.value = project.id } })
+    : []
+  const leave = role === 'owner'
+    ? []
+    : [{ label: 'Leave…', danger: true, run: () => handleLeave(project) }]
   return isArchived
     ? [
         { label: 'Unarchive', run: () => handleArchive(project) },
         copy,
+        ...share,
         ...forOwner({ label: 'Delete…', danger: true, run: () => handleDelete(project) }),
+        ...leave,
       ]
     : [
+        ...share,
         ...forOwner({ label: 'Rename…', run: () => handleRename(project) }),
         copy,
         { label: 'Archive', run: () => handleArchive(project) },
+        ...leave,
       ]
 })
 
@@ -437,6 +524,24 @@ onUnmounted(() => {
         </button>
       </div>
 
+      <p v-if="link !== null && entries !== null" class="banner" role="alert">
+        <template v-if="isLinkDead">
+          This link does not lead to a project any more. Ask whoever sent it for a new one.
+        </template>
+        <template v-else-if="linkError !== null">
+          Scamper could not open the project that is shared with you. ({{ linkError }}) Load
+          this page again to try once more.
+        </template>
+        <template v-else-if="canSignIn">
+          Someone shares a project with you.
+          <button type="button" class="link" @click="openSignIn">Sign in</button>
+          to open it.
+        </template>
+        <template v-else>
+          Someone shares a project with you, but Scamper cannot reach the server that has it.
+          Load this page again to try once more.
+        </template>
+      </p>
       <p v-if="missing !== null && (entries ?? error) !== null" class="banner" role="alert">
         <template v-if="isMissingHere">
           The project that you wanted to open is in this browser, and not in your account.
@@ -445,7 +550,8 @@ onUnmounted(() => {
         <template v-else>
           The project that you wanted to open is not here.
           <template v-if="isOnServer">
-            It may have been deleted, or be in another account.
+            It may have been deleted, or be in another account. If it is someone else's,
+            they can send you a link to it.
           </template>
           <template v-else-if="canSignIn">
             If it is in your account,
@@ -469,7 +575,7 @@ onUnmounted(() => {
       <template v-if="entries !== null">
         <p v-if="!isOnServer" class="aside">
           These projects are in this browser only.
-          <template v-if="canSignIn && missing === null">Sign in for those in your account.</template>
+          <template v-if="canSignIn && missing === null && link === null">Sign in for those in your account.</template>
         </p>
         <ProjectTable
           v-if="found.shown.length > 0"
@@ -510,6 +616,14 @@ onUnmounted(() => {
       :y="menuPos.y"
       :items="menuItems"
       @close="menuFor = null"
+    />
+    <ShareDialog
+      v-if="sharing !== null && projects instanceof ServerProjects"
+      :project="sharing"
+      :projects="projects"
+      :on-change="refresh"
+      :on-problem="(e) => { reportChange('Sharing the project', e) }"
+      @close="sharingId = null"
     />
     <SignInModal
       v-if="session !== null"
