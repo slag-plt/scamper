@@ -29,12 +29,12 @@ export function memoryStores(isLive = false, instructors: string[] = []) {
   const history = new MemoryHistoryStore()
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
-  const projects = new MemoryProjects(files, history)
+  const projects = new MemoryProjects(files, history, new Set(instructors))
   const documents = new Documents(
     { projects, files, documents: documentStore, history }, isLive)
   const sharingStore = new MemorySharingStore(projects)
   const shares = new Shares(sharingStore, projects, documents)
-  const labStore = new MemoryLabStore(projects, instructors)
+  const labStore = new MemoryLabStore(projects)
   const labs = new Labs(labStore, files, documents)
   return {
     projects, sharingStore, shares, labStore, labs, files, history, documentStore, documents,
@@ -61,9 +61,11 @@ export class MemoryProjects implements Projects {
   /** All labs, which are `MemoryLabStore`'s to change. */
   readonly labs = new Map<string, StoredLab>()
 
+  /** @param instructors the ids of those who may run labs */
   constructor(
     private readonly files: MemoryFileStore,
     private readonly history: MemoryHistoryStore,
+    readonly instructors: Set<string>,
   ) {}
 
   scratchOf(userId: string): Promise<string> {
@@ -75,30 +77,48 @@ export class MemoryProjects implements Projects {
 
   roleOf(userId: string, projectId: string): Promise<Role | undefined> {
     const project = this.projects.get(projectId)
-    const isOwner = project?.ownerId === userId
-    return Promise.resolve(isOwner ? 'owner' : project?.members.get(userId))
+    if (project === undefined) return Promise.resolve(undefined)
+    const access = project.members.get(userId)
+    const lab = this.labs.get(project.labId ?? '')
+    if (project.ownerId === userId) return Promise.resolve('owner')
+    if (access === 'edit') return Promise.resolve('edit')
+    return Promise.resolve(
+      lab !== undefined && this.runsLab(userId, lab) ? 'instructor' : access)
+  }
+
+  /** @returns whether someone runs a lab, by the rule of `RUNS_LAB` in mariadb-labs.ts */
+  runsLab(userId: string, { ownerId, staff }: StoredLab): boolean {
+    return this.instructors.has(userId) && (ownerId === userId || staff.has(userId))
   }
 
   async list(userId: string): Promise<ProjectEntry[]> {
-    const entries: ProjectEntry[] = []
-    for (const [id, project] of this.projects) {
-      const role = await this.roleOf(userId, id)
-      if (role === undefined) continue
-      const { ownerId, name, isScratch, createdAt, archivedBy, members } = project
-      entries.push({
-        id,
-        name,
-        // There are no accounts here, and so no other name.
-        owner: ownerId,
-        role,
-        others: [ownerId, ...members.keys()].filter((other) => other !== userId),
-        isScratch,
-        isArchived: archivedBy.has(userId),
-        changedAt: this.changedAt(id, createdAt).toISOString(),
-      })
-    }
-    return entries.sort((a, b) =>
+    const listed = [...this.projects.keys()].filter((id) => this.isListed(userId, id))
+    const entries = await Promise.all(listed.map((id) => this.find(userId, id)))
+    return entries.filter((entry) => entry !== undefined).sort((a, b) =>
       b.changedAt.localeCompare(a.changedAt) || a.id.localeCompare(b.id))
+  }
+
+  async find(userId: string, projectId: string): Promise<ProjectEntry | undefined> {
+    const project = this.projects.get(projectId)
+    const role = await this.roleOf(userId, projectId)
+    if (project === undefined || role === undefined) return undefined
+    const { ownerId, name, isScratch, createdAt, archivedBy, members } = project
+    return {
+      id: projectId,
+      name,
+      // There are no accounts here, and so no other name.
+      owner: ownerId,
+      role,
+      others: [ownerId, ...members.keys()].filter((other) => other !== userId),
+      isScratch,
+      isArchived: archivedBy.has(userId),
+      changedAt: this.changedAt(projectId, createdAt).toISOString(),
+    }
+  }
+
+  private isListed(userId: string, projectId: string): boolean {
+    const project = this.projects.get(projectId)
+    return project?.ownerId === userId || (project?.members.has(userId) ?? false)
   }
 
   async create(project: NewProject, files?: Transfers): Promise<Refused | undefined> {
@@ -143,6 +163,7 @@ export class MemoryProjects implements Projects {
   }
 
   setArchived(userId: string, projectId: string, isArchived: boolean): Promise<boolean> {
+    if (!this.isListed(userId, projectId)) return Promise.resolve(false)
     return this.change(projectId, ({ archivedBy }) => {
       if (isArchived) archivedBy.add(userId)
       else archivedBy.delete(userId)

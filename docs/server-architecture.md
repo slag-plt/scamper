@@ -110,6 +110,15 @@ Its owner makes one to edit it, one to view it, or both, and whoever follows one
 - With `SCAMPER_LIVE=off` members save whole files. If two change the same one, both are kept.
   And if a file of Scratch moves into a project to be shared, another tab that has it open makes it anew in Scratch with its next edit.
 
+**A project of a lab is open to those who run the lab** (#904): its owner, and the instructors that they added, for as long as an administrator lets them be instructors.
+They have the role `instructor` in it, although nobody shared it with them.
+
+- They may do with its files what those may who edit it. They do not share, rename, archive or delete it, and it is not in their list.
+- Whoever has several parts in a project has the role of the first of these: owner, member who may edit, instructor, member who may view.
+- `server/src/labs.ts` changes who runs a lab, and has the pages that are open checked, as `shares.ts` does.
+  An administrator changes that in another process (`user-delete`, `user-instructor`), so the live channel also checks every open file once in 30 seconds.
+- Wherever Scamper says who has a project, it also says which instructors can see it, by name (`in-words.ts`): in the bar at the top, in the list of projects, and in `ShareDialog.vue`.
+
 **Whoever has a file open sees who else has, and where they are in it** (#903).
 That is Yjs's awareness, which is passed on and never stored.
 A page says where its own cursor is, and the server adds whose it is (`server/src/people.ts`), or anyone could pass for somebody else.

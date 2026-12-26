@@ -22,7 +22,7 @@ import type {
 } from '../../src/history/history'
 import { Documents } from './documents'
 import { Labs } from './labs'
-import { MariaDbLabStore } from './mariadb-labs'
+import { MariaDbLabStore, RUNS_LAB } from './mariadb-labs'
 import { Shares } from './shares'
 import {
   DUPLICATE_KEY,
@@ -137,6 +137,31 @@ export function mariaDbStores(sql: SqlPool, isLive: boolean): Stores {
   }
 }
 
+/**
+ * The ids of the projects in someone's list. Takes their id twice. Not one query with an
+ * OR, which reads all projects there are.
+ */
+const LISTED = `
+  SELECT id FROM projects WHERE owner_id = ?
+  UNION SELECT project_id FROM project_members WHERE user_id = ?`
+
+/** Joins to `projects` what someone is a member of. Takes their id. */
+const AS_MEMBER = `LEFT JOIN project_members
+  ON project_members.project_id = projects.id AND project_members.user_id = ?`
+
+/**
+ * What someone may do in one of `projects` with that joined, or NULL for nothing. This alone
+ * says so. Those who run its lab (#904) lose nothing by a link to view. Takes their id four
+ * times.
+ */
+const ROLE = `CASE
+  WHEN projects.owner_id = ? THEN 'owner'
+  WHEN access = 'edit' THEN 'edit'
+  WHEN EXISTS (
+    SELECT 1 FROM lab_projects JOIN labs ON labs.id = lab_id
+     WHERE lab_projects.project_id = projects.id AND ${RUNS_LAB}) THEN 'instructor'
+  ELSE access END`
+
 export class MariaDbProjects implements Projects {
   constructor(private readonly sql: SqlPool) {}
 
@@ -164,24 +189,41 @@ export class MariaDbProjects implements Projects {
 
   async roleOf(userId: string, projectId: string): Promise<Role | undefined> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
-      `SELECT role ${PROJECTS_OF} WHERE id = ?`,
-      [userId, userId, userId, projectId],
+      `SELECT ${ROLE} AS role FROM projects ${AS_MEMBER} WHERE projects.id = ?`,
+      [userId, userId, userId, userId, userId, projectId],
     )
-    return rows[0]?.role as Role | undefined
+    return (rows.at(0)?.role ?? undefined) as Role | undefined
   }
 
-  async list(userId: string): Promise<ProjectEntry[]> {
+  list(userId: string): Promise<ProjectEntry[]> {
+    return this.entries(userId, LISTED, [userId, userId])
+  }
+
+  async find(userId: string, projectId: string): Promise<ProjectEntry | undefined> {
+    const found = await this.entries(userId, 'SELECT id FROM projects WHERE id = ?', [projectId])
+    return found.at(0)
+  }
+
+  /** @returns those of the projects that `ids` selects that `userId` has a part in */
+  private async entries(
+    userId: string,
+    ids: string,
+    values: string[],
+  ): Promise<ProjectEntry[]> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
-      `SELECT mine.id, mine.name, user.name AS owner, role,
+      `SELECT projects.id, projects.name, user.name AS owner, ${ROLE} AS role,
               scratch_of IS NOT NULL AS isScratch,
               archived_projects.project_id IS NOT NULL AS isArchived,
               GREATEST(created_at, COALESCE(
-                (SELECT MAX(updated_at) FROM files WHERE project_id = mine.id),
+                (SELECT MAX(updated_at) FROM files WHERE project_id = projects.id),
                 created_at)) AS changedAt
-         ${PROJECTS_OF} JOIN user ON user.id = owner_id
-         LEFT JOIN archived_projects ON project_id = mine.id AND user_id = ?
-        ORDER BY changedAt DESC, mine.id`,
-      [userId, userId, userId, userId],
+         FROM (${ids}) AS asked JOIN projects ON projects.id = asked.id
+         JOIN user ON user.id = owner_id ${AS_MEMBER}
+         LEFT JOIN archived_projects
+           ON archived_projects.project_id = projects.id AND archived_projects.user_id = ?
+       HAVING role IS NOT NULL
+        ORDER BY changedAt DESC, projects.id`,
+      [userId, userId, userId, userId, ...values, userId, userId],
     )
     if (rows.length === 0) return []
 
@@ -243,8 +285,9 @@ export class MariaDbProjects implements Projects {
     isArchived: boolean,
   ): Promise<boolean> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
-      'SELECT 1 FROM projects WHERE id = ? AND scratch_of IS NULL',
-      [projectId],
+      `SELECT 1 FROM (${LISTED}) AS listed JOIN projects ON projects.id = listed.id
+        WHERE projects.id = ? AND scratch_of IS NULL`,
+      [userId, userId, projectId],
     )
     if (rows.length === 0) return false
     await this.sql.query(
@@ -292,15 +335,6 @@ export async function giveUpProjects(sql: SqlPool, userId: string): Promise<void
     await connection.query('DELETE FROM projects WHERE owner_id = ?', [userId])
   })
 }
-
-/**
- * The projects that someone has a part in, as `mine`, each with their `role`. This alone
- * says who has one. Takes their id three times.
- */
-const PROJECTS_OF = `FROM (
-  SELECT projects.*, IF(owner_id = ?, 'owner', access) AS role FROM projects
-    LEFT JOIN project_members ON project_id = projects.id AND user_id = ?
-   WHERE owner_id = ? OR access IS NOT NULL) AS mine`
 
 export class MariaDbSharingStore implements SharingStore {
   constructor(private readonly sql: SqlPool) {}

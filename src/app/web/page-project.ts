@@ -84,14 +84,20 @@ export async function openPageProject(projects: Projects): Promise<Backend | 'mi
   // The browser's Scratch is in the bookmarks of those who were not signed in yet.
   if (asked !== null && asked !== BROWSER_SCRATCH && found === undefined) return 'missing'
 
-  const last = readStoredConfig()?.lastProject?.[getAccount() ?? '']
-  const backend = found ??
-    (last === undefined ? undefined : await projects.open(last)) ??
-    (await projects.openScratch())
+  const backend = found ?? (await openLast(projects)) ?? (await projects.openScratch())
   const { hash } = window.location
   window.history.replaceState(
     window.history.state, '', addressWith(backend.project?.id ?? null) + hash)
   return backend
+}
+
+/** @returns the project that was used last in this browser, if it still is one's own */
+async function openLast(projects: Projects): Promise<Backend | undefined> {
+  const id = readStoredConfig()?.lastProject?.[getAccount() ?? '']
+  const last = id === undefined ? undefined : await projects.open(id)
+  // Someone who ran no lab then may do now. A student's project only opens by its address,
+  // since the student sees who is there.
+  return last?.project?.role === 'instructor' ? undefined : last
 }
 
 /** @returns `config` with the project `id` as the one used last by whoever is here */

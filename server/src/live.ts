@@ -33,8 +33,8 @@ export const CLOSED = {
 const MAX_MESSAGE_BYTES = 5 * 1024 * 1024
 
 /**
- * How often to see whether a page and its session are still there. Proxies
- * commonly close a connection on which nothing was said for a minute.
+ * How often to see whether a page is still there, and may be. Proxies commonly close a
+ * connection on which nothing was said for a minute.
  */
 const BEAT_MS = 30_000
 
@@ -140,10 +140,11 @@ export function createLiveChannel(
   }
 
   /**
-   * Closes every socket whose session has ended. It asks about one after the other:
-   * all at once, they would hold up everything else while the database hangs.
+   * Closes every socket whose session has ended, and every file that a page may not have
+   * open any more. It asks about one after the other: all at once, they would hold up
+   * everything else while the database hangs.
    */
-  async function checkSessions() {
+  async function checkPages() {
     for (const [ws, headers] of sessions) {
       try {
         // While the database does not answer, whoever is here may stay.
@@ -154,13 +155,14 @@ export function createLiveChannel(
         console.error('Could not check a live socket:', error)
       }
     }
+    await documents.checkAccess()
   }
 
   let isChecking = false
   const checking = setInterval(() => {
     if (isChecking) return
     isChecking = true
-    void checkSessions().finally(() => {
+    void checkPages().finally(() => {
       isChecking = false
     })
   }, beatMs).unref()

@@ -195,6 +195,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |
 | `GET`    | `/api/v1/projects`                | `{ projects: ProjectEntry[] }`, the last changed first |
 | `POST`   | `/api/v1/projects`                | `{ name, from? }`: a new project's `{ id }`, with copies of the files in `from` (`ProjectFiles`); or 404 for one that is missing, and 409 for two of one name |
+| `GET`    | `/api/v1/projects/{id}`           | its `ProjectEntry`, also for an instructor of its lab, who does not have it in the list |
 | `PATCH`  | `/api/v1/projects/{id}`           | `{ name }`                                  |
 | `DELETE` | `/api/v1/projects/{id}`           | delete it for good, with all that is in it; or 409 while others have it |
 | `PUT`, `DELETE` | `/api/v1/projects/{id}/archived` | put it out of the way in one's own list, or back |

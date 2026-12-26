@@ -6,10 +6,14 @@ import type { Backend } from './backend'
 /** What someone may do with the files of a project. */
 export type Access = 'edit' | 'view'
 
-/** What someone is in a project. Only its owner may share, rename and delete it. */
-export type Role = 'owner' | Access
+/**
+ * What someone is in a project. Only its owner may share, rename and delete it. An
+ * instructor runs the lab that it was started from (#904), and may do with its files what
+ * those may who edit it.
+ */
+export type Role = 'owner' | 'edit' | 'instructor' | 'view'
 
-/** A project, as one person sees it in their list. */
+/** A project, as one person sees it. */
 export interface ProjectEntry {
   id: string
   name: string
@@ -70,6 +74,12 @@ export interface ProjectFiles {
 export interface Projects {
   /** @returns all of them, the last changed first */
   list(): Promise<ProjectEntry[]>
+
+  /**
+   * @returns the project `id`, or undefined if there is no such project. It can be one that
+   *          is not in the list: a student's, for the instructors of its lab.
+   */
+  find(id: string): Promise<ProjectEntry | undefined>
 
   /**
    * Makes a project, with `files` in it if there are any. All of that or nothing.

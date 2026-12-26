@@ -126,7 +126,7 @@ import {
 } from '../page-project'
 import { signInWithPassword, signOut } from '../auth-client'
 import { maySignOut } from '../signing-out'
-import { whoHas } from '../in-words'
+import { isPrivate, whoHas } from '../in-words'
 import { askForProjectName, NEW_PROJECT_PROMPT } from '../project-name'
 import * as Connectivity from '../connectivity'
 import type { ProjectEntry } from '../../../fs/projects'
@@ -885,7 +885,7 @@ const refreshProject = oneAtATime(async () => {
   if (!filesOnServer || before === null || isProjectOver) return
   let now: FS.OpenProject | undefined
   try {
-    now = (await projects.list()).find(({ id }) => id === before.id)
+    now = await projects.find(before.id)
   } catch (e) {
     noteFailedListing(e)
     return
@@ -895,8 +895,10 @@ const refreshProject = oneAtATime(async () => {
     await leaveLostProject(before)
   } else if ((now.role === 'view') !== isViewOnly.value) {
     isProjectOver = true
-    const isKept = await keepLastEdits(
-      `You can only look at ${now.name} now`, `${now.owner} has changed that.`)
+    const why = before.role === 'instructor'
+      ? 'It is not in your lab any more.'
+      : `${now.owner} has changed that.`
+    const isKept = await keepLastEdits(`You can only look at ${now.name} now`, why)
     if (isKept) restartForAccount(true)
   } else {
     project.value = now
@@ -930,7 +932,9 @@ async function leaveLostProject({ name, role, owner }: FS.OpenProject) {
   const title = `You do not have ${name} any more`
   const why = role === 'owner'
     ? 'It was deleted, perhaps in another tab.'
-    : `${owner} does not share it with you any more, or you have left it in another tab.`
+    : role === 'instructor'
+      ? 'It is not in your lab any more, or was deleted.'
+      : `${owner} does not share it with you any more, or you have left it in another tab.`
   if (!(await keepLastEdits(title, why))) return
   // Closed rather than discarded, which would forget them.
   fileSession?.getOpenFile()?.close()
@@ -1084,8 +1088,10 @@ async function loadConfig() {
         // (missing a newer field) still loads with sane values.
         { ...DEFAULT_CONFIG, ...stored }
   writeStoredConfig(config)
-  const { id, isScratch } = backend?.project ?? { id: BROWSER_SCRATCH, isScratch: true }
-  changeConfig(withLastProject(config, id))
+  const { id, isScratch, role = 'owner' } =
+    backend?.project ?? { id: BROWSER_SCRATCH, isScratch: true }
+  // An instructor who has looked at a student's comes back to one of their own.
+  if (role !== 'instructor') changeConfig(withLastProject(config, id))
   loadProjectPrefs({ id, isScratch })
 }
 
@@ -2380,7 +2386,7 @@ const NEW_PROJECT = ''
 
 /** @returns the name of a project, with who can see what is put there */
 const labelOf = (project: ProjectEntry) =>
-  project.others.length === 0 ? project.name : `${project.name} (${whoHas(project)})`
+  isPrivate(project) ? project.name : `${project.name} (${whoHas(project)})`
 
 /** Copies a file to another project, where it is in no folder. */
 async function handleCopyToProject(filename: string) {

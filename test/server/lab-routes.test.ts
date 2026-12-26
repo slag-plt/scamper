@@ -17,7 +17,7 @@ import { DATABASE_URL, emptyDatabase } from './database'
 
 /** The ids of everyone here, which are also their names and addresses. */
 const INSTRUCTORS = ['hart', 'sam', 'kim']
-const EVERYONE = [...INSTRUCTORS, 'ada', 'grace']
+const EVERYONE = [...INSTRUCTORS, 'ada', 'grace', 'cleo']
 
 let sql: SqlPool
 
@@ -57,7 +57,7 @@ describe.each([
           [userId])
       } else {
         const memory = memoryStores(true)
-        const { instructors } = memory.labStore
+        const { instructors } = memory.projects
         stores = memory
         setInstructor = (userId, isOne) =>
           Promise.resolve(isOne ? instructors.add(userId) : instructors.delete(userId))
@@ -542,7 +542,8 @@ describe.each([
       expect((await labOf(project))?.hasLink).toBe(true)
       await change('DELETE', `${id}/link`)
       expect((await labOf(project))?.hasLink).toBe(false)
-      expect([await takeOut('grace'), await takeOut('hart')]).toEqual([403, 404])
+      expect([await takeOut('grace'), await takeOut('hart'), await takeOut('kim')])
+        .toEqual([403, 403, 404])
       expect((await describeLab(id)).lab.groups).toBe(1)
       // Again, as after an answer that was lost.
       expect([await takeOut('ada'), await takeOut('ada')]).toEqual([204, 204])
@@ -581,6 +582,144 @@ describe.each([
       await send('DELETE', `/labs/${id}`)
       expect(await projectsOf()).toEqual([expect.objectContaining({ id: project, lab: undefined })])
       expect(await statusOf('DELETE', `/projects/${project}/lab`, undefined, 'ada')).toBe(204)
+    })
+
+    // ---------- its instructors in a student's project ----------
+
+    /** Has Ada start one from a lab with Sam, share it, and make a file. */
+    async function startShared() {
+      const { id, link } = await make()
+      await addStaff(id, 'sam')
+      const project = await start(link)
+      await join(project, 'edit', 'grace')
+      await join(project, 'view', 'cleo')
+      await save(project, 'a.scm', '; one', 'ada')
+      return { id, link, project }
+    }
+
+    /** @returns what someone is in a project, and what their list says of it */
+    const roleIn = async (project: string, userId: string) => [
+      ((await send('GET', `/projects/${project}`, undefined, userId)).body as ProjectEntry).role,
+      (await projectsOf(userId)).find(({ id }) => id === project)?.role,
+    ]
+
+    test('each person has the one role in it that gives them the most', async () => {
+      const { link, project } = await startShared()
+      expect(await roleIn(project, 'ada')).toEqual(['owner', 'owner'])
+      expect(await roleIn(project, 'grace')).toEqual(['edit', 'edit'])
+      expect(await roleIn(project, 'cleo')).toEqual(['view', 'view'])
+      // Which is not in their list.
+      expect(await roleIn(project, 'hart')).toEqual(['instructor', undefined])
+      expect(await roleIn(project, 'sam')).toEqual(['instructor', undefined])
+      expect(await statusOf('GET', `/projects/${project}`, undefined, 'kim')).toBe(404)
+
+      await join(project, 'view', 'sam')
+      expect(await roleIn(project, 'sam')).toEqual(['instructor', 'instructor'])
+      await join(project, 'edit', 'sam')
+      expect(await roleIn(project, 'sam')).toEqual(['edit', 'edit'])
+      expect(await roleIn(await start(link, 'hart'), 'hart')).toEqual(['owner', 'owner'])
+      const other = await makeProject('Other', 'ada')
+      expect(await statusOf('GET', `/projects/${other}`)).toBe(404)
+      // Nor does the storage find it for them, whoever asks that.
+      expect(await stores.projects.find('hart', other)).toBeUndefined()
+      expect(await stores.projects.find('kim', project)).toBeUndefined()
+    })
+
+    test('the pages of its projects are told of a change, and no others', async () => {
+      const { id, link, project } = await startShared()
+      const theirs = await start(link, 'grace')
+      await start((await make('Lab 4')).link)
+      const told: string[] = []
+      vi.spyOn(stores.documents, 'accessChanged').mockImplementation(async (changed) => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        told.push(changed)
+      })
+      await change('PATCH', id, { name: 'Lab 5' })
+      // By the time that this is answered.
+      expect(told.sort()).toEqual([project, theirs].sort())
+    })
+
+    test('whoever asks for one gets what their list says of it', async () => {
+      const { project } = await startShared()
+      for (const userId of ['ada', 'grace', 'cleo']) {
+        const [listed] = await projectsOf(userId)
+        expect((await send('GET', `/projects/${project}`, undefined, userId)).body).toEqual(listed)
+      }
+      expect((await send('GET', `/projects/${project}`)).body).toEqual({
+        ...(await projectsOf())[0], role: 'instructor', others: ['ada', 'grace', 'cleo'],
+      })
+    })
+
+    test('an instructor may do with its files what those may who edit it', async () => {
+      const { project } = await startShared()
+      const at = `/projects/${project}`
+      expect(await filesIn(project, 'hart')).toEqual({ 'a.scm': '; one' })
+      expect((await save(project, 'a.scm', '; two')).status).toBe(204)
+      expect((await save(project, 'b.scm', '; b', 'sam')).status).toBe(204)
+      for (const request of [
+        ['POST', `${at}/history/files/a.scm`, { contents: '; two', force: true }],
+        ['GET', `${at}/history/files`], ['GET', `${at}/history/files/a.scm`],
+        ['POST', `${at}/documents`, { name: 'a.scm' }],
+      ] as [string, string, unknown?][]) {
+        expect([request[1], await statusOf(...request)]).toEqual([request[1], 200])
+      }
+      const index = (await send('GET', `${at}/history/files/a.scm`, undefined, 'ada')).body
+      expect(JSON.stringify(index)).toContain('"hart"')
+      expect(await statusOf('POST', `${at}/fs/rename`, { from: 'b.scm', to: 'c.scm' })).toBe(204)
+      expect(await statusOf('DELETE', `${at}/fs/files/c.scm`)).toBe(204)
+      expect(await filesIn(project)).toEqual({ 'a.scm': '; two' })
+
+      const from = { project, folder: '', names: ['a.scm'] }
+      expect(await statusOf('POST', '/projects', { name: 'A copy', from })).toBe(200)
+      const back = { project: (await projectsOf('hart'))[0].id, folder: '', names: [] }
+      expect(await statusOf('POST', `${at}/files`, { from: back })).toBe(204)
+    })
+
+    test('and nothing else with the project', async () => {
+      const { project } = await startShared()
+      const at = `/projects/${project}`
+      for (const [method, path, body] of [
+        ['PATCH', at, { name: 'Mine' }], ['DELETE', at], ['DELETE', `${at}/lab`],
+        ['GET', `${at}/sharing`], ['DELETE', `${at}/sharing`],
+        ['PUT', `${at}/sharing/links/edit`], ['DELETE', `${at}/sharing/members/grace`],
+        ['PUT', `${at}/archived`], ['DELETE', `${at}/membership`],
+      ] as [string, string, unknown?][]) {
+        expect([method, path, await statusOf(method, path, body)]).toEqual([method, path, 403])
+      }
+      // Unless they have it by a link too.
+      await join(project, 'view', 'sam')
+      expect(await statusOf('PUT', `${at}/archived`, undefined, 'sam')).toBe(204)
+      expect((await projectsOf('sam'))[0].isArchived).toBe(true)
+      expect(await statusOf('DELETE', `${at}/membership`, undefined, 'sam')).toBe(204)
+      expect(await roleIn(project, 'sam')).toEqual(['instructor', undefined])
+    })
+
+    test('until they do not run the lab any more, or it is in none', async () => {
+      const { id, project } = await startShared()
+      const { project: other } = await startShared()
+      const seenBy = async (userId: string) => {
+        const [found, files] = await Promise.all([
+          statusOf('GET', `/projects/${project}`, undefined, userId),
+          statusOf('GET', `/projects/${project}/fs/files`, undefined, userId),
+        ])
+        expect(files).toBe(found)
+        return found === 200
+      }
+      expect([await seenBy('hart'), await seenBy('sam')]).toEqual([true, true])
+      await setInstructor('hart', false)
+      expect([await seenBy('hart'), await seenBy('sam')]).toEqual([false, true])
+      await setInstructor('hart', true)
+      await send('DELETE', `/labs/${id}/staff/sam`)
+      expect([await seenBy('hart'), await seenBy('sam')]).toEqual([true, false])
+      await addStaff(id, 'sam')
+      await change('DELETE', `${id}/link`)
+      await send('DELETE', `/projects/${project}/lab`, undefined, 'ada')
+      expect([await seenBy('hart'), await seenBy('sam')]).toEqual([false, false])
+
+      expect((await send('GET', `/projects/${other}`)).status).toBe(200)
+      for (const lab of (await listOf()).labs) await send('DELETE', `/labs/${lab.id}`)
+      expect(await statusOf('GET', `/projects/${other}`)).toBe(404)
+      expect(await seenBy('ada')).toBe(true)
     })
 
     test.runIf(isMariaDb)('nothing in it is newer than itself when it is started', async () => {

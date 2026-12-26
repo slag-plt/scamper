@@ -40,13 +40,17 @@ let live: LiveChannel
 let port = 0
 let pages: LivePage[]
 
-/** Starts a server with the files there are, at the same address as the last. */
-async function start() {
+/**
+ * Starts a server with the files there are, at the same address as the last.
+ * @param beatMs how often it checks the pages, or undefined for hardly ever
+ */
+async function start(beatMs?: number) {
   server = createServer(LIVE_SERVER_OPTIONS).listen(port, '127.0.0.1')
   live = createLiveChannel(server, {
     isTrusted: ({ origin }) => Promise.resolve(origin === ORIGIN),
     userOf: ({ cookie = '' }) => Promise.resolve({ id: cookie, name: `${cookie} Lovelace` }),
     documents: createLiveDocuments(stores, RETRY_MS),
+    beatMs,
   })
   await once(server, 'listening')
   port = (server.address() as AddressInfo).port
@@ -531,6 +535,130 @@ describe('a file of a project that is shared', () => {
   })
 })
 
+describe('a file of a project in a lab', () => {
+  const PROF = 'user-prof'
+  const SAM = 'user-sam'
+  let lab: string
+  let link: string
+  let project: string
+
+  beforeEach(async () => {
+    for (const id of [PROF, SAM]) stores.projects.instructors.add(id)
+    const made = await stores.labs.create(PROF, 'Lab 3', null)
+    lab = made?.id ?? ''
+    link = made?.link ?? ''
+    await stores.labs.addStaff(lab, SAM)
+    project = (await stores.labs.start(ADA, link))?.id ?? ''
+    await stores.documents.write(
+      { projectId: project, name: 'a.scm' }, new TextEncoder().encode('one'))
+  })
+
+  /** Has Ada, and those who run the lab, open the file. */
+  const openAll = () =>
+    Promise.all([ADA, PROF, SAM].map((user) => openIn(project, 'a.scm', user)))
+
+  test('is edited by its instructors, who are seen then and named', async () => {
+    const [ada, prof] = await openAll()
+    prof.type('two')
+    await allRead('two', ada)
+    prof.provider.setAwarenessField('user', {})
+    await vi.waitFor(() => {
+      const people = [...ada.provider.awareness?.getStates().values() ?? []]
+        .map((state) => (state as Presence).user?.name)
+      expect(people).toContain(`${PROF} Lovelace`)
+    })
+    await stores.documents.store(prof.provider.configuration.name, 'forced')
+    const { snapshots } = await stores.history.index(project, 'a.scm')
+    expect(snapshots[0].authors?.map(({ id }) => id)).toEqual([PROF])
+  })
+
+  const projectChanged = ({ said }: LivePage) => said.some(({ is }) => is === 'project-changed')
+
+  test('is closed for an instructor who does not run it any more, and for nobody else', async () => {
+    const [ada, prof, sam] = await openAll()
+    await stores.labs.removeStaff(lab, SAM)
+    await vi.waitFor(() => { expect(sam.closed).toEqual(['replaced']) })
+    // Who are told that somebody else sees the project now.
+    await vi.waitFor(() => { expect([ada, prof].map(projectChanged)).toEqual([true, true]) })
+    sam.type('mine')
+    ada.type('two')
+    await allRead('two', ada, prof)
+    expect([ada.closed, prof.closed]).toEqual([[], []])
+  })
+
+  test.each([
+    ['the lab is deleted', () => stores.labs.remove(lab)],
+    ['the project is taken out', async () => {
+      await stores.labs.endLink(lab)
+      await stores.labs.takeOut(project)
+    }],
+  ])('is closed for all of them when %s', async (_, change) => {
+    const [ada, ...instructors] = await openAll()
+    await change()
+    await vi.waitFor(() => {
+      expect(instructors.map(({ closed }) => closed)).toEqual([['replaced'], ['replaced']])
+    })
+    expect(ada.closed).toEqual([])
+    ada.type('two')
+    await toldStored(ada)
+  })
+
+  test('tells every student of who is added, and of a new name of the lab', async () => {
+    const theirs = (await stores.labs.start(GRACE, link))?.id ?? ''
+    await stores.documents.write(
+      { projectId: theirs, name: 'a.scm' }, new TextEncoder().encode('one'))
+    const students = [await openIn(project, 'a.scm'), await openIn(theirs, 'a.scm', GRACE)]
+    await stores.documents.write(
+      { projectId: await makeLab(), name: 'b.scm' }, new TextEncoder().encode('one'))
+    const elsewhere = await openIn('lab', 'b.scm')
+    for (const change of [
+      () => stores.labs.rename(lab, 'Lab 4'),
+      () => stores.labs.removeStaff(lab, SAM),
+      () => stores.labs.addStaff(lab, SAM),
+    ]) {
+      for (const { said } of students) said.length = 0
+      await change()
+      await vi.waitFor(() => { expect(students.map(projectChanged)).toEqual([true, true]) })
+    }
+    expect(projectChanged(elsewhere)).toBe(false)
+  })
+
+  test.each([
+    ['removeStaff', () => stores.labs.removeStaff(lab, SAM)],
+    ['takeOut', async () => {
+      await stores.labs.endLink(lab)
+      await stores.labs.takeOut(project)
+    }],
+  ] as const)('is closed also if the answer of the database is lost: %s', async (name, change) => {
+    const [, , sam] = await openAll()
+    const act = stores.labStore[name].bind(stores.labStore) as (...args: string[]) => Promise<never>
+    vi.spyOn(stores.labStore, name).mockImplementationOnce(async (...args: string[]) => {
+      await act(...args)
+      throw new Error('lost')
+    })
+    await expect(change()).rejects.toThrow('lost')
+    await vi.waitFor(() => { expect(sam.closed).toEqual(['replaced']) })
+  })
+
+  // As an administrator does, with another process.
+  test('is closed before long if something else than this server takes it away', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    await stop()
+    await start(50)
+    const [ada, prof, sam] = await openAll()
+    const roleOf = vi.spyOn(stores.projects, 'roleOf').mockRejectedValue(new Error('away'))
+    stores.projects.instructors.delete(SAM)
+    await vi.waitFor(() => { expect(roleOf.mock.calls.length).toBeGreaterThan(5) })
+    // While that cannot be told, everyone may stay.
+    expect([ada, prof, sam].map(({ closed }) => closed)).toEqual([[], [], []])
+    roleOf.mockRestore()
+    await vi.waitFor(() => { expect(sam.closed).toEqual(['replaced']) })
+    ada.type('two')
+    await allRead('two', ada, prof)
+    expect([ada.closed, prof.closed]).toEqual([[], []])
+  })
+})
+
 describe('the people who have a file open', () => {
   /** @returns what `page` knows of everyone else, by name */
   function others({ provider }: LivePage): Partial<Record<string, Presence>> {
@@ -878,7 +1006,7 @@ describe('a page that shows a project', () => {
   test('gives what was just typed to a student who starts from it', async () => {
     await stores.documents.write(
       { projectId: lab, name: 'a.scm' }, new TextEncoder().encode('one'))
-    stores.labStore.instructors.add(ADA)
+    stores.projects.instructors.add(ADA)
     const made = await stores.labs.create(ADA, 'Lab 3', lab)
     const page = await openIn(lab, 'a.scm')
     const other = await openIn(lab, 'a.scm')

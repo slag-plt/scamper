@@ -468,6 +468,51 @@ test('on a server without accounts, everyone has the same projects', async () =>
   expect(queryByRole(document.body, 'button', { name: /sign (in|out)/i })).toBeNull()
 })
 
+describe('a project of a lab', () => {
+  let lab: string
+  let link: string
+
+  beforeEach(async () => {
+    const { projects: { instructors }, labs } = site.stores
+    for (const id of ['Hart', USER]) instructors.add(id)
+    const made = required(await labs.create('Hart', 'Lab 3', null), 'the lab')
+    ;({ id: lab } = made)
+    link = made.link ?? ''
+  })
+
+  test('says which instructors see it', async () => {
+    await site.stores.labs.start(USER, link)
+    await start()
+    expect(getAllByRole(document.body, 'row')[2].textContent).toContain('Lab 3, seen by Hart')
+  })
+
+  test('is only for looking after for an instructor who has it by a link too', async () => {
+    const { labs, shares } = site.stores
+    const { id } = required(await labs.start('Ben', link), 'the project')
+    await labs.addStaff(lab, USER)
+    await shares.addLink(id, 'view')
+    await shares.follow(USER, (await shares.sharingOf(id)).links.view ?? '')
+    await start()
+    expect(await menuOf('Lab 3')).toEqual(['Make a Copy…', 'Archive', 'Leave…'])
+    getByRole(document.body, 'menuitem', { name: 'Leave…' }).click()
+    expect(await answer('Leave Lab 3?', 'Leave')).toContain('You still see it in your lab.')
+    await isListed('Scratch')
+    expect(await site.stores.projects.roleOf(USER, id)).toBe('instructor')
+  })
+
+  test('is found by its instructor after signing in, and only by them', async () => {
+    const { labs } = site.stores
+    const { id } = required(await labs.start('Ben', link), 'the project')
+    await start(`?missing=${id}`)
+    expect(address.leaveFor).not.toHaveBeenCalled()
+    await labs.addStaff(lab, USER)
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => {
+      expect(address.leaveFor).toHaveBeenCalledWith(`index.html?project=${id}`, 'replace')
+    })
+  })
+})
+
 describe('a project of someone else', () => {
   /** Has Ben share a project with whoever is signed in. */
   async function share(access: 'edit' | 'view') {
