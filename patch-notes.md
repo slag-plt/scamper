@@ -35,7 +35,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - The View menu can now show lists, pairs, vectors and structs as boxes and pointers, and the new Environment panel draws everything your program defined that way.
 - When your changes cannot be saved, such as when the connection drops, your file now stays open instead of losing them when you open, rename or upload a file, and closing the file or signing out asks first.
 - Greatly sped up function contract-checking.
-- File history now says so when the saved versions of a file cannot be loaded, instead of showing none, and asks first before it restores a version over a file that is not all text.
+- File history now says so when the saved versions of a file cannot be loaded, instead of showing none, and asks before it restores a version over a file that is not all text.
 - A tree is now shown as a picture, and with set-renderer! from the new renderer library your program can say how its own values are shown, such as a struct as the text or image a procedure makes from it.
 - A value too wide for the REPL or the output pane is now broken over several lines, as code is, and the editor's keys for indenting and reformatting code now work at the REPL's prompt too.
 - The new procedure (dark-mode?) returns #t when Scamper is in dark mode, so your program can choose colors that suit it.

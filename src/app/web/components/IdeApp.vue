@@ -2306,26 +2306,32 @@ async function handleHistory(target?: string) {
   if (await showHistoryOf(focus ?? historyFiles.value[0].filename)) showHistory.value = true
 }
 
+// Counts what the modal is asked to show, so that an answer that is late can be told.
+let historyRequest = 0
+
 /** Loads `filename`'s history into the modal. @returns whether it is there now */
 async function showHistoryOf(filename: string): Promise<boolean> {
   if (!fileHistory) return false
+  const request = ++historyRequest
   historyFile.value = filename
   historySelected.value = null
   let snapshots: SnapshotRef[]
   try {
     snapshots = (await fileHistory.index(filename)).snapshots
   } catch (e) {
-    if (historyFile.value !== filename) return false
+    if (historyRequest !== request) return false
     // Rather than an empty list, which would say that nothing was ever saved.
     handleHistoryClose()
-    reportError(e, `Could not list the saved versions of ${filename}`)
+    if (await requireServer('Browsing file history')) {
+      reportError(e, `Could not list the saved versions of ${filename}`)
+    }
     return false
   }
   // The picker may have moved on while this read was in flight -- arrowing
   // through a <select> fires one change per key. The newest selection wins,
   // not the read that happens to finish last, or the modal would show one
   // file's versions under another file's name and restore them onto it.
-  if (historyFile.value !== filename) return false
+  if (historyRequest !== request) return false
   historySnapshots.value = snapshots
   // Only the open file has a "current" version to compare against; another
   // file's history is browsed on its own.
@@ -2357,6 +2363,7 @@ async function handleSelectSnapshot(snapshot: SnapshotRef | null) {
 }
 
 function handleHistoryClose() {
+  historyRequest++
   showHistory.value = false
   historyFiles.value = []
   historySnapshots.value = []
@@ -2368,7 +2375,7 @@ function handleHistoryClose() {
 // one being restored are pinned in the history, so a restore never costs the
 // student the state they were in.
 async function handleRestoreSnapshot(snapshot: SnapshotRef) {
-  if (!fs || !fileSession || !fileHistory) return
+  if (!backend || !fs || !fileSession || !fileHistory) return
   // The modal is only opened while the server is reachable, but it stays open
   // across a drop -- so the click that restores has to check again.
   if (!(await requireServer('Restoring a saved version'))) return
@@ -2388,20 +2395,23 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
       return
     }
 
-    if (filename !== currentFile.value) {
-      // Recovering another file, possibly one that was deleted: write it back
-      // and open it, so the student lands in what they recovered. Saving marks
-      // its history as no longer deleted.
+    // What is stored, since the editor has only the text of it. A deleted file has
+    // nothing to keep.
+    const isThere = (await whatIsCalled(filename)) === 'File'
+    const replaced = isThere ? textOf(await backend.fs.loadBytes(filename)) : null
+    if (replaced === undefined && !(await mayLose(filename))) return
+
+    if (filename !== currentFile.value || isCurrentFileReadOnly.value) {
+      // Recovering another file, possibly one that was deleted, or one that the editor
+      // only shows: write it back and open it, so the student lands in what they
+      // recovered. Saving marks its history as no longer deleted.
       //
       // Pin what the file holds first, exactly as the open-file branch below
       // does. A save inside the merge window reaches disk without becoming a
       // snapshot, so without this the overwrite could take those contents off
-      // both disk and timeline. A deleted file has nothing to pin.
-      if ((await whatIsCalled(filename)) === 'File') {
-        if (!(await mayReplace(filename, await fs.loadBytes(filename)))) return
-        await fileHistory.record(filename, await fs.loadFile(filename), new Date(), {
-          force: true,
-        })
+      // both disk and timeline.
+      if (typeof replaced === 'string') {
+        await fileHistory.record(filename, replaced, new Date(), { force: true })
       }
       await fs.saveFile(filename, contents)
       await switchToFile(filename)
@@ -2431,21 +2441,25 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
   }
 }
 
-/** Asks about replacing `contents` if they are not text, which is all a history keeps. */
-async function mayReplace(filename: string, contents: Bytes): Promise<boolean> {
+/** @returns the text that `contents` are, or undefined if not all of them are text */
+function textOf(contents: Bytes): string | undefined {
   try {
-    new TextDecoder('utf-8', { fatal: true }).decode(contents)
-    return true
+    return new TextDecoder('utf-8', { fatal: true }).decode(contents)
   } catch {
-    return modalConfirm({
-      title: 'Restore without keeping the current version?',
-      message:
-        `Not all of what is in ${filename} now is text, so its history cannot keep it. ` +
-        'If you still need it, download the file first.',
-      confirmLabel: 'Restore',
-      danger: true,
-    })
+    return undefined
   }
+}
+
+/** Asks about restoring over a file that is not text, which is all a history keeps. */
+function mayLose(filename: string): Promise<boolean> {
+  return modalConfirm({
+    title: 'Restore without keeping the current version?',
+    message:
+      `Not all of what is in ${filename} now is text, so its history cannot keep it. ` +
+      'If you still need it, download the file first.',
+    confirmLabel: 'Restore',
+    danger: true,
+  })
 }
 
 /** @param find text to go to in the file, for one the drawer's search found */

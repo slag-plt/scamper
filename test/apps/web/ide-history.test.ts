@@ -422,6 +422,45 @@ describe('IDE file history', () => {
     }
   })
 
+  test('says so too if they cannot be listed as the history is opened', async () => {
+    await fs.saveFile('a.scm', 'a now')
+    const wrapper = await mountIdeWith('a.scm')
+    try {
+      const read = holdHistoryOf('a.scm')
+      getByRole(document.body, 'button', { name: 'File history' }).click()
+      await flushPromises()
+      await read.fail()
+
+      getByRole(document.body, 'dialog', {
+        name: 'Could not list the saved versions of a.scm',
+      })
+      expect(queryByRole(document.body, 'dialog', { name: 'File history' })).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('says nothing of a failed history read once the history is closed', async () => {
+    await fs.saveFile('a.scm', 'a now')
+    await fs.saveFile('b.scm', 'b now')
+    const wrapper = await mountIdeWith('b.scm')
+    try {
+      getByRole(document.body, 'button', { name: 'File history' }).click()
+      const dialog = await findByRole(document.body, 'dialog', { name: 'File history' })
+      const read = holdHistoryOf('b.scm')
+      fireEvent.change(getByRole<HTMLSelectElement>(dialog, 'combobox'), {
+        target: { value: 'b.scm' },
+      })
+      getByRole(dialog, 'button', { name: 'Close' }).click()
+      await flushPromises()
+      await read.fail()
+
+      expect(queryByRole(document.body, 'dialog')).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('a failed history read does not take away a newer selection', async () => {
     await fs.saveFile('a.scm', 'a now')
     await seedHistory('a.scm', ['a old'])
@@ -476,13 +515,16 @@ describe('IDE file history', () => {
     }
   })
 
-  test('asks before restoring over what is not text, which no history keeps', async () => {
+  test.each([
+    ['another file', 'b.scm'],
+    ['the open file', 'data.txt'],
+  ])('asks before restoring over what is not text, in %s', async (_, open) => {
     const bytes = new Uint8Array([0x61, 0xff, 0x62])
     await fs.saveBytes('data.txt', bytes)
     await seedHistory('data.txt', ['old version'])
     await fs.saveFile('b.scm', '(display 2)')
 
-    const wrapper = await mountIdeWith('b.scm')
+    const wrapper = await mountIdeWith(open)
     try {
       for (const answer of ['Cancel', 'Restore']) {
         getByRole(document.body, 'button', { name: 'File history' }).click()
