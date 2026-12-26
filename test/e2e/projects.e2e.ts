@@ -167,6 +167,8 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     await expect.poll(() => textOf(visitor)).toBe('; main.scm')
 
     await visitor.getByRole('link', { name: 'Projects' }).click()
+    // The page that is left has a button to sign in too.
+    await visitor.waitForURL('**/projects.html')
     await visitor.getByRole('button', { name: 'Sign in' }).click()
     await signInByHand(visitor)
     await visitor.getByText(`the project ${theirs} saved in this browser`).waitFor()
