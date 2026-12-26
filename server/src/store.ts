@@ -2,7 +2,7 @@ import type { FileEntry } from '../../src/fs/fs'
 import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import { Documents } from './documents'
 import { MemoryHistoryStore } from './history-store'
-import { MemoryLabStore } from './lab-store'
+import { MemoryLabStore, type StoredLab } from './lab-store'
 import { Labs } from './labs'
 import { Shares } from './shares'
 import {
@@ -35,7 +35,7 @@ export function memoryStores(isLive = false, instructors: string[] = []) {
   const sharingStore = new MemorySharingStore(projects)
   const shares = new Shares(sharingStore, projects, documents)
   const labStore = new MemoryLabStore(projects, instructors)
-  const labs = new Labs(labStore)
+  const labs = new Labs(labStore, files, documents)
   return {
     projects, sharingStore, shares, labStore, labs, files, history, documentStore, documents,
   }
@@ -52,10 +52,14 @@ interface StoredProject {
   links: Map<Access, string>
   /** What each member may do, by their ids. */
   members: Map<string, Access>
+  /** The id of the lab that its owner started it from. */
+  labId?: string
 }
 
 export class MemoryProjects implements Projects {
   readonly projects = new Map<string, StoredProject>()
+  /** All labs, which are `MemoryLabStore`'s to change. */
+  readonly labs = new Map<string, StoredLab>()
 
   constructor(
     private readonly files: MemoryFileStore,
@@ -98,6 +102,12 @@ export class MemoryProjects implements Projects {
   }
 
   async create(project: NewProject, files?: Transfers): Promise<Refused | undefined> {
+    const { ownerId, labId } = project
+    if (labId !== undefined) {
+      if (!this.labs.has(labId)) throw new Error('The lab is gone')
+      const isStarted = this.inLab(labId).some(([, other]) => other.ownerId === ownerId)
+      if (isStarted) throw new Error('They have started that lab before')
+    }
     this.add(project, false)
     const refused = files && (await this.addFiles(project.id, files))
     if (refused !== undefined) await this.remove(project.id)
@@ -148,9 +158,14 @@ export class MemoryProjects implements Projects {
     })
   }
 
-  private add({ id, ownerId, name }: NewProject, isScratch: boolean): void {
+  /** @returns the projects that were started from a lab, with their ids */
+  inLab(labId: string): [string, StoredProject][] {
+    return [...this.projects].filter(([, project]) => project.labId === labId)
+  }
+
+  private add({ id, ownerId, name, labId }: NewProject, isScratch: boolean): void {
     this.projects.set(id, {
-      ownerId, name, isScratch, createdAt: new Date(),
+      ownerId, name, isScratch, labId, createdAt: new Date(),
       archivedBy: new Set(), links: new Map(), members: new Map(),
     })
     this.files.projects.set(id, new Map())

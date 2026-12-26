@@ -24,6 +24,17 @@ export interface ProjectEntry {
   isArchived: boolean
   /** When a file in it was last saved, or else when it was made. */
   changedAt: string
+  /** The lab that it was started from, if it is in one (#904). */
+  lab?: ProjectLab
+}
+
+/** A lab, as those see it who have a project of it. */
+export interface ProjectLab {
+  name: string
+  /** The names of the instructors who can see the project now, the lab's owner first. */
+  instructors: string[]
+  /** Whether students can still start. The project leaves the lab only after that. */
+  hasLink: boolean
 }
 
 /** Whom a project is shared with, for its owner. */

@@ -1,21 +1,23 @@
 // @vitest-environment node
 
-// Labs as those who run them ask for them (#904), in memory and against a real MariaDB
+// Labs as those ask for them who run them, or start from one (#904), in memory and against a real MariaDB
 // (which is skipped without one, see mariadb-stores.test.ts). What the tables themselves
 // allow is labs.test.ts's business.
 
+import type { RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { API_ROOT, route, type Stores } from '../../server/src/api'
-import { mariaDbStores } from '../../server/src/mariadb-stores'
+import { giveUpProjects, mariaDbStores } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
 import type { Instructor, LabDetail, LabEntry } from '../../src/fs/labs'
+import type { Access, ProjectEntry } from '../../src/fs/projects'
 import { DATABASE_URL, emptyDatabase } from './database'
 
 /** The ids of everyone here, which are also their names and addresses. */
 const INSTRUCTORS = ['hart', 'sam', 'kim']
-const EVERYONE = [...INSTRUCTORS, 'ada']
+const EVERYONE = [...INSTRUCTORS, 'ada', 'grace']
 
 let sql: SqlPool
 
@@ -315,19 +317,289 @@ describe.each([
       }
     })
 
-    // Nobody can start one yet, so this only looks at how they are counted.
-    test.runIf(isMariaDb)('it says how many have started, and who edited last', async () => {
-      const [{ id }, other] = [await make(), await make('Other')]
-      for (const [userId, edited] of [
-        ['ada', '2026-12-26 10:00:00.5'], ['sam', '2026-12-26 11:00:00.5'], ['kim', null],
-      ]) {
-        await sql.query(
-          `INSERT INTO lab_projects (project_id, lab_id, started_by, started_at, edited_at)
-           VALUES (?, ?, ?, NOW(3), ?)`,
-          [await makeProject('Lab 3', userId ?? undefined), id, userId, edited])
+    // ---------- starting one ----------
+
+    const follow = (link: string | null, userId = 'ada') =>
+      send('POST', '/labs/link', { link }, userId)
+
+    /** @returns the id of the project that `userId` has started then */
+    async function start(link: string | null, userId = 'ada'): Promise<string> {
+      const { status, body } = await send('POST', '/labs/start', { link }, userId)
+      expect(status).toBe(200)
+      return (body as { id: string }).id
+    }
+
+    const projectsOf = async (userId = 'ada') =>
+      ((await send('GET', '/projects', undefined, userId)).body as { projects: ProjectEntry[] })
+        .projects.filter(({ isScratch }) => !isScratch)
+
+    const save = (project: string, name: string, text: string, userId = 'hart') =>
+      send('PUT', `/projects/${project}/fs/files/${encodeURIComponent(name)}`,
+        new TextEncoder().encode(text), userId)
+
+    /** @returns what the files of a project hold, by name */
+    async function filesIn(project: string, userId = 'ada'): Promise<Record<string, string>> {
+      const { body } = await send('GET', `/projects/${project}/fs/files`, undefined, userId)
+      const { files } = body as { files: { name: string }[] }
+      return Object.fromEntries(await Promise.all(files.map(async ({ name }) => {
+        const path = `/projects/${project}/fs/files/${encodeURIComponent(name)}`
+        return [name, new TextDecoder().decode((await send('GET', path, undefined, userId)).bytes)] as const
+      })))
+    }
+
+    /** Has `userId` follow a link to a project. */
+    async function join(project: string, access: Access, userId = 'grace') {
+      await stores.shares.addLink(project, access)
+      const link = (await stores.shares.sharingOf(project)).links[access] ?? ''
+      expect(await stores.shares.follow(userId, link)).toBe(project)
+    }
+
+    test('its link gives a student a project with the starter\'s files', async () => {
+      const starter = await makeProject('Starter')
+      for (const name of ['lab.scm', 'data/a.csv', 'empty/.folder']) await save(starter, name, `; ${name}`)
+      const { id, link } = await make('Lab 3', starter)
+      await addStaff(id, 'sam')
+      expect((await follow(link)).body).toEqual({ name: 'Lab 3', instructors: ['hart', 'sam'] })
+
+      const project = await start(link)
+      expect(await projectsOf()).toEqual([expect.objectContaining({
+        id: project, name: 'Lab 3', owner: 'ada', role: 'owner', others: [],
+        lab: { name: 'Lab 3', instructors: ['hart', 'sam'], hasLink: true },
+      })])
+      expect(await filesIn(project)).toEqual({
+        'lab.scm': '; lab.scm', 'data/a.csv': '; data/a.csv', 'empty/.folder': '; empty/.folder',
+      })
+      expect((await describeLab(id)).lab.groups).toBe(1)
+      // Which is a copy.
+      await save(project, 'lab.scm', '; mine', 'ada')
+      expect((await filesIn(starter, 'hart'))['lab.scm']).toBe('; lab.scm')
+    })
+
+    test('as they are by then, or none', async () => {
+      const starter = await makeProject('Starter')
+      await save(starter, 'lab.scm', '; one')
+      const { id, link } = await make('Lab 3', starter)
+      const first = await start(link)
+      await save(starter, 'lab.scm', '; two')
+      expect(await filesIn(await start(link, 'grace'), 'grace')).toEqual({ 'lab.scm': '; two' })
+      await send('DELETE', `/projects/${starter}`)
+      expect((await describeLab(id)).lab.starter).toBe('gone')
+      expect(await filesIn(await start(link, 'kim'), 'kim')).toEqual({})
+      expect(await filesIn(first)).toEqual({ 'lab.scm': '; one' })
+    })
+
+    test('and only one, however often they start', async () => {
+      const starter = await makeProject('Starter')
+      for (const name of ['a.scm', 'b.scm', 'c.scm']) await save(starter, name, name)
+      const { link } = await make('Lab 3', starter)
+      const startAtOnce = async (of: string | null, userId?: string) =>
+        [...new Set(await Promise.all([1, 2, 3, 4].map(() => start(of, userId))))]
+      const started = await startAtOnce(link)
+      expect(started).toHaveLength(1)
+      // Without files to copy, they do not wait for each other before the database.
+      for (let round = 0; round < 10; round++) {
+        const { link: empty } = await make('Lab 4')
+        expect(await startAtOnce(empty, 'grace')).toHaveLength(1)
       }
+      await send('PATCH', `/projects/${started[0]}`, { name: 'Mine' }, 'ada')
+      expect(await start(link)).toBe(started[0])
+      expect((await projectsOf()).map(({ id }) => id)).toEqual([started[0]])
+      expect((await follow(link)).body).toMatchObject({ started: { id: started[0], name: 'Mine' } })
+    })
+
+    test('until they delete it', async () => {
+      const { id, link } = await make()
+      const project = await start(link)
+      await send('DELETE', `/projects/${project}`, undefined, 'ada')
+      expect((await describeLab(id)).lab.groups).toBe(0)
+      expect((await follow(link)).body).not.toHaveProperty('started.id')
+      expect(await start(link)).not.toBe(project)
+    })
+
+    test('a file that is renamed while they start is no obstacle', async () => {
+      const starter = await makeProject('Starter')
+      await save(starter, 'old.scm', '; one')
+      const { link } = await make('Lab 3', starter)
+      const list = stores.files.list.bind(stores.files)
+      vi.spyOn(stores.files, 'list').mockImplementationOnce(async (from) => {
+        const files = await list(from)
+        await send('POST', `/projects/${starter}/fs/rename`, { from: 'old.scm', to: 'new.scm' })
+        return files
+      })
+      expect(await filesIn(await start(link))).toEqual({ 'new.scm': '; one' })
+      expect(await projectsOf()).toHaveLength(1)
+    })
+
+    test('but it is an error if nothing helps', async () => {
+      const { link } = await make('Lab 3', await makeProject('Starter'))
+      const create = vi.spyOn(stores.documents, 'createProject')
+      create.mockResolvedValue({ missing: 'a.scm' })
+      await expect(stores.labs.start('ada', link ?? '')).rejects.toThrow('keep changing')
+      create.mockRejectedValue(new Error('away'))
+      await expect(stores.labs.start('ada', link ?? '')).rejects.toThrow('away')
+      expect(create).toHaveBeenCalledTimes(6)
+      create.mockRestore()
+      // The last try can have worked all the same, with only its answer lost.
+      const reallyCreate = stores.documents.createProject.bind(stores.documents)
+      vi.spyOn(stores.documents, 'createProject').mockImplementation(async (...asked) => {
+        await reallyCreate(...asked)
+        throw new Error('lost')
+      })
+      expect(await start(link)).toBe((await projectsOf())[0].id)
+    })
+
+    test('nor does a lab that is deleted meanwhile leave them with half a project', async () => {
+      const { id, link } = await make('Lab 3', await makeProject('Starter'))
+      const list = stores.files.list.bind(stores.files)
+      vi.spyOn(stores.files, 'list').mockImplementationOnce(async (from) => {
+        await send('DELETE', `/labs/${id}`)
+        return list(from)
+      })
+      expect(await statusOf('POST', '/labs/start', { link }, 'ada')).toBe(404)
+      expect(await projectsOf()).toEqual([])
+    })
+
+    test('it tells of a partner\'s project, which one may edit', async () => {
+      const { link } = await make()
+      const project = await start(link)
+      await join(project, 'view')
+      expect((await follow(link, 'grace')).body).toEqual({ name: 'Lab 3', instructors: ['hart'] })
+      await join(project, 'edit')
+      const joined = { id: project, name: 'Lab 3' }
+      expect((await follow(link, 'grace')).body).toMatchObject({ joined })
+      const own = await start(link, 'grace')
+      expect((await follow(link, 'grace')).body)
+        .toMatchObject({ joined, started: { id: own, name: 'Lab 3' } })
+      expect((await follow(link)).body).not.toHaveProperty('joined.id')
+    })
+
+    test('of the one that they joined last, if there are several', async () => {
+      const { link } = await make()
+      // In memory it is the one made last.
+      const [first, second] = [await start(link), await start(link, 'kim')]
+      await join(first, 'edit')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      await join(second, 'edit')
+      expect((await follow(link, 'grace')).body).toMatchObject({ joined: { id: second } })
+    })
+
+    test.runIf(isMariaDb)('also of one that a partner has left them, who can start still', async () => {
+      await sql.query('INSERT INTO user (id, name, email) VALUES (\'zoe\', \'zoe\', \'zoe\')')
+      const { id, link } = await make()
+      const project = await start(link, 'zoe')
+      await join(project, 'edit')
+      await giveUpProjects(sql, 'zoe')
+      await sql.query('DELETE FROM user WHERE id = \'zoe\'')
+      expect((await follow(link, 'grace')).body)
+        .toMatchObject({ joined: { id: project }, started: undefined })
+      expect(await start(link, 'grace')).not.toBe(project)
+      expect((await describeLab(id)).lab.groups).toBe(2)
+    })
+
+    test('and leads nowhere once it has ended', async () => {
+      const { id, link } = await make()
+      const project = await start(link)
+      const { link: second } = await change('PUT', `${id}/link`)
+      for (const wrong of [link, second?.toUpperCase(), `${second} `, '']) {
+        expect(await statusOf('POST', '/labs/link', { link: wrong }, 'ada')).toBe(404)
+        expect(await statusOf('POST', '/labs/start', { link: wrong }, 'ada')).toBe(404)
+      }
+      expect(await start(second)).toBe(project)
+      await change('DELETE', `${id}/link`)
+      expect(await statusOf('POST', '/labs/start', { link: second }, 'ada')).toBe(404)
+      expect(await statusOf('POST', '/labs/start', {}, 'ada')).toBe(400)
+      expect(await statusOf('GET', '/labs/link')).toBe(405)
+    })
+
+    // ---------- a project in a lab ----------
+
+    const labOf = async (project: string, userId = 'ada') =>
+      (await projectsOf(userId)).find(({ id }) => id === project)?.lab
+
+    test('everyone who has one is told who can see it', async () => {
+      const { id, link } = await make()
+      const project = await start(link)
+      await join(project, 'view')
+      const lab = { name: 'Lab 4', instructors: ['hart'], hasLink: true }
+      await send('PATCH', `/labs/${id}`, { name: 'Lab 4' })
+      expect([await labOf(project), await labOf(project, 'grace')]).toEqual([lab, lab])
+      await addStaff(id, 'sam')
+      await addStaff(id, 'kim')
+      expect((await labOf(project))?.instructors).toEqual(['hart', 'sam', 'kim'])
+      await setInstructor('hart', false)
+      await send('DELETE', `/labs/${id}/staff/kim`, undefined, 'kim')
+      expect((await labOf(project))?.instructors).toEqual(['sam'])
+      expect(await labOf(await makeProject('Other', 'ada'))).toBeUndefined()
+    })
+
+    test('its owner takes it out, once nobody can start any more', async () => {
+      const { id, link } = await make()
+      const project = await start(link)
+      await join(project, 'edit')
+      const takeOut = (userId: string) =>
+        statusOf('DELETE', `/projects/${project}/lab`, undefined, userId)
+      expect(await takeOut('ada')).toBe(409)
+      expect((await labOf(project))?.hasLink).toBe(true)
+      await change('DELETE', `${id}/link`)
+      expect((await labOf(project))?.hasLink).toBe(false)
+      expect([await takeOut('grace'), await takeOut('hart')]).toEqual([403, 404])
+      expect((await describeLab(id)).lab.groups).toBe(1)
+      // Again, as after an answer that was lost.
+      expect([await takeOut('ada'), await takeOut('ada')]).toEqual([204, 204])
+      expect(await statusOf('GET', `/projects/${project}/lab`, undefined, 'ada')).toBe(405)
+      expect((await describeLab(id)).lab.groups).toBe(0)
+      expect([await labOf(project), await labOf(project, 'grace')]).toEqual([undefined, undefined])
+      expect(await start((await change('PUT', `${id}/link`)).link)).not.toBe(project)
+    })
+
+    test('a student is in several labs, each with a project of its own', async () => {
+      const mine = await make('Mine')
+      const theirs = (await send('POST', '/labs', { name: 'Theirs' }, 'kim')).body as LabEntry
+      await addStaff(mine.id, 'sam')
+      const [first, second] = [await start(mine.link), await start(theirs.link)]
+      expect(second).not.toBe(first)
+      const partners = await start(mine.link, 'grace')
+      const kims = { name: 'Theirs', instructors: ['kim'], hasLink: true }
+      expect(await labOf(first)).toEqual({
+        name: 'Mine', instructors: ['hart', 'sam'], hasLink: true,
+      })
+      expect(await labOf(second)).toEqual(kims)
+      for (const [link, id] of [[mine.link, first], [theirs.link, second]] as const) {
+        expect((await follow(link)).body).toMatchObject({ started: { id }, joined: undefined })
+      }
+
+      await change('DELETE', `${mine.id}/link`)
+      expect(await statusOf('DELETE', `/projects/${second}/lab`, undefined, 'ada')).toBe(409)
+      expect(await statusOf('DELETE', `/projects/${first}/lab`, undefined, 'ada')).toBe(204)
+      expect([await labOf(first), await labOf(second)]).toEqual([undefined, kims])
+      expect((await labOf(partners, 'grace'))?.name).toBe('Mine')
+    })
+
+    test('it stays when its lab is deleted, and is like any other', async () => {
+      const { id, link } = await make()
+      const project = await start(link)
+      await send('DELETE', `/labs/${id}`)
+      expect(await projectsOf()).toEqual([expect.objectContaining({ id: project, lab: undefined })])
+      expect(await statusOf('DELETE', `/projects/${project}/lab`, undefined, 'ada')).toBe(204)
+    })
+
+    test.runIf(isMariaDb)('nothing in it is newer than itself when it is started', async () => {
+      const starter = await makeProject('Starter')
+      for (const name of ['a.scm', 'b.scm']) await save(starter, name, name)
+      const project = await start((await make('Lab 3', starter)).link)
+      const [rows] = await sql.query<RowDataPacket[]>(
+        `SELECT COUNT(*) AS n FROM files JOIN lab_projects USING (project_id)
+          WHERE project_id = ? AND updated_at = started_at`, [project])
+      expect(rows[0].n).toBe(2)
+    })
+
+    test.runIf(isMariaDb)('a lab says when a student last edited', async () => {
+      const [{ id, link }, other] = [await make(), await make('Other')]
+      const [ada] = [await start(link), await start(link, 'grace')]
+      await sql.query(
+        'UPDATE lab_projects SET edited_at = \'2026-12-26 11:00:00.5\' WHERE project_id = ?', [ada])
       expect((await describeLab(id)).lab)
-        .toMatchObject({ groups: 3, editedAt: '2026-12-26T11:00:00.500Z' })
+        .toMatchObject({ groups: 2, editedAt: '2026-12-26T11:00:00.500Z' })
       expect((await describeLab(other.id)).lab).toMatchObject({ groups: 0, editedAt: null })
     })
   })

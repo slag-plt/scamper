@@ -875,6 +875,19 @@ describe('a page that shows a project', () => {
     expect(new TextDecoder().decode(await stores.files.read(lab, 'a.scm'))).toBe('two')
   })
 
+  test('gives what was just typed to a student who starts from it', async () => {
+    await stores.documents.write(
+      { projectId: lab, name: 'a.scm' }, new TextEncoder().encode('one'))
+    stores.labStore.instructors.add(ADA)
+    const made = await stores.labs.create(ADA, 'Lab 3', lab)
+    const page = await openIn(lab, 'a.scm')
+    const other = await openIn(lab, 'a.scm')
+    page.type('two')
+    await allRead('two', other)
+    const { id } = await stores.labs.start(GRACE, made?.link ?? '') ?? { id: '' }
+    expect(await stored('a.scm', id)).toBe('two')
+  })
+
   test('has a file taken from it that moves into another, and can open it there', async () => {
     await put('labs/a.scm', 'one')
     const page = await open('labs/a.scm')

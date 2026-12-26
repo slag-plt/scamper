@@ -20,8 +20,8 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
-import type { Instructor, LabEntry } from '../../src/fs/labs'
-import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
+import type { Instructor, LabEntry, LabInvitation } from '../../src/fs/labs'
+import type { Access, ProjectEntry, ProjectLab, Role, Sharing } from '../../src/fs/projects'
 import type { Documents } from './documents'
 import type { Labs } from './labs'
 import type { Shares } from './shares'
@@ -86,6 +86,8 @@ export interface NewProject {
   id: string
   ownerId: string
   name: string
+  /** The id of the lab that its owner starts it from, if any (#904). */
+  labId?: string
 }
 
 /** A file that goes into another project. */
@@ -123,6 +125,7 @@ export interface Projects {
   /**
    * Makes a project, with `files` in it if there are any. All of that or nothing.
    * @returns why not, if it was not made
+   * @throws if its owner has started one from the same lab before, or if that is gone
    */
   create(project: NewProject, files?: Transfers): Promise<Refused | undefined>
 
@@ -224,6 +227,27 @@ export interface LabStore {
   addStaff(id: string, email: string): Promise<boolean>
 
   removeStaff(id: string, userId: string): Promise<void>
+
+  // ---------- for students ----------
+
+  /** @returns the lab that the link `token` leads `userId` to, if any */
+  linked(userId: string, token: string): Promise<LinkedLab | undefined>
+
+  /** @returns the lab of each of `projects` that is in one, by the project's id */
+  labsOf(projects: string[]): Promise<Map<string, ProjectLab>>
+
+  /**
+   * Takes a project out of its lab, unless students can still start from that.
+   * @returns whether it is in none
+   */
+  takeOut(projectId: string): Promise<boolean>
+}
+
+/** A lab for someone who follows its link, and what the server has to know to start it. */
+export interface LinkedLab {
+  id: string
+  starterId: string | null
+  invitation: LabInvitation
 }
 
 /** A project's files, one row per file. Mirrors the `FS` interface in src/fs/fs.ts. */

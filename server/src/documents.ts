@@ -24,6 +24,7 @@ import {
   type DocumentStore,
   type FileStore,
   type HistoryStore,
+  type NewProject,
   type Projects,
   type RecordOutcome,
   type Refused,
@@ -267,12 +268,11 @@ export class Documents {
    * @returns its id, or why it was not made
    */
   async createProject(
-    ownerId: string,
-    name: string,
+    project: Omit<NewProject, 'id'>,
     files?: Transfers,
   ): Promise<{ id: string } | Refused> {
     const id = randomUUID()
-    const create = () => this.stores.projects.create({ id, ownerId, name }, files)
+    const create = () => this.stores.projects.create({ ...project, id }, files)
     const refused = await (files === undefined ? create() : this.transfer(id, files, create))
     return refused ?? { id }
   }
