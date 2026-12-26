@@ -1,0 +1,38 @@
+// Labs (#904). Only types, which is all that the server may import from here.
+
+/** A lab, for those who run it: its owner, and the instructors that they added. */
+export interface LabEntry {
+  id: string
+  name: string
+  /** Its owner's name, for people to read. */
+  owner: string
+  /** Whether that is whoever asks. Only its owner may change a lab. */
+  isOwner: boolean
+  /**
+   * The project whose files each student starts with: null if there is none, and 'gone' if
+   * it was deleted. Either way they start with no files.
+   */
+  starter: { id: string; name: string } | 'gone' | null
+  /** The secret part of its link, or null once that has ended. */
+  link: string | null
+  /** How many projects students have started from it. */
+  groups: number
+  /** When a student last edited one of those. */
+  editedAt: string | null
+}
+
+/** One of those who run a lab. */
+export interface Instructor {
+  id: string
+  name: string
+}
+
+/** What one of those who run a lab sees of it. */
+export interface LabDetail {
+  lab: LabEntry
+  /**
+   * The instructors that its owner added, the first of them first. One who is no instructor
+   * any more stays among them without seeing the lab, until the owner removes them.
+   */
+  staff: Instructor[]
+}

@@ -20,8 +20,10 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
+import type { Instructor, LabEntry } from '../../src/fs/labs'
 import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import type { Documents } from './documents'
+import type { Labs } from './labs'
 import type { Shares } from './shares'
 
 /** How many leading lines of a file the listing carries as its preview. */
@@ -171,6 +173,59 @@ export interface SharingStore {
   leave(userId: string, projectId: string): Promise<boolean>
 }
 
+/** A lab that is to be made. */
+export interface NewLab {
+  id: string
+  ownerId: string
+  name: string
+  /** The project whose files students start with, or null for none. */
+  starterId: string | null
+  /** The secret part of its link. */
+  token: string
+}
+
+/**
+ * Labs, and who runs them (#904). Someone who is no instructor any more runs none, and
+ * their labs stay.
+ */
+export interface LabStore {
+  isInstructor(userId: string): Promise<boolean>
+
+  /** @returns the labs that `userId` runs, the newest first */
+  list(userId: string): Promise<LabEntry[]>
+
+  /** @returns a lab as `userId` sees it, or undefined if they do not run it */
+  find(userId: string, id: string): Promise<LabEntry | undefined>
+
+  /** @returns false if its owner is no instructor, or if it cannot start from that project */
+  create(lab: NewLab): Promise<boolean>
+
+  rename(id: string, name: string): Promise<void>
+
+  /**
+   * @param starterId a project of the lab's owner, other than Scratch, or null for none
+   * @returns false if it is not such a project
+   */
+  setStarter(id: string, starterId: string | null): Promise<boolean>
+
+  /** Gives a lab another link, or none. */
+  setLink(id: string, token: string | null): Promise<void>
+
+  /** Deletes a lab, and leaves its projects. */
+  remove(id: string): Promise<void>
+
+  /** @returns those that its owner added, as in `LabDetail` */
+  staffOf(id: string): Promise<Instructor[]>
+
+  /**
+   * @param email in lower case
+   * @returns false if it is not the address of an instructor, or is the owner's
+   */
+  addStaff(id: string, email: string): Promise<boolean>
+
+  removeStaff(id: string, userId: string): Promise<void>
+}
+
 /** A project's files, one row per file. Mirrors the `FS` interface in src/fs/fs.ts. */
 export interface FileStore {
   /**
@@ -317,6 +372,7 @@ export function checksum(contents: Uint8Array): string {
 export interface Stores {
   projects: Projects
   shares: Shares
+  labs: Labs
   /** Only to list them. What they hold goes through `documents`. */
   files: Pick<FileStore, 'list'>
   history: HistoryStore

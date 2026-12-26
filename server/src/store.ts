@@ -2,6 +2,8 @@ import type { FileEntry } from '../../src/fs/fs'
 import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import { Documents } from './documents'
 import { MemoryHistoryStore } from './history-store'
+import { MemoryLabStore } from './lab-store'
+import { Labs } from './labs'
 import { Shares } from './shares'
 import {
   checksum,
@@ -20,9 +22,10 @@ import {
 
 /**
  * @param isLive whether its files can be edited live
+ * @param instructors the ids of those who may run labs
  * @returns the storage of a server that keeps everything in memory
  */
-export function memoryStores(isLive = false) {
+export function memoryStores(isLive = false, instructors: string[] = []) {
   const history = new MemoryHistoryStore()
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
@@ -31,7 +34,11 @@ export function memoryStores(isLive = false) {
     { projects, files, documents: documentStore, history }, isLive)
   const sharingStore = new MemorySharingStore(projects)
   const shares = new Shares(sharingStore, projects, documents)
-  return { projects, sharingStore, shares, files, history, documentStore, documents }
+  const labStore = new MemoryLabStore(projects, instructors)
+  const labs = new Labs(labStore)
+  return {
+    projects, sharingStore, shares, labStore, labs, files, history, documentStore, documents,
+  }
 }
 
 interface StoredProject {
@@ -47,7 +54,7 @@ interface StoredProject {
   members: Map<string, Access>
 }
 
-class MemoryProjects implements Projects {
+export class MemoryProjects implements Projects {
   readonly projects = new Map<string, StoredProject>()
 
   constructor(

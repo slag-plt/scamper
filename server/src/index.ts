@@ -67,7 +67,7 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
       )
     }
     return {
-      stores: memoryStores(IS_LIVE),
+      stores: memoryStores(IS_LIVE, [STUB_USER_ID]),
       auth: null,
     }
   }
