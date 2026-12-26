@@ -66,6 +66,9 @@ interface Known {
 export class WholeFileDocument implements OpenFile {
   readonly text: Y.Text
   readonly access: 'edit' | 'view'
+  // Only pages that edit a file live know of each other.
+  readonly others = []
+  readonly awareness = null
   private filename: string
   private readonly backend: Backend
   private readonly turns: Turns

@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- When others have the same file of a project open, you now see their names at the top right, and in the text where they are typing and what they have selected.
 - You can now share a file from Scratch: click Share at the top right while it is open, and Scamper moves it into a project of its own, with copies of the files that it imports.
 - You can now work on a project together: click Share at the top right of any project but Scratch to make a link, and whoever follows it and signs in sees your changes as you type, and you see theirs.
 - When you sign in, Scamper now offers to copy the projects that you made in this browser into your account, and Copy to Project in the File menu puts a copy of the open file into another project.

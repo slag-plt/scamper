@@ -47,8 +47,10 @@ import {
 import { lintGutter, lintKeymap } from '@codemirror/lint'
 import { unifiedMergeView } from '@codemirror/merge'
 import { vim } from '@replit/codemirror-vim'
+import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { boundTo, isFromElsewhere, viewOnly } from './binding'
+import { raiseFlags } from './flags'
 import { ScamperSupport } from './extensions/language'
 import { scamperMode, type EditorMode } from './modes'
 import { CommentExtension } from './extensions/comment'
@@ -314,14 +316,22 @@ function mkExtensions(config: EditorStateConfig): Extension {
   ]
 }
 
-/** An editor of `text`: an edit to either shows in the other. */
+/**
+ * An editor of `text`: an edit to either shows in the other.
+ * @param awareness where others are in it, if they can be
+ */
 export function mkFreshEditorState(
   text: Y.Text,
   config: EditorStateConfig,
+  awareness: Awareness | null = null,
 ): EditorState {
   return EditorState.create({
     doc: text.toString(),
-    extensions: [boundTo(text), mkExtensions(config)],
+    extensions: [
+      boundTo(text, awareness),
+      awareness === null ? [] : raiseFlags(awareness),
+      mkExtensions(config),
+    ],
   })
 }
 

@@ -8,6 +8,7 @@ import {
   type Extension,
 } from '@codemirror/state'
 import { yCollab, ySyncAnnotation } from 'y-codemirror.next'
+import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { isHighHalf, isLowHalf, normalise } from '../../../live/text'
 
@@ -42,14 +43,15 @@ const editsWholeCharacters = EditorState.transactionFilter.of((tr) => {
 })
 
 /**
- * The editor of `text`, whose state has to be made with what `text` holds.
+ * The editor of `text`, whose state has to be made with what `text` holds. It shows
+ * where others are in the text if there is an `awareness`.
  *
  * Undo stays CodeMirror's own, rather than the one that comes with the binding:
  * it takes back one's own edits only, once it is told which those are.
  */
-export function boundTo(text: Y.Text): Extension {
+export function boundTo(text: Y.Text, awareness: Awareness | null = null): Extension {
   return [
-    yCollab(text, null, { undoManager: false }),
+    yCollab(text, awareness, { undoManager: false }),
     editsWholeCharacters,
     EditorState.transactionExtender.of((tr) =>
       isFromElsewhere(tr)

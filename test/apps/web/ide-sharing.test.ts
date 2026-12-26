@@ -19,6 +19,7 @@ import type { Access } from '../../../src/fs/projects'
 import { ServerProjects } from '../../../src/fs/server-projects'
 import { initialize } from '../../../src/scamper'
 import { required } from '../../dom'
+import { connectPage } from '../../server/live-page'
 import { SCRATCH, USER } from '../../stubs/file-server'
 import { LiveServer } from '../../stubs/live-server'
 import { FakeLocks } from '../../stubs/locks'
@@ -189,6 +190,25 @@ describe('one\'s own project', () => {
     await vi.waitFor(() => { expect(dialog.textContent).toContain('Ben can edit') })
     // Which nobody asked for, so what was done last is still said.
     expect(getByRole(dialog, 'status').textContent).toBe('The link is ready.')
+  })
+
+  test('says who else has the open file open', async () => {
+    await join('Ben', 'view')
+    await start('lab')
+    await open('main.scm', '"main"')
+    const here = { name: 'Also in this file' }
+    expect(queryByRole(document.body, 'list', here)).toBeNull()
+
+    const opened = await server.stores.documents.open({ projectId: 'lab', name: 'main.scm' })
+    if (typeof opened !== 'object') throw new Error('It is not live')
+    server.user = { id: 'Ben', name: 'Ben' }
+    const theirs = connectPage(opened.docId, Number(new URL(server.url).port), {}, '?project=lab')
+    theirs.provider.setAwarenessField('cursor', null)
+    const list = await findByRole(document.body, 'list', here, { timeout: 5000 })
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent.trim()))
+      .toEqual(['Ben'])
+    theirs.provider.destroy()
+    await vi.waitFor(() => { expect(queryByRole(document.body, 'list', here)).toBeNull() })
   })
 
   test('has a dialog that no late answer changes back', async () => {

@@ -2,9 +2,11 @@
 // is a live file to open.
 
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
+import { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
 import type { Backend } from '../../fs'
+import { getAccount } from '../../fs/account'
 import { fingerprint } from '../../fs/fs'
 import {
   movedTo,
@@ -13,6 +15,7 @@ import {
   type ServerMessage,
 } from '../../live/messages'
 import type { OpenFile } from '../../live/open-file'
+import type { Person, Presence } from '../../live/person'
 import { textIn } from '../../live/text'
 import * as Connectivity from './connectivity'
 import type { Turns } from './turns'
@@ -31,6 +34,14 @@ const RETRY_MS = 3000
  */
 const LOOK_MS = 5000
 const MAX_MISSES = 3
+
+/**
+ * How often to say that this page is here. Everyone is told, this page too, and that is
+ * how it knows that its connection works. After {@link SILENCE_MS} without a word it makes
+ * another, which is more than the minute that a browser lets a hidden page sleep.
+ */
+const SAY_HERE_MS = 15_000
+const SILENCE_MS = 90_000
 
 /** How long after an edit to keep it in the browser, if it is not stored by then. */
 const KEEP_AFTER_MS = 1000
@@ -52,6 +63,7 @@ export function openSocket(url: string, onSignedOut: () => void): LiveSocket {
   const socket = new HocuspocusProviderWebsocket({
     url,
     maxDelay: 5000,
+    messageReconnectTimeout: SILENCE_MS,
     onClose: ({ event }) => {
       if (event.code !== SIGNED_OUT) return
       socket.disconnect()
@@ -84,6 +96,8 @@ export interface LiveOptions extends SavingOptions {
  */
 export class LiveDocument implements OpenFile {
   readonly text: Y.Text
+  readonly awareness: Awareness
+  others: readonly Person[] = []
   private readonly docId: string
   private filename: string
   private readonly provider: HocuspocusProvider
@@ -116,6 +130,7 @@ export class LiveDocument implements OpenFile {
   movedTo: string | null = null
   private phase: 'opening' | 'open' | 'closed' = 'opening'
   private readonly looking: ReturnType<typeof setInterval>
+  private readonly sayingHere: ReturnType<typeof setInterval>
   private misses = 0
   private retry: ReturnType<typeof setTimeout> | undefined
   /** Runs while there are edits to keep in the browser. */
@@ -164,10 +179,15 @@ export class LiveDocument implements OpenFile {
       }
     })
 
+    const awareness = this.awareness = new Awareness(document)
+    // It takes out whoever is silent for half a minute, which a hidden page is. The server
+    // says when someone leaves.
+    clearInterval(awareness._checkInterval as ReturnType<typeof setInterval>)
     this.provider = new HocuspocusProvider({
       websocketProvider: socket,
       name: docId,
       document,
+      awareness,
       // Or the file could not be opened again before the server has let go of it.
       sessionAwareness: true,
       onSynced: () => {
@@ -183,9 +203,11 @@ export class LiveDocument implements OpenFile {
         if (this.phase === 'opening') this.phase = 'open'
         // Which nobody could tell this page while it was not connected.
         else this.options.onProjectChanged?.()
+        this.sayHere()
         this.settleReady('ready')
         this.changed()
       },
+      onAwarenessChange: () => { this.noteOthers() },
       onStateless: ({ payload }) => { this.receive(JSON.parse(payload) as ServerMessage) },
       onAuthenticationFailed: ({ reason }) => { this.closedBy(reason as Closed) },
       onClose: ({ event }) => {
@@ -196,6 +218,28 @@ export class LiveDocument implements OpenFile {
     })
     this.provider.attach()
     this.looking = setInterval(() => void this.look(socket), LOOK_MS)
+    this.sayingHere = setInterval(() => { if (this.isConnected) this.sayHere() }, SAY_HERE_MS)
+  }
+
+  /**
+   * Says that this page is here, and what it said last. Yjs drops what is no newer than
+   * the last it was told, as after the connection broke. It has nothing to say any more if
+   * the browser kept the page while its user was on another one.
+   */
+  private sayHere() {
+    this.awareness.setLocalState(this.awareness.getLocalState() ?? {})
+  }
+
+  /** Notes who has the file open, which is not to say where they are in it. */
+  private noteOthers() {
+    const people = new Map<string, Person>()
+    for (const { user } of this.awareness.getStates().values() as Iterable<Presence>) {
+      if (user !== undefined && user.id !== getAccount()) people.set(user.id, user)
+    }
+    const others = [...people.values()].sort((a, b) => a.name.localeCompare(b.name))
+    if (others.map(({ id }) => id).join() === this.others.map(({ id }) => id).join()) return
+    this.others = others
+    this.changed()
   }
 
   /** Notes that the server has the text as it is now, and may store it. */
@@ -290,6 +334,9 @@ export class LiveDocument implements OpenFile {
 
   private disconnected() {
     this.isConnected = false
+    // Or Yjs would drop what is said of the others once there is a connection again.
+    const { meta, clientID } = this.awareness
+    for (const client of meta.keys()) if (client !== clientID) meta.delete(client)
     for (const answer of this.asked.values()) answer(false)
     this.changed()
   }
@@ -342,6 +389,7 @@ export class LiveDocument implements OpenFile {
   /** Lets go of the connection. */
   private release() {
     clearInterval(this.looking)
+    clearInterval(this.sayingHere)
     clearTimeout(this.retry)
     this.provider.destroy()
   }

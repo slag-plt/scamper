@@ -64,6 +64,8 @@ export function authOptions(
       // address when creating the account -- `accounts.ts` marks it verified.
       requireEmailVerification: false,
     },
+    // Others know people by their names (#903), which only an administrator gives.
+    disabledPaths: ['/update-user'],
     // Requests are limited by address, which a whole class can share: a campus
     // network often has a single public one.
     rateLimit: {

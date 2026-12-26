@@ -1,4 +1,6 @@
+import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
+import type { Person } from './person'
 
 /**
  * A text file that is open: the one owner of its text. An editor shows the text
@@ -16,6 +18,10 @@ export interface OpenFile {
    * or kept in the browser for as long as there is no way to store them.
    */
   readonly state: 'saved' | 'saving' | 'kept'
+  /** Everyone else who has the file open, each once, by name. */
+  readonly others: readonly Person[]
+  /** Where each page that has the file open is in it, for an editor to show. */
+  readonly awareness: Awareness | null
 
   /**
    * Stores what is not stored yet.

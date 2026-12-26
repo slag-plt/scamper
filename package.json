@@ -104,6 +104,7 @@
     "vue": "^3.5.32",
     "webaudiofont": "^3.0.4",
     "y-codemirror.next": "0.3.6",
+    "y-protocols": "1.0.7",
     "yjs": "13.6.33"
   },
   "overrides": {

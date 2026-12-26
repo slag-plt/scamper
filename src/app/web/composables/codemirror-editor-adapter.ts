@@ -9,6 +9,7 @@ import {
 import { foldAll, unfoldAll } from '@codemirror/language'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { findReferences, jumpToDefinition } from '@codemirror/lsp-client'
+import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { mkLoc, type Range, type ScamperError } from '../../../lpm'
 import {
@@ -67,12 +68,18 @@ export function createCodeMirrorEditorAdapter(
      *        edited (#385): a `.scm` file gets the language, the
      *        LSP and the formatter, anything else gets a plain editor. Omitted
      *        means a Scamper program.
+     * @param opts.awareness where others are in the text, if they can be
      * @param opts.isAgain that it is the file that is open already, so the cursor
      *        stays where it is: someone may be typing.
      */
     openDocument(
       text: Y.Text,
-      opts: { readOnly?: boolean; filename?: string; isAgain?: boolean } = {},
+      opts: {
+        readOnly?: boolean
+        filename?: string
+        awareness?: Awareness | null
+        isAgain?: boolean
+      } = {},
     ) {
       const { anchor, head } = view.state.selection.main
       loaded = true
@@ -86,7 +93,7 @@ export function createCodeMirrorEditorAdapter(
           onCursorChange,
           isReadOnly: opts.readOnly ?? false,
           mode,
-        }),
+        }, opts.awareness),
       )
       // setState doesn't fire update listeners; the cursor resets to the top of
       // the document, so report the top-level status.

@@ -263,7 +263,7 @@ const sessionLapsed = ref(false)
 // `reportServerError` deals with. Null once a save has worked.
 const saveProblem = ref<{ filename: string; reason: string } | null>(null)
 // How the open file is doing, as far as it has text.
-const fileStatus = ref<Pick<OpenFile, 'access' | 'state'> | null>(null)
+const fileStatus = ref<Pick<OpenFile, 'access' | 'state' | 'others'> | null>(null)
 // The files of the server, edited live (#902).
 let liveFiles: LiveFiles | null = null
 // Edits that are not on the server yet, kept in this browser too (#363).
@@ -1320,7 +1320,7 @@ async function takeNewerVersion() {
 
 function showFileStatus() {
   const file = fileSession?.getOpenFile() ?? null
-  fileStatus.value = file && { access: file.access, state: file.state }
+  fileStatus.value = file && { access: file.access, state: file.state, others: file.others }
 }
 
 /** Shows the open file as it is now, which can have been renamed somewhere else. */
@@ -1546,14 +1546,14 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
       // Forces a save of the outgoing file before loading the new one so a
       // quick edit is never lost on switch (issue #238).
       // It can have been given another name just now.
-      await fileSession.switchTo(filename, ({ name, text, access }) => {
+      await fileSession.switchTo(filename, ({ name, text, access, awareness }) => {
         stopRuns()
         releaseBinaryFile()
         const isAgain = name === currentFile.value
         currentFile.value = name
         showFileStatus()
         editor().openDocument(
-          text, { readOnly: access === 'view', filename: name, isAgain })
+          text, { readOnly: access === 'view', filename: name, awareness, isAgain })
       })
       if (isCurrentFileReadOnly.value && !isViewOnly.value && !isHiddenName(filename)) {
         void offerDownload(filename)
@@ -3118,6 +3118,7 @@ onUnmounted(() => {
         :can-run="isRunnableFile"
         :is-repl-in-view="isReplInView"
         :save-state="saveState"
+        :others="fileStatus?.others"
         @toggle-sidebar="toggleSidebar"
         @step-statement="handleStepStatement"
         @open-repl="handleOpenRepl"

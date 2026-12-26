@@ -24,7 +24,7 @@ import {
   type LiveUser,
 } from '../../server/src/live'
 import { createLiveDocuments } from '../../server/src/live-documents'
-import { sessionUserId } from '../../server/src/session-user'
+import { sessionUser } from '../../server/src/session-user'
 import { memoryStores } from '../../server/src/store'
 import { memoryAuth, ORIGIN } from './memory-auth'
 
@@ -54,7 +54,7 @@ async function start(beatMs: number) {
 
 beforeEach(async () => {
   pages = []
-  userOf = () => Promise.resolve({ id: 'user-1' })
+  userOf = () => Promise.resolve({ id: 'user-1', name: 'Ada' })
   await start(BEAT_MS)
 })
 
@@ -91,7 +91,7 @@ function askByHand(path = LIVE_PATH, origin = ORIGIN) {
 function holdLookups() {
   let answer: () => void = () => undefined
   const user = new Promise<LiveUser>((resolve) => {
-    answer = () => { resolve({ id: 'user-1' }) }
+    answer = () => { resolve({ id: 'user-1', name: 'Ada' }) }
   })
   const asked = vi.fn(() => user)
   userOf = asked
@@ -177,7 +177,7 @@ describe('opening a socket', () => {
     await refusal(connect())
     expect(logged).toHaveBeenCalled()
 
-    userOf = () => Promise.resolve({ id: 'user-1' })
+    userOf = () => Promise.resolve({ id: 'user-1', name: 'Ada' })
     await once(connect(), 'open')
   })
 })
@@ -307,9 +307,9 @@ describe('watching a session', () => {
     const soon = new Date(Date.now() + 60 * 60 * 1000)
     session.expiresAt = soon
 
-    expect(await sessionUserId(auth, headers, undefined, true)).not.toBeNull()
+    expect(await sessionUser(auth, headers, undefined, true)).not.toBeNull()
     expect(session.expiresAt).toEqual(soon)
-    expect(await sessionUserId(auth, headers)).not.toBeNull()
+    expect(await sessionUser(auth, headers)).not.toBeNull()
     expect(session.expiresAt.getTime()).toBeGreaterThan(soon.getTime())
   })
 })
