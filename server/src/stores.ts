@@ -229,7 +229,7 @@ export interface HistoryStore {
   /** @returns every file with a history, deleted ones included, by name. */
   list(projectId: string): Promise<HistoryFile[]>
 
-  /** @returns `filename`'s snapshot times, newest first. No contents. */
+  /** @returns `filename`'s snapshot times and authors, newest first. No contents. */
   index(projectId: string, filename: string): Promise<HistoryIndex>
 
   /** @returns what `filename` held at `id`, or null if that row is gone. */
@@ -241,6 +241,7 @@ export interface HistoryStore {
    * @param now the server's own clock. A history spans a student's machines, so
    *        two clocks that disagreed would interleave snapshots into an order
    *        matching neither -- the client's timestamp is deliberately not used.
+   * @param authors the ids of who edited the file since the last version
    * @throws ProjectGone
    */
   record(
@@ -249,6 +250,7 @@ export interface HistoryStore {
     contents: string,
     now: Date,
     force: boolean,
+    authors?: Iterable<string>,
   ): Promise<RecordOutcome>
 
   /** @returns whether any version of `filename` is exactly `contents` */

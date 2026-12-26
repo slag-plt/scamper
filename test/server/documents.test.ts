@@ -118,7 +118,7 @@ describe.each([
         onFilesChanged,
         onAccessChanged: vi.fn(),
         onEnded: (why) => { events.push(why) },
-      })
+      }, (origin) => typeof origin === 'string' ? origin : undefined)
       const text = textIn(document)
       return {
         onFilesChanged,
@@ -126,7 +126,9 @@ describe.each([
         document,
         events,
         text: () => text.toJSON(),
-        type: (contents: string) => { editTo(text, contents) },
+        type: (contents: string, author?: string) => {
+          document.transact(() => { editTo(text, contents) }, author)
+        },
         store: (version?: 'forced') => documents.store(docId, version),
       }
     }
@@ -734,6 +736,103 @@ describe.each([
         expect(await versions('a.scm')).toEqual(['4', '3', '1'])
         await server.leave(file.docId)
         expect(await versions('a.scm')).toEqual(['5', '4', '3', '1'])
+      })
+
+      describe('names who edited the file since the version before', () => {
+        // Who has an account in this database.
+        const [one, two] = [`owner of ${ADA}`, `owner of ${GRACE}`]
+
+        /** @returns the text of each version and who edited it, newest first */
+        async function authors() {
+          const { snapshots } = await storage.history.index(ADA, 'a.scm')
+          return Promise.all(snapshots.map(async ({ id, authors }) =>
+            [await storage.history.read(ADA, 'a.scm', id), ...authors?.map((a) => a.id) ?? []]))
+        }
+
+        test('each once', async () => {
+          await put('a.scm', '')
+          const { type, store } = await open('a.scm')
+          type('a', two)
+          type('ab', one)
+          type('abc', two)
+          await store('forced')
+          type('abcd', two)
+          await store('forced')
+          // By something that is not a page.
+          type('abcde')
+          await store('forced')
+          expect(await authors()).toEqual([['abcde'], ['abcd', two], ['abc', one, two]])
+        })
+
+        test('also if they save it as a whole', async () => {
+          await put('a.scm', 'a')
+          const { docId, type } = await open('a.scm')
+          const file = { projectId: ADA, name: 'a.scm' }
+          type('ab', one)
+          await server.write(file, bytes('abc'), undefined, two)
+          // Which changes nothing.
+          await server.write(file, bytes('abc'), undefined, one)
+          await server.leave(docId)
+          expect(await authors()).toEqual([['abc', two], ['ab', one]])
+        })
+
+        test('also if someone else asks for the version', async () => {
+          await put('a.scm', '')
+          const file = { projectId: ADA, name: 'a.scm' }
+          const record = (contents: string, author: string) =>
+            server.record(file, contents, new Date(), true, author)
+          await record('nobody has it open', two)
+          const { type } = await open('a.scm')
+          await record('nobody has edited it', two)
+          type('a', one)
+          await record('a', two)
+          type('ab', two)
+          // As it was before a moment ago, so what they typed is not in it.
+          await record('b', one)
+          await record('ab', one)
+          expect(await authors()).toEqual([
+            ['ab', two], ['b', two], ['a', one],
+            ['nobody has edited it', two], ['nobody has it open', two],
+          ])
+        })
+
+        test('and in the next one, who typed while it was added', async () => {
+          await put('a.scm', '')
+          const { type, store } = await open('a.scm')
+          type('a', one)
+          const record = storage.history.record.bind(storage.history)
+          vi.spyOn(storage.history, 'record').mockImplementationOnce((...args) => {
+            type('ab', two)
+            return record(...args)
+          })
+          await store('forced')
+          await store('forced')
+          expect(await authors()).toEqual([['ab', two], ['a', one]])
+        })
+
+        test('also if it could not be added at first', async () => {
+          await put('a.scm', '')
+          const { type, store } = await open('a.scm')
+          type('a', one)
+          vi.spyOn(storage.history, 'record').mockRejectedValueOnce(new Error('locked'))
+          await expect(store('forced')).rejects.toThrow('locked')
+          type('ab', two)
+          await store('forced')
+          expect(await authors()).toEqual([['ab', one, two]])
+        })
+
+        test('but not who took it all back', async () => {
+          await put('a.scm', '')
+          const { type, store } = await open('a.scm')
+          type('a', one)
+          await store('forced')
+          type('ab', two)
+          type('a', two)
+          await store('forced')
+          type('abc', one)
+          await store('forced')
+          expect(await authors()).toEqual([['abc', one], ['a', one]])
+        })
       })
 
       test('does not get in the way of storing, unless it was asked for', async () => {

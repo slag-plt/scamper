@@ -15,6 +15,7 @@ import { isHiddenName, type FileEntry } from '../../src/fs/fs'
 import type { Access, Member, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import { addsNothing, MAX_SNAPSHOTS } from '../../src/history/policy'
 import type {
+  Author,
   HistoryFile,
   HistoryIndex,
   Snapshot,
@@ -781,6 +782,7 @@ async function addSnapshot(
   contents: string,
   now: Date,
   force: boolean,
+  authors: string[],
 ): Promise<RecordOutcome | 'overtaken'> {
   // A save that adds nothing clears a deletion mark too: the file is plainly
   // back, and nothing else would clear it. Being first, this also locks the
@@ -794,10 +796,17 @@ async function addSnapshot(
   const head = await headOf(connection, historyId)
   if (addsNothing(head, contents, now, force)) return { recorded: false, head }
 
-  await connection.query(
+  const [{ insertId }] = await connection.query<ResultSetHeader>(
     'INSERT INTO snapshots (history_id, taken_at, contents) VALUES (?, ?, ?)',
     [historyId, toSql(now), contents],
   )
+  if (authors.length > 0) {
+    // Not those whose account is gone by now.
+    await connection.query(
+      'INSERT INTO snapshot_authors SELECT ?, id FROM user WHERE id IN (?)',
+      [insertId, authors],
+    )
+  }
   // One insert plus a trim, rather than rewriting every version -- the reason
   // a row-per-snapshot store exists. MAX_SNAPSHOTS comes from the module the
   // client applies too, so the two cannot drift.
@@ -896,9 +905,19 @@ export class MariaDbHistoryStore implements HistoryStore {
         ORDER BY taken_at DESC, id DESC`,
       [history.id],
     )
+    const [authors] = await this.sql.query<RowDataPacket[]>(
+      `SELECT snapshot_id, user.id, user.name FROM snapshots
+         JOIN snapshot_authors ON snapshot_id = snapshots.id
+         JOIN user ON user.id = user_id
+        WHERE history_id = ? ORDER BY user.name, user.id`,
+      [history.id],
+    )
     const snapshots: SnapshotRef[] = rows.map((row) => ({
       id: String(row.id),
       time: fromSql(row.taken_at as Date | string),
+      authors: authors
+        .filter(({ snapshot_id }) => snapshot_id === row.id)
+        .map(({ id, name }): Author => ({ id: id as string, name: name as string })),
     }))
 
     return history.deletedAt === null
@@ -929,6 +948,7 @@ export class MariaDbHistoryStore implements HistoryStore {
     contents: string,
     now: Date,
     force: boolean,
+    authors: Iterable<string> = [],
   ): Promise<RecordOutcome> {
     // No history of the IDE's own state, matching the flat-file backend.
     if (isHiddenName(filename)) return { recorded: false, head: null }
@@ -936,7 +956,7 @@ export class MariaDbHistoryStore implements HistoryStore {
     for (let tries = 1; tries <= MAX_TRIES; tries++) {
       const historyId = await this.findOrCreate(projectId, filename)
       const outcome = await transact(this.sql, (connection) =>
-        addSnapshot(connection, historyId, contents, now, force))
+        addSnapshot(connection, historyId, contents, now, force, [...authors]))
       if (outcome !== 'overtaken') return outcome
     }
     throw new Error(`The history of ${filename} went each time that it was to be added to`)

@@ -585,6 +585,40 @@ describe('the people who have a file open', () => {
     await vi.waitFor(() => { expect(others(ada)).toEqual({}) })
   })
 
+  test('are named in the history if they have edited it', async () => {
+    await stores.shares.addLink(lab, 'edit')
+    const { links } = await stores.shares.sharingOf(lab)
+    await stores.shares.follow(GRACE, links.edit ?? '')
+    const [ada, grace] = await openBoth()
+
+    let n = 0
+    for (const [author, text] of [[ada, 'by Ada'], [grace, 'by Grace']] as const) {
+      author.type(text)
+      await allRead(text, ada, grace)
+      // Whoever asks for the version.
+      ada.send({ is: 'store', n: ++n, version: 'forced' })
+      await vi.waitFor(() => {
+        expect(ada.said).toContainEqual({ is: 'answer', n, isStored: true })
+      })
+    }
+    const { snapshots } = await stores.history.index(lab, 'a.scm')
+    expect(snapshots.map(({ authors }) => authors)).toEqual(
+      [GRACE, ADA].map((id) => [{ id, name: id }]))
+  })
+
+  test('are named there too if the server stops before that', async () => {
+    const [ada, grace] = await openBoth()
+    ada.type('by Ada')
+    await toldStored(ada)
+    ada.type('by Ada too')
+    await allRead('by Ada too', ada, grace)
+    await stop()
+    const { snapshots } = await stores.history.index(lab, 'a.scm')
+    expect(await stores.history.read(lab, 'a.scm', snapshots[0].id)).toBe('by Ada too')
+    const byAda = [{ id: ADA, name: ADA }]
+    expect(snapshots.map(({ authors }) => authors)).toEqual([byAda, byAda])
+  })
+
   test('cannot pass for someone else', async () => {
     const [ada, grace] = await openBoth()
     grace.provider.setAwarenessField('user', { id: ADA, name: 'the instructor' })

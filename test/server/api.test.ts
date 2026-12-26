@@ -179,6 +179,13 @@ describe('file routes', () => {
     expect((await fs('GET', '/files/a.scm')).status).toBe(404)
   })
 
+  test('its history names who saved it', async () => {
+    await fs('PUT', '/files/a.scm', bytes('x'))
+    await history('POST', '/files/a.scm', { contents: 'x' })
+    const { snapshots } = (await history('GET', '/files/a.scm')).body as HistoryIndex
+    expect(snapshots.map(({ authors }) => authors)).toEqual([[{ id: USER, name: USER }]])
+  })
+
   test('deleting marks its history, which can still be read', async () => {
     await fs('PUT', '/files/a.scm', bytes('x'))
     await history('POST', '/files/a.scm', { contents: 'x' })

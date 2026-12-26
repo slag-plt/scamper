@@ -2,6 +2,7 @@ import { addsNothing } from './policy'
 import { NotSignedInError } from '../fs/session'
 import { fetchServer } from '../fs/unreachable'
 import type {
+  Author,
   History,
   HistoryFile,
   HistoryIndex,
@@ -182,8 +183,20 @@ function readSnapshotRef(entry: unknown): SnapshotRef {
   return { id, time }
 }
 
+function readAuthor(entry: unknown): Author {
+  const { id, name } = (entry ?? {}) as { id: unknown; name: unknown }
+  if (typeof id !== 'string' || typeof name !== 'string') {
+    throw new Error('File server returned a malformed author')
+  }
+  return { id, name }
+}
+
 function readHistoryIndex(body: unknown): HistoryIndex {
-  const snapshots = arrayField(body, 'snapshots').map(readSnapshotRef)
+  const snapshots = arrayField(body, 'snapshots').map((entry) => ({
+    ...readSnapshotRef(entry),
+    // Which an older server does not send.
+    authors: arrayField({ authors: [], ...(entry as object) }, 'authors').map(readAuthor),
+  }))
   const deletedAt = (body as { deletedAt?: unknown }).deletedAt
 
   return typeof deletedAt === 'string'

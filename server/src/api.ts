@@ -91,6 +91,9 @@ export interface ApiRequest {
   userId: string | null
 }
 
+/** A request with a session. */
+type SignedInRequest = ApiRequest & { userId: string }
+
 export type { Stores }
 
 /** @returns the string at `key` in `body`, or undefined if it is not one */
@@ -155,7 +158,7 @@ export async function route(
     }
     const scratch = await stores.projects.scratchOf(userId)
     return await routeFiles(
-      { ...request, path: path.slice(API_ROOT.length) }, scratch, 'owner', stores)
+      { ...request, userId, path: path.slice(API_ROOT.length) }, scratch, 'owner', stores)
   } catch (error) {
     if (!(error instanceof ProjectGone)) throw error
     return { status: 404, body: { error: 'The project was deleted meanwhile' } }
@@ -254,7 +257,8 @@ async function routeProjects(
     }
 
     default:
-      return routeFiles({ ...request, path: `/${rest.join('/')}` }, id, role, stores)
+      return routeFiles(
+        { ...request, userId, path: `/${rest.join('/')}` }, id, role, stores)
   }
 }
 
@@ -365,12 +369,12 @@ function notAllowed(role: Role): ApiResponse {
  * @param role that whoever asks has in it
  */
 async function routeFiles(
-  request: ApiRequest,
+  request: SignedInRequest,
   projectId: string,
   role: Role,
   stores: Stores,
 ): Promise<ApiResponse> {
-  const { method, path, body, now } = request
+  const { method, path, body } = request
 
   // Which leaves out the history: earlier versions are for those who edit.
   const isToView =
@@ -378,7 +382,7 @@ async function routeFiles(
   if (role === 'view' && !isToView) return notAllowed(role)
 
   if (path.startsWith(`${HISTORY_ROOT}/`)) {
-    return routeHistory(method, path, body, now, projectId, stores.history)
+    return routeHistory(request, projectId, stores)
   }
 
   if (path === `${FS_ROOT}/files`) {
@@ -425,11 +429,11 @@ async function routeFiles(
 
 /** Dispatches the read/write/delete routes for a single named file. */
 async function routeFile(
-  request: ApiRequest,
+  request: SignedInRequest,
   file: FileName,
   stores: Stores,
 ): Promise<ApiResponse> {
-  const { method, body, ifMatch, now } = request
+  const { method, body, ifMatch, now, userId } = request
   const { documents } = stores
   const { name } = file
 
@@ -456,11 +460,12 @@ async function routeFile(
 
       const bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
       if (await isFromOldPage(request, file, stores)) {
-        await keepVersion(file, bytes, now, stores.history)
+        await keepVersion(file, bytes, request, stores.history)
         return { status: 401, body: { error: 'This page is too old to save with' } }
       }
 
-      const saved = await documents.write(file, bytes, ifMatch?.replaceAll('"', ''))
+      const expected = ifMatch?.replaceAll('"', '')
+      const saved = await documents.write(file, bytes, expected, userId)
       return saved
         ? { status: 204 }
         : { status: 412, body: { error: `${name} has changed` } }
@@ -503,7 +508,7 @@ async function isFromOldPage(
 async function keepVersion(
   { projectId, name }: FileName,
   bytes: Uint8Array,
-  now: Date,
+  { now, userId }: SignedInRequest,
   history: HistoryStore,
 ): Promise<void> {
   let contents: string
@@ -515,7 +520,7 @@ async function keepVersion(
   // Any version, not only the newest: this text comes again and again, and would
   // push all the others out.
   if (await history.has(projectId, name, contents)) return
-  await history.record(projectId, name, contents, now, true)
+  await history.record(projectId, name, contents, now, true, [userId])
 }
 
 /**
@@ -528,12 +533,9 @@ async function keepVersion(
  * undo the reason for keeping snapshots as rows.
  */
 async function routeHistory(
-  method: string,
-  path: string,
-  body: unknown,
-  now: Date,
+  { method, path, body, now, userId }: SignedInRequest,
   projectId: string,
-  history: HistoryStore,
+  { history, documents }: Stores,
 ): Promise<ApiResponse> {
   if (path === `${HISTORY_ROOT}/rename`) {
     if (method !== 'POST') return methodNotAllowed(method)
@@ -592,7 +594,7 @@ async function routeHistory(
       const force = (body as { force?: unknown }).force === true
       return {
         status: 200,
-        body: await history.record(projectId, name, contents, now, force),
+        body: await documents.record({ projectId, name }, contents, now, force, userId),
       }
     }
 

@@ -343,6 +343,27 @@ describe.skipIf(DATABASE_URL === undefined)('the MariaDB stores', () => {
       expect(JSON.stringify(snapshots)).not.toContain('first')
     })
 
+    test('names who edited the file, by name, for as long as they have an account', async () => {
+      const people = [['id-1', 'Grace'], ['id-2', 'Ada'], ['id-3', 'Linus']]
+      for (const person of people) {
+        await sql.query('INSERT INTO user (id, name) VALUES (?, ?)', person)
+      }
+      try {
+        await history.record(ADA, 'a.scm', 'one', T1, true)
+        await history.record(ADA, 'a.scm', 'two', T2, true, ['id-1', 'id-2', 'gone'])
+        await history.record(ADA, 'b.scm', 'other', T2, true, ['id-3'])
+        const authors = async () =>
+          (await history.index(ADA, 'a.scm')).snapshots.map((snapshot) => snapshot.authors)
+        expect(await authors())
+          .toEqual([[{ id: 'id-2', name: 'Ada' }, { id: 'id-1', name: 'Grace' }], []])
+
+        await sql.query("DELETE FROM user WHERE id = 'id-1'")
+        expect(await authors()).toEqual([[{ id: 'id-2', name: 'Ada' }], []])
+      } finally {
+        await sql.query("DELETE FROM user WHERE id LIKE 'id-%'")
+      }
+    })
+
     test('gives back the time it was given, not the server\'s local reading', async () => {
       // DATETIME carries no zone. Without `timezone: 'Z'` on the pool this
       // comes back shifted by the server's offset -- and a head timestamp in

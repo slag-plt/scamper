@@ -11,12 +11,20 @@
  * timestamps.
  */
 
+/** Someone who edited a file. */
+export interface Author {
+  id: string
+  name: string
+}
+
 /** Identifies one snapshot within a file's history. */
 export interface SnapshotRef {
   /** Opaque, and only meaningful within one file's history. */
   id: string
   /** When the snapshot was taken -- never updated afterwards. ISO-8601. */
   time: string
+  /** Who edited the file since the snapshot before, by name, where that is known. */
+  authors?: Author[]
 }
 
 /** A snapshot together with what the file held at the time. */

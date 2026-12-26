@@ -25,6 +25,7 @@ import {
   type FileStore,
   type HistoryStore,
   type Projects,
+  type RecordOutcome,
   type Refused,
   type Transfers,
 } from './stores'
@@ -96,6 +97,8 @@ interface Loaded extends FileName {
   editsStored: number
   /** The newest version in the history, or null if that is not known. */
   head: Snapshot | null
+  /** The ids of who edited it since then. */
+  authors: Set<string>
 }
 
 /** Why a document cannot be loaded, other than that something failed. */
@@ -145,16 +148,23 @@ export class Documents {
   /**
    * Saves a file, as `FileStore.write` does. If pages have it open, what differs
    * becomes an edit that they all see.
+   * @param author the id of who saves it
    * @returns whether it was saved, which it then is in the database too
    */
-  write(file: FileName, bytes: Uint8Array, expected?: string): Promise<boolean> {
-    return this.turn(file.projectId, () => this.writeNow(file, bytes, expected))
+  write(
+    file: FileName,
+    bytes: Uint8Array,
+    expected?: string,
+    author?: string,
+  ): Promise<boolean> {
+    return this.turn(file.projectId, () => this.writeNow(file, bytes, expected, author))
   }
 
   private async writeNow(
     file: FileName,
     bytes: Uint8Array,
     expected?: string,
+    author?: string,
   ): Promise<boolean> {
     const open = await this.loadedOf(file)
     if (open === undefined) {
@@ -186,9 +196,31 @@ export class Documents {
     editTo(textIn(open.document), contents, MAX_COMPARED)
     // Also if only the line breaks differ, which are no edit of the text.
     open.edits++
+    if (author !== undefined && !isThere) open.authors.add(author)
     // The last page can have left during any of this, or the file have been replaced.
     // Then the edit went nowhere.
-    return (await this.save(open)) || this.writeNow(file, bytes, expected)
+    return (await this.save(open)) || this.writeNow(file, bytes, expected, author)
+  }
+
+  /**
+   * Adds a version of a file to its history, as `HistoryStore.record` does.
+   * @param author the id of who asks for it
+   */
+  record(
+    file: FileName,
+    contents: string,
+    now: Date,
+    isForced: boolean,
+    author: string,
+  ): Promise<RecordOutcome> {
+    const { projectId, name } = file
+    return this.turn(projectId, async () => {
+      const open = await this.loadedOf(file)
+      if (open === undefined) {
+        return this.stores.history.record(projectId, name, contents, now, isForced, [author])
+      }
+      return this.recordOpen(open, contents, now, isForced, author)
+    })
   }
 
   /** Renames a file, as `FileStore.rename` does. Pages that have it open keep it. */
@@ -339,9 +371,15 @@ export class Documents {
   /**
    * Brings a document into the empty `document`, which is what the file holds from
    * then on, until it is destroyed.
+   * @param authorOf gives the id of who made an edit, by its origin in Yjs's terms
    * @throws DocumentEnded if there is no such document, or not any more
    */
-  async load(docId: string, document: Y.Doc, watcher: Watcher): Promise<void> {
+  async load(
+    docId: string,
+    document: Y.Doc,
+    watcher: Watcher,
+    authorOf: (origin: unknown) => string | undefined = () => undefined,
+  ): Promise<void> {
     const projectId = await this.projectOf(docId)
     if (projectId === undefined) throw new DocumentEnded('replaced')
 
@@ -364,9 +402,12 @@ export class Documents {
         edits: 0,
         editsStored: 0,
         head: null,
+        authors: new Set(),
       }
-      document.on('update', () => {
+      document.on('update', (_: Uint8Array, origin: unknown) => {
         open.edits++
+        const author = authorOf(origin)
+        if (author !== undefined) open.authors.add(author)
       })
       document.on('destroy', () => {
         if (this.loaded.get(docId) === open) this.loaded.delete(docId)
@@ -559,9 +600,7 @@ export class Documents {
     const isDue = open.edits > 0 && !addsNothing(open.head, contents, now, false)
     if (!isForced && !isDue) return
     try {
-      const { projectId, name } = open
-      const { head } = await this.stores.history.record(projectId, name, contents, now, isForced)
-      open.head = head
+      await this.recordOpen(open, contents, now, isForced)
     } catch (error) {
       if (error instanceof ProjectGone) {
         this.end(open, 'replaced')
@@ -570,6 +609,34 @@ export class Documents {
       if (isForced) throw error
       // The text is stored, and the next store tries this again.
       console.error(`Could not add a version of ${open.name}:`, error)
+    }
+  }
+
+  /**
+   * Adds `contents` to the history as a version by those who edited it since the last.
+   * @param asking the id of who asks for it, who did if nobody else is known to have
+   */
+  private async recordOpen(
+    open: Loaded,
+    contents: string,
+    now: Date,
+    isForced: boolean,
+    asking?: string,
+  ): Promise<RecordOutcome> {
+    const { projectId, name, authors } = open
+    const isAll = contents === textIn(open.document).toJSON()
+    // Whoever types from here on is for the next one.
+    open.authors = new Set()
+    let isKept = false
+    try {
+      const outcome = await this.stores.history.record(
+        projectId, name, contents, now, isForced,
+        authors.size === 0 && asking !== undefined ? [asking] : authors)
+      open.head = outcome.head
+      isKept = isAll && outcome.head?.contents === contents
+      return outcome
+    } finally {
+      if (!isKept) for (const author of authors) open.authors.add(author)
     }
   }
 }

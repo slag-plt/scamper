@@ -25,6 +25,8 @@ interface StoredSnapshot {
   id: number
   takenAt: string
   contents: string
+  /** The ids of who edited the file since the one before. */
+  authors: string[]
 }
 
 interface StoredHistory {
@@ -61,6 +63,8 @@ export class MemoryHistoryStore implements HistoryStore {
     const snapshots: SnapshotRef[] = history.snapshots.map((snapshot) => ({
       id: snapshot.id.toString(),
       time: snapshot.takenAt,
+      // There are no accounts here to have other names.
+      authors: snapshot.authors.map((id) => ({ id, name: id })),
     }))
 
     return Promise.resolve(
@@ -91,6 +95,7 @@ export class MemoryHistoryStore implements HistoryStore {
     contents: string,
     now: Date,
     force: boolean,
+    authors: Iterable<string> = [],
   ): Promise<RecordOutcome> {
     // No history of the IDE's own state, matching the flat-file backend.
     if (isHiddenName(filename)) {
@@ -122,6 +127,7 @@ export class MemoryHistoryStore implements HistoryStore {
       id: this.nextId++,
       takenAt: now.toISOString(),
       contents,
+      authors: [...new Set(authors)].sort(),
     }
     // One insert plus a trim, rather than rewriting every snapshot -- the
     // reason a row-per-snapshot store exists.

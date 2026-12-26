@@ -165,6 +165,19 @@ CREATE TABLE IF NOT EXISTS snapshots (
   KEY idx_hist_time (history_id, taken_at DESC, id DESC)
 );
 
+-- Who edited the file since the version before (#903). None for versions from before this
+-- table, nor for whoever's account is deleted.
+CREATE TABLE IF NOT EXISTS snapshot_authors (
+  snapshot_id BIGINT UNSIGNED NOT NULL,
+  user_id     VARCHAR(36)     NOT NULL,
+
+  PRIMARY KEY (snapshot_id, user_id),
+  CONSTRAINT fk_author_snapshot FOREIGN KEY (snapshot_id) REFERENCES snapshots (id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_author_user FOREIGN KEY (user_id) REFERENCES user (id)
+    ON DELETE CASCADE
+);
+
 -- Retention (src/history/policy.ts MAX_SNAPSHOTS) is enforced after each
 -- insert rather than by a trigger, so the limit lives in one place that both
 -- halves of the codebase already share:

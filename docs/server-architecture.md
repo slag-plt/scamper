@@ -116,6 +116,10 @@ A page says where its own cursor is, and the server adds whose it is (`server/sr
 `PeopleHere.vue` names everyone at the top of the page, and `codemirror/flags.ts` at their cursors.
 A file that is saved as a whole has nobody to show.
 
+**A version in the history names who edited the file since the one before** (#903).
+`Documents` collects them as their edits arrive, by the page that each comes from, and `snapshot_authors` keeps them.
+`FileHistoryModal.vue` shows them once anyone else has edited the file too.
+
 **A folder is a part of its files' names** (#570).
 `labs/lab1.scm` is the file `lab1.scm` in the folder `labs`, and the server neither knows nor stores more than that.
 It has always taken such names, so releases from before there were folders list these files by their full names.
