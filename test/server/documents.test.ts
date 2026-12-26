@@ -644,7 +644,7 @@ describe.each([
         type('two')
         expect(await server.rename(file, 'labs/b.scm')).toBe(true)
         await store('forced')
-        expect(events).toEqual(['renamed labs/b.scm', 'stored'])
+        expect(events).toEqual(['stored', 'renamed labs/b.scm'])
         expect(await stored('labs/b.scm')).toBe('two')
         expect(await stored('a.scm')).toBeUndefined()
         expect(await versions('labs/b.scm')).toEqual(['two'])
@@ -674,6 +674,19 @@ describe.each([
         expect(await server.rename(file, 'a.scm')).toBe(false)
         expect(events).toEqual([])
         expect(await stored('a.scm')).toBe('one')
+      })
+
+      test('loses nothing when a rename fails', async () => {
+        await put('a.scm', 'one')
+        await put('b.scm', 'other')
+        const [here, there] = [await open('a.scm'), await open('b.scm')]
+        here.type('two')
+        there.type('other, too')
+        vi.spyOn(storage.files, 'rename').mockRejectedValueOnce(new Error('too long'))
+        await expect(server.rename(file, 'b.scm')).rejects.toThrow('too long')
+        expect([here.events, there.events])
+          .toEqual([['stored', 'replaced'], ['stored', 'replaced']])
+        expect([await stored('a.scm'), await stored('b.scm')]).toEqual(['two', 'other, too'])
       })
 
       test('is over when it is deleted, with its last text in the history', async () => {

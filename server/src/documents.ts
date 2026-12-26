@@ -198,6 +198,8 @@ export class Documents {
       const replaced = await this.loadedOf({ ...file, name: to })
       // The version stays only if `file` has no history to bring along.
       if (replaced !== undefined) await this.save(replaced, 'forced')
+      // Which `orAskAgain` lets go of if this fails.
+      if (open !== undefined) await this.save(open)
 
       const isRenamed = await this.orAskAgain(
         [open, replaced], this.stores.files.rename(file.projectId, file.name, to))
