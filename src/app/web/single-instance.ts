@@ -11,12 +11,9 @@
 // which two tabs could both end up live.
 //
 // Scope: locks are per-origin per-browser-profile, which is exactly OPFS's
-// scope, so this covers precisely the tabs that share storage. A server-backed
-// file system (#357) is shared more widely than that -- other browsers, other
-// machines -- and is deliberately not this module's problem: excluding a
-// student from their own files on a second machine would defeat the point of
-// storing them centrally, so concurrent writes there are settled per-file by
-// the server, which can arbitrate where this cannot.
+// scope, so this covers precisely the tabs that share storage. It is not for
+// files on the server (#357), which settles what several pages do to a file,
+// whether they are tabs of one browser or on two computers (#903).
 
 const LOCK_NAME = 'scamper-single-instance'
 

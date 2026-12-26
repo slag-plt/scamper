@@ -94,7 +94,8 @@ export function createLiveChannel(
       return
     }
 
-    const user = await userOf(request.headers)
+    const headers = headersOf(request)
+    const user = await userOf(headers)
     // Asked only now, since the server can have been stopped meanwhile. It waits
     // for every socket that it does not close then.
     if (!server.listening) {
@@ -112,7 +113,7 @@ export function createLiveChannel(
       } else {
         documents.connect(ws, user.id)
         watch(ws)
-        sessions.set(ws, request.headers)
+        sessions.set(ws, headers)
       }
     })
   }
@@ -187,6 +188,15 @@ export function createLiveChannel(
       }
     },
   }
+}
+
+/**
+ * @returns the headers of `request`, with the one that says whose files the page
+ * shows. A browser sends no such header here, so it is in the address.
+ */
+function headersOf({ url, headers }: IncomingMessage): IncomingHttpHeaders {
+  const account = new URLSearchParams(url?.split('?')[1]).get('account')
+  return account === null ? headers : { ...headers, 'scamper-account': account }
 }
 
 function refuse(socket: Duplex, status: string): void {

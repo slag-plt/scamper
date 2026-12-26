@@ -73,9 +73,9 @@ const panelTabIndex = computed(() =>
 )
 
 /*
- * Derived ids rather than useId(): there is exactly one dock on the page (the
- * IDE holds a single-instance lock), so they cannot collide, and a tab in
- * PanelTabs can name its panel without a registry to look it up in.
+ * Derived ids rather than useId(): there is exactly one dock on the page,
+ * so they cannot collide, and a tab in PanelTabs can name its panel without a
+ * registry to look it up in.
  */
 const panelElementId = computed(() => `panel-${props.id}`)
 

@@ -1,4 +1,5 @@
 import type { Backend } from '../../fs'
+import { getAccount } from '../../fs/account'
 import { NotSignedInError } from '../../fs/session'
 import { fetchServer } from '../../fs/unreachable'
 import type { Closed } from '../../live/messages'
@@ -102,6 +103,9 @@ export class LiveFiles {
   private liveUrl(): string {
     const url = new URL(`${this.serverUrl}/live`, window.location.href)
     url.protocol = url.protocol.replace('http', 'ws')
+    // Where the server looks for it, since a WebSocket takes no headers.
+    const account = getAccount()
+    if (account !== null) url.searchParams.set('account', account)
     return url.href
   }
 
