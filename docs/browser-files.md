@@ -69,6 +69,7 @@ modal system, for the same reason: fewer moving parts between the student and
 their files.
 
 If an IDE tab is already open the page says so, by asking
-`navigator.locks.query()` about the `scamper-single-instance` lock.
+`navigator.locks.query()` about the `scamper-single-instance` lock, which only
+a tab with its files in the browser holds.
 It never takes that lock itself -- doing so would leave the student unable to
 open the IDE afterwards.

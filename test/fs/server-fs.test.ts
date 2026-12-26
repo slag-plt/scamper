@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { setAccount } from '../../src/fs/account'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { serverBackend } from '../../src/fs'
@@ -78,6 +79,17 @@ describe('ServerFileSystem', () => {
     expect(saves.map(({ headers }) => headers.get('Content-Type')))
       .toEqual(['application/octet-stream', 'application/octet-stream'])
     expect(saves.map(({ headers }) => headers.has('If-Match'))).toEqual([false, true])
+  })
+
+  test('says on every request whose files the page shows, if there are accounts', async () => {
+    const { fs, history } = serverBackend(BASE_URL)
+    await fs.saveFile('a.scm', 'one')
+    setAccount('ada')
+    await fs.loadFile('a.scm')
+    await history.read('a.scm', '1')
+    setAccount(null)
+    expect(seen.map(({ headers }) => headers.get('Scamper-Account')))
+      .toEqual([null, 'ada', 'ada'])
   })
 
   test('lists what the server holds, previews included', async () => {

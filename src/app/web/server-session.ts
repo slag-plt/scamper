@@ -1,4 +1,5 @@
 import * as FS from '../../fs'
+import { setAccount } from '../../fs/account'
 import { loadServerConfig } from '../../fs/config'
 import * as Connectivity from './connectivity'
 import {
@@ -92,6 +93,7 @@ export async function initializeBackend(): Promise<void> {
 
   const user = await currentUser(client)
   if (user !== null) {
+    setAccount(user.id)
     FS.setBackend(FS.serverBackend(config.serverUrl))
     filesOnServer = true
   }

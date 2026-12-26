@@ -10,6 +10,7 @@ import {
   watch,
 } from 'vue'
 import * as SingleInstance from '../single-instance'
+import { announceAccountChange, onAccountChange } from '../account-change'
 import {
   LEGACY_CONFIG_FILENAME,
   MAX_RECENT_FILES,
@@ -57,6 +58,7 @@ import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
 import type { OpenFile } from '../../../live/open-file'
 import type { LiveDocument } from '../live-document'
 import { LiveFiles } from '../live-files'
+import { ifFree } from '../locks'
 import * as FS from '../../../fs'
 import { problemWithName } from '../file-names'
 import {
@@ -142,6 +144,7 @@ let config: Config = { ...DEFAULT_CONFIG }
 let isLoadingFile = false
 // Unsubscribes the connection watcher; null until the IDE mounts.
 let stopWatchingConnection: (() => void) | null = null
+let stopWatchingAccount: (() => void) | null = null
 
 // ---------- reactive state ----------
 
@@ -826,11 +829,11 @@ function noteRecentFile(filename: string) {
   // (#178); it should not spend one of the five remembered slots, nor become
   // what a later build reopens on startup.
   if (isHiddenName(filename)) return
-  config.recentFiles = [
-    filename,
-    ...config.recentFiles.filter((f) => f !== filename),
-  ].slice(0, MAX_RECENT_FILES)
-  saveConfig()
+  const { recentFiles: others } = latestConfig()
+  changeConfig({
+    recentFiles: [filename, ...others.filter((f) => f !== filename)]
+      .slice(0, MAX_RECENT_FILES),
+  })
   syncRecentFiles()
 }
 
@@ -849,7 +852,14 @@ function syncRecentFiles() {
 
 // ---------- config persistence ----------
 
-function saveConfig() {
+/** @returns the config with what other tabs have changed */
+function latestConfig(): Config {
+  return { ...config, ...readStoredConfig() }
+}
+
+/** Makes `changes` to the config, and to nothing that another tab has changed. */
+function changeConfig(changes: Partial<Config>) {
+  config = { ...latestConfig(), ...changes }
   writeStoredConfig(config)
 }
 
@@ -881,7 +891,7 @@ async function loadConfig() {
       : // Merge over the defaults so a config written by an older build
         // (missing a newer field) still loads with sane values.
         { ...DEFAULT_CONFIG, ...stored }
-  saveConfig()
+  writeStoredConfig(config)
 }
 
 // Records the current version as seen so its patch notes aren't shown again.
@@ -889,8 +899,7 @@ async function loadConfig() {
 // version (which would re-show notes on a later re-upgrade).
 function markVersionSeen() {
   if (compareVersions(config.lastVersionAccessed, APP_VERSION) < 0) {
-    config.lastVersionAccessed = APP_VERSION
-    saveConfig()
+    changeConfig({ lastVersionAccessed: APP_VERSION })
   }
 }
 
@@ -916,10 +925,25 @@ function showPatchNotesIfNeeded() {
 async function handleSignOut() {
   if (fileServer === null) return
   if (!(await finishOpenFile('Sign out'))) return
+  if (!(await mayLeaveOtherTabs())) return
   // Edits given up on must not make the browser ask as well when this restarts.
   closeOpenFile()
-  await signOut(fileServer.client)
+  if (await signOut(fileServer.client)) announceAccountChange()
   restart()
+}
+
+/** Asks about edits in other tabs that are not saved, which signing out leaves here. */
+async function mayLeaveOtherTabs(): Promise<boolean> {
+  const names = unsavedEdits?.earlier().map(({ filename }) => filename) ?? []
+  if (names.length === 0) return true
+  return modalConfirm({
+    title: 'Sign out before everything is saved?',
+    message:
+      `Changes to ${[...new Set(names)].join(', ')} in another tab are not saved yet. If ` +
+      'you sign out now, they stay in this browser, and are saved the next time you sign ' +
+      'in on this computer.',
+    confirmLabel: 'Sign out',
+  })
 }
 
 function openSignIn() {
@@ -939,11 +963,11 @@ function closeSignIn() {
 }
 
 // Set when the page reloads because of who is signed in, and need not ask about
-// edits that are not saved, since they are kept (#363).
+// edits that are not saved, if they are kept (#363).
 let isRestarting = false
 
 function restartForAccount() {
-  isRestarting = unsavedEdits !== null
+  isRestarting = unsavedEdits?.isKeeping ?? false
   restart()
 }
 
@@ -958,7 +982,9 @@ async function handleSignInPassword(email: string, password: string) {
   signInBusy.value = false
   // The backend is chosen at startup, so start over rather than swapping the
   // file system out from under an open file. See server-session.ts.
-  if (signInError.value === null) restartForAccount()
+  if (signInError.value !== null) return
+  announceAccountChange()
+  restartForAccount()
 }
 
 /**
@@ -971,14 +997,13 @@ async function handleSignInPassword(email: string, password: string) {
  * the end is offered again (#889).
  */
 async function offerLocalFiles() {
-  if (fileServer?.user == null || config.localFilesOffered || !backend) return
+  if (fileServer?.user == null || latestConfig().localFilesOffered || !backend) return
 
   const names = await localFileNames()
   // Nothing to carry across, so nothing to ask about -- but record the offer as
   // made, since asking later would be about files from some other session.
   if (names.length === 0) {
-    config.localFilesOffered = true
-    saveConfig()
+    changeConfig({ localFilesOffered: true })
     return
   }
 
@@ -1001,8 +1026,7 @@ async function offerLocalFiles() {
     const result = wanted
       ? await importLocalFiles(backend.fs, names).finally(refreshFileDrawer)
       : null
-    config.localFilesOffered = true
-    saveConfig()
+    changeConfig({ localFilesOffered: true })
     if (result === null) return
 
     const message = describeImport(result)
@@ -1146,7 +1170,7 @@ function showOpenFile() {
     void switchToFile(name)
     return
   }
-  config.lastOpenedFilename = name
+  changeConfig({ lastOpenedFilename: name })
   noteRecentFile(name)
   void refreshFileDrawer()
 }
@@ -1195,15 +1219,14 @@ async function announceKeptBoth(filename: string, copy: string) {
  */
 async function bringBackEdits() {
   if (!backend || unsavedEdits === null) return
-  const earlier = unsavedEdits.earlier()
-  if (earlier.length === 0) return
-  for (const edits of earlier) {
-    const { filename } = edits
+  // To the files as they are stored, which is what the edits were made to.
+  const stored = backend
+  const hadSome = await unsavedEdits.forEachEarlier(async (edits) => {
+    const { filename, key } = edits
     try {
-      // To the file as it is stored, which is what they were made to.
-      const saved = await bringBack(backend, liveFiles, edits)
-      unsavedEdits.drop(edits.key)
-      if (saved === null) continue
+      const saved = await bringBack(stored, liveFiles, edits)
+      unsavedEdits.drop(key)
+      if (saved === null) return
       if (saved.copy !== null) {
         void announceKeptBoth(saved.filename, saved.copy)
       } else {
@@ -1216,8 +1239,8 @@ async function bringBackEdits() {
     } catch (e) {
       reportError(e, `Could not save the changes to ${filename} that are still in this browser`)
     }
-  }
-  await refreshFileDrawer()
+  })
+  if (hadSome) await refreshFileDrawer()
 }
 
 /** Lets go of the open file, and of whatever kept it from being saved. */
@@ -1348,7 +1371,7 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
   // The last run was of the file that has gone, as its output was.
   environment.forget()
   debugConsole.forget()
-  config.lastOpenedFilename = currentFile.value
+  changeConfig({ lastOpenedFilename: currentFile.value })
   if (currentFile.value !== null) noteRecentFile(currentFile.value)
   await refreshFileDrawer()
   // With live evaluation on, the file that has just been opened shows its
@@ -2030,8 +2053,7 @@ function closeOpenFile() {
   discardOpenFile()
   releaseBinaryFile()
   editor().initializeDummyDoc()
-  config.lastOpenedFilename = null
-  saveConfig()
+  changeConfig({ lastOpenedFilename: null })
   stopRuns()
   session.resetOutput()
   // Its ranges were into the file that has gone.
@@ -2428,25 +2450,42 @@ async function handleReadFile(filename: string): Promise<string> {
 // ---------- page lifecycle handlers ----------
 
 async function handleVisibilityChange() {
-  if (document.visibilityState === 'hidden') {
-    await saveCurrentFile()
-    saveConfig()
-  }
+  if (document.visibilityState === 'hidden') await saveCurrentFile()
 }
 
+let isPageHidden = false
+
 async function handlePageHide() {
+  isPageHidden = true
   await saveCurrentFile()
-  saveConfig()
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- it can be back
+  if (!isPageHidden) return
   // The page may be frozen for the back/forward cache rather than destroyed,
   // so hand the lock back and re-acquire if we are restored. Pairing the two
   // is correct whether or not a frozen page keeps its lock.
+  releaseTab()
+}
+
+/**
+ * Takes the lock that tells other tabs about this one.
+ * @returns false if there can only be one, and another tab is open
+ */
+function claimTab(): Promise<boolean> {
+  if (unsavedEdits === null) return SingleInstance.acquireLock()
+  unsavedEdits.hold()
+  return Promise.resolve(true)
+}
+
+function releaseTab() {
   SingleInstance.releaseLock()
+  unsavedEdits?.release()
 }
 
 async function handlePageShow(e: PageTransitionEvent) {
+  isPageHidden = false
   // Only a bfcache restore needs this; a fresh load acquires in onMounted.
   if (!e.persisted) return
-  if (!(await SingleInstance.acquireLock())) {
+  if (!(await claimTab())) {
     displayError(OTHER_INSTANCE_MESSAGE)
   }
 }
@@ -2457,7 +2496,6 @@ function handleBeforeUnload(e: BeforeUnloadEvent) {
     saveProblem.value !== null || fileSession?.getOpenFile()?.state === 'kept'
   if (isUnsaved && !isRestarting) e.preventDefault()
   void saveCurrentFile()
-  saveConfig()
 }
 
 /**
@@ -2514,6 +2552,7 @@ const focusWrapper = () => {
 // ---------- lifecycle ----------
 
 onMounted(async () => {
+  if (fileServer !== null) stopWatchingAccount = onAccountChange(restartForAccount)
   await FS.initialize()
   backend = FS.getBackend()
   fileHistory = backend.history
@@ -2564,14 +2603,12 @@ onMounted(async () => {
     offlineAnnounced = false
     liveFiles?.reconnect()
     void saveCurrentFile()
-      // Not while starting, which does it too, nor behind another tab, whose edits
-      // they may be.
+      // Not while starting, which does it too.
       .then(() => isLoading.value ? undefined : bringBackEdits())
       .then(takeNewerVersion)
   })
 
-  const obtainedLock = await SingleInstance.acquireLock()
-  if (!obtainedLock) {
+  if (!(await claimTab())) {
     loadingContent.value = OTHER_INSTANCE_MESSAGE
     return
   }
@@ -2602,7 +2639,7 @@ onMounted(async () => {
         // TODO: re-enable once we have a better handle on large-file loading
         // await switchToFile(config.lastOpenedFilename)
       } else {
-        config.lastOpenedFilename = null
+        changeConfig({ lastOpenedFilename: null })
       }
     }
   } catch (e) {
@@ -2622,7 +2659,8 @@ onMounted(async () => {
   Scamper.getInstance().calibrateScheduler()
 
   showPatchNotesIfNeeded()
-  await offerLocalFiles()
+  // Not while another tab asks, since all of them start when someone signs in.
+  await ifFree('scamper-offering-files', offerLocalFiles)
 })
 
 let paneObserver: ResizeObserver | null = null
@@ -2648,6 +2686,7 @@ onUnmounted(() => {
   liveFiles?.close()
   if (backend !== null) FS.setBackend(backend)
   stopWatchingConnection?.()
+  stopWatchingAccount?.()
   Connectivity.stop()
   session.stopRun()
   // The REPL's handlers outlive its entries by design -- a timer an entry
@@ -2656,7 +2695,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', visibilityChangeWrapper)
   window.removeEventListener('pagehide', pageHideWrapper)
   window.removeEventListener('pageshow', pageShowWrapper)
-  SingleInstance.releaseLock()
+  releaseTab()
   window.removeEventListener('beforeunload', handleBeforeUnload)
   window.removeEventListener('focus', focusWrapper)
   window.removeEventListener('keydown', handleGlobalKeydown, { capture: true })

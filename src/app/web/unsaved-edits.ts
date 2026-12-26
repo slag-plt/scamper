@@ -4,6 +4,7 @@ import type { History } from '../../history'
 import { saveKeepingBoth } from './keep-both'
 import type { LiveDocument } from './live-document'
 import type { LiveFiles } from './live-files'
+import { ifFree, locks } from './locks'
 import { Turns } from './turns'
 
 /**
@@ -35,29 +36,54 @@ const PREFIX = 'scamper-unsaved:'
 
 /**
  * The edits kept for one account. This visit has one file open at a time, so it
- * has one entry, and never touches those of earlier visits by itself.
+ * has one entry, and never touches those of other visits by itself.
+ *
+ * Several tabs can be open. Each holds a lock with the name of its entry, which the
+ * browser frees when the tab is gone, however that came about. So an entry whose
+ * lock is free is left over from an earlier visit. A page that is not secure has no
+ * locks, and saves the edits of open tabs as well.
  */
 export class UnsavedEdits {
   private readonly prefix: string
   private readonly key: string
+  /** Lets go of the lock, while this visit has it or waits for it. */
+  private letGo: (() => void) | null = null
+  /** Whether this visit's edits are kept, as far as it has any that need it. */
+  isKeeping = true
 
   /** @param visit tells this visit from the others, and sorts after earlier ones */
-  constructor(account: string, visit = Date.now().toString()) {
+  constructor(account: string, visit = newVisit()) {
     this.prefix = `${PREFIX}${account}:`
     this.key = this.prefix + visit
+  }
+
+  /** Has other tabs leave this visit's edits alone, until {@link release}. */
+  hold(): void {
+    if (this.letGo !== null) return
+    const released = new Promise<void>((resolve) => { this.letGo = resolve })
+    void locks()?.request(this.key, () => released)
+  }
+
+  /** Leaves this visit's edits to whoever is next to look for some. */
+  release(): void {
+    this.letGo?.()
+    this.letGo = null
   }
 
   /** Keeps `edits` in place of what this visit has kept so far. */
   keep(edits: Edits): void {
     try {
       localStorage.setItem(this.key, serialize(edits))
+      this.isKeeping = true
     } catch {
       // No room, or not allowed. They are still in the editor.
+      this.isKeeping = false
     }
   }
 
   /** Drops what this visit has kept, or an earlier one if its key is given. */
   drop(key = this.key): void {
+    if (key === this.key) this.isKeeping = true
     try {
       localStorage.removeItem(key)
     } catch {
@@ -65,7 +91,7 @@ export class UnsavedEdits {
     }
   }
 
-  /** @returns what earlier visits have kept, oldest first */
+  /** @returns what other visits have kept, oldest first */
   earlier(): EarlierEdits[] {
     try {
       return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
@@ -76,6 +102,30 @@ export class UnsavedEdits {
       return []
     }
   }
+
+  /**
+   * Calls `action` with what each visit that is over has kept, oldest first. No
+   * other tab does so with the same edits meanwhile.
+   * @returns whether there were any
+   */
+  async forEachEarlier(action: (edits: EarlierEdits) => Promise<void>): Promise<boolean> {
+    let hadSome = false
+    for (const { key } of this.earlier()) {
+      await ifFree(key, async () => {
+        // Another tab can have dealt with them since.
+        const edits = this.earlier().find((entry) => entry.key === key)
+        if (edits === undefined) return
+        hadSome = true
+        await action(edits)
+      })
+    }
+    return hadSome
+  }
+}
+
+/** @returns a name for a visit, which sorts by time and is no other tab's */
+function newVisit(): string {
+  return `${Date.now().toString()}-${Math.random().toString(36).slice(2)}`
 }
 
 function serialize({ live, ...edits }: Edits): string {

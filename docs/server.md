@@ -180,6 +180,7 @@ A `PUT` with an `If-Match` header is refused with a 412 if the file holds other 
 The header is the `fingerprint` (`src/fs/fs.ts`) of that text, and without one the save replaces anything.
 Every request for files or history says which version of Scamper it comes from in a `Scamper-Client` header, which releases up to 4.11.0 do not send.
 A script that saves files should send one too, saying anything at all.
+A `Scamper-Account` header with the id of an account has a request answered with a 401 if the session is not that account's.
 Where files are edited live, a `PUT` over a file of text with neither header is refused, or a tab of such a release that was left open would undo what everyone else types.
 It gets a 401, at which those releases reload the page, and its text goes into the history.
 `rename` is one route rather than a copy-then-delete pair, so an interruption cannot leave a user with two copies or none.

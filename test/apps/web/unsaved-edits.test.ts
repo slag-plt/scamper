@@ -3,6 +3,7 @@ import { bringBack, UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import { fingerprint } from '../../../src/fs/fs'
 import { FlatFileHistory } from '../../../src/history'
 import { MockFileSystem } from '../../stubs/mock-file-system'
+import { FakeLocks } from '../../stubs/locks'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
 const edits = (contents: string, ...seen: string[]) =>
@@ -53,6 +54,77 @@ describe('UnsavedEdits', () => {
     unsaved.keep(edits('hers'))
     unsaved.drop()
     expect(unsaved.earlier()).toEqual([])
+  })
+})
+
+describe('UnsavedEdits of several tabs', () => {
+  beforeEach(() => {
+    installMemoryStorage()
+    FakeLocks.install()
+  })
+  afterEach(() => {
+    uninstallMemoryStorage()
+    FakeLocks.uninstall()
+  })
+
+  /** Opens a tab, which has unsaved edits if there is a `text`. */
+  function openTab(text?: string) {
+    const unsaved = new UnsavedEdits('ada')
+    unsaved.hold()
+    if (text !== undefined) unsaved.keep(edits(text))
+    return unsaved
+  }
+
+  /** Has `tab` deal with what it takes for left over, and says what that was. */
+  async function takeEarlier(tab: UnsavedEdits, ms = 0) {
+    const taken: string[] = []
+    const hadSome = await tab.forEachEarlier(async ({ contents, key }) => {
+      await new Promise((resolve) => setTimeout(resolve, ms))
+      taken.push(contents)
+      tab.drop(key)
+    })
+    expect(hadSome).toBe(taken.length > 0)
+    return taken
+  }
+
+  test('those of a tab are left alone until it is gone', async () => {
+    const [here, there] = [openTab(), openTab('there')]
+    expect(await takeEarlier(here)).toEqual([])
+    there.release()
+    await Promise.resolve()
+    expect(await takeEarlier(here)).toEqual(['there'])
+    expect(await takeEarlier(here)).toEqual([])
+  })
+
+  test('are dealt with by one of the tabs that find them', async () => {
+    for (const text of ['one', 'two']) openTab(text).release()
+    await Promise.resolve()
+    // By the time that the first gets to the second one, it has been dealt with.
+    const taken = await Promise.all([takeEarlier(openTab(), 20), takeEarlier(openTab())])
+    expect(taken.map((texts) => texts.length)).toEqual([1, 1])
+    expect(taken.flat().sort()).toEqual(['one', 'two'])
+  })
+
+  test('are a tab\'s own again when it comes back, once they are not in use', async () => {
+    const [here, there] = [openTab(), openTab('there')]
+    there.release()
+    await Promise.resolve()
+    let finish: () => void = () => undefined
+    const taking = here.forEachEarlier(() => new Promise((resolve) => { finish = resolve }))
+    there.hold()
+    finish()
+    await taking
+    await Promise.resolve()
+    expect(await takeEarlier(here)).toEqual([])
+    there.release()
+    await Promise.resolve()
+    expect(await takeEarlier(here)).toEqual(['there'])
+  })
+
+  test('are taken for left over where there are no locks', async () => {
+    FakeLocks.uninstall()
+    openTab('there')
+    expect(await takeEarlier(openTab())).toEqual(['there'])
   })
 })
 

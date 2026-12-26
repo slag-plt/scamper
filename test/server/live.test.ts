@@ -3,7 +3,13 @@
 // The live channel on a real port, with sockets like a browser's.
 
 import { once } from 'node:events'
-import { createServer, get, type IncomingMessage, type Server } from 'node:http'
+import {
+  createServer,
+  get,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+} from 'node:http'
 import { connect as connectTcp, type AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { WebSocket, type ClientOptions } from 'ws'
@@ -29,7 +35,7 @@ const NO_BEAT = 60_000
 
 let server: Server
 let live: LiveChannel
-let userOf: () => Promise<LiveUser>
+let userOf: (headers: IncomingHttpHeaders) => Promise<LiveUser>
 let pages: WebSocket[]
 
 /** Starts a server that sees whether its pages are there every `beatMs`. */
@@ -40,7 +46,7 @@ async function start(beatMs: number) {
   const stores = memoryStores()
   live = createLiveChannel(server, {
     isTrusted: ({ origin }) => Promise.resolve(origin === ORIGIN),
-    userOf: () => userOf(),
+    userOf: (headers) => userOf(headers),
     documents: createLiveDocuments(stores.documents, stores.shares),
     beatMs,
   })
@@ -119,6 +125,17 @@ describe('opening a socket', () => {
     await once(page, 'open')
     await beats(5)
     expect(page.readyState).toBe(WebSocket.OPEN)
+  })
+
+  // As in the header of its requests, which a WebSocket does not take.
+  test('a page can say in the address whose files it shows', async () => {
+    const asked = vi.fn(userOf)
+    userOf = asked
+    await once(connect({}, `${LIVE_PATH}?account=user%201`), 'open')
+    await beats(2)
+    const accounts = asked.mock.calls.map(([headers]) => headers['scamper-account'])
+    expect(accounts.length).toBeGreaterThan(1)
+    expect(new Set(accounts)).toEqual(new Set(['user 1']))
   })
 
   test('a page without one is told so', async () => {

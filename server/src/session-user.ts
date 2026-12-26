@@ -25,6 +25,9 @@ import type { Auth } from './auth'
  * itself. Returning null instead lets the route layer ask whether the store is
  * reachable and answer 503, which the IDE reads as being offline.
  *
+ * A page says whose files it shows. If that is someone else, who has signed out
+ * since in another tab, there is no session as far as the page is concerned.
+ *
  * @param onError called when the session could not be read, so a failure that
  *        is *not* the database still surfaces rather than passing as a logout
  * @param watching true if this only asks whether the session is still there,
@@ -41,7 +44,9 @@ export async function sessionUserId(
       headers: fromNodeHeaders(headers),
       query: { disableRefresh: watching },
     })
-    return session?.user.id ?? null
+    const id = session?.user.id ?? null
+    const account = headers['scamper-account']
+    return account === undefined || account === id ? id : null
   } catch (error) {
     onError(error)
     return null

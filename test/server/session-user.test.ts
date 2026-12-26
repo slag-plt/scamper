@@ -29,6 +29,14 @@ describe('sessionUserId', () => {
     expect(await sessionUserId(auth, {})).toBeNull()
   })
 
+  // Someone else has signed in since, in another tab of the same browser.
+  test('a page that shows someone else\'s files has no session', async () => {
+    const auth = authWith(() => Promise.resolve({ user: { id: 'user-1' } }))
+
+    expect(await sessionUserId(auth, { 'scamper-account': 'user-1' })).toBe('user-1')
+    expect(await sessionUserId(auth, { 'scamper-account': 'user-2' })).toBeNull()
+  })
+
   // The regression this module exists for. Before, the throw propagated and the
   // request answered 500 -- so a database outage put an undismissable error
   // over a student's editor instead of the offline state built for it.

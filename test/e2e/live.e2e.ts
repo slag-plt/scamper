@@ -66,6 +66,12 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
     return context.newPage()
   }
 
+  /** Signs in at a new computer in place of the one with `page`. */
+  async function signInAgain(page: Page): Promise<Page> {
+    await page.context().close()
+    return signIn()
+  }
+
   /** Opens Scamper on `page`, and waits until it has the files. */
   async function start(page: Page) {
     await page.goto(SCAMPER_URL)
@@ -213,6 +219,37 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
     }
     await type(here, 2, ' live')
     await bothSaved('; one as a whole\n; two live\n; three')
+  })
+
+  test('two tabs of one browser are like two computers, except for who is signed in', async () => {
+    const tab = await here.context().newPage()
+    try {
+      await start(tab)
+      await dismiss(tab)
+      await tab.getByRole('button', { name: 'Open lab.scm' }).click()
+      await expect.poll(() => textOf(tab)).toBe('; one\n; two\n; three')
+      await Promise.all([type(here, 1, ' here'), type(tab, 3, ' in the tab')])
+      await bothSaved('; one here\n; two\n; three in the tab')
+      expect(await tab.locator('dialog[open]').count()).toBe(0)
+
+      await here.request.post(`${SCAMPER_URL}/api/auth/sign-out`, {
+        headers: { origin: SCAMPER_URL }, data: {},
+      })
+      await here.evaluate(() => { localStorage.setItem('scamper-account-changed', 'now') })
+      await tab.getByRole('button', { name: 'Sign in' }).waitFor()
+    } finally {
+      await tab.close()
+      here = await signInAgain(here)
+    }
+  })
+
+  test('a page is refused the files of whoever has signed in since', async () => {
+    const files = (account: string) =>
+      here.request.get(FILES_URL, { headers: { 'Scamper-Account': account } })
+    expect((await files('somebody else')).status()).toBe(401)
+    const session = await here.request.get(`${SCAMPER_URL}/api/auth/get-session`)
+    const { user } = (await session.json()) as { user: { id: string } }
+    expect((await files(user.id)).status()).toBe(200)
   })
 
   test('an edit made just before opening another file is saved', async () => {

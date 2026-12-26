@@ -61,7 +61,15 @@ Releases from before this send no such header and still replace anything.
 Until a save has worked, the edits are in `localStorage` too, and the next page load or reconnection saves them by the same rule (#363, `src/app/web/unsaved-edits.ts`).
 Of a file that is edited live, what is kept is the edits themselves and the text they made.
 A page that stayed open merges its edits into whatever others have typed since; those of a page that was closed are added only if that gives the text they were made for, and go to a copy otherwise.
+Each tab holds a lock (`navigator.locks`) with the name of its entry in `localStorage`, which tells the others that it is still open.
 `fingerprint` in `src/fs/fs.ts` may never change, since a released client and the server have to agree on it.
+
+**Several tabs are several pages, as on several computers** (#903).
+Only files in the browser need `single-instance.ts`, which lets one tab run.
+Tabs of one browser share more than two computers do, though:
+the settings in `ide-config.ts`, of which each tab changes only what it means to change, and the session.
+So when someone signs in or out in one tab, the others start again (`src/app/web/account-change.ts`).
+A tab that missed it would work with the next person's files, so each request says whose files the page shows, in a `Scamper-Account` header or in the address of the socket, and gets a 401 if the session is someone else's (`src/fs/account.ts`).
 
 **A folder is a part of its files' names** (#570).
 `labs/lab1.scm` is the file `lab1.scm` in the folder `labs`, and the server neither knows nor stores more than that.

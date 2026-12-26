@@ -123,11 +123,14 @@ export async function signInWithPassword(
  * either way, and someone signing out on a shared machine has to be able to do
  * it whether or not the network is there. The cookie outliving the request is
  * the cost, and the session it names expires on its own.
+ *
+ * @returns whether the server has ended the session
  */
-export async function signOut(client: AuthClient): Promise<void> {
+export async function signOut(client: AuthClient): Promise<boolean> {
   try {
-    await client.signOut()
+    const { error } = await client.signOut()
+    return error === null
   } catch {
-    // Deliberately ignored; see above.
+    return false
   }
 }

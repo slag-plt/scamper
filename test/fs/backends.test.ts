@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, test, vi } from 'vitest'
-import { getFS, localBackend, serverBackend, setBackend } from '../../src/fs'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import * as Connectivity from '../../src/app/web/connectivity'
+import { LiveFiles } from '../../src/app/web/live-files'
+import { Turns } from '../../src/app/web/turns'
+import { setAccount } from '../../src/fs/account'
+import { getBackend, getFS, localBackend, serverBackend, setBackend } from '../../src/fs'
 import { FlatFileHistory } from '../../src/history/flat-file'
 import { ServerHistory } from '../../src/history/server'
 import ServerFileSystem from '../../src/fs/server'
@@ -84,6 +88,49 @@ describe('choosing a backend at startup', () => {
     await initializeBackend()
 
     expect(getFS()).toBeInstanceOf(ServerFileSystem)
+  })
+})
+
+describe('a page of somebody who is signed in', () => {
+  const addresses: string[] = []
+
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>((input) => {
+      const url = input instanceof Request ? input.url : String(input)
+      const reply = [
+        ['/config.json', { serverUrl: '/api/v1' }],
+        ['/auth/methods', { password: true }],
+        ['/get-session', { session: { id: 's' }, user: { id: 'user 1', name: 'Ada' } }],
+        ['/documents', { docId: 'd' }],
+      ].find(([path]) => url.endsWith(path as string))?.[1] ?? { files: [] }
+      return Promise.resolve(Response.json(reply))
+    }))
+    vi.stubGlobal('WebSocket', class {
+      constructor(url: string) { addresses.push(url) }
+      addEventListener() { /* It never opens. */ }
+      removeEventListener() { /* So nobody waits for it either. */ }
+      close() { /* There is nothing to close. */ }
+    })
+    await initializeBackend()
+  })
+
+  afterEach(() => {
+    Connectivity.stop()
+    setAccount(null)
+    vi.unstubAllGlobals()
+  })
+
+  // The browser may have somebody else's session by the time that it asks.
+  test('says whose files it shows whenever it asks for some', async () => {
+    await getFS().getFileList()
+    const [, init] = vi.mocked(fetch).mock.lastCall ?? []
+    expect(new Headers(init?.headers).get('Scamper-Account')).toBe('user 1')
+
+    const files = new LiveFiles('/api/v1', getBackend(), () => undefined)
+    void files.open('lab.scm', new Turns(), {}).catch(() => undefined)
+    await vi.waitFor(() => { expect(addresses).toHaveLength(1) }, { timeout: 5000 })
+    expect(new URL(addresses[0]).searchParams.get('account')).toBe('user 1')
+    files.close()
   })
 })
 
