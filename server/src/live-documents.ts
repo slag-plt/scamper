@@ -93,8 +93,10 @@ export function createLiveDocuments(
           onFilesChanged: () => {
             tell(document, { is: 'files-changed' })
           },
-          onAccessChanged: async () => {
-            await Promise.all(document.getConnections().map(checkAccess))
+          onAccessChanged: async (userId) => {
+            const affected = document.getConnections().filter(({ context }) =>
+              userId === undefined || (context as Context).userId === userId)
+            await Promise.all(affected.map(checkAccess))
           },
           onEnded: (reason) => {
             for (const connection of document.getConnections()) {
@@ -121,8 +123,8 @@ export function createLiveDocuments(
       }
     },
 
-    // Before anything is read to a page or taken from it, which `connected` is too late
-    // for.
+    // Before a page is answered, or anything taken from it, which `connected` is too late
+    // for. What others type can still reach a page while it is checked.
     async beforeHandleMessage({ connection }) {
       if (!(await mayStay(connection))) throw new Refusal('replaced')
     },

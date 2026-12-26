@@ -202,6 +202,7 @@ class MemorySharingStore implements SharingStore {
 
   join(userId: string, token: string): Promise<void> {
     const link = this.follow(token)
+    link?.archivedBy.delete(userId)
     if (link !== undefined && link.ownerId !== userId && link.members.get(userId) !== 'edit') {
       link.members.set(userId, link.access)
     }

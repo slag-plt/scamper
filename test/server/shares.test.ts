@@ -8,11 +8,11 @@
 import { randomUUID } from 'node:crypto'
 
 import type { Pool as SqlPool } from 'mysql2/promise'
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { Access, Role } from '../../src/fs/projects'
 import { giveUpProjects, mariaDbStores } from '../../server/src/mariadb-stores'
-import type { Stores } from '../../server/src/stores'
+import type { SharingStore, Stores } from '../../server/src/stores'
 import { memoryStores } from '../../server/src/store'
 import { DATABASE_URL, emptyDatabase } from './database'
 
@@ -179,6 +179,43 @@ describe.each([
         .toEqual(['owner', undefined, 'edit'])
     })
 
+    test('leaving one project leaves no other', async () => {
+      const other = await make(ADA, 'Other')
+      await join(GRACE, 'edit')
+      await join(GRACE, 'edit', other)
+      await stores.shares.leave(GRACE, lab)
+      expect([await roleOf(GRACE), await roleOf(GRACE, other)]).toEqual([undefined, 'edit'])
+    })
+
+    test('a project is in the list again once its link is followed again', async () => {
+      const other = await make(ADA, 'Other')
+      const isArchived = async (id = lab) =>
+        (await stores.projects.list(GRACE)).find((entry) => entry.id === id)?.isArchived
+      for (const id of [lab, other]) {
+        await join(GRACE, 'edit', id)
+        await stores.projects.setArchived(GRACE, id, true)
+      }
+      await stores.projects.setArchived(ADA, lab, true)
+      await stores.shares.remove(lab, GRACE)
+      await join(GRACE, 'view')
+      expect([await isArchived(), await isArchived(other)]).toEqual([false, true])
+      // For whoever follows it only.
+      expect((await stores.projects.list(ADA)).find(({ id }) => id === lab)?.isArchived).toBe(true)
+    })
+
+    test('a link that ends as it is followed leads nowhere', async () => {
+      const link = await linkTo('edit')
+      const store = Reflect.get(stores.shares, 'store') as SharingStore
+      const linked = store.linked.bind(store)
+      vi.spyOn(store, 'linked').mockImplementationOnce(async (token) => {
+        const found = await linked(token)
+        await stores.shares.removeLink(lab, 'edit')
+        return found
+      })
+      expect(await stores.shares.follow(GRACE, link)).toBeUndefined()
+      expect(await roleOf(GRACE)).toBeUndefined()
+    })
+
     test('puts a project out of the way for oneself only', async () => {
       await join(GRACE, 'edit')
       await stores.projects.setArchived(GRACE, lab, true)
@@ -262,6 +299,43 @@ describe.skipIf(DATABASE_URL === undefined)('when an owner\'s account goes', () 
       .toEqual([undefined, 'view', 'owner', 'edit'])
     expect((await stores.shares.sharingOf(lab)).members.map(({ id }) => id)).toEqual([BEN, ALAN])
     expect(await stores.files.list(lab)).toHaveLength(1)
+  })
+
+  test('following a link again is not joining later', async () => {
+    for (const userId of [GRACE, ALAN, GRACE]) {
+      await join(userId, 'edit')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    await giveUpProjects(sql, ADA)
+    expect([await roleOf(GRACE), await roleOf(ALAN)]).toEqual(['owner', 'edit'])
+  })
+
+  test('joining is tried again if another transaction gets in its way', async () => {
+    const link = await linkTo('edit')
+    const getConnection = sql.getConnection.bind(sql)
+    vi.spyOn(sql, 'getConnection').mockImplementationOnce(async () => {
+      const connection = await getConnection()
+      vi.spyOn(connection, 'query')
+        .mockRejectedValueOnce(Object.assign(new Error('Deadlock found'), { errno: 1213 }))
+      return connection
+    })
+    expect(await stores.shares.follow(GRACE, link)).toBe(lab)
+    vi.restoreAllMocks()
+  })
+
+  test('nobody loses a project by joining as it goes to someone else', async () => {
+    const link = await linkTo('edit')
+    for (let i = 0; i < 20; i++) {
+      const owner = i % 2 === 0 ? ADA : ALAN
+      await sql.query('UPDATE projects SET owner_id = ?', [owner])
+      await sql.query('DELETE FROM project_members')
+      await join(GRACE, 'edit')
+      await Promise.all([
+        giveUpProjects(sql, owner),
+        ...[1, 2, 3].map(() => stores.shares.follow(GRACE, link)),
+      ])
+      expect(await roleOf(GRACE)).toBe('owner')
+    }
   })
 
   test('also if two joined at the same moment, and to one of them only', async () => {

@@ -219,10 +219,11 @@ async function routeProjects(
       if (method !== 'PATCH' && method !== 'DELETE') return methodNotAllowed(method)
       if (role !== 'owner') return notAllowed(role)
       if (method === 'DELETE') {
+        if (await documents.removeProject(id)) return { status: 204 }
         const { members } = await shares.sharingOf(id)
         return members.length > 0
           ? { status: 409, body: { error: 'Others have this project' } }
-          : changed(await documents.removeProject(id))
+          : changed(false)
       }
       const name = projectName(body)
       return name === undefined

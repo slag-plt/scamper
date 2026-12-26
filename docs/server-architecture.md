@@ -92,12 +92,14 @@ Its owner makes one to edit it, one to view it, or both, and whoever follows one
 
 - Removing someone ends the links too, since they could follow one again.
 - Whoever may edit can change, add, rename and delete files, and see earlier versions.
-  Whoever may only view can do neither: they get a read-only connection, and a 403 for anything else than reading.
+  Whoever may only view gets a read-only connection, and a 403 for all of these.
   Only the owner shares, renames and deletes the project, and a project that others have is not deleted.
-- A change is in the database first, and then each page that has a file of the project open is checked again, and has the file closed if it may do more or less than before.
+- A change is in the database first, and then each page of whom it is about is checked again, and has its file closed if it may do more or less than before.
   The page asks for the file again, and so learns what it may do now.
   A document can take a while to load, so a page is also checked once it is connected, or someone removed meanwhile would get in.
+  A request that is under way as someone is removed can still be answered, or save its file.
 - When an owner's account is deleted, a project goes to the member who may edit it and joined first (`giveUpProjects`), and is deleted if there is none.
+  That is done by another process (`user-delete`), so a page of theirs that is open stays until its session is checked, within 30 seconds.
 - With `SCAMPER_LIVE=off` members save whole files. If two change the same one, both are kept.
 
 **A folder is a part of its files' names** (#570).

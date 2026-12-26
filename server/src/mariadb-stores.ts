@@ -425,16 +425,21 @@ export class MariaDbSharingStore implements SharingStore {
   }
 
   async join(userId: string, token: string): Promise<void> {
-    await retrying(() =>
-      this.sql.query(
+    await transact(this.sql, async (connection) => {
+      await connection.query(
         `INSERT INTO project_members (project_id, user_id, access, joined_at)
          SELECT id, ?, access, ? FROM project_links JOIN projects ON id = project_id
           WHERE token = ? AND owner_id <> ?
          ON DUPLICATE KEY UPDATE project_members.access =
            IF(project_members.access = 'edit', 'edit', VALUES(access))`,
         [userId, toSql(new Date()), token, userId],
-      ),
-    )
+      )
+      await connection.query(
+        `DELETE archived_projects FROM archived_projects JOIN project_links USING (project_id)
+          WHERE token = ? AND user_id = ?`,
+        [token, userId],
+      )
+    })
   }
 
   async leave(userId: string, projectId: string): Promise<boolean> {

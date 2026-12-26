@@ -926,6 +926,25 @@ describe.each([
       await expect(server.write(file, bytes('three'))).rejects.toThrow(ProjectGone)
     })
 
+    test('a save does not work if the project is deleted before it is done', async () => {
+      const project = { id: 'going', ownerId: isMariaDb ? `owner of ${ADA}` : 'ada', name: 'Lab' }
+      await storage.projects.create(project)
+      const file = { projectId: 'going', name: 'a.scm' }
+      await server.write(file, bytes('one'))
+      const { docId } = (await server.open(file)) as { docId: string }
+      await server.load(docId, new Y.Doc(), {
+        onStored: vi.fn(), onRenamed: vi.fn(), onFilesChanged: vi.fn(),
+        onAccessChanged: vi.fn(), onEnded: vi.fn(),
+      })
+      // After the text is stored, and before its version is.
+      const record = storage.history.record.bind(storage.history)
+      vi.spyOn(storage.history, 'record').mockImplementationOnce(async (...args) => {
+        await storage.projects.remove('going')
+        return record(...args)
+      })
+      await expect(server.write(file, bytes('two'), fingerprint('one'))).rejects.toThrow(ProjectGone)
+    })
+
     test('a project ends for those who have a file of it open', async () => {
       await put('a.scm', 'one')
       await storage.files.write(GRACE, 'a.scm', bytes('other'))

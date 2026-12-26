@@ -39,7 +39,7 @@ export class Shares {
    * well: whoever has followed one could do so again.
    */
   remove(projectId: string, userId?: string): Promise<void> {
-    return this.change(projectId, this.store.remove(projectId, userId))
+    return this.change(projectId, userId, this.store.remove(projectId, userId))
   }
 
   // ---------- for those it is shared with ----------
@@ -49,23 +49,30 @@ export class Shares {
     const projectId = await this.store.linked(token)
     if (projectId === undefined) return undefined
 
-    await this.change(projectId, this.store.join(userId, token))
+    await this.change(projectId, userId, this.store.join(userId, token))
     // The link can have ended meanwhile.
     return (await this.projects.roleOf(userId, projectId)) && projectId
   }
 
   /** Gives up a project. @returns false if `userId` was no member of it */
   leave(userId: string, projectId: string): Promise<boolean> {
-    return this.change(projectId, this.store.leave(userId, projectId))
+    return this.change(projectId, userId, this.store.leave(userId, projectId))
   }
 
-  /** Waits for a change of who has a project, and has it take effect on open pages. */
-  private async change<T>(projectId: string, making: Promise<T>): Promise<T> {
+  /**
+   * Waits for a change of who has a project, and has it take effect on open pages.
+   * @param userId whom it is about, or undefined for everyone
+   */
+  private async change<T>(
+    projectId: string,
+    userId: string | undefined,
+    making: Promise<T>,
+  ): Promise<T> {
     try {
       return await making
     } finally {
       // Also if it failed: it is made all the same if only the answer was lost.
-      await this.documents.accessChanged(projectId)
+      await this.documents.accessChanged(projectId, userId)
     }
   }
 }

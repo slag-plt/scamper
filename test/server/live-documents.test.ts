@@ -485,12 +485,25 @@ describe('a file of a project that is shared', () => {
       await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
     })
 
+  test('is not checked for others as someone comes or goes', async () => {
+    await share('edit')
+    await share('edit', 'user-alan')
+    const pages = [await open(), await open('user-alan')]
+    const asking = vi.spyOn(stores.projects, 'roleOf')
+    await stores.shares.remove(lab, GRACE)
+    await share('view')
+    await stores.shares.leave(GRACE, lab)
+    // As when a class follows a link, and the database does not answer for one of them.
+    expect(new Set(asking.mock.calls.map(([userId]) => userId))).toEqual(new Set([GRACE]))
+    expect(pages.map(({ closed }) => closed)).toEqual([[], []])
+  })
+
   test('is closed until it can be told who may open it, and then comes back', async () => {
     vi.spyOn(console, 'error').mockReturnValue()
     await share('edit')
     const [ada, grace] = [await open(), await open(GRACE)]
     const asking = vi.spyOn(stores.projects, 'roleOf').mockRejectedValue(new Error('away'))
-    await stores.shares.remove(lab, GRACE)
+    await stores.shares.remove(lab)
     await vi.waitFor(() => {
       expect([ada.closed, grace.closed]).toEqual([['unavailable'], ['unavailable']])
     })
@@ -718,6 +731,27 @@ describe('a page that shows a project', () => {
     vi.spyOn(stores.documents, 'projectOf').mockResolvedValueOnce(SCRATCH)
     const page = connect(id, ADA, SCRATCH)
     await vi.waitFor(() => { expect(page.closed).toEqual([`moved:${lab}`]) })
+  })
+
+  test('has to ask again if the file is let go of while the page is on its way in', async () => {
+    await put('a.scm', 'one')
+    const here = await open('a.scm')
+    const id = await idOf('a.scm')
+    // Until then there is a document to come in to, which is no longer the file's.
+    let letGo: () => void = () => undefined
+    vi.spyOn(stores.documents, 'leave')
+      .mockReturnValueOnce(new Promise((resolve) => { letGo = resolve }))
+    vi.spyOn(stores.files, 'rename').mockRejectedValueOnce(new Error('lost'))
+    await expect(stores.documents.rename(file('a.scm'), 'b.scm')).rejects.toThrow('lost')
+    const page = connect(id)
+    await vi.waitFor(() => {
+      expect([here.closed, page.closed]).toEqual([['replaced'], ['replaced']])
+    })
+    letGo()
+    void page.provider.authenticate()
+    page.type('two')
+    await toldStored(page)
+    expect(await stored('a.scm')).toBe('two')
   })
 
   test('is told of the files that others make in it', async () => {
