@@ -50,7 +50,13 @@ const send = (method: string, path: string, body?: string, type = 'application/j
   fetch(`http://127.0.0.1:${port}/api${path}`, {
     method,
     body,
-    headers: { cookie, origin: origin(), ...(body !== undefined && { 'content-type': type }) },
+    headers: {
+      cookie,
+      origin: origin(),
+      // `run` blocks this process, which would miss that the server closed a connection.
+      connection: 'close',
+      ...(body !== undefined && { 'content-type': type }),
+    },
   })
 
 const signIn = () => {
@@ -235,6 +241,37 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     await sql.query('UPDATE files SET name = "lab.png" WHERE name = "lab.scm"')
     expect(await check()).toMatchObject({ live: 5, damaged: 1 })
   })
+
+  test('says who may run labs, and signs out whoever no longer may', async () => {
+    const isInstructor = (...emails: string[]) => emails.map((email) => {
+      const listed = admin('list').split('\n').find((line) => line.startsWith(email))
+      const info = admin('info', email)
+      return [listed?.endsWith('\tinstructor'), info.includes('instructor: yes')]
+    })
+    const [ada, hart] = ['ada@example.edu', 'hart@example.edu']
+    admin('create', hart, 'Hart', 'rehearsal-password')
+    await start('on')
+    const signedIn = await send('POST', '/auth/sign-in/email',
+      JSON.stringify({ email: hart, password: 'rehearsal-password' }))
+    expect(signedIn.status).toBe(200)
+    expect(isInstructor(ada, hart)).toEqual([[false, false], [false, false]])
+
+    admin('instructor', hart, 'on')
+    expect(isInstructor(ada, hart)).toEqual([[false, false], [true, true]])
+    admin('instructor', ada, 'on')
+    expect(admin('instructor', ada, 'on')).toBe('ada@example.edu may run labs.\n')
+    expect((await send('GET', '/v1/fs/files')).status).toBe(200)
+
+    admin('instructor', ada, 'off')
+    expect(isInstructor(ada, hart)).toEqual([[false, false], [true, true]])
+    expect((await send('GET', '/v1/fs/files')).status).toBe(401)
+    expect(admin('info', hart)).toContain('1 session(s)')
+
+    expect(() => admin('instructor', ada)).toThrow('on or off')
+    expect(() => admin('instructor', 'nobody@example.edu', 'on')).toThrow('There is no account')
+    admin('delete', hart)
+    await stop('SIGTERM')
+  }, 60_000)
 
   test('says what an account has, and deletes all of it or can be asked again', async () => {
     expect(admin('info', 'ada@example.edu')).toMatch(/files: +11\n +history: +\d+ version\(s\) across 5 file/)

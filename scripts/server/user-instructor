@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+# Says whether an account may run labs, in which an instructor sees the projects that
+# students start from a link. `off` also signs them out everywhere, so that no page goes on
+# showing them their students' work. Their labs stay, for when they are switched on again.
+#
+#   scripts/server/user-instructor ada@example.edu on
+#   scripts/server/user-instructor ada@example.edu off
+
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 2 ] || usage "$0 <email> on|off"
+
+admin instructor "$@"

@@ -178,6 +178,73 @@ CREATE TABLE IF NOT EXISTS snapshot_authors (
     ON DELETE CASCADE
 );
 
+-- Who may run labs (#904), which only the administrator says: scripts/server/user-instructor.
+CREATE TABLE IF NOT EXISTS instructors (
+  user_id VARCHAR(36) PRIMARY KEY,
+  CONSTRAINT fk_instructor_user FOREIGN KEY (user_id) REFERENCES user (id)
+    ON DELETE CASCADE
+);
+
+-- A lab: a link for students, and the project whose files each of them starts with. It
+-- goes with its owner's account.
+CREATE TABLE IF NOT EXISTS labs (
+  -- Random, but no secret: the link has one of its own.
+  id          CHAR(36) COLLATE utf8mb4_nopad_bin PRIMARY KEY,
+  owner_id    VARCHAR(36)  NOT NULL,
+  name        VARCHAR(255) NOT NULL,
+  -- Whether students start with files, and the project that has them. That is NULL once
+  -- the project is deleted.
+  has_starter BOOLEAN      NOT NULL,
+  starter_id  CHAR(36) COLLATE utf8mb4_nopad_bin NULL,
+  -- As in project_links. NULL once the link has ended.
+  token       CHAR(22) COLLATE utf8mb4_nopad_bin NULL,
+  created_at  DATETIME(3)  NOT NULL,
+
+  UNIQUE KEY uniq_lab_token (token),
+  KEY idx_lab_owner (owner_id),
+  CONSTRAINT fk_lab_owner FOREIGN KEY (owner_id) REFERENCES user (id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_lab_starter FOREIGN KEY (starter_id) REFERENCES projects (id)
+    ON DELETE SET NULL
+);
+
+-- The other instructors of a lab, such as teaching assistants. Never its owner.
+CREATE TABLE IF NOT EXISTS lab_staff (
+  lab_id    CHAR(36) COLLATE utf8mb4_nopad_bin NOT NULL,
+  user_id   VARCHAR(36) NOT NULL,
+  joined_at DATETIME(3) NOT NULL,
+
+  PRIMARY KEY (lab_id, user_id),
+  CONSTRAINT fk_lab_staff_lab FOREIGN KEY (lab_id) REFERENCES labs (id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_lab_staff_user FOREIGN KEY (user_id) REFERENCES user (id)
+    ON DELETE CASCADE
+);
+
+-- The projects that students started from a lab, each from one at most. Such a row is all
+-- that ties a project to a lab. Without it the project is like any other.
+CREATE TABLE IF NOT EXISTS lab_projects (
+  project_id   CHAR(36) COLLATE utf8mb4_nopad_bin PRIMARY KEY,
+  lab_id       CHAR(36) COLLATE utf8mb4_nopad_bin NOT NULL,
+  -- NULL once that account is gone, and the project is a partner's.
+  started_by   VARCHAR(36) NULL,
+  started_at   DATETIME(3) NOT NULL,
+  -- The last edit of a student, or NULL: when, in which of `files`, and where in it, as a
+  -- Yjs relative position in JSON. The file may be gone by now.
+  edited_at    DATETIME(3) NULL,
+  edited_file  BIGINT UNSIGNED NULL,
+  edited_place VARCHAR(255) NULL,
+
+  -- One project for each student, however often they press Start.
+  UNIQUE KEY uniq_lab_start (lab_id, started_by),
+  CONSTRAINT fk_lab_project FOREIGN KEY (project_id) REFERENCES projects (id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_lab_project_lab FOREIGN KEY (lab_id) REFERENCES labs (id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_lab_project_started_by FOREIGN KEY (started_by) REFERENCES user (id)
+    ON DELETE SET NULL
+);
+
 -- Retention (src/history/policy.ts MAX_SNAPSHOTS) is enforced after each
 -- insert rather than by a trigger, so the limit lives in one place that both
 -- halves of the codebase already share:

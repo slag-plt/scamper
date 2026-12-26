@@ -54,6 +54,8 @@ export interface AccountSummary {
  */
 export interface AccountDetail extends AccountSummary {
   id: string
+  /** Whether they may run labs (#904). */
+  isInstructor: boolean
   emailVerified: boolean
   updatedAt: Date
   /** How many sessions are live, i.e. on how many machines they are signed in. */
@@ -171,6 +173,43 @@ export async function renameAccount(
 }
 
 /**
+ * Says whether an account may run labs (#904). Whoever may not is signed out everywhere,
+ * so that no page goes on showing them their students' work.
+ *
+ * @throws if there is no account with this address
+ */
+export async function setInstructor(
+  auth: Auth,
+  sql: SqlPool,
+  email: string,
+  isInstructor: boolean,
+): Promise<void> {
+  const ctx = await auth.$context
+
+  const found = await ctx.internalAdapter.findUserByEmail(email)
+  if (found === null) {
+    throw new Error(`There is no account for ${email}.`)
+  }
+
+  if (isInstructor) {
+    await sql.query(
+      'INSERT INTO instructors (user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id = user_id',
+      [found.user.id],
+    )
+  } else {
+    await sql.query('DELETE FROM instructors WHERE user_id = ?', [found.user.id])
+    await ctx.internalAdapter.deleteUserSessions(found.user.id)
+  }
+}
+
+/** @returns the addresses of those who may run labs */
+export async function listInstructors(sql: SqlPool): Promise<string[]> {
+  const [rows] = await sql.query<RowDataPacket[]>(
+    'SELECT email FROM user JOIN instructors ON user_id = id')
+  return rows.map((row) => row.email as string)
+}
+
+/**
  * Everything held about one account, for an administrator answering "what is
  * going on with this student".
  *
@@ -200,8 +239,9 @@ export async function describeAccount(
          WHERE p.owner_id = ?) AS histories,
        (SELECT COUNT(*) FROM projects p JOIN histories h ON h.project_id = p.id
           JOIN snapshots s ON s.history_id = h.id
-         WHERE p.owner_id = ?) AS snapshots`,
-    [user.id, user.id, user.id],
+         WHERE p.owner_id = ?) AS snapshots,
+       EXISTS (SELECT 1 FROM instructors WHERE user_id = ?) AS is_instructor`,
+    [user.id, user.id, user.id, user.id],
   )
 
   return {
@@ -211,6 +251,7 @@ export async function describeAccount(
     emailVerified: user.emailVerified,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
+    isInstructor: Boolean(rows[0].is_instructor),
     sessions: sessions.length,
     files: Number(rows[0].files),
     histories: Number(rows[0].histories),
