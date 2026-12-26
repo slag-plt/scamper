@@ -472,10 +472,10 @@ export class Documents {
 
   /**
    * Saves a document to the database. Does nothing for one that is over.
-   * @param version 'due' adds a version to the history if it is time for one, and
-   *        'forced' does unless nothing has changed since the last
+   * @param version 'due' adds a version to the history if it is time for one, 'forced'
+   *        does unless nothing has changed since the last, and 'none' does not
    */
-  async store(docId: string, version: 'due' | 'forced' = 'due'): Promise<void> {
+  async store(docId: string, version: 'due' | 'forced' | 'none' = 'due'): Promise<void> {
     const open = this.loaded.get(docId)
     if (open !== undefined) await this.turn(open.projectId, () => this.save(open, version))
   }
@@ -486,7 +486,7 @@ export class Documents {
     return open === undefined || open.edits === open.editsStored
   }
 
-  /** Stores a document that nobody has open any more, with a version if it was edited. */
+  /** Stores a document that nobody edits any more, with a version if it was edited. */
   async leave(docId: string): Promise<void> {
     if (this.loaded.get(docId)?.edits !== 0) await this.store(docId, 'forced')
   }
@@ -551,14 +551,14 @@ export class Documents {
   }
 
   /** @returns false if the document is over, and nothing was saved */
-  private async save(open: Loaded, version: 'due' | 'forced' = 'due'): Promise<boolean> {
+  private async save(open: Loaded, version: 'due' | 'forced' | 'none' = 'due'): Promise<boolean> {
     if (this.loaded.get(open.id) !== open) return false
     if (open.edits !== open.editsStored && !(await this.saveText(open))) {
       this.end(open, 'replaced')
       return false
     }
     await this.noteEdits(open)
-    await this.addVersion(open, version)
+    if (version !== 'none') await this.addVersion(open, version)
     return this.loaded.get(open.id) === open
   }
 

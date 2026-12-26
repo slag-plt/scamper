@@ -20,6 +20,11 @@ export type ServerMessage =
    * It may not have every edit of the page yet, which only `snapshot` tells.
    */
   | { is: 'answer'; n: number; isStored: boolean }
+  /**
+   * To a page that watches a lab (#904), each time that it says that it is here. Nobody
+   * else is told, and it might get nothing for so long that it took its connection for dead.
+   */
+  | { is: 'watching' }
 
 /**
  * From a page: store the file now rather than soon. `forced` also keeps a version of

@@ -112,7 +112,11 @@ export function createLiveChannel(
       if (typeof user === 'string') {
         ws.close(CLOSED[user], user)
       } else {
-        documents.connect(ws, { user, projectId: asked(request, 'project') })
+        documents.connect(ws, {
+          user,
+          projectId: asked(request, 'project'),
+          labId: asked(request, 'lab'),
+        })
         watch(ws)
         sessions.set(ws, headers)
       }

@@ -185,6 +185,15 @@ export class MariaDbLabStore implements LabStore {
     return rows.length > 0
   }
 
+  async mayWatch(userId: string, id: string, projectId: string): Promise<boolean> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      `SELECT 1 FROM lab_projects JOIN labs ON labs.id = lab_id
+        WHERE project_id = ? AND lab_id = ? AND ${RUNS_LAB}`,
+      [projectId, id, userId, userId, userId],
+    )
+    return rows.length > 0
+  }
+
   async noteEdit({ projectId, userId, at, where }: ProjectEdit): Promise<void> {
     const time = toSql(at)
     const [update, values] = where === undefined

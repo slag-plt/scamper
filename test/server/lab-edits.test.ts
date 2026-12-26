@@ -155,6 +155,17 @@ describe.each([
         .toEqual(['ada', 'cleo', 'dan', 'eve', 'finn', 'grace'])
     })
 
+    test('may be watched by those who run it, and no other projects', async () => {
+      const other = required(await stores.labs.create('hart', 'Lab 4', null), 'the lab')
+      const { id: plain } = await ask('POST', '/projects', 'hart', { name: 'Plain' }) as Started
+      expect(await stores.labs.mayWatch('hart', lab, project)).toBe(true)
+      for (const [userId, id, projectId] of [
+        ['ada', lab, project], ['hart', other.id, project], ['hart', lab, plain], ['hart', lab, ''],
+      ]) {
+        expect(await stores.labs.mayWatch(userId, id, projectId)).toBe(false)
+      }
+    })
+
     // ---------- the last edit ----------
 
     const at = () => `/projects/${project}`
@@ -366,7 +377,8 @@ describe.each([
       expect((await group()).editedAt).toBeNull()
 
       note.mockRestore()
-      await stores.documents.leave(file.docId)
+      // Also with a store that adds no version to the history.
+      await stores.documents.store(file.docId, 'none')
       expect(await group()).toMatchObject({ file: 'a.scm' })
       const again = vi.spyOn(labStore, 'noteEdit')
       await stores.documents.leave(file.docId)

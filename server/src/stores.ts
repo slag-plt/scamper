@@ -245,6 +245,9 @@ export interface LabStore {
 
   isInLab(projectId: string): Promise<boolean>
 
+  /** @returns whether `userId` runs a lab that a project is in */
+  mayWatch(userId: string, id: string, projectId: string): Promise<boolean>
+
   /**
    * Notes that someone has changed something in a project, for those who run its lab. Only
    * if that is one of its students, who are its owner and those who may edit it by a link,

@@ -122,6 +122,13 @@ export class MemoryLabStore implements LabStore {
     return Promise.resolve(this.projects.projects.get(projectId)?.labId !== undefined)
   }
 
+  mayWatch(userId: string, id: string, projectId: string): Promise<boolean> {
+    const lab = this.labs.get(id)
+    return Promise.resolve(
+      lab !== undefined && this.projects.projects.get(projectId)?.labId === id &&
+        this.projects.runsLab(userId, lab))
+  }
+
   noteEdit({ projectId, userId, at, where }: ProjectEdit): Promise<void> {
     const project = this.projects.projects.get(projectId)
     if (project?.labId === undefined) return Promise.resolve()

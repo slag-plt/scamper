@@ -34,6 +34,11 @@ export class Labs {
     return this.store.find(userId, id)
   }
 
+  /** @returns whether `userId` runs a lab that a project is in */
+  mayWatch(userId: string, id: string, projectId: string): Promise<boolean> {
+    return this.store.mayWatch(userId, id, projectId)
+  }
+
   async describe(lab: LabEntry): Promise<LabDetail> {
     const [staff, groups] =
       await Promise.all([this.store.staffOf(lab.id), this.store.groupsOf(lab.id)])
