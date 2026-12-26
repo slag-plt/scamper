@@ -311,6 +311,7 @@ jobs:
     # dump, and none may be brought back.
     - name: Restore a dump
       run: |
+        scripts/server/db-checks > /tmp/checks.txt
         scripts/server/server-dump /tmp/smoke.sql
         head -n -1 /tmp/smoke.sql > /tmp/cut.sql
         curl -fsS -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' \
@@ -338,6 +339,7 @@ jobs:
           http://localhost:8080/api/auth/sign-in/email
         curl -fsS -b /tmp/cookies.txt \
           http://localhost:8080/api/v1/fs/files/smoke.scm | diff /tmp/smoke.scm -
+        scripts/server/db-checks | diff /tmp/checks.txt -
         scripts/server/doc-check
 
     # The other half of the same guarantee: without the cookie these are

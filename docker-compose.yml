@@ -4,11 +4,11 @@
 # alike, so there is no separate deployment script to keep in step with how the
 # thing actually starts. Deploying is:
 #
-#   docker compose pull
-#   docker compose up -d
+#   scripts/server/server-up --pull always --no-build
 #
-# and the same two commands are an upgrade. Configuration comes from a `.env`
-# file beside this one -- see .env.example.
+# and the same command is an upgrade. `docker compose up -d` alone would stop the
+# old server before it knows that the migrations work. Configuration comes from a
+# `.env` file beside this one -- see .env.example.
 #
 # Every service below names a published image *and* how to build one. CI pushes
 # all three to ghcr.io on each green main (.github/workflows/node.js.yml), so a

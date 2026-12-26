@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+
+# Brings the database's tables up to date with the images, and leaves the site as it
+# is. `server-up` does this first, so it is only needed alone to look at the database
+# between that and opening the site: see "Moving to projects" in
+# docs/server-deployment.md.
+#
+#   scripts/server/db-migrate             # with the image that is here
+#   scripts/server/db-migrate --build     # or as `docker compose up` takes flags
+
+source "$(dirname "$0")/lib.sh"
+
+# Prints the tables that the code in an image expects.
+#
+# @param 1 server or migrate
+schema_in() {
+  compose --progress quiet run --rm --no-deps -T --entrypoint cat "$1" \
+    server/schema.sql < /dev/null
+}
+
+# Moving to projects (#903) writes the table of files anew, next to the old one.
+require_space_for_files() {
+  local needed free
+  needed="$(ask_database "
+    SELECT CEIL(1.1 * MAX(FILE_SIZE) / 1024 / 1024)
+      FROM information_schema.INNODB_SYS_TABLESPACES WHERE NAME LIKE '%/files'")"
+  free="$(in_database df -Pm /var/lib/mysql < /dev/null | awk 'NR == 2 { print $4 }')"
+  if ! [[ "${needed} ${free}" =~ ^[0-9]+\ [0-9]+$ ]]; then
+    echo "Could not tell how much disk space is free and needed: ${free}, ${needed}" >&2
+    exit 1
+  fi
+  if [ "${free}" -lt "${needed}" ]; then
+    echo "The disk has ${free} MB free, and the migration needs ${needed} MB for a while." >&2
+    echo "The site was left as it was." >&2
+    exit 1
+  fi
+}
+
+refuse_unfinished_restore
+start_database
+
+# Builds or pulls every image, as the flags say, and leaves the containers alone. If the
+# server's turned out to be missing after the migration, the old server would be left
+# with tables that it cannot read.
+FLAGS=()
+for flag in "$@"; do
+  if [ "${flag}" != "--force-recreate" ]; then FLAGS+=("${flag}"); fi
+done
+compose up --no-start --no-recreate ${FLAGS[@]+"${FLAGS[@]}"}
+# That passes over an image that is missing, if there is a container of an older one.
+if ! compose config --images | xargs docker image inspect --format '{{.Id}}' > /dev/null; then
+  echo "The site was left as it was." >&2
+  exit 1
+fi
+
+# CI publishes one image after the other.
+SCHEMA="$(schema_in migrate)"
+SERVER_SCHEMA="$(schema_in server)"
+if [ "${SCHEMA}" != "${SERVER_SCHEMA}" ]; then
+  echo "The images of the server and of the migration are of different versions." >&2
+  echo "The site was left as it was. If they were just published, try again in a" >&2
+  echo "few minutes." >&2
+  exit 1
+fi
+
+FILES_BY="$(owner_column files)"
+HISTORIES_BY="$(owner_column histories)"
+if [[ "${SCHEMA}" == *project_id* ]]; then
+  if [ "${FILES_BY}" = "user_id" ]; then require_space_for_files; fi
+elif [ "${FILES_BY}" = "project_id" ] || [ "${HISTORIES_BY}" = "project_id" ]; then
+  # It would start and look healthy, but answer every request for a file with an error.
+  echo "The database keeps files by project, and SCAMPER_TAG in .env" >&2
+  echo "($(env_value SCAMPER_TAG latest)) names a version of Scamper from before that." >&2
+  echo "The site was left as it was. Either name a newer version there, or put back a" >&2
+  echo "dump from before with scripts/server/server-restore." >&2
+  exit 1
+fi
+
+if ! compose run --rm --no-deps -T migrate < /dev/null; then
+  echo "The migration failed, so the site was left as it was." >&2
+  exit 1
+fi

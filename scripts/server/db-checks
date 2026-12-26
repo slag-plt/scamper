@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+
+# Prints checksums of every file and every saved version, without names or contents,
+# and changes nothing. They are the same before and after a migration, unless it lost
+# or changed something:
+#
+#   scripts/server/db-checks > before.txt
+#   scripts/server/db-migrate
+#   scripts/server/db-checks | diff before.txt -
+#
+# Only while the server is stopped, or people's edits differ too. Accounts are only
+# counted, and live documents left out, since those are made again from the files.
+
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 0 ] || usage "$0"
+
+require_database
+
+# Prints SQL for the rows of a table, with whose they are as `owner`.
+#
+# @param 1 files or histories
+rows_of() {
+  local column
+  column="$(owner_column "$1")"
+  case "${column}" in
+    user_id) echo "SELECT t.*, user_id AS owner FROM $1 t" ;;
+    project_id) echo "SELECT t.*, owner_id AS owner FROM $1 t JOIN projects p ON p.id = project_id" ;;
+    *) echo "The table ${1} is not one that this script knows." >&2; return 1 ;;
+  esac
+}
+
+FILES="$(rows_of files)"
+HISTORIES="$(rows_of histories)"
+
+# Contents are hashed by themselves first: a text longer than MariaDB's largest packet
+# cannot be put together with anything, and would be left out without a word.
+checksum() {
+  echo "LPAD(HEX(BIT_XOR(CONV(LEFT(SHA2(CONCAT_WS(0x00, $1), 256), 16), 16, 10))), 16, '0')"
+}
+
+in_database sh -c 'exec mariadb -u root --table "${MARIADB_DATABASE:-scamper}"' <<SQL
+START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
+
+SELECT COUNT(*) AS accounts FROM user;
+
+SELECT COUNT(*) AS files, COALESCE(SUM(LENGTH(contents)), 0) AS bytes,
+       $(checksum "id, owner, name, updated_at, SHA2(contents, 256)") AS checksum
+  FROM (${FILES}) AS f;
+
+SELECT COUNT(*) AS histories, COUNT(deleted_at) AS of_deleted_files,
+       $(checksum "id, owner, filename, COALESCE(deleted_at, '-')") AS checksum
+  FROM (${HISTORIES}) AS h;
+
+SELECT COUNT(*) AS versions, COALESCE(SUM(LENGTH(contents)), 0) AS bytes,
+       $(checksum "s.id, owner, filename, taken_at, SHA2(contents, 256)") AS checksum
+  FROM snapshots s JOIN (${HISTORIES}) AS h ON h.id = history_id;
+
+COMMIT;
+SQL

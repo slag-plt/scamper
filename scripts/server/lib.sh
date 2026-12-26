@@ -63,6 +63,24 @@ in_database() {
     sh -c 'MYSQL_PWD="${MARIADB_ROOT_PASSWORD}" exec "$@"' sh "$@"
 }
 
+# Prints what the database answers to a query, without headings.
+ask_database() {
+  in_database sh -c 'exec mariadb -u root -N -B -e "$1" "${MARIADB_DATABASE:-scamper}"' \
+    sh "$1" < /dev/null
+}
+
+# Prints the column that says whose the rows of a table are: `user_id`, or `project_id`
+# once it has been moved to projects (#903). Nothing if there is no such table yet. On
+# the way there it has both, and the new one may still be empty.
+#
+# @param 1 files or histories, which are moved one after the other
+owner_column() {
+  ask_database "
+    SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '$1'
+       AND COLUMN_NAME IN ('user_id', 'project_id') AND IS_NULLABLE = 'NO'"
+}
+
 DUMPS="${ROOT}/dumps"
 
 # Prints a dump, compressed or not.
@@ -187,6 +205,15 @@ usage() {
 env_value() {
   local name="$1" fallback="$2" value
   # -f2- rather than -f2 so a value containing `=` survives intact.
-  value="$(grep -E "^${name}=" "${ROOT}/.env" 2>/dev/null | cut -d= -f2- || true)"
+  # The last one counts, as it does for compose.
+  value="$(grep -E "^${name}=" "${ROOT}/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- || true)"
   printf '%s' "${value:-${fallback}}"
+}
+
+# Prints the port that the site is on. The setting may have an address in front of it,
+# as in 127.0.0.1:8080, which keeps other machines out.
+web_port() {
+  local setting
+  setting="$(env_value WEB_PORT 8080)"
+  printf '%s' "${setting##*:}"
 }
