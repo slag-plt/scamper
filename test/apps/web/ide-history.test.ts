@@ -379,6 +379,76 @@ describe('IDE file history', () => {
     }
   })
 
+  /** Makes listing the versions of `filename` fail once `fail` is called, as a server can. */
+  function holdHistoryOf(filename: string): { fail: () => Promise<void> } {
+    const history = FS.getHistory()
+    const realIndex = history.index.bind(history)
+    const lists: ((reason: Error) => void)[] = []
+    vi.spyOn(history, 'index').mockImplementation((name: string) =>
+      name === filename
+        ? new Promise((_resolve, reject) => { lists.push(reject) })
+        : realIndex(name))
+    return {
+      fail: async () => {
+        expect(lists).toHaveLength(1)
+        lists[0](new Error('The disk is on fire'))
+        await flushPromises()
+      },
+    }
+  }
+
+  test('says so if the saved versions cannot be listed, rather than that there are none', async () => {
+    await fs.saveFile('a.scm', 'a now')
+    await seedHistory('a.scm', ['a old'])
+    await fs.saveFile('b.scm', 'b now')
+
+    const wrapper = await mountIdeWith('b.scm')
+    try {
+      getByRole(document.body, 'button', { name: 'File history' }).click()
+      const dialog = await findByRole(document.body, 'dialog', { name: 'File history' })
+      const read = holdHistoryOf('a.scm')
+      fireEvent.change(getByRole<HTMLSelectElement>(dialog, 'combobox'), {
+        target: { value: 'a.scm' },
+      })
+      await read.fail()
+
+      const problem = getByRole(document.body, 'dialog', {
+        name: 'Could not list the saved versions of a.scm',
+      })
+      expect(problem.textContent).toContain('The disk is on fire')
+      expect(queryByRole(document.body, 'dialog', { name: 'File history' })).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('a failed history read does not take away a newer selection', async () => {
+    await fs.saveFile('a.scm', 'a now')
+    await seedHistory('a.scm', ['a old'])
+    await fs.saveFile('b.scm', 'b now')
+    await seedHistory('b.scm', ['b old'])
+    await fs.saveFile('c.scm', '(display 3)')
+
+    const wrapper = await mountIdeWith('c.scm')
+    try {
+      getByRole(document.body, 'button', { name: 'File history' }).click()
+      const dialog = await findByRole(document.body, 'dialog', { name: 'File history' })
+      const picker = getByRole<HTMLSelectElement>(dialog, 'combobox')
+      const read = holdHistoryOf('a.scm')
+      fireEvent.change(picker, { target: { value: 'a.scm' } })
+      await Promise.resolve()
+      fireEvent.change(picker, { target: { value: 'b.scm' } })
+      await flushPromises()
+      await read.fail()
+
+      expect(getByRole(document.body, 'dialog', { name: 'File history' })).toBe(dialog)
+      expect(document.querySelectorAll('dialog[open]').length).toBe(1)
+      expect(dialog.querySelectorAll('[role="option"]').length).toBe(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('pins another file\'s contents before restoring over them', async () => {
     // A save inside the merge window reaches disk without becoming a snapshot.
     // Restoring over it from the picker must not take those contents off both
@@ -401,6 +471,35 @@ describe('IDE file history', () => {
       expect(await fs.loadFile('a.scm')).toBe('old version')
       const contents = (await loadHistory(fs, 'a.scm')).snapshots.map((sn) => sn.contents)
       expect(contents).toContain('saved but never snapshotted')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test('asks before restoring over what is not text, which no history keeps', async () => {
+    const bytes = new Uint8Array([0x61, 0xff, 0x62])
+    await fs.saveBytes('data.txt', bytes)
+    await seedHistory('data.txt', ['old version'])
+    await fs.saveFile('b.scm', '(display 2)')
+
+    const wrapper = await mountIdeWith('b.scm')
+    try {
+      for (const answer of ['Cancel', 'Restore']) {
+        getByRole(document.body, 'button', { name: 'File history' }).click()
+        const dialog = await findByRole(document.body, 'dialog', { name: 'File history' })
+        fireEvent.change(getByRole<HTMLSelectElement>(dialog, 'combobox'), {
+          target: { value: 'data.txt' },
+        })
+        await flushPromises()
+        getByRole(dialog, 'button', { name: 'Restore this version' }).click()
+        const question = await findByRole(document.body, 'dialog', {
+          name: 'Restore without keeping the current version?',
+        })
+        expect(await fs.loadBytes('data.txt')).toEqual(bytes)
+        getByRole(question, 'button', { name: answer }).click()
+        await flushPromises()
+      }
+      expect(await fs.loadFile('data.txt')).toBe('old version')
     } finally {
       wrapper.unmount()
     }

@@ -85,6 +85,7 @@ import {
   isUserFile,
   nameIn,
   refuseNameClash,
+  type Bytes,
 } from '../../../fs/fs'
 import { findText } from '../file-search'
 import { FileSession, UnsavedEditsError } from '../file-session'
@@ -2302,31 +2303,35 @@ async function handleHistory(target?: string) {
   }
   // Deleting a file leaves nothing open, which is precisely when a student
   // reaches for the history -- so fall back to the first file that has one.
-  await showHistoryOf(focus ?? historyFiles.value[0].filename)
-  showHistory.value = true
+  if (await showHistoryOf(focus ?? historyFiles.value[0].filename)) showHistory.value = true
 }
 
-/** Loads `filename`'s history into the modal. */
-async function showHistoryOf(filename: string) {
-  if (!fileHistory) return
+/** Loads `filename`'s history into the modal. @returns whether it is there now */
+async function showHistoryOf(filename: string): Promise<boolean> {
+  if (!fileHistory) return false
   historyFile.value = filename
   historySelected.value = null
   let snapshots: SnapshotRef[]
   try {
     snapshots = (await fileHistory.index(filename)).snapshots
-  } catch {
-    snapshots = []
+  } catch (e) {
+    if (historyFile.value !== filename) return false
+    // Rather than an empty list, which would say that nothing was ever saved.
+    handleHistoryClose()
+    reportError(e, `Could not list the saved versions of ${filename}`)
+    return false
   }
   // The picker may have moved on while this read was in flight -- arrowing
   // through a <select> fires one change per key. The newest selection wins,
   // not the read that happens to finish last, or the modal would show one
   // file's versions under another file's name and restore them onto it.
-  if (historyFile.value !== filename) return
+  if (historyFile.value !== filename) return false
   historySnapshots.value = snapshots
   // Only the open file has a "current" version to compare against; another
   // file's history is browsed on its own.
   historyContents.value =
     filename === currentFile.value && isEditorLoaded() ? editor().getDoc() : null
+  return true
 }
 
 /**
@@ -2393,6 +2398,7 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
       // snapshot, so without this the overwrite could take those contents off
       // both disk and timeline. A deleted file has nothing to pin.
       if ((await whatIsCalled(filename)) === 'File') {
+        if (!(await mayReplace(filename, await fs.loadBytes(filename)))) return
         await fileHistory.record(filename, await fs.loadFile(filename), new Date(), {
           force: true,
         })
@@ -2422,6 +2428,23 @@ async function handleRestoreSnapshot(snapshot: SnapshotRef) {
     // Reaches here when the server goes away mid-restore, which reportError
     // turns into the offline notice.
     reportError(e, 'Could not restore that version')
+  }
+}
+
+/** Asks about replacing `contents` if they are not text, which is all a history keeps. */
+async function mayReplace(filename: string, contents: Bytes): Promise<boolean> {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(contents)
+    return true
+  } catch {
+    return modalConfirm({
+      title: 'Restore without keeping the current version?',
+      message:
+        `Not all of what is in ${filename} now is text, so its history cannot keep it. ` +
+        'If you still need it, download the file first.',
+      confirmLabel: 'Restore',
+      danger: true,
+    })
   }
 }
 

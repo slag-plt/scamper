@@ -1,24 +1,27 @@
 // One student at two computers, with the same file open on both (#902).
 //
-// Needs the compose stack, and an account in it:
-// SCAMPER_URL, SCAMPER_EMAIL and SCAMPER_PASSWORD. Stops and starts its server with
-// `docker compose`, so the variables that name the stack have to be set as well, if it
-// is not the one of this folder.
+// See `scamper.ts` for what it needs. Stops and starts the server with `docker compose`,
+// so the variables that name the stack have to be set as well, if it is not the one of
+// this folder.
 
 import { execFileSync } from 'node:child_process'
-import { chromium, firefox, webkit, type Browser, type Page } from 'playwright'
+import type { Browser, Page } from 'playwright'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-const setting = (name: string): string => {
-  const value = process.env[name]
-  if (value === undefined) throw new Error(`Set ${name} (see the top of this file)`)
-  return value
-}
-const SCAMPER_URL = setting('SCAMPER_URL')
-const FILES_URL = `${SCAMPER_URL}/api/v1/fs/files`
-
-/** The names of those to run in, for a machine that does not have them all. */
-const BROWSERS = (process.env.SCAMPER_BROWSERS ?? 'chromium firefox webkit').split(' ')
+import {
+  BROWSERS,
+  dismiss,
+  FILES_URL,
+  openBrowser,
+  putFile,
+  saveState,
+  SCAMPER_URL,
+  signIn,
+  start,
+  storedIn,
+  textOf,
+  type,
+} from './scamper'
 
 const compose = (...args: string[]) =>
   execFileSync('docker', ['compose', ...args], { stdio: 'pipe' })
@@ -43,52 +46,18 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
   let there: Page
 
   beforeAll(async () => {
-    const type = [chromium, firefox, webkit].find((each) => each.name() === name)
-    if (type === undefined) throw new Error(`No such browser: ${name}`)
-    const server = process.env.SCAMPER_BROWSER_SERVER
-    browser = await (server === undefined ? type.launch() : type.connect(server))
-    here = await signIn()
-    there = await signIn()
+    browser = await openBrowser(name)
+    here = await signIn(browser)
+    there = await signIn(browser)
   })
 
   afterAll(async () => { await browser.close() })
 
-  /** Opens Scamper, signed in, as at a computer of its own. */
-  async function signIn(): Promise<Page> {
-    const context = await browser.newContext()
-    // Not on the page, which first needs files of its own in the browser. WebKit has
-    // none in a context like this one, as in Safari's private windows.
-    const signedIn = await context.request.post(`${SCAMPER_URL}/api/auth/sign-in/email`, {
-      headers: { origin: SCAMPER_URL },
-      data: { email: setting('SCAMPER_EMAIL'), password: setting('SCAMPER_PASSWORD') },
-    })
-    expect(signedIn.status()).toBe(200)
-    return context.newPage()
-  }
-
   /** Signs in at a new computer in place of the one with `page`. */
   async function signInAgain(page: Page): Promise<Page> {
     await page.context().close()
-    return signIn()
+    return signIn(browser)
   }
-
-  /** Opens Scamper on `page`, and waits until it has the files. */
-  async function start(page: Page) {
-    await page.goto(SCAMPER_URL)
-    await page.getByRole('button', { name: 'Sign out' }).waitFor()
-    await page.locator('.loading').waitFor({ state: 'hidden' })
-  }
-
-  /** Closes whatever dialog is up. */
-  async function dismiss(page: Page) {
-    if (await page.locator('dialog[open]').count() > 0) await page.keyboard.press('Escape')
-  }
-
-  const textOf = (page: Page) =>
-    page.locator('.cm-content').first().evaluate((content) =>
-      [...content.querySelectorAll('.cm-line')].map((line) => line.textContent).join('\n'))
-
-  const saveState = (page: Page) => page.locator('.save-state').innerText()
 
   /** Waits until both computers show `expected`, and say that it is saved. */
   async function bothSaved(expected: string) {
@@ -96,13 +65,7 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
       await expect.poll(() => textOf(page), { timeout: 60_000 }).toBe(expected)
       await expect.poll(() => saveState(page), { timeout: 60_000 }).toBe('Saved')
     }
-    const response = await here.request.get(`${FILES_URL}/lab.scm`)
-    expect(await response.text()).toBe(expected)
-  }
-
-  const storedIn = async (name: string) => {
-    const response = await there.request.get(`${FILES_URL}/${encodeURIComponent(name)}`)
-    return response.ok() ? response.text() : null
+    expect(await storedIn(here, 'lab.scm')).toBe(expected)
   }
 
   /** Types here while the server is down, and closes the page for a new one. */
@@ -118,24 +81,12 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
     await isUp()
   }
 
-  /** Types at the end of the `line`th line, from 1. */
-  async function type(page: Page, line: number, text: string) {
-    await page.locator('.cm-line').nth(line - 1).click()
-    await page.keyboard.press('End')
-    await page.keyboard.type(text, { delay: 20 })
-  }
-
   beforeEach(async () => {
-    const { request } = here
-    const headers = { 'Content-Type': 'application/octet-stream', 'Scamper-Client': 'e2e' }
     for (const name of [COPY, 'moved/lab.scm']) {
-      await request.delete(`${FILES_URL}/${encodeURIComponent(name)}`)
+      await here.request.delete(`${FILES_URL}/${encodeURIComponent(name)}`)
     }
-    for (const [file, data] of [['lab.scm', '; one\n; two\n; three'], ['other.scm', '']]) {
-      await request.delete(`${FILES_URL}/${file}`)
-      const saved = await request.put(`${FILES_URL}/${file}`, { headers, data })
-      expect(saved.status()).toBe(204)
-    }
+    await putFile(here, 'lab.scm', '; one\n; two\n; three')
+    await putFile(here, 'other.scm', '')
     for (const page of [here, there]) {
       await start(page)
       await dismiss(page)
@@ -193,11 +144,11 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
     await typeAndLeave(' kept')
     await type(there, 3, ' typed there')
     const others = '; one\n; two\n; three typed there'
-    await expect.poll(() => storedIn('lab.scm'), { timeout: 60_000 }).toBe(others)
+    await expect.poll(() => storedIn(there, 'lab.scm'), { timeout: 60_000 }).toBe(others)
     await start(here)
     await here.getByRole('dialog', { name: 'Changed in two places' }).waitFor()
-    expect(await storedIn(COPY)).toBe('; one kept\n; two\n; three')
-    expect(await storedIn('lab.scm')).toBe(others)
+    expect(await storedIn(there, COPY)).toBe('; one kept\n; two\n; three')
+    expect(await storedIn(there, 'lab.scm')).toBe(others)
   })
 
   test('live editing is switched off and on, and one can go on typing', async () => {
@@ -205,9 +156,9 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
       setLive('off')
       await type(here, 1, ' as a whole')
       const expected = '; one as a whole\n; two\n; three'
-      await expect.poll(() => storedIn('lab.scm'), { timeout: 60_000 }).toBe(expected)
+      await expect.poll(() => storedIn(there, 'lab.scm'), { timeout: 60_000 }).toBe(expected)
       await expect.poll(() => saveState(here)).toBe('Saved')
-      expect([await textOf(here), await storedIn(COPY)]).toEqual([expected, null])
+      expect([await textOf(here), await storedIn(there, COPY)]).toEqual([expected, null])
     } finally {
       setLive('on')
     }
