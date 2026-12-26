@@ -60,6 +60,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   for (const page of pages) page.terminate()
+  // Or it goes on to ask the next test's `userOf` about the pages of this one.
+  void live.close()
   server.close()
   vi.restoreAllMocks()
 })
