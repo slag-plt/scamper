@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { API_ROOT, route, type ApiResponse, type Stores } from '../../server/src/api'
 import { fingerprint } from '../../src/fs/fs'
 import type { HistoryIndex } from '../../src/history/history'
+import type { Access, SharedFile, Sharing } from '../../src/live/sharing'
 import { memoryStores } from '../../server/src/store'
 
 let stores: ReturnType<typeof memoryStores>
@@ -448,5 +449,160 @@ describe('opening a file to edit it live', () => {
   test('is off unless the server is told otherwise', async () => {
     await fs('PUT', '/files/a.scm', bytes('one'))
     expect(await open({ name: 'a.scm' })).toEqual({ status: 409, body: { reason: 'off' } })
+  })
+})
+
+describe('sharing a file', () => {
+  const OTHER = 'user-2'
+  const NAME = 'labs/lab 1.scm'
+  const PATH = `/sharing/${encodeURIComponent(NAME)}`
+
+  beforeEach(async () => {
+    stores = memoryStores(true)
+    await fs('PUT', `/files/${encodeURIComponent(NAME)}`, bytes('one'))
+  })
+
+  afterEach(() => { vi.restoreAllMocks() })
+
+  const as = (userId: string | null, method: string, path: string, body?: unknown) =>
+    call(method, `${API_ROOT}${path}`, body, undefined, userId)
+
+  /** Has the other user follow a link of the file's. @returns the file, as they see it */
+  async function join(access: Access): Promise<SharedFile> {
+    const { links } = (await as(USER, 'PUT', `${PATH}/links/${access}`)).body as Sharing
+    const joined = await as(OTHER, 'POST', '/shared', { link: links[access] })
+    expect(joined).toMatchObject({ status: 200, body: { kind: 'shared' } })
+    return joined.body as SharedFile
+  }
+
+  test('its owner makes a link, and sees who has followed it', async () => {
+    expect(await as(USER, 'GET', PATH)).toEqual({ status: 200, body: { links: {}, members: [] } })
+    const { id } = await join('view')
+    expect((await as(USER, 'GET', PATH)).body).toEqual({
+      links: { view: expect.any(String) as string },
+      members: [{ id: OTHER, name: OTHER, access: 'view' }],
+    })
+    expect((await as(OTHER, 'GET', '/shared')).body)
+      .toEqual({ files: [{ id, name: NAME, owner: USER, access: 'view' }] })
+  })
+
+  test('each change answers who has the file then', async () => {
+    await join('edit')
+    const members = [{ id: OTHER, name: OTHER, access: 'edit' }]
+    expect(await as(USER, 'DELETE', `${PATH}/links/edit`))
+      .toEqual({ status: 200, body: { links: {}, members } })
+    expect(await as(USER, 'DELETE', `${PATH}/members/${OTHER}`))
+      .toEqual({ status: 200, body: { links: {}, members: [] } })
+    await join('edit')
+    expect(await as(USER, 'DELETE', PATH))
+      .toEqual({ status: 200, body: { links: {}, members: [] } })
+    expect((await as(OTHER, 'GET', '/shared')).body).toEqual({ files: [] })
+  })
+
+  test('whoever it is shared with reads it and opens its document', async () => {
+    const { id } = await join('view')
+    expect(textOf(await as(OTHER, 'GET', `/shared/${id}`))).toBe('one')
+    const { docId } = (await as(USER, 'POST', '/documents', { name: NAME })).body as {
+      docId: string
+    }
+    expect(await as(OTHER, 'POST', '/documents', { file: id })).toEqual({
+      status: 200,
+      body: { docId, file: { id, name: NAME, owner: USER, access: 'view' } },
+    })
+  })
+
+  test('only whoever may edit it sees its history', async () => {
+    await history('POST', `/files/${encodeURIComponent(NAME)}`, { contents: 'zero' })
+    const { id } = await join('view')
+    expect((await as(OTHER, 'GET', `/shared/${id}/history`)).status).toBe(404)
+    await join('edit')
+    const { snapshots } = (await as(OTHER, 'GET', `/shared/${id}/history`)).body as HistoryIndex
+    const version = `/shared/${id}/history/${snapshots[0].id}`
+    expect((await as(OTHER, 'GET', version)).body).toEqual({ contents: 'zero' })
+    expect((await as(OTHER, 'GET', `/shared/${id}/history/999`)).status).toBe(404)
+  })
+
+  test('whoever has it cannot change it other than live, nor share it', async () => {
+    const { id } = await join('edit')
+    expect((await as(OTHER, 'PUT', `/shared/${id}`, bytes('two'))).status).toBe(405)
+    expect((await as(OTHER, 'POST', `/shared/${id}/history`, { contents: 'two' })).status).toBe(405)
+    expect((await as(OTHER, 'PUT', `${PATH}/links/edit`)).status).toBe(404)
+    expect((await as(OTHER, 'DELETE', `${PATH}/members/${OTHER}`)).status).toBe(404)
+    expect((await as(USER, 'GET', PATH)).body).toMatchObject({ members: [{ id: OTHER }] })
+  })
+
+  test('its id never leads to another file that has its name by then', async () => {
+    const { id } = await join('edit')
+    const file = { owner: USER, name: NAME }
+    /** Has the owner put another file in its place, just as it is asked for. */
+    const swap = async () => {
+      await stores.documents.rename(file, 'other.scm')
+      await stores.documents.write(file, bytes('private'))
+      await stores.history.record(USER, NAME, 'private', new Date(), true)
+    }
+    for (const path of [`/shared/${id}`, `/shared/${id}/history`]) {
+      const found = await stores.shareStore.find(OTHER, id)
+      vi.spyOn(stores.shareStore, 'find').mockImplementationOnce(async () => {
+        await swap()
+        return found
+      })
+      expect((await as(OTHER, 'GET', path)).status).toBe(404)
+      await stores.documents.rename({ owner: USER, name: 'other.scm' }, NAME)
+    }
+  })
+
+  test('its id is never taken for a file of one\'s own', async () => {
+    const { id } = await join('edit')
+    await as(OTHER, 'PUT', '/fs/files/a.scm', bytes('mine'))
+    expect((await as(OTHER, 'POST', '/documents', { file: id, name: 'a.scm' })).status).toBe(400)
+  })
+
+  test('giving it up leaves it with its owner', async () => {
+    const { id } = await join('edit')
+    expect((await as(OTHER, 'DELETE', `/shared/${id}`)).status).toBe(204)
+    expect((await as(OTHER, 'DELETE', `/shared/${id}`)).status).toBe(404)
+    expect((await fs('GET', `/files/${encodeURIComponent(NAME)}`)).status).toBe(200)
+  })
+
+  test('nobody else gets at it by its id', async () => {
+    const { id } = await join('edit')
+    const requests: [string, string, unknown?][] = [
+      ['GET', `/shared/${id}`], ['DELETE', `/shared/${id}`], ['GET', `/shared/${id}/history`],
+      ['POST', '/documents', { file: id }],
+    ]
+    for (const [method, path, body] of requests) {
+      expect((await as('user-3', method, path, body)).status).toBe(404)
+      // It is its owner's by name only.
+      expect((await as(USER, method, path, body)).status).toBe(404)
+      expect((await as(null, method, path, body)).status).toBe(401)
+    }
+  })
+
+  test('a link that is not there leads nowhere, and its owner to the file', async () => {
+    expect((await as(OTHER, 'POST', '/shared', { link: 'none' })).status).toBe(404)
+    expect((await as(OTHER, 'POST', '/shared', {})).status).toBe(400)
+    const { links } = (await as(USER, 'PUT', `${PATH}/links/edit`)).body as Sharing
+    expect((await as(USER, 'POST', '/shared', { link: links.edit })).body)
+      .toEqual({ kind: 'mine', name: NAME })
+  })
+
+  test('what is not there is not found', async () => {
+    const { id } = await join('edit')
+    for (const path of [
+      '/sharing/none.scm', `${PATH}/links/own`, `${PATH}/links`, `${PATH}/members`,
+      `${PATH}/other`, `${PATH}/links/edit/x`, '/shared/none', `/shared/${id}/other`,
+    ]) {
+      expect((await as(path.startsWith('/shared') ? OTHER : USER, 'GET', path)).status).toBe(404)
+    }
+    expect((await as(USER, 'POST', PATH)).status).toBe(405)
+    expect((await as(USER, 'PUT', '/sharing/none.scm/links/edit')).status).toBe(404)
+  })
+
+  test('there is none where files are not edited live', async () => {
+    stores = memoryStores(false)
+    await fs('PUT', '/files/a.scm', bytes('one'))
+    for (const path of ['/shared', '/sharing/a.scm']) {
+      expect((await as(USER, 'GET', path)).status).toBe(404)
+    }
   })
 })

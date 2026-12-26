@@ -69,7 +69,7 @@ export class LiveServer {
     this.live = createLiveChannel(this.server, {
       isTrusted: () => Promise.resolve(true),
       userOf: () => Promise.resolve(this.user),
-      documents: createLiveDocuments(this.stores.documents, RETRY_MS),
+      documents: createLiveDocuments(this.stores.documents, this.stores.shares, RETRY_MS),
       beatMs: 200,
     })
     await once(this.server, 'listening')

@@ -17,10 +17,12 @@ import {
   MariaDbDocumentStore,
   MariaDbFileStore,
   MariaDbHistoryStore,
+  MariaDbShareStore,
   ping,
 } from './mariadb-stores'
 import { memoryStores } from './store'
 import { sessionUserId } from './session-user'
+import { Shares } from './shares'
 import type { Stores } from './stores'
 
 /** The port to listen on. PORT overrides it wherever this gets deployed. */
@@ -82,12 +84,16 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
   const db = connect(url)
   const files = new MariaDbFileStore(db.sql)
   const history = new MariaDbHistoryStore(db.sql)
-  const documents = new MariaDbDocumentStore(db.sql)
+  const documents = new Documents(
+    { files, history, documents: new MariaDbDocumentStore(db.sql) },
+    IS_LIVE,
+  )
   return {
     stores: {
       files,
       history,
-      documents: new Documents({ files, history, documents }, IS_LIVE),
+      documents,
+      shares: new Shares(new MariaDbShareStore(db.sql), documents),
       reachable: () => ping(db.sql),
     },
     auth: createAuth(
@@ -290,7 +296,7 @@ const live = createLiveChannel(server, {
       ? URL.canParse(origin) && new URL(origin).host === host
       : (await auth.$context).isTrustedOrigin(origin),
   userOf: liveUserOf,
-  documents: createLiveDocuments(stores.documents),
+  documents: createLiveDocuments(stores.documents, stores.shares),
 })
 
 // `docker compose` sends this to stop the server. A save that is under way is

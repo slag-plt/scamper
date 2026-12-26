@@ -103,6 +103,7 @@ describe.each([
           events.push(print === fingerprint(textIn(document).toJSON()) ? 'stored' : 'behind')
         },
         onRenamed: (to) => { events.push(`renamed ${to}`) },
+        onAccessChanged: () => Promise.resolve(),
         onEnded: (why) => { events.push(why) },
       })
       const text = textIn(document)
@@ -204,7 +205,7 @@ describe.each([
         expect(await server.ownerOf('none')).toBeUndefined()
         await expect(
           server.load('none', new Y.Doc(), {
-            onStored: vi.fn(), onRenamed: vi.fn(), onEnded: vi.fn(),
+            onStored: vi.fn(), onRenamed: vi.fn(), onAccessChanged: vi.fn(), onEnded: vi.fn(),
           }),
         ).rejects.toThrow(DocumentEnded)
       })
@@ -412,7 +413,9 @@ describe.each([
         await put('a.txt', 'one')
         const docId = await idOf('a.txt')
         await put('a.txt', latin)
-        const watcher = { onStored: vi.fn(), onRenamed: vi.fn(), onEnded: vi.fn() }
+        const watcher = {
+          onStored: vi.fn(), onRenamed: vi.fn(), onAccessChanged: vi.fn(), onEnded: vi.fn(),
+        }
         await expect(server.load(docId, new Y.Doc(), watcher)).rejects.toThrow('replaced')
         expect(await storage.files.read(ADA, 'a.txt')).toEqual(latin)
         await put('a.txt', 'two')

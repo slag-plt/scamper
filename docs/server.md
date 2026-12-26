@@ -161,8 +161,18 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `POST`   | `/api/v1/history/files/{name}`    | record `{ contents, force }`                |
 | `DELETE` | `/api/v1/history/files/{name}`    | nothing: deleting the file marks it         |
 | `POST`   | `/api/v1/history/rename`          | nothing: renaming the file moves it         |
-| `POST`   | `/api/v1/documents`               | `{ name }`: the file's `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
+| `POST`   | `/api/v1/documents`               | `{ name }`, or `{ file }` with the id of a shared one: its `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
 | `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |
+| `GET`    | `/api/v1/sharing/{name}`          | who has one's own file: its `links` and `members` |
+| `DELETE` | `/api/v1/sharing/{name}`          | no longer share it with anyone              |
+| `PUT`    | `/api/v1/sharing/{name}/links/{access}` | make its link to `edit` or `view`, unless there is one |
+| `DELETE` | `/api/v1/sharing/{name}/links/{access}` | end that link                         |
+| `DELETE` | `/api/v1/sharing/{name}/members/{id}` | take the file from one person, and end its links |
+| `GET`    | `/api/v1/shared`                  | the `files` that others share with one      |
+| `POST`   | `/api/v1/shared`                  | `{ link }`: follow a link, and get the file that it leads to |
+| `GET`    | `/api/v1/shared/{id}`             | such a file's bytes                         |
+| `DELETE` | `/api/v1/shared/{id}`             | give it up                                  |
+| `GET`    | `/api/v1/shared/{id}/history`     | as for one's own file, for those who may edit it; `/{version}` for its contents |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
 
 The listing carries each file's preview.
@@ -177,6 +187,11 @@ It and `DELETE` change the file and its history in one transaction.
 Clients ask for the change to the history separately as well, since servers up to 4.11.0 need that.
 Here those two requests do nothing, since someone may have saved another file under the old name by then.
 
+The history routes do **not** mirror the file routes.
+Listing and indexing answer with times and deletion marks only; contents come one version at a time from `files/{name}/{id}`.
+A history holds up to fifty copies of a file, so a listing never carries contents.
+See `server/schema.sql` for the queries these stand in for.
+
 ### Live editing
 
 Pages edit a file together (#902), unless the server has `SCAMPER_LIVE=off`.
@@ -190,10 +205,14 @@ Without sign-in, only pages that this server's own address serves can connect.
 
 The other routes know of it: reading an open file gives its text of this moment, and saving one becomes an edit that every page sees.
 
-The history routes do **not** mirror the file routes.
-Listing and indexing answer with times and deletion marks only; contents come one version at a time from `files/{name}/{id}`.
-A history holds up to fifty copies of a file, so a listing never carries contents.
-See `server/schema.sql` for the queries these stand in for.
+### Sharing
+
+A file's owner makes a link to edit it, a link to view it, or both (#903).
+Whoever follows one while signed in has the file from then on, also after the link has ended, until its owner removes them or they give it up.
+Removing someone ends the links too, since they could follow one again.
+
+Such a file can only be edited live, so with `SCAMPER_LIVE=off` these routes answer 404, as an older server does.
+Links and members stay in the database meanwhile.
 
 ## Running the two halves together
 

@@ -1,7 +1,9 @@
 import { version } from '../package.json'
+import type { Access } from '../../src/live/sharing'
 import { isDocumentName } from '../../src/live/text'
 import type { FileName } from './documents'
-import type { HistoryStore, Stores } from './stores'
+import { toSharedFile } from './shares'
+import type { FoundFile, HistoryStore, Stores } from './stores'
 
 /**
  * The prefix every route lives under.
@@ -19,6 +21,12 @@ const FS_ROOT = `${API_ROOT}/fs`
 
 /** Where the save-history routes live, mirroring the `History` interface. */
 const HISTORY_ROOT = `${API_ROOT}/history`
+
+/** Where a file's owner sees and changes who may open it (#903). */
+const SHARING_ROOT = `${API_ROOT}/sharing`
+
+/** Where the files of others are, for those they are shared with. */
+const SHARED_ROOT = `${API_ROOT}/shared`
 
 /** A reply, with the status to send it under. A body of undefined sends none. */
 export interface ApiResponse {
@@ -164,14 +172,27 @@ export async function route(
   if (path === `${API_ROOT}/documents`) {
     if (method !== 'POST') return methodNotAllowed(method)
 
+    // One's own by its name, and someone else's by its id.
     const name = field(body, 'name')
-    if (name === undefined) return badRequest('opening needs a string `name` field')
+    const id = field(body, 'file')
+    if ((name === undefined) === (id === undefined)) {
+      return badRequest('opening needs a string `name` or `file` field, and not both')
+    }
 
-    const opened = await stores.documents.open({ owner: userId, name })
-    if (opened === undefined) return notFound(name)
-    return typeof opened === 'string'
-      ? { status: 409, body: { reason: opened } }
-      : { status: 200, body: opened }
+    const shared = id === undefined ? undefined : await stores.shares.find(userId, id)
+    const file = name === undefined ? shared : { owner: userId, name }
+    const opened = file && (await stores.documents.open(file))
+    if (opened === undefined) return notFound(name ?? id ?? '')
+    if (typeof opened === 'string') return { status: 409, body: { reason: opened } }
+    return { status: 200, body: { ...opened, ...(shared && { file: toSharedFile(shared) }) } }
+  }
+
+  // Shared files are only ever edited live, so without that there are none.
+  if (stores.documents.isLive) {
+    if (path.startsWith(`${SHARING_ROOT}/`)) return routeSharing(request, userId, stores)
+    if (path === SHARED_ROOT || path.startsWith(`${SHARED_ROOT}/`)) {
+      return routeShared(request, userId, stores)
+    }
   }
 
   return { status: 404, body: { error: `No such endpoint: ${path}` } }
@@ -270,6 +291,109 @@ async function keepVersion(
   // push all the others out.
   if (await history.has(owner, name, contents)) return
   await history.record(owner, name, contents, now, true)
+}
+
+/**
+ * Dispatches what a file's owner does to share it. Each of these answers who has the
+ * file then: `sharing/{name}`, `sharing/{name}/links/{access}`, and
+ * `sharing/{name}/members/{id}`.
+ */
+async function routeSharing(
+  { method, path }: ApiRequest,
+  userId: string,
+  { shares }: Stores,
+): Promise<ApiResponse> {
+  const [name, what, which, ...more] = partsOf(path, SHARING_ROOT)
+  const file = { owner: userId, name }
+
+  if (what === undefined) {
+    if (method === 'DELETE') await shares.remove(file)
+    else if (method !== 'GET') return methodNotAllowed(method)
+  } else if (what === 'links' && isAccess(which) && more.length === 0) {
+    if (method === 'PUT') await shares.addLink(file, which)
+    else if (method === 'DELETE') await shares.removeLink(file, which)
+    else return methodNotAllowed(method)
+  } else if (what === 'members' && which !== undefined && more.length === 0) {
+    if (method !== 'DELETE') return methodNotAllowed(method)
+    await shares.remove(file, which)
+  } else {
+    return { status: 404, body: { error: `No such endpoint: ${path}` } }
+  }
+
+  const sharing = await shares.sharingOf(file)
+  return sharing === undefined ? notFound(name) : { status: 200, body: sharing }
+}
+
+/** @returns what comes below `root` in `path`, which has at least one part there */
+function partsOf(path: string, root: string): [string, ...(string | undefined)[]] {
+  const [first, ...rest] = path.slice(`${root}/`.length).split('/').map(decodeURIComponent)
+  return [first, ...rest]
+}
+
+function isAccess(value: string | undefined): value is Access {
+  return value === 'edit' || value === 'view'
+}
+
+/**
+ * Dispatches what those do that a file is shared with: `shared` lists such files and
+ * follows links, `shared/{id}` is the file itself, and `shared/{id}/history` and
+ * `shared/{id}/history/{version}` its history, as for one's own.
+ */
+async function routeShared(
+  { method, path, body }: ApiRequest,
+  userId: string,
+  stores: Stores,
+): Promise<ApiResponse> {
+  const { shares } = stores
+  if (path === SHARED_ROOT) {
+    if (method === 'GET') return { status: 200, body: { files: await shares.sharedWith(userId) } }
+    if (method !== 'POST') return methodNotAllowed(method)
+
+    const link = field(body, 'link')
+    if (link === undefined) return badRequest('following needs a string `link` field')
+
+    const file = await shares.follow(userId, link)
+    return file === undefined ? notFound('that link leads nowhere') : { status: 200, body: file }
+  }
+
+  const [id, what, ...rest] = partsOf(path, SHARED_ROOT)
+  if (what === undefined && method === 'DELETE') {
+    return (await shares.leave(userId, id)) ? { status: 204 } : notFound(id)
+  }
+
+  const file = await shares.find(userId, id)
+  if (file === undefined) return notFound(id)
+  // Only for those who may edit it: what someone deleted before sharing the file is in
+  // its history too.
+  const isThere =
+    what === undefined || (what === 'history' && file.access === 'edit' && rest.length < 2)
+  if (!isThere) return { status: 404, body: { error: `No such endpoint: ${path}` } }
+  if (method !== 'GET') return methodNotAllowed(method)
+
+  const answer =
+    what === undefined
+      ? await readShared(file, stores)
+      : await readSharedHistory(file, rest[0], stores)
+  // It was read by its name, which can be another file's by now.
+  const isSame = (await shares.find(userId, id))?.name === file.name
+  return isSame ? answer : notFound(id)
+}
+
+async function readShared(file: FoundFile, { documents }: Stores): Promise<ApiResponse> {
+  const bytes = await documents.read(file)
+  return bytes === undefined ? notFound(file.id) : { status: 200, bytes }
+}
+
+/** @param version the id of one, for its contents, or undefined to list them all */
+async function readSharedHistory(
+  { owner, name }: FoundFile,
+  version: string | undefined,
+  { history }: Stores,
+): Promise<ApiResponse> {
+  if (version === undefined) return { status: 200, body: await history.index(owner, name) }
+
+  const contents = await history.read(owner, name, version)
+  return contents === null ? notFound(version) : { status: 200, body: { contents } }
 }
 
 /**
