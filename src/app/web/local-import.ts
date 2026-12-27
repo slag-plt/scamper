@@ -9,7 +9,7 @@
 
 import type { Backend } from '../../fs/backend'
 import { BrowserProjects, type Offer } from '../../fs/browser-projects'
-import type { FS } from '../../fs/fs'
+import { fingerprint, folderOf, type FS } from '../../fs/fs'
 import type { ProjectEntry, Projects } from '../../fs/projects'
 import { isNotSignedIn } from '../../fs/session'
 import { isUnreachable } from '../../fs/unreachable'
@@ -19,6 +19,7 @@ import { firstConfig, readStoredConfig, writeStoredConfig } from './ide-config'
 import { inWords } from './in-words'
 import { saveKeepingBoth } from './keep-both'
 import { ifFree } from './locks'
+import { serverProjects } from './server-session'
 
 /** What it takes to find out about the offer of a project. */
 export type ProjectId = Pick<ProjectEntry, 'id' | 'isScratch'>
@@ -33,16 +34,26 @@ interface LocalProject {
   offer?: Offer
 }
 
-/** What became of one of them, for the message afterwards. */
-interface Copied {
-  project: LocalProject
-  /** Whether there is no more to do for it, so that it is not offered again. */
-  isOver: boolean
+/** What became of files, for the message afterwards. */
+interface CopiedFiles {
   /** Files that arrived under a new name because the account had that one. */
   renamed: { from: string; to: string }[]
   /** What could not be copied, and why. */
   failed: { name: string; reason: string }[]
 }
+
+/** The same for one of the projects. */
+interface Copied extends CopiedFiles {
+  project: LocalProject
+  /** Whether there is no more to do for it, so that it is not offered again. */
+  isOver: boolean
+}
+
+/**
+ * What was copied to an account, by its project and the file here: the name that it got
+ * there, and the fingerprint of its text.
+ */
+export type CopiedBefore = Map<string, { name: string; ours: ReadonlySet<string> }>
 
 /** What the page that makes the offer does with it. */
 interface Page {
@@ -181,36 +192,59 @@ async function copyProject(
 ): Promise<Copied> {
   const { entry: { id, name, isScratch, isArchived }, fs, names } = project
   const copied: Copied = { project, isOver: false, renamed: [], failed: [] }
-  const fail = (what: string, e: unknown) => {
-    if (isUnreachable(e) || isNotSignedIn(e)) throw e
-    copied.failed.push({ name: what, reason: e instanceof Error ? e.message : String(e) })
-  }
-
   try {
     // Someone can have deleted it since the question.
     if ((await local.open(id)) === undefined) return copied
     const copy = await openCopy(target, account, project)
-    // It has to know them, not to make a file that is called like a folder there.
-    await copy.fs.getFileList()
-    for (const file of names) {
-      const place = isScratch ? '' : `${name}/`
-      try {
-        // As bytes, whatever the file is: a picture is not text (#889).
-        const to = await saveKeepingBoth(copy.fs, file, await fs.loadBytes(file))
-        if (to !== file) copied.renamed.push({ from: place + file, to: place + to })
-      } catch (e) {
-        fail(place + file, e)
-      }
-    }
+    await copyFiles(names, fs, copy, copied, { place: isScratch ? '' : `${name}/` })
     if (isArchived && copy.project) await target.setArchived(copy.project.id, true)
     copied.isOver = true
   } catch (e) {
-    fail(isScratch ? 'Your files' : `The project ${name}`, e)
+    noteFailure(copied, isScratch ? 'Your files' : `The project ${name}`, e)
   }
   // Now, since a later one can break off. If there is something to tell, only after that.
   if (copied.isOver && copied.renamed.length + copied.failed.length === 0) await settle(project)
   return copied
 }
+
+/**
+ * Copies the files `names`, and notes in `copied` what became of them.
+ * @param options.place what is in front of their names there
+ * @param options.before what was copied before, which a newer version may replace
+ */
+async function copyFiles(
+  names: string[],
+  from: FS,
+  to: Backend,
+  copied: CopiedFiles,
+  { place = '', before }: { place?: string; before?: CopiedBefore } = {},
+): Promise<void> {
+  // It has to know them, not to make a file that is called like a folder there.
+  await to.fs.getFileList()
+  for (const file of names) {
+    try {
+      // As bytes, whatever the file is: a picture is not text (#889).
+      const bytes = await from.loadBytes(file)
+      // Someone else can have signed in since, and has files of their own.
+      const key = `${to.project?.id ?? ''}/${file}`
+      const last = before?.get(key)
+      const name = await saveKeepingBoth(to.fs, last?.name ?? file, bytes, last?.ours)
+      before?.set(key, { name, ours: new Set([fingerprint(new TextDecoder().decode(bytes))]) })
+      if (name !== file) copied.renamed.push({ from: place + file, to: place + name })
+    } catch (e) {
+      // A student does not know the file that keeps an empty folder.
+      noteFailure(copied, place + (isFolderFile(file) ? folderOf(file) : file), e)
+    }
+  }
+}
+
+/** Notes that `name` could not be copied. @throws `e` if nothing else can be either */
+function noteFailure(copied: CopiedFiles, name: string, e: unknown): void {
+  if (isUnreachable(e) || isNotSignedIn(e)) throw e
+  copied.failed.push({ name, reason: messageOf(e) })
+}
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** @returns the copy of a project in `account`, which an earlier try may have begun */
 async function openCopy(
@@ -234,7 +268,93 @@ async function openCopy(
   return copy
 }
 
+// ---------- files that are only in this page ----------
+
+/** What became of files that are gone once this page is (#915), and where they went. */
+interface TakenAlong extends CopiedFiles {
+  /** The id of the account's Scratch, or null if the copying broke off. */
+  scratch: string | null
+  /** Why it did. */
+  problem: string
+}
+
+/**
+ * Copies the files of `fs` into the Scratch of whoever has just signed in.
+ * @param before what earlier tries have copied, and then this one too
+ */
+export async function takeFilesAlong(fs: FS, before: CopiedBefore): Promise<TakenAlong> {
+  const copied: CopiedFiles = { renamed: [], failed: [] }
+  let scratch: string | null = null
+  let problem = ''
+  try {
+    const projects = await serverProjects()
+    if (projects === undefined) {
+      throw new Error('This browser does not keep you signed in. It may be set to block cookies.')
+    }
+    const there = await projects.openScratch()
+    await copyFiles(filesToCopy(await fs.getFileList()), fs, there, copied, { before })
+    scratch = there.project?.id ?? null
+  } catch (e) {
+    problem = messageOf(e)
+  }
+  return { ...copied, scratch, problem }
+}
+
+/**
+ * Says what became of those files, if that is not just what the student expects.
+ * @returns the id of the project to go to, or null if the page has to stay
+ */
+export async function sayWhatWasTaken(
+  { scratch, problem, renamed, failed }: TakenAlong,
+): Promise<string | null> {
+  if (scratch === null) {
+    await modalAlert({
+      title: 'Could not copy your files into your account',
+      message:
+        `${problem}\n\nThey are all still in this page, but are gone once you close or reload ` +
+        'it. Sign in again to try once more, or download them.',
+    })
+    return null
+  }
+  if (failed.length > 0) {
+    const isLeaving = await modalConfirm({
+      title: SOME_FAILED,
+      message: [
+        'These could not be copied into your account:',
+        listFailed(failed),
+        'They are only in this page. Stay here to download them, since they are gone once you ' +
+          'go to your account.',
+        ...describeRenamed(renamed),
+      ].join('\n\n'),
+      confirmLabel: 'Go Without Them',
+      cancelLabel: 'Stay Here',
+      danger: true,
+      // It comes a while after the password was typed.
+      startsAtCancel: true,
+    })
+    return isLeaving ? scratch : null
+  }
+  if (renamed.length > 0) {
+    await modalAlert({ title: SOME_RENAMED, message: describeRenamed(renamed).join('\n\n') })
+  }
+  return scratch
+}
+
 // ---------- what to say ----------
+
+const SOME_FAILED = 'Some files were not copied'
+const SOME_RENAMED = 'Some copies were renamed'
+
+const listFailed = (failed: CopiedFiles['failed']) =>
+  failed.map(({ name, reason }) => `${name}: ${reason}`).join('\n')
+
+/** @returns the paragraphs that say so, or none if there is no need */
+function describeRenamed(renamed: CopiedFiles['renamed']): string[] {
+  return renamed.length === 0 ? [] : [
+    'Your account already had these names, so the copies came in as:',
+    renamed.map(({ from, to }) => `${from} -> ${to}`).join('\n'),
+  ]
+}
 
 /** @returns how many of `names` are files to a student, unlike what keeps a folder */
 function countOf(names: readonly string[]): number {
@@ -284,24 +404,19 @@ function describeCopied(
   if (projects.length > 0) {
     paragraphs.push(`Your account has ${describeProjects(projects)} now, under Projects.`)
   }
-  if (renamed.length > 0) {
-    paragraphs.push(
-      'Your account already had these names, so the copies came in as:',
-      renamed.map(({ from, to }) => `${from} -> ${to}`).join('\n'),
-    )
-  }
+  paragraphs.push(...describeRenamed(renamed))
   if (failed.length > 0) {
     paragraphs.push(
       'These could not be copied. They are still in this browser, where you can ' +
         'see them by signing out:',
-      failed.map(({ name, reason }) => `${name}: ${reason}`).join('\n'),
+      listFailed(failed),
     )
   }
   if (paragraphs.length === 0) return null
   return {
     title: failed.length > 0
-      ? 'Some files were not copied'
-      : renamed.length > 0 ? 'Some copies were renamed' : 'Copied your files',
+      ? SOME_FAILED
+      : renamed.length > 0 ? SOME_RENAMED : 'Copied your files',
     message: paragraphs.join('\n\n'),
   }
 }

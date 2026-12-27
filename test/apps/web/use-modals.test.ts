@@ -94,6 +94,21 @@ describe('ModalHost + AppModal integration', () => {
     wrapper.unmount()
   })
 
+  test('Enter is for the primary button, unless a confirm starts at Cancel', async () => {
+    const wrapper = mount(ModalHost)
+    const focused = () =>
+      wrapper.findAll('button').filter((b) => b.attributes('autofocus') !== undefined)
+        .map((b) => b.text())
+    void modalConfirm({ message: 'sure?', confirmLabel: 'Go' })
+    await flushPromises()
+    expect(focused()).toEqual(['Go'])
+    dismissModal()
+    void modalConfirm({ message: 'sure?', confirmLabel: 'Go', startsAtCancel: true })
+    await flushPromises()
+    expect(focused()).toEqual(['Cancel'])
+    wrapper.unmount()
+  })
+
   test('prompt seeds its input with defaultValue and resolves the edited text', async () => {
     const wrapper = mount(ModalHost)
     const entered = modalPrompt({ message: 'Rename', defaultValue: 'old.scm' })

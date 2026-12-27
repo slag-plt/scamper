@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import {
   BROWSERS,
   dismiss,
+  FILES_URL,
   openBrowser,
   openFile,
   PROJECTS_URL,
@@ -182,6 +183,50 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     await visitor.goto(`${SCAMPER_URL}/files.html`)
     await visitor.getByRole('heading', { name: `Project ${theirs}` }).waitFor()
     await visitor.getByRole('button', { name: `Download main.scm in ${theirs}` }).waitFor()
+    await visitor.context().close()
+  })
+
+  // The only one here that keeps no files in such a context (see `signIn`).
+  test.runIf(name === 'webkit')('files that are only in the page are taken along (#915)', async () => {
+    const visitor = await (await browser.newContext()).newPage()
+    const asked: string[] = []
+    visitor.on('dialog', (dialog) => {
+      asked.push(dialog.type())
+      void dialog.accept()
+    })
+    const open = async () => {
+      await visitor.goto(SCAMPER_URL)
+      await visitor.getByRole('button', { name: 'Work without saving' }).click()
+      await visitor.getByText('Your files are only in this page.').waitFor()
+      await visitor.locator('.loading').waitFor({ state: 'hidden' })
+      await dismiss(visitor)
+    }
+    const create = async () => {
+      await visitor.getByRole('button', { name: 'Create file' }).click()
+      await visitor.getByRole('dialog').getByRole('textbox').fill('lab.scm')
+      await visitor.keyboard.press('Enter')
+      await expect.poll(() => textOf(visitor)).toBe('; lab.scm')
+    }
+    await open()
+    await create()
+    await visitor.reload()
+    expect(asked).toEqual(['beforeunload'])
+    await visitor.getByRole('button', { name: 'Work without saving' }).waitFor()
+
+    await open()
+    await create()
+    await type(visitor, 1, ' from the page')
+    await visitor.getByRole('button', { name: 'Sign in to save your files' }).click()
+    await signInByHand(visitor)
+    // The account has its own.
+    await visitor.getByText('lab.scm -> lab (from this browser).scm').waitFor()
+    await visitor.getByRole('button', { name: 'OK' }).click()
+    await visitor.getByRole('button', { name: 'Open lab (from this browser).scm' }).waitFor()
+    expect(new URL(visitor.url()).searchParams.get('project')).toBe(await scratch())
+    expect(asked).toEqual(['beforeunload'])
+    const copied = `${FILES_URL}/${encodeURIComponent('lab (from this browser).scm')}`
+    expect(await (await visitor.request.get(copied)).text()).toBe('; lab.scm from the page')
+    await visitor.request.delete(copied)
     await visitor.context().close()
   })
 

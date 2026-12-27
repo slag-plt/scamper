@@ -33,6 +33,7 @@ vi.mock('../../src/app/web/server-session', () => ({
     user: { id: 'u1', name: 'Ada', email: 'ada@example.edu' },
   }),
   usesServerFiles: () => true,
+  serverProjects: vi.fn(),
   restart: vi.fn(),
 }))
 /** Stands in for the server, which cannot run in a browser. */
@@ -47,6 +48,8 @@ vi.mock('../../src/app/web/live-files', () => ({
 vi.mock('../../src/app/web/local-import', () => ({
   offerAgain: vi.fn(),
   offerLocalProjects: () => Promise.resolve(false),
+  sayWhatWasTaken: vi.fn(),
+  takeFilesAlong: vi.fn(),
 }))
 
 await initialize()

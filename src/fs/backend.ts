@@ -21,4 +21,6 @@ export interface Backend {
   serverUrl?: string
   /** The project that has the files (#903). The command line does not know of any. */
   project?: OpenProject
+  /** Whether the files are only in this page, and gone once the page is (#915). */
+  isInMemory?: boolean
 }

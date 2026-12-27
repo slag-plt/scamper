@@ -53,6 +53,26 @@ there is more than one.
 (A folder is no directory: it is a part of its files' names, and
 `src/fs/opfs-names.ts` says how those are stored, #570.)
 
+## A browser that keeps no files
+
+Private windows of Safari and Firefox give a page no such storage, nor does a page at an
+`http://` address other than localhost.
+`src/fs/opfs.ts` throws a `NoStorageError` then, and `src/app/web/ide.ts` asks whether to sign
+in or to work without saving (#915).
+In the second case the files are in a `MemoryFileSystem` (`src/fs/memory.ts`), so they are gone
+once the page is.
+The IDE says so above the list of files, asks before the page is left, and leaves out the other
+projects and sharing.
+We expect that Safari on an iPhone or iPad does not ask, since it does not tell a page that it is
+about to be left, but nobody has tried that.
+Whoever signs in from there gets the files copied into the Scratch of their account before the
+page goes to it (`takeFilesAlong` in `src/app/web/local-import.ts`).
+If some cannot be copied, the page says which, and stays if the student wants that.
+Then they are signed out again, since the page still shows the files that are only in it.
+That goes for other tabs of the window too, which ask to sign in again.
+The next try replaces what an earlier one has copied.
+`files.html` has nothing to show in such a window.
+
 ## How it is built
 
 The page has to load on a Scamper the IDE cannot open, so its import graph is

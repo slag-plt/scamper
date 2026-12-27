@@ -1,7 +1,7 @@
 import { Fiber } from './fiber.js'
 import { ErrorChannel, OutputChannel } from './output/channel.js'
 import { FiberTraceStepper } from './raiser.js'
-import { Scheduler } from './scheduler.js'
+import { newSchedulerId, Scheduler } from './scheduler.js'
 
 /** How a program's output, errors, and (optionally) reduction trace are wired. */
 export interface RunFiberOptions {
@@ -30,8 +30,6 @@ export interface RunFiberOptions {
  * reported to `err` and do not reject -- the run continues at the next
  * statement, as it does in the IDE.
  */
-let nextRunId = 0
-
 export function runFiberOnScheduler(
   fiber: Fiber,
   opts: RunFiberOptions,
@@ -44,12 +42,7 @@ export function runFiberOnScheduler(
   const sched = new Scheduler()
   return new Promise<void>((resolve, reject) => {
     sched.schedule({
-      // A counter, not crypto.randomUUID: this runs during initialize() to load
-      // the builtin libraries, and randomUUID needs a secure context -- using it
-      // here would turn an insecure-origin deployment from "Run fails" into "the
-      // app never boots". Uniqueness within this scheduler is all that is needed
-      // (it holds exactly one task).
-      id: `run-${(nextRunId++).toString()}`,
+      id: newSchedulerId(),
       fiber,
       out: opts.out,
       err: opts.err,

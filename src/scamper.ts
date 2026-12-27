@@ -26,7 +26,7 @@ import {
   DEFAULT_TRACE_STEP_LIMIT,
   TraceCollector,
 } from './lpm/output/trace-collector'
-import { Scheduler, SchedulerId, StepMode } from './lpm/scheduler'
+import { newSchedulerId, Scheduler, SchedulerId, StepMode } from './lpm/scheduler'
 import { compile, countStatements } from './scheme'
 import { makeTraceStepper } from './scheme/trace'
 import { diagnosticToError } from './scheme/diagnostic'
@@ -195,9 +195,6 @@ export async function initialize(): Promise<void> {
 }
 
 /** Unreachable once getInstance() has gated on `initialized`. */
-/** Ids for embedded runs; see executeEmbedded on why this is not a UUID. */
-let nextEmbedId = 0
-
 function getDefaultEnv(): Env {
   if (!defaultEnv) {
     throw new Error("Scamper's default environment used before initialize()")
@@ -341,7 +338,7 @@ export default class Scamper {
     if (run.fiber.hasOwnCallStackDepth) {
       fiber.setMaxCallStackDepth(run.fiber.maxCallStackDepth)
     }
-    const id = crypto.randomUUID()
+    const id = newSchedulerId()
     let failed = false
     this.scheduler.schedule({
       id,
@@ -437,7 +434,7 @@ export default class Scamper {
     env: Env
     maxSteps: number
   }): Promise<{ steps: Value[]; truncated: boolean }> {
-    const id = crypto.randomUUID()
+    const id = newSchedulerId()
     const { promise, resolve } = deferred()
     const collector = new TraceCollector(target, maxSteps, () => {
       // Deferred out of the send that tripped it, so the cancel does not run
@@ -574,9 +571,7 @@ export default class Scamper {
     if (this.mainRunId !== undefined) this.endRun(this.mainRunId)
 
     // schedule task
-    // note: crypto is only available on HTTPS/localhost.
-    // should never be a problem but just noting for future
-    const id = crypto.randomUUID()
+    const id = newSchedulerId()
     this.mainRunId = id
     this.beginRun(id, fiber, err, debug)
     const isStepping = stepping ?? false
@@ -657,7 +652,7 @@ export default class Scamper {
     renderers: () => ProgramRenderers | undefined
   } {
     const err = new SimpleErrorChannel()
-    const id = crypto.randomUUID()
+    const id = newSchedulerId()
     const fiber = new Fiber(prog, getDefaultEnv().withFolder(folder))
     const renderers = () => programRenderers(fiber)
     // A completed fiber is rejected by `schedule` (#366); nothing to report.
@@ -729,10 +724,7 @@ export default class Scamper {
     }
 
     const fiber = new Fiber(prog, env)
-    // A counter rather than crypto.randomUUID(), which needs a secure context:
-    // a reading served over plain http:// still has to run. Same reasoning as
-    // runFiberOnScheduler.
-    const id = `embed-${(nextEmbedId++).toString()}`
+    const id = newSchedulerId()
     this.beginRun(id, fiber, err, debug)
 
     // A program with no statements is born done, and `schedule` rejects a
@@ -798,7 +790,7 @@ export default class Scamper {
     folder?: string
     debug?: DebugOutput
   }): ReplSession {
-    const id = crypto.randomUUID()
+    const id = newSchedulerId()
     // An empty program: born done, so it never runs, and its only job is to
     // hold the environment until the first entry replaces it. Without it the
     // run would have no fiber, and a handler registered by a library call
@@ -809,7 +801,7 @@ export default class Scamper {
     // file's own run prints those values, so they would show twice.
     const silentRun: RunContext = {
       ...run,
-      id: crypto.randomUUID(),
+      id: newSchedulerId(),
       get fiber() {
         return run.fiber
       },

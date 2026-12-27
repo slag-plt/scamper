@@ -73,6 +73,11 @@ export function isUserFile(entry: FileEntry): boolean {
   return !entry.isDirectory && !isHiddenName(entry.name)
 }
 
+/** @returns the first lines of `text`, for a list of files */
+export function previewOf(text: string): string {
+  return text.split('\n').slice(0, 5).join('\n')
+}
+
 /**
  * What kind of file a name denotes, which decides how it is read and how the
  * editor treats it (#385).

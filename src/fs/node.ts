@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { ScamperError } from '../lpm/error'
 import MessageRenderer from '../lpm/renderers/message'
-import { isBinaryName, isHiddenName, refuseBinary, type Bytes, type FS, type FileEntry } from './fs'
+import { isBinaryName, isHiddenName, previewOf, refuseBinary, type Bytes, type FS, type FileEntry } from './fs'
 
 /**
  * An implementation of FS backed by Node's `fs` module, rooted at a
@@ -94,8 +94,7 @@ export class NodeFileSystem implements FS {
   /** @return a preview (prefix) of the given file */
   private async getFilePreview(filename: string): Promise<string> {
     try {
-      const text = await fs.readFile(this.resolve(filename), 'utf-8')
-      return text.split('\n').slice(0, 5).join('\n')
+      return previewOf(await fs.readFile(this.resolve(filename), 'utf-8'))
     } catch (e) {
       throw new ScamperError('Runtime', `Failed to get file preview: ${String(e)}`)
     }
