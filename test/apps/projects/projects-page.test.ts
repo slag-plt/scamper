@@ -1,5 +1,4 @@
 import {
-  findAllByRole,
   findByRole,
   fireEvent,
   getAllByRole,
@@ -27,6 +26,7 @@ import { FakeLocks } from '../../stubs/locks'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 import { installStorage, uninstallStorage } from '../../stubs/opfs'
 import { PASSWORD, Site } from '../../stubs/site'
+import { answer, button, menuOf, pick, says, status } from '../page'
 
 // The page with the list of projects (#903), with the server's own routes at the other end
 // of the one, and a browser's storage below the other.
@@ -86,34 +86,6 @@ const links = () => queryAllByRole(document.body, 'link')
 const names = () => links().map((link) => link.textContent)
 const isListed = (...expected: string[]) =>
   vi.waitFor(() => { expect(names()).toEqual(expected) })
-const status = () => getByRole(document.body, 'status').textContent
-const says = (text: string) => vi.waitFor(() => { expect(document.body.textContent).toContain(text) })
-const button = (name: string | RegExp) => getByRole(document.body, 'button', { name })
-
-/** Opens the menu of the project `name`. @returns what is in it */
-async function menuOf(name: string): Promise<string[]> {
-  const opener = button(`Actions for ${name}`)
-  opener.click()
-  await vi.waitFor(() => { expect(opener.getAttribute('aria-expanded')).toBe('true') })
-  return (await findAllByRole(document.body, 'menuitem')).map((item) => item.textContent)
-}
-
-/** Picks something in the menu of the project `name`. */
-async function pick(name: string, label: string) {
-  await menuOf(name)
-  getByRole(document.body, 'menuitem', { name: label }).click()
-}
-
-/** Answers the dialog `title`, after typing something. @returns what it says */
-async function answer(title: string | RegExp | undefined, confirm: string, typed?: string) {
-  const dialog = await findByRole(document.body, 'dialog', { name: title })
-  await vi.waitFor(() => { expect(dialog.hasAttribute('open')).toBe(true) })
-  if (typed !== undefined) {
-    fireEvent.input(getByRole(dialog, 'textbox'), { target: { value: typed } })
-  }
-  getByRole(dialog, 'button', { name: confirm }).click()
-  return dialog.textContent
-}
 
 const write = async (projects: Projects, id: string, files: Record<string, string>) => {
   const { fs } = required(await projects.open(id), 'the project')

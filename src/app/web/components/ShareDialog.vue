@@ -199,37 +199,16 @@ function selectAll(event: FocusEvent) {
   </AppModal>
 </template>
 
+<style scoped src="../../shared/dialog.css"></style>
 <style scoped>
-.explain,
-.note,
-.status {
-  margin: 0;
-  font-size: 0.9rem;
-}
-
-.note {
-  opacity: 0.8;
-}
-
 .lab {
   margin-top: 0.4rem;
-}
-
-/* Its place is kept, so that the buttons do not move as it says something. */
-.status {
-  min-height: 1.4em;
 }
 
 h3 {
   margin: 0 0 0.3rem;
   font-size: 0.95rem;
   font-weight: 600;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
 }
 
 .address {
@@ -254,34 +233,8 @@ h3 {
   overflow-wrap: anywhere;
 }
 
-.modal-button {
-  flex-shrink: 0;
-  padding: 0.4rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background-color: var(--surface);
-  color: var(--fg);
-  font: inherit;
-  cursor: pointer;
-}
-
-.modal-button:hover:not(:disabled, .modal-button--primary) {
-  background-color: var(--surface-hover);
-}
-
-.modal-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 .modal-button--danger {
   margin-right: auto;
   color: var(--danger);
-}
-
-.modal-button--primary {
-  border-color: var(--accent);
-  background-color: var(--accent);
-  color: var(--accent-fg);
 }
 </style>

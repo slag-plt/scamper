@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 
 import type { Projects } from '../../fs'
 import { setAccount } from '../../fs/account'
@@ -9,37 +9,26 @@ import type { JoinedProject, ProjectEntry } from '../../fs/projects'
 import { ServerProjects } from '../../fs/server-projects'
 import { isNotSignedIn } from '../../fs/session'
 import { isUnreachable } from '../../fs/unreachable'
-import ThemeToggle from '../shared/ThemeToggle.vue'
-import { announceAccountChange, onAccountChange } from '../web/account-change'
-import { signInWithPassword, signOut } from '../web/auth-client'
+import { confirmDeletion } from '../shared/confirm-deletion'
+import PageHeader from '../shared/PageHeader.vue'
+import { useAccount } from '../shared/use-account'
+import { useChanges } from '../shared/use-changes'
+import { messageOf, useFresh } from '../shared/use-fresh'
+import { useRowMenu } from '../shared/use-row-menu'
 import ModalHost from '../web/components/ModalHost.vue'
 import PopupMenu from '../web/components/PopupMenu.vue'
 import ShareDialog from '../web/components/ShareDialog.vue'
-import SignInModal from '../web/components/SignInModal.vue'
-import {
-  allModalsAnswered,
-  modalAlert,
-  modalConfirm,
-  modalPrompt,
-} from '../web/composables/use-modals'
+import { modalConfirm } from '../web/composables/use-modals'
 import { filesToCopy } from '../web/folders'
 import { inWords } from '../web/in-words'
 import { offerLocalProjects } from '../web/local-import'
 import type { MenuItem } from '../web/menu'
-import { ideWith, leaveFor, missingProject, PROJECTS_PAGE } from '../web/page-project'
+import { ideWith, leaveFor, missingProject } from '../web/page-project'
 import { askForProjectName, NEW_PROJECT_PROMPT } from '../web/project-name'
-import {
-  isInBrowser,
-  restart,
-  serverProjects,
-  serverSession,
-  type ServerSession,
-} from '../web/server-session'
+import { isInBrowser, serverProjects, serverSession } from '../web/server-session'
 import { dropLinkInAddress, labLinkInAddress, linkInAddress } from '../web/share-link'
-import { maySignOut } from '../web/signing-out'
 import { acquireLock, releaseLock } from '../web/single-instance'
-import { oneAtATime, Turns } from '../web/turns'
-import { UnsavedEdits } from '../web/unsaved-edits'
+import { Turns } from '../web/turns'
 import LabStart from './LabStart.vue'
 import ProjectTable from './ProjectTable.vue'
 import { listed } from './project-list'
@@ -49,23 +38,16 @@ import { listed } from './project-list'
  * this browser. The IDE shows one of them at a time, and each name here leads there.
  */
 
-const appVersion = APP_VERSION
-
-/** How long to wait before asking a server again that did not answer. */
-const RETRY_MS = 3000
+const turns = new Turns()
+const account = useAccount(turns)
 
 /** Where the projects are, once that is known. */
 const projects = shallowRef<Projects | null>(null)
 const isOnServer = ref(false)
-const session = shallowRef<ServerSession | null>(null)
 
 const entries = ref<ProjectEntry[] | null>(null)
 /** When they were listed. */
 const now = ref(new Date())
-const isAway = ref(false)
-const error = ref<string | null>(null)
-/** What was done last, which a screen reader reads out. */
-const notice = ref('')
 
 const search = ref('')
 const showsArchived = ref(false)
@@ -92,31 +74,27 @@ const lab = ref<LabInvitation | null>(null)
 /** Why it could not be followed, if the server said so. */
 const labError = ref<string | null>(null)
 
-const user = computed(() => session.value?.user ?? null)
-const canSignIn = computed(() =>
-  user.value === null && session.value?.methods.password === true)
-
 // ---------- the list ----------
 
-/** Lists the projects again. While the server does not answer, it keeps trying. */
-const refresh = oneAtATime(async () => {
-  try {
-    if (projects.value === null) await find()
-    if (await followLink()) return
-    await askAboutLab()
-    await list()
-    void offerOnce()
-  } catch (e) {
-    reportList(e)
-  }
+const { isAway, error, refresh, attempt } = useFresh(account, async () => {
+  if (projects.value === null) await find()
+  if (await followLink()) return
+  await askAboutLab()
+  await list()
+  void offerOnce()
+}, (reason) => {
+  // Unless they were listed before.
+  const hasNoStorage = !isOnServer.value && entries.value === null
+  return hasNoStorage
+    ? `Scamper cannot keep projects in this browser, as in some private windows. (${reason})`
+    : `Scamper cannot list your projects. (${reason})`
 })
-let retry: ReturnType<typeof setTimeout> | undefined
 
 async function find() {
   const onServer = await serverProjects()
   // Someone may have chosen those in this browser meanwhile.
   if (projects.value !== null) return
-  session.value = serverSession()
+  account.session = serverSession()
   projects.value = onServer ?? new BrowserProjects()
   isOnServer.value = onServer !== undefined
 }
@@ -173,10 +151,9 @@ async function askAboutLab() {
 
 /** Asks whoever came by a link to sign in, once. */
 function askToSignIn(why: string) {
-  if (!canSignIn.value || hasAskedToSignIn) return
+  if (!account.canSignIn || hasAskedToSignIn) return
   hasAskedToSignIn = true
-  openSignIn()
-  signInError.value = why
+  account.askToSignIn(why)
 }
 
 async function list() {
@@ -195,8 +172,6 @@ async function list() {
   }
   entries.value = all
   now.value = new Date()
-  isAway.value = false
-  error.value = null
 }
 
 let hasOffered = false
@@ -204,9 +179,9 @@ let hasOffered = false
 /** Offers whoever is signed in to copy what is in this browser, as the IDE does. */
 async function offerOnce() {
   const { value: all } = projects
-  if (hasOffered || all === null || user.value === null) return
+  if (hasOffered || all === null || account.user === null) return
   hasOffered = true
-  const { id } = user.value
+  const { id } = account.user
   const isCopied = await turns.take(async () => {
     try {
       return await offerLocalProjects(all, id, {
@@ -224,40 +199,22 @@ async function offerOnce() {
 
 /** Goes on as if nobody was signed in, while the server does not answer. */
 async function useBrowser() {
-  clearTimeout(retry)
   // The page says how to sign in for a link. Nobody who chose this wants to be asked.
   hasAskedToSignIn = true
   setAccount(null)
-  if (session.value !== null) session.value = { ...session.value, user: null }
+  if (account.session !== null) account.session = { ...account.session, user: null }
   lab.value = null
   labError.value = null
   isOnServer.value = false
   projects.value = new BrowserProjects()
-  await list().catch(reportList)
+  await attempt(list)
 }
-
-/** Says why there is no list, or none that is up to date. */
-function reportList(e: unknown) {
-  clearTimeout(retry)
-  isAway.value = isUnreachable(e)
-  if (isAway.value) retry = setTimeout(() => { void refresh() }, RETRY_MS)
-  else if (isNotSignedIn(e)) askToSignInAgain()
-  else {
-    // Unless they were listed before.
-    const hasNoStorage = !isOnServer.value && entries.value === null
-    error.value = hasNoStorage
-      ? `Scamper cannot keep projects in this browser, as in some private windows. (${messageOf(e)})`
-      : `Scamper cannot list your projects. (${messageOf(e)})`
-  }
-}
-
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 // ---------- what one can do ----------
 
-/** One after the other, since copying many files can take a while. */
-const turns = new Turns()
 const newButton = ref<HTMLButtonElement | null>(null)
+const { notice, change: changeList, reportChange } =
+  useChanges(account, turns, refresh, () => newButton.value)
 
 /**
  * Does something to the projects, and lists them again.
@@ -271,8 +228,7 @@ async function change(
 ) {
   const all = projects.value
   if (all === null) return
-  await turns.take(async () => {
-    notice.value = `${doing}…`
+  await changeList(doing, async () => {
     try {
       // A tab with the IDE could write back what is changed here. On the server, that
       // settles what several pages do.
@@ -281,30 +237,10 @@ async function change(
           'Scamper is open in another tab. Please close it there first, and then try again.')
       }
       await action(all)
-      notice.value = done
-    } catch (e) {
-      notice.value = ''
-      reportChange(doing, e)
     } finally {
       releaseLock()
     }
-  })
-  await refresh()
-  await keepFocus()
-}
-
-/** Says why `doing` something did not work. */
-function reportChange(doing: string, e: unknown) {
-  if (isNotSignedIn(e)) askToSignInAgain()
-  else void modalAlert({ title: `${doing} did not work`, message: messageOf(e) })
-}
-
-/** Puts the focus on a button that stays, if it was in a row that has gone (#898). */
-async function keepFocus() {
-  // A message gives it back when it closes, but not to a row that is gone.
-  await allModalsAnswered()
-  await nextTick()
-  if (document.activeElement === document.body) newButton.value?.focus()
+  }, done)
 }
 
 async function handleNew() {
@@ -430,26 +366,18 @@ async function handleDelete(project: ProjectEntry) {
     if (isWanted) sharingId.value = id
     return
   }
-  const typed = await modalPrompt({
-    title: `Delete ${name} for good?`,
-    message:
-      'This deletes the project with all its files and their earlier versions. It cannot ' +
-      `be undone.\n\nTo go ahead, type its name: ${name}`,
-    confirmLabel: 'Delete for Good',
-    danger: true,
-  })
-  if (typed === null) return
-  if (typed.trim() !== name.trim()) {
-    await modalAlert({ message: `That is not its name, so ${name} was not deleted.` })
-    return
-  }
+  const isWanted = await confirmDeletion(
+    name,
+    'This deletes the project with all its files and their earlier versions. It cannot be ' +
+    'undone.',
+  )
+  if (!isWanted) return
   await change(`Deleting ${name}`, (all) => all.remove(id), `Deleted ${name}.`)
 }
 
 // ---------- the menu of a project ----------
 
-const menuFor = ref<ProjectEntry | null>(null)
-const menuPos = ref({ x: 0, y: 0 })
+const { menuFor, menuPos, toggleMenu } = useRowMenu<ProjectEntry>()
 
 const menuItems = computed<MenuItem[]>(() => {
   const project = menuFor.value
@@ -458,7 +386,7 @@ const menuItems = computed<MenuItem[]>(() => {
   const forOwner = (item: MenuItem) => (role === 'owner' ? [item] : [])
   const copy = { label: 'Make a Copy…', run: () => handleCopy(project) }
   // Which takes an account.
-  const share = user.value !== null
+  const share = account.user !== null
     ? forOwner({ label: 'Share…', run: () => { sharingId.value = project.id } })
     : []
   const takeOut = project.lab === undefined ? [] : forOwner(takeOutItem(project))
@@ -484,116 +412,20 @@ const menuItems = computed<MenuItem[]>(() => {
       ]
 })
 
-/** Opens the menu below its button, or closes it. */
-async function toggleMenu(project: ProjectEntry, event: MouseEvent) {
-  const button = event.currentTarget as HTMLElement
-  const isOpen = menuFor.value?.id === project.id
-  // That of another project too. It gives the focus back to its own button, and the next
-  // menu to whatever has it as it opens.
-  menuFor.value = null
-  if (isOpen) return
-  await nextTick()
-  button.focus()
-  const { left, bottom } = button.getBoundingClientRect()
-  menuPos.value = { x: left, y: bottom + 2 }
-  menuFor.value = project
-}
-
-// ---------- signing in and out ----------
-
-const showSignIn = ref(false)
-const signInBusy = ref(false)
-const signInError = ref<string | null>(null)
-
-function openSignIn() {
-  signInError.value = null
-  showSignIn.value = true
-}
-
-function askToSignInAgain() {
-  signInError.value = 'Your session ended. Sign in to carry on.'
-  showSignIn.value = true
-}
-
-function closeSignIn() {
-  showSignIn.value = false
-  // Whoever was signed in is not any more, and has those in this browser now.
-  if (user.value !== null) void startAgain()
-}
-
-/** Loads the page again, but not in the middle of a change. */
-const startAgain = () => turns.take(() => {
-  restart(true)
-  return Promise.resolve()
-})
-
-async function handleSignIn(email: string, password: string) {
-  if (session.value === null) return
-  signInBusy.value = true
-  signInError.value = await signInWithPassword(session.value.client, email, password)
-  signInBusy.value = false
-  if (signInError.value !== null) return
-  announceAccountChange()
-  await startAgain()
-}
-
-async function handleSignOut() {
-  if (session.value === null || user.value === null) return
-  if (!(await maySignOut(new UnsavedEdits(user.value.id)))) return
-  if (await signOut(session.value.client)) announceAccountChange()
-  leaveFor(PROJECTS_PAGE)
-}
-
 // ---------- the page ----------
 
-// Another tab, or someone else, can have changed the projects.
-const onFocus = () => {
-  // Which would replace what the dialog says, as after a wrong password.
-  if (!showSignIn.value) void refresh()
-}
-const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) void refresh() }
 /** Asks before a change in this browser breaks off. The server completes its own. */
 const onBeforeUnload = (e: BeforeUnloadEvent) => {
   if (!isOnServer.value && turns.areTaken()) e.preventDefault()
 }
-let stopWatchingAccount: () => void
 
-onMounted(() => {
-  stopWatchingAccount = onAccountChange(() => { void startAgain() })
-  window.addEventListener('focus', onFocus)
-  window.addEventListener('pageshow', onPageShow)
-  window.addEventListener('beforeunload', onBeforeUnload)
-  void refresh()
-})
-
-onUnmounted(() => {
-  stopWatchingAccount()
-  window.removeEventListener('focus', onFocus)
-  window.removeEventListener('pageshow', onPageShow)
-  window.removeEventListener('beforeunload', onBeforeUnload)
-  clearTimeout(retry)
-})
+onMounted(() => { window.addEventListener('beforeunload', onBeforeUnload) })
+onUnmounted(() => { window.removeEventListener('beforeunload', onBeforeUnload) })
 </script>
 
 <template>
   <div class="projects-root">
-    <header class="header">
-      <div class="header-left">
-        <a href="index.html">Scamper</a> <span>({{ appVersion }})</span> ⋅
-        <span>Projects</span> ⋅
-        <a href="docs.html">Docs</a>
-      </div>
-      <div class="header-right">
-        <template v-if="user !== null">
-          <span>{{ user.name }}</span>
-          <button type="button" class="link" @click="handleSignOut">Sign out</button>
-        </template>
-        <button v-else-if="canSignIn" type="button" class="link" @click="openSignIn">
-          Sign in
-        </button>
-        <ThemeToggle />
-      </div>
-    </header>
+    <PageHeader page="Projects" :account="account" />
 
     <main class="content">
       <div class="title-row">
@@ -620,9 +452,9 @@ onUnmounted(() => {
           This link does not lead to a lab any more. If you started the lab, your project is in
           the list below. Otherwise, ask your instructor for a new link.
         </template>
-        <template v-else-if="canSignIn">
+        <template v-else-if="account.canSignIn">
           This is a link to a lab.
-          <button type="button" class="link" @click="openSignIn">Sign in</button>
+          <button type="button" class="link" @click="account.askToSignIn()">Sign in</button>
           to start it.
         </template>
         <template v-else>
@@ -661,9 +493,9 @@ onUnmounted(() => {
           Scamper could not open the project that is shared with you. ({{ linkError }}) Load
           this page again to try once more.
         </template>
-        <template v-else-if="canSignIn">
+        <template v-else-if="account.canSignIn">
           Someone shares a project with you.
-          <button type="button" class="link" @click="openSignIn">Sign in</button>
+          <button type="button" class="link" @click="account.askToSignIn()">Sign in</button>
           to open it.
         </template>
         <template v-else>
@@ -682,9 +514,9 @@ onUnmounted(() => {
             It may have been deleted, or be in another account. If it is someone else's,
             they can send you a link to it.
           </template>
-          <template v-else-if="canSignIn">
+          <template v-else-if="account.canSignIn">
             If it is in your account,
-            <button type="button" class="link" @click="openSignIn">sign in</button>
+            <button type="button" class="link" @click="account.askToSignIn()">sign in</button>
             to open it.
           </template>
           <template v-else>It may have been deleted, or be on another computer.</template>
@@ -704,7 +536,7 @@ onUnmounted(() => {
       <template v-if="entries !== null">
         <p v-if="!isOnServer" class="aside">
           These projects are in this browser only.
-          <template v-if="canSignIn && (missing ?? link ?? linkToLab) === null">Sign in for those in your account.</template>
+          <template v-if="account.canSignIn && (missing ?? link ?? linkToLab) === null">Sign in for those in your account.</template>
         </p>
         <ProjectTable
           v-if="found.shown.length > 0"
@@ -754,70 +586,12 @@ onUnmounted(() => {
       :on-problem="(e) => { reportChange('Sharing the project', e) }"
       @close="sharingId = null"
     />
-    <SignInModal
-      v-if="session !== null"
-      :open="showSignIn"
-      :methods="session.methods"
-      :busy="signInBusy"
-      :error="signInError"
-      @password="handleSignIn"
-      @close="closeSignIn"
-    />
     <ModalHost />
   </div>
 </template>
 
-<style>
-html,
-body,
-#app {
-  width: 100%;
-  min-height: 100%;
-  margin: 0;
-  padding: 0;
-  font-family: var(--font-sans);
-  font-size: 1em;
-}
-</style>
-
+<style scoped src="../shared/page.css"></style>
 <style scoped>
-.header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding: var(--space-md);
-  background: var(--header-bg);
-  color: var(--header-fg);
-}
-
-.header-left,
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.content {
-  max-width: 56rem;
-  margin: 0 auto;
-  padding: var(--space-2xl) var(--space-xl);
-}
-
-.title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-lg);
-  margin-bottom: var(--space-xl);
-}
-
-h1 {
-  margin: 0;
-  margin-inline-end: auto;
-  font-size: 1.5rem;
-}
-
 .search {
   width: 14rem;
   padding: var(--space-sm) var(--space-md);
@@ -828,47 +602,8 @@ h1 {
   border-radius: var(--radius-md);
 }
 
-.new {
-  padding: var(--space-sm) var(--space-lg);
-  font: inherit;
-  font-weight: 600;
-  color: var(--accent-fg);
-  background: var(--accent);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.banner {
-  margin: 0 0 var(--space-lg);
-  padding: var(--space-md) var(--space-lg);
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  line-height: var(--leading-normal);
-}
-
-p:empty,
 .joined p {
   margin: 0;
-}
-
-.banner--error {
-  background: var(--test-error-bg);
-}
-
-.aside {
-  color: var(--syntax-comment);
-}
-
-.link {
-  padding: 0;
-  font: inherit;
-  color: var(--link);
-  text-decoration: underline;
-  background: none;
-  border: none;
-  cursor: pointer;
 }
 
 .show-archived {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { ProjectEntry } from '../../fs/projects'
+import { howLongAgo } from '../shared/how-long-ago'
 import { whoHas } from '../web/in-words'
 import { ideWith } from '../web/page-project'
-import { howLongAgo } from './project-list'
 
 defineProps<{
   projects: ProjectEntry[]
@@ -20,7 +20,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <table class="projects">
+  <table>
     <thead>
       <tr>
         <th scope="col">Name</th>
@@ -59,57 +59,10 @@ const emit = defineEmits<{
   </table>
 </template>
 
+<style scoped src="../shared/table.css"></style>
 <style scoped>
-.projects {
-  width: 100%;
-  /* So that the columns of two tables are below each other. */
-  table-layout: fixed;
-  border-collapse: collapse;
-  font-size: var(--text-base);
-}
-
-th,
-td {
-  padding: var(--space-lg) var(--space-md);
-  text-align: left;
-  border-bottom: 1px solid var(--border-muted);
-}
-
-th {
-  padding-block: var(--space-md);
-  border-bottom-color: var(--border);
-  font-size: var(--text-sm);
-  color: var(--syntax-comment);
-}
-
-.name {
-  overflow-wrap: anywhere;
-}
-
-.name a {
-  font-weight: 600;
-}
-
-.name .aside {
-  margin-inline-start: var(--space-sm);
-  font-size: var(--text-sm);
-}
-
-.aside {
-  color: var(--syntax-comment);
-}
-
 .who {
   width: 30%;
-}
-
-.when {
-  width: 9rem;
-}
-
-.actions {
-  width: 3rem;
-  text-align: right;
 }
 
 /* The names keep half of a narrow window. */
@@ -117,11 +70,6 @@ th {
   .who,
   .when {
     width: 20%;
-  }
-
-  th,
-  td {
-    padding-inline: var(--space-sm);
   }
 }
 </style>
