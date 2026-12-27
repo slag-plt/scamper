@@ -6,24 +6,43 @@ import type { Pool as SqlPool } from 'mysql2/promise'
 import { toSql } from './sql'
 
 /** What is noted. */
-export type EventKind = 'signed-in'
+export type EventKind = 'signed-in' | 'changed-address' | 'looked-at-project' | 'took-files'
+
+/** What happened, for the log. Never what is in a file, nor a link. */
+export interface LoggedEvent {
+  kind: EventKind
+  /** The id of who did it. Without one, it was a script on the server. */
+  actorId?: string
+  /** The id of whom it is about, if that is somebody else. */
+  subjectId?: string
+  /** What the project or lab is called, or the address of an account that is gone. */
+  name?: string
+  /** What else there is to say, such as what the project was called before. */
+  detail?: string
+}
+
+/** Where things are noted. */
+export interface Log {
+  /** Notes something that has been done, which stands also if this fails. */
+  note(event: LoggedEvent): Promise<void>
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** How long an entry is kept. */
 const KEPT_MS = 365 * DAY_MS
 
-export class EventLog {
+export class EventLog implements Log {
   constructor(private readonly sql: SqlPool) {}
 
-  /** Notes what an account has done, which stands also if this fails. */
-  async note(kind: EventKind, actorId: string): Promise<void> {
+  async note({ kind, actorId, subjectId, name, detail }: LoggedEvent): Promise<void> {
     try {
       await this.sql.query(
-        'INSERT INTO events (at, kind, actor_id) VALUES (?, ?, ?)',
-        [toSql(new Date()), kind, actorId])
+        `INSERT INTO events (at, kind, actor_id, subject_id, by_script, name, detail)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [toSql(new Date()), kind, actorId, subjectId, actorId === undefined, name, detail])
     } catch (error) {
-      console.error(`Could not note "${kind}" of ${actorId} in the log:`, error)
+      console.error(`Could not note "${kind}" of ${actorId ?? 'a script'} in the log:`, error)
     }
   }
 

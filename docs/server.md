@@ -137,7 +137,9 @@ Your Account… in the IDE's File menu leads there, and so does their name at th
   Nothing keeps two people from having the same one: only the address tells them apart, which `user-list` and the administrators' page show.
   A page that is open already shows the old one until it is loaded again.
 
-They cannot change the address that they sign in with, and there is no command for it.
+They cannot change the address that they sign in with: an administrator does, with `user-chemail`.
+They sign in with the new one from then on, with the same password, and stay signed in where they are.
+Scamper sends no mail, so someone has to tell them.
 
 An administrator does all of this at `/admin` ([below](#administrators)), except to the accounts of administrators.
 Against the compose stack, the scripts in `scripts/server/` do the same, also to those:
@@ -147,6 +149,7 @@ scripts/server/user-add ada@example.edu "Ada Lovelace"   # prints a password
 scripts/server/user-list
 scripts/server/user-info ada@example.edu    # who they are, and how much they have
 scripts/server/user-rename ada@example.edu "Ada Lovelace"   # the shown name, which they can change too
+scripts/server/user-chemail ada@example.edu ada.l@example.edu   # what they sign in with
 scripts/server/user-chpwd ada@example.edu   # new password, ends all sessions
 scripts/server/user-instructor ada@example.edu on   # may run labs; off ends all sessions
 scripts/server/user-admin ada@example.edu on        # may administer the server; likewise
@@ -203,7 +206,7 @@ Whoever loses their session that way loses it at once, also in the middle of typ
 Someone who is just signing in with the old password while it is reset is refused as well.
 Signing out everywhere keeps the password, so it stops nobody who signs in at that moment, or a moment later.
 
-No administrator's account can be deleted, signed out or given a new password there, by themselves or by another one.
+No administrator's account can be deleted, signed out, or given a new password or address there, by themselves or by another one.
 Only the scripts do that, so that nobody who gets into the page can shut out the others.
 They change their own password like everyone else.
 Whether they run labs can be changed there, and ending that signs them out like anyone else, but they can sign in again.
@@ -222,6 +225,16 @@ If the server does not answer in between, Try Again goes on with the rest.
 Someone who was added without the page hearing of it gets a new password then.
 If the administrator's own session ends in between, the page hides everything, and says after signing in again how many were added.
 Reset the passwords of those: the list has them, and says "never" for when they were last active.
+
+**Someone's files** can be looked at, for a student who asks for help, and taken all at once, for one who leaves.
+Administrators only read files, and only those in projects that the account owns.
+What others share with someone is on the pages of their owners.
+They get no part in a project anywhere else: `roleOf` in `server/src/stores.ts` knows nothing of administrators.
+`server/src/account-projects.ts` notes in the log when one of them looks at a project, or takes all files, which are then looked at too.
+Whoever goes on looking at the same project is noted once an hour, and not for each file.
+The server keeps in memory when that was, so it notes the next look after a restart as well.
+
+Whatever is in a file, the server never has a browser show it as a page: each is an `application/octet-stream`, to be downloaded, with `nosniff`.
 
 The server notes each sign-in in the table `events`, and keeps that for a year.
 "Last active" is the later of two times: the newest sign-in there, and the last time that any of the account's sessions was prolonged.
@@ -290,7 +303,11 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `PATCH`  | `/api/v1/admin/accounts/{id}`     | `{ name }`                                  |
 | `POST`   | `/api/v1/admin/accounts/{id}/password` | its new `{ password }`, which ends its sessions; not for an administrator (409) |
 | `PUT`, `DELETE` | `/api/v1/admin/accounts/{id}/instructor` | say that they may run labs; or not, which ends their sessions |
+| `PUT`    | `/api/v1/admin/accounts/{id}/email` | `{ email }`: what they sign in with from now on; not for an administrator (409), nor one that is taken (409) |
 | `DELETE` | `/api/v1/admin/accounts/{id}/sessions` | sign them out everywhere, but no administrator (409) |
+| `GET`    | `/api/v1/admin/accounts/{id}/projects` | `{ projects: AccountProject[] }`: those that they own, the last changed first |
+| `GET`    | `/api/v1/admin/accounts/{id}/projects/{project}/fs/files`, `/fs/files/{name}` | as above, only to read, and noted in the log once an hour |
+| `POST`   | `/api/v1/admin/accounts/{id}/zip` | note in the log that one takes all their files, and answer the `{ projects }` that have them |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session, changing one's name or password |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.

@@ -158,7 +158,7 @@ export async function route(
     }
     if (path === ADMIN_ROOT || path.startsWith(`${ADMIN_ROOT}/`)) {
       return await routeAdmin(
-        { ...request, userId, path: path.slice(ADMIN_ROOT.length) }, stores.accounts)
+        { ...request, userId, path: path.slice(ADMIN_ROOT.length) }, stores)
     }
     const scratch = await stores.projects.scratchOf(userId)
     return await routeFiles(

@@ -113,11 +113,12 @@ export function goodName(name: string): string {
   return trimmed
 }
 
-function problemWith({ name, email }: Person): string | null {
-  return email.length <= MAX_ADDRESS_LENGTH && ADDRESS.test(email)
-    ? problemWithName(name)
-    : 'That is not an email address.'
-}
+/** @returns why nobody can have that address, or null if somebody can */
+const problemWithAddress = (email: string) =>
+  email.length <= MAX_ADDRESS_LENGTH && ADDRESS.test(email) ? null : 'That is not an email address.'
+
+const problemWith = ({ name, email }: Person) =>
+  problemWithAddress(email) ?? problemWithName(name)
 
 const alreadyThere = (email: string) => `There is already an account for ${email}.`
 
@@ -140,6 +141,15 @@ export function problemsWith(people: Person[], taken: string[]): (string | null)
 
 // ---------- changes, by the administrators' page and by the scripts ----------
 
+/** @throws AccountProblem if somebody other than `id` signs in with the address `email` */
+async function refuseTaken(auth: Auth, email: string, id?: string): Promise<void> {
+  const { internalAdapter } = await auth.$context
+  const existing = await internalAdapter.findUserByEmail(email)
+  if (existing !== null && existing.user.id !== id) {
+    throw new AccountProblem(alreadyThere(email), existing.user.id)
+  }
+}
+
 /**
  * Creates an account and returns the password to give its owner.
  *
@@ -161,11 +171,7 @@ export async function createAccount(
   const problem = problemWith(person)
   if (problem !== null) throw new AccountProblem(problem)
 
-  const refuseTaken = async () => {
-    const existing = await ctx.internalAdapter.findUserByEmail(person.email)
-    if (existing !== null) throw new AccountProblem(alreadyThere(person.email), existing.user.id)
-  }
-  await refuseTaken()
+  await refuseTaken(auth, person.email)
 
   // Which takes the longest, so that nothing is there yet if it fails.
   const hash = await ctx.password.hash(password)
@@ -174,7 +180,7 @@ export async function createAccount(
     { method: 'admin' },
   ).catch(async (error: unknown) => {
     // Someone else can have made it meanwhile.
-    if (isSqlError(error, DUPLICATE_KEY)) await refuseTaken()
+    if (isSqlError(error, DUPLICATE_KEY)) await refuseTaken(auth, person.email)
     throw error
   })
   try {
@@ -245,8 +251,7 @@ export async function resetPassword(
 }
 
 /**
- * Changes the name shown for an account. The address is the identifier and is
- * left alone: it is what they sign in with.
+ * Changes the name shown for an account.
  *
  * @returns the name that they have now
  * @throws AccountProblem if nobody can have that name
@@ -256,6 +261,35 @@ export async function renameAccount(auth: Auth, id: string, name: string): Promi
   const kept = goodName(name)
   await internalAdapter.updateUser(id, { name: kept })
   return kept
+}
+
+/**
+ * Changes the address that someone signs in with. They keep their password, and stay signed
+ * in where they are, since it is still them.
+ *
+ * @returns the address that they have now, and the one from before, which can be the same
+ * @throws AccountProblem if they cannot have it, as when somebody else does
+ */
+export async function changeAddress(
+  auth: Auth,
+  id: string,
+  email: string,
+): Promise<{ email: string; before: string }> {
+  const { internalAdapter } = await auth.$context
+  const user = await internalAdapter.findUserById(id)
+  if (user === null) throw new Error('There is no such account.')
+  const { email: address } = tidied({ name: user.name, email })
+  const problem = problemWithAddress(address)
+  if (problem !== null) throw new AccountProblem(problem)
+  if (address === user.email) return { email: address, before: address }
+
+  await refuseTaken(auth, address, id)
+  await internalAdapter.updateUser(id, { email: address }).catch(async (error: unknown) => {
+    // Someone else can have taken it meanwhile.
+    if (isSqlError(error, DUPLICATE_KEY)) await refuseTaken(auth, address, id)
+    throw error
+  })
+  return { email: address, before: user.email }
 }
 
 /** What an account can be, or not: the tables with these names have those that are. */

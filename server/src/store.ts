@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto'
+
 import type { AccountDetail, AccountEntry, Deletion, Person } from '../../src/fs/admin'
 import type { FileEntry } from '../../src/fs/fs'
 import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
+import { AccountProjects } from './account-projects'
 import { AccountProblem, generatePassword, goodName, problemsWith, tidied } from './accounts'
 import { Documents } from './documents'
+import type { Log, LoggedEvent } from './event-log'
 import { MemoryHistoryStore } from './history-store'
 import { MemoryLabStore, type StoredLab } from './lab-store'
 import { Labs } from './labs'
@@ -39,9 +43,21 @@ export function memoryStores(staff: string[] = []) {
   const sharingStore = new MemorySharingStore(projects)
   const shares = new Shares(sharingStore, projects, labStore, documents)
   const labs = new Labs(labStore, files, documents)
+  const log = new MemoryLog()
+  const accountProjects = new AccountProjects({ projects, shares, labs, files, documents, log })
   return {
-    accounts, projects, sharingStore, shares, labStore, labs, files, history, documentStore,
-    documents,
+    accounts, accountProjects, projects, sharingStore, shares, labStore, labs, files, history,
+    documentStore, documents, log,
+  }
+}
+
+/** Forgets nothing until the server ends, as there is nowhere to look at it. */
+export class MemoryLog implements Log {
+  readonly events: LoggedEvent[] = []
+
+  note(event: LoggedEvent): Promise<void> {
+    this.events.push(event)
+    return Promise.resolve()
   }
 }
 
@@ -291,12 +307,11 @@ export class MemoryAccounts implements Accounts {
   // Which waits for nothing in between, or two could make the same account.
   async create(newOne: Person): Promise<string> {
     const person = tidied(newOne)
-    const [problem] = problemsWith([person], this.addresses())
-    const [existingId] =
-      [...this.accounts].find(([, { email }]) => email === person.email) ?? []
-    if (problem !== null) throw new AccountProblem(problem, existingId)
-    this.add(person.email, { ...person, isUnused: true })
-    return this.resetPassword(person.email)
+    this.refuse(person, [...this.accounts])
+    // Someone who has another address by now can have had this one before.
+    const id = this.accounts.has(person.email) ? randomUUID() : person.email
+    this.add(id, { ...person, isUnused: true })
+    return this.resetPassword(id)
   }
 
   // Async, so that a bad name rejects rather than throws.
@@ -304,6 +319,17 @@ export class MemoryAccounts implements Accounts {
   async rename(id: string, name: string): Promise<void> {
     const account = this.accounts.get(id)
     if (account !== undefined) account.name = goodName(name)
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async changeAddress(id: string, newOne: string): Promise<{ email: string; before: string }> {
+    const account = this.accounts.get(id)
+    if (account === undefined) throw new Error('There is no such account')
+    const before = account.email
+    const person = tidied({ name: account.name, email: newOne })
+    this.refuse(person, [...this.accounts].filter(([other]) => other !== id))
+    account.email = person.email
+    return { email: person.email, before }
   }
 
   resetPassword(id: string): Promise<string> {
@@ -355,6 +381,13 @@ export class MemoryAccounts implements Accounts {
     for (const lab of this.labsOf([id])) this.projects.labs.delete(lab.id)
     this.accounts.delete(id)
     return Promise.resolve()
+  }
+
+  /** @throws AccountProblem if `person` can have no account beside `others` */
+  private refuse(person: Person, others: [string, MemoryAccount][]): void {
+    const [problem] = problemsWith([person], others.map(([, { email }]) => email))
+    const [existingId] = others.find(([, { email }]) => email === person.email) ?? []
+    if (problem !== null) throw new AccountProblem(problem, existingId)
   }
 
   private addresses(): string[] {

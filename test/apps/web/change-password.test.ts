@@ -1,4 +1,12 @@
-import { findByRole, fireEvent, getByLabelText, getByRole, queryByRole } from '@testing-library/dom'
+import {
+  configure,
+  findByRole,
+  fireEvent,
+  getByLabelText,
+  getByRole,
+  queryByRole,
+  waitFor,
+} from '@testing-library/dom'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -11,6 +19,9 @@ import { required } from '../../dom'
 import { memoryAuth, ORIGIN } from '../../server/memory-auth'
 
 // Changing one's own password (#920), with the server's own sign-in at the other end.
+
+// Instead of one second, since hashing passwords can take longer on a busy computer.
+configure({ asyncUtilTimeout: 5000 })
 
 const EMAIL = 'ada@example.edu'
 const OLD = 'the-old-password'
@@ -176,7 +187,7 @@ describe('without an answer, it says that the password may have changed,', () =>
     expect(await isSignedIn(there)).toBe(false)
     instead = {}
     submit(OLD, NEW)
-    await vi.waitFor(async () => {
+    await waitFor(async () => {
       expect(await message()).toBe(
         'That is not your current password. If it was before, it has changed, and the new ' +
         'one counts now.',
@@ -264,7 +275,7 @@ test('a second try takes the message away before it says the same', async () => 
 test('if the session has ended, it has one sign in again', async () => {
   here = ''
   submit(OLD, NEW)
-  await vi.waitFor(() => { expect(isSignedOut).toBe(true) })
+  await waitFor(() => { expect(isSignedOut).toBe(true) })
   expect(activeModal.value).toBeNull()
   expect((await signIn(OLD)).status).toBe(200)
 })

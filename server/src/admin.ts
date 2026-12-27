@@ -17,8 +17,10 @@
 import { createAuth } from './auth'
 import { connect } from './db'
 import { authBaseUrl, authSecret, databaseUrl } from './env'
+import { EventLog } from './event-log'
 import {
   accountOf,
+  changeAddress,
   createAccount,
   renameAccount,
   resetPassword,
@@ -30,6 +32,7 @@ const USAGE = `Usage:
   account create <email> <name> [password]   make an account
   account reset  <email> [password]          set a new password, ending sessions
   account rename <email> <name>              change the name shown for an account
+  account chemail <email> <new email>        change the address they sign in with
   account list                               every account
   account info   <email>                     everything held about one account
   account instructor <email> on|off          whether an account may run labs
@@ -115,6 +118,25 @@ async function main(): Promise<number> {
         }
         const kept = await renameAccount(auth, await accountOf(auth, email), name)
         console.log(`${email} is now shown as "${kept}".`)
+        return 0
+      }
+
+      case 'chemail': {
+        const [email, to] = args
+        if (email === undefined || to === undefined) {
+          console.error('chemail needs an email address and a new one.')
+          return 1
+        }
+        const id = await accountOf(auth, email)
+        const changed = await changeAddress(auth, id, to)
+        if (changed.email === changed.before) {
+          console.log(`They sign in as ${changed.email} already.`)
+          return 0
+        }
+        await new EventLog(db.sql).note(
+          { kind: 'changed-address', subjectId: id, detail: changed.before })
+        console.log(`Whoever was ${changed.before} signs in as ${changed.email} from now on,`)
+        console.log('with the same password. Tell them, since nobody else does.')
         return 0
       }
 

@@ -1,7 +1,11 @@
 import type { Person } from '../../src/fs/admin'
+import type { AccountProjects } from './account-projects'
 import { AccountProblem } from './accounts'
 import { badRequest, field, methodNotAllowed, type ApiResponse } from './replies'
-import type { Accounts } from './stores'
+import type { Stores } from './stores'
+
+/** What administrators do something with. */
+type Administered = Pick<Stores, 'accounts' | 'accountProjects' | 'log'>
 
 /** A request of an administrator, or of someone who is signed in and would like to be one. */
 export interface AdminRequest {
@@ -20,10 +24,10 @@ export interface AdminRequest {
  */
 export async function routeAdmin(
   request: AdminRequest,
-  accounts: Accounts,
+  stores: Administered,
 ): Promise<ApiResponse> {
   const { method, path, isFromSite = false, userId } = request
-  if (!(await accounts.isAdministrator(userId))) {
+  if (!(await stores.accounts.isAdministrator(userId))) {
     return refused('Only an administrator can do that')
   }
   if (method !== 'GET' && !isFromSite) {
@@ -31,7 +35,7 @@ export async function routeAdmin(
   }
 
   const [part, ...rest] = path.slice(1).split('/').map(decodeURIComponent)
-  return part === 'accounts' ? routeAccounts(request, rest, accounts) : NO_ENDPOINT
+  return part === 'accounts' ? routeAccounts(request, rest, stores) : NO_ENDPOINT
 }
 
 /**
@@ -41,9 +45,10 @@ export async function routeAdmin(
 async function routeAccounts(
   request: AdminRequest,
   path: string[],
-  accounts: Accounts,
+  stores: Administered,
 ): Promise<ApiResponse> {
   const { method, body } = request
+  const { accounts } = stores
 
   switch (path.join('/')) {
     case '': {
@@ -75,9 +80,10 @@ async function routeAccounts(
     default: {
       const [asked, ...rest] = path
       const id = await accounts.idOf(asked)
-      return id === undefined
-        ? { status: 404, body: { error: 'There is no such account' } }
-        : routeAccount(request, id, rest.join('/'), accounts)
+      if (id === undefined) return { status: 404, body: { error: 'There is no such account' } }
+      return rest[0] === 'projects'
+        ? routeProjects(request, id, rest.slice(1), stores.accountProjects)
+        : routeAccount(request, id, rest.join('/'), stores)
     }
   }
 }
@@ -87,10 +93,10 @@ async function routeAccounts(
  * @param part what comes after that
  */
 async function routeAccount(
-  { method, body }: AdminRequest,
+  { method, body, userId }: AdminRequest,
   id: string,
   part: string,
-  accounts: Accounts,
+  { accounts, accountProjects, log }: Administered,
 ): Promise<ApiResponse> {
   switch (part) {
     case '':
@@ -105,6 +111,19 @@ async function routeAccount(
       if (await accounts.isAdministrator(id)) return ADMINISTRATOR
       await accounts.remove(id)
       return DONE
+
+    // Whoever does not know their new one cannot sign in either.
+    case 'email':
+      if (method !== 'PUT') return methodNotAllowed(method)
+      if (await accounts.isAdministrator(id)) return ADMINISTRATOR
+      return unlessProblem(async () => {
+        const { email, before } = await accounts.changeAddress(id, field(body, 'email') ?? '')
+        if (email !== before) {
+          await log.note(
+            { kind: 'changed-address', actorId: userId, subjectId: id, detail: before })
+        }
+        return DONE
+      })
 
     case 'password':
       if (method !== 'POST') return methodNotAllowed(method)
@@ -122,12 +141,53 @@ async function routeAccount(
       await accounts.signOut(id)
       return DONE
 
+    // The page makes it, with the files that it then asks for.
+    case 'zip':
+      if (method !== 'POST') return methodNotAllowed(method)
+      return { status: 200, body: { projects: await accountProjects.takeAll(userId, id) } }
+
+    default:
+      return NO_ENDPOINT
+  }
+}
+
+/**
+ * Dispatches what is asked about the projects of the account `ownerId`, which are only to
+ * look at. Below the address of each, its files are where `ServerFileSystem` looks for them.
+ * @param path what comes after `projects`
+ */
+async function routeProjects(
+  { method, userId }: AdminRequest,
+  ownerId: string,
+  path: string[],
+  projects: AccountProjects,
+): Promise<ApiResponse> {
+  const [projectId, ...rest] = path
+  if (path.length > 0 && (rest[0] !== 'fs' || rest[1] !== 'files')) return NO_ENDPOINT
+  if (method !== 'GET') return methodNotAllowed(method)
+
+  switch (path.length) {
+    case 0:
+      return { status: 200, body: { projects: await projects.list(ownerId) } }
+
+    case 3: {
+      const files = await projects.filesOf(userId, ownerId, projectId)
+      return files === undefined ? NOT_THERE : { status: 200, body: { files } }
+    }
+
+    case 4: {
+      const bytes = await projects.read(userId, ownerId, { projectId, name: rest[2] })
+      return bytes === undefined ? NOT_THERE : { status: 200, bytes }
+    }
+
     default:
       return NO_ENDPOINT
   }
 }
 
 const DONE: ApiResponse = { status: 204 }
+
+const NOT_THERE: ApiResponse = { status: 404, body: { error: 'That is not there any more' } }
 
 const NO_ENDPOINT: ApiResponse = { status: 404, body: { error: 'No such endpoint' } }
 
