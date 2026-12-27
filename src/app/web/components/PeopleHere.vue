@@ -22,7 +22,8 @@ const namesOfMore = computed(() => more.value.map(({ name }) => name).join(', ')
     </li>
     <li v-if="more.length > 0" class="more" :title="namesOfMore">
       <span aria-hidden="true">+{{ more.length }}</span>
-      <span class="visually-hidden">{{ namesOfMore }}</span>
+      <!-- The class is from fontawesome.css. -->
+      <span class="sr-only">{{ namesOfMore }}</span>
     </li>
   </ul>
 </template>
