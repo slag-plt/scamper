@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { WebSocket as AnySocket } from 'ws'
 import { Awareness } from 'y-protocols/awareness'
 
 import * as Connectivity from '../../../src/app/web/connectivity'
@@ -890,10 +891,16 @@ describe('the people who have a file open', () => {
     expect(new Set(known).size).toBeGreaterThanOrEqual(3)
     for (const { meta } of known) for (const each of meta.values()) each.lastUpdated -= 3_600_000
     // In steps, so that each page still answers when the server asks whether it is there.
+    const asked = vi.spyOn(AnySocket.prototype, 'ping')
+    const emitted = vi.spyOn(AnySocket.prototype, 'emit')
+    const answers = () => emitted.mock.calls.filter(([event]) => event === 'pong').length
     for (let step = 0; step < 20; step++) {
       vi.advanceTimersByTime(200)
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      do {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      } while (answers() < asked.mock.calls.length)
     }
+    expect(asked).toHaveBeenCalled()
     ada.file.awareness?.setLocalStateField('edits', 1)
     await vi.waitFor(() => { expect(seen).not.toEqual([]) })
     expect(new Set(seen.flat())).toEqual(new Set(['Ada Lovelace']))

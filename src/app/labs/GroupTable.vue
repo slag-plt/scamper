@@ -2,15 +2,13 @@
 /** The projects that students have started from a lab (#904), and what they do there. */
 import type { Group } from '../../fs/labs'
 import { howLongAgo } from '../shared/how-long-ago'
-import { allInWords } from '../web/in-words'
+import { peopleOf } from './quiet'
 
 defineProps<{
   groups: Group[]
   /** When they were asked for, which the times are from. */
   now: Date
 }>()
-
-const peopleOf = ({ people }: Group) => allInWords(people.map(({ name }) => name))
 </script>
 
 <template>

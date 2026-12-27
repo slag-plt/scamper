@@ -85,8 +85,11 @@ describe.each([
       return ((await send('POST', '/projects', { name }, userId)).body as { id: string }).id
     }
 
-    const describeLab = async (id: string, userId = 'hart') =>
-      (await send('GET', `/labs/${id}`, undefined, userId)).body as LabDetail
+    const describeLab = async (id: string, userId = 'hart') => {
+      const { now, ...lab } = (await send('GET', `/labs/${id}`, undefined, userId)).body as LabDetail
+      expect(Math.abs(Date.parse(now) - Date.now())).toBeLessThan(5000)
+      return lab
+    }
 
     /** Changes a lab, which has to work. @returns how it is then */
     async function change(method: string, path: string, body?: unknown): Promise<LabEntry> {

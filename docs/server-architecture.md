@@ -191,7 +191,7 @@ A higher limit would have to be measured with a class of students, and the datab
 - `src/history/server.ts` is `ServerHistory`, the `History` implementation that talks to the history routes.
   `src/history/flat-file.ts` is the OPFS/CLI one.
 - `src/app/web/live-files.ts` opens files to edit them live, over one socket for all of them, and `live-document.ts` is such a file.
-  The latter is the only one that uses Hocuspocus's client, and the browser loads it only if there is a server.
+  The latter uses Hocuspocus's client, and the browser loads it only if there is a server.
   `file-session.ts` falls back to whole files where the server does not offer live editing, or no socket gets through; the server shows what is saved that way to everyone who has the file open live.
 - `src/app/web/ide-config.ts` holds the IDE's own settings — which file was open, which patch notes have been seen — and is **not** an `FS` client.
   It is per-machine state about a browsing session and lives in `localStorage`.
@@ -207,6 +207,10 @@ A higher limit would have to be measured with a class of students, and the datab
   It changes the projects of a browser only while it has the lock of `single-instance.ts`, so not while a tab has the IDE open on them.
 - `src/app/labs/` is the page on which an instructor runs labs.
   While it shows one, it asks for the groups again every three seconds, unless nobody is looking.
+  `LabDashboard.vue` shows them as tiles, or as a list where there is no live connection. All tiles share one socket.
+- A tile is a `WatchedFile`, the document of the file that the group last edited.
+  It takes in once a second what was typed (`WatchedText.vue`): thirty editors that draw each keystroke are too much for a slow laptop.
+  It scrolls by itself to the last edit, which the page has from the server (`codemirror/watched-editor.ts`), so it is a few seconds behind when students jump to another place.
 - `src/app/web/local-import.ts` offers whoever signs in to copy what is in the browser into their account, once for each project; the browser keeps its own.
   The browser's `.project` file remembers the copy from its start, so a try that broke off goes on with the same one.
   It is offered until it is complete, and only to the account that has the part.

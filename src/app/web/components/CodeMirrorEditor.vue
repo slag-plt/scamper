@@ -5,8 +5,6 @@ import { Vim } from '@replit/codemirror-vim'
 import {
   completionCompartment,
   completionExtension,
-  editorThemeCompartment,
-  editorThemeExtension,
   fontSizeCompartment,
   fontSizeExtension,
   mkNoFileEditorState,
@@ -15,6 +13,7 @@ import {
   wordWrapCompartment,
   wordWrapExtension,
 } from '../codemirror/codemirror'
+import { editorThemeCompartment, editorThemeExtension } from '../codemirror/theme'
 import { currentTheme } from '../../../theme'
 import {
   autoSuggest,

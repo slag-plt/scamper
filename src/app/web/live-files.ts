@@ -2,12 +2,12 @@ import { projectUrl, type Backend } from '../../fs'
 import { getAccount } from '../../fs/account'
 import { NotSignedInError } from '../../fs/session'
 import { fetchServer } from '../../fs/unreachable'
-import { movedTo, type Closed, type Moved } from '../../live/messages'
+import { movedTo, type Moved } from '../../live/messages'
 import type { LiveDocument, LiveOptions, LiveSocket } from './live-document'
 import type { Turns } from './turns'
 
 /** How long to wait for a file before saving it as a whole instead. */
-const OPEN_WITHIN_MS = 5000
+export const OPEN_WITHIN_MS = 5000
 
 /** How often to ask for a file whose document is replaced each time. */
 const MAX_TRIES = 3
@@ -71,7 +71,8 @@ export class LiveFiles {
     if (this.isCutOff && (this.socket?.status as string) !== 'connected') return 'off'
     const client = await import('./live-document').catch(() => null)
     if (client === null) return 'off'
-    this.socket ??= client.openSocket(this.liveUrl(), this.onSignedOut)
+    this.socket ??= client.openSocket(
+      liveUrl(this.serverUrl, { project: this.backend.project?.id }), this.onSignedOut)
     const file = new client.LiveDocument(
       name, docId, this.socket, this.backend, turns, options)
     const how = await within(OPEN_WITHIN_MS, file.ready)
@@ -101,41 +102,60 @@ export class LiveFiles {
     this.socket = null
   }
 
-  private liveUrl(): string {
-    const url = new URL(`${this.serverUrl}/live`, window.location.href)
-    url.protocol = url.protocol.replace('http', 'ws')
-    // Where the server looks for it, since a WebSocket takes no headers.
-    const account = getAccount()
-    if (account !== null) url.searchParams.set('account', account)
-    const { project } = this.backend
-    if (project !== undefined) url.searchParams.set('project', project.id)
-    return url.href
-  }
-
-  /** Asks for the id of the file's document. */
   private async ask(name: string): Promise<{ docId: string } | 'off' | 'not-a-document'> {
-    const { project } = this.backend
-    const response = await fetchServer(`${projectUrl(this.serverUrl, project)}/documents`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
-    })
-    if (response.status === 401) throw new NotSignedInError()
     // An older server does not know the question. If it is the file that is not
     // there, loading it says so.
-    if (response.status === 404) return 'off'
-    if (response.status === 409) {
-      const { reason } = (await response.json()) as { reason: string }
-      return reason === 'not-a-document' ? reason : 'off'
-    }
-    if (!response.ok) throw new Error(`The server answered ${response.status}.`)
-    return (await response.json()) as { docId: string }
+    return (await documentOf(this.serverUrl, this.backend.project, name)) ?? 'off'
   }
 }
 
+/**
+ * @param shows the id of the project that the page shows, or of the lab whose files it
+ *        watches (#904)
+ * @returns the address of the server's live channel for such a page
+ */
+export function liveUrl(
+  serverUrl: string,
+  shows: { project: string | undefined } | { lab: string },
+): string {
+  const url = new URL(`${serverUrl}/live`, window.location.href)
+  url.protocol = url.protocol.replace('http', 'ws')
+  // Where the server looks for it, since a WebSocket takes no headers.
+  const account = getAccount()
+  if (account !== null) url.searchParams.set('account', account)
+  for (const [what, id] of Object.entries(shows)) {
+    if (id !== undefined) url.searchParams.set(what, id)
+  }
+  return url.href
+}
+
+/**
+ * Asks for the id of a file's document, which is made if it has none yet.
+ * @returns it, or why there is none, or undefined if there is no such file
+ */
+export async function documentOf(
+  serverUrl: string,
+  project: { id: string } | undefined,
+  name: string,
+): Promise<{ docId: string } | 'off' | 'not-a-document' | undefined> {
+  const response = await fetchServer(`${projectUrl(serverUrl, project)}/documents`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+  if (response.status === 401) throw new NotSignedInError()
+  if (response.status === 404) return undefined
+  if (response.status === 409) {
+    const { reason } = (await response.json()) as { reason: string }
+    return reason === 'not-a-document' ? reason : 'off'
+  }
+  if (!response.ok) throw new Error(`The server answered ${response.status}.`)
+  return (await response.json()) as { docId: string }
+}
+
 /** @returns what `promise` resolves to, or undefined if that takes longer than `ms` */
-async function within(ms: number, promise: Promise<Closed | 'ready'>) {
+export async function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
   let timeout: ReturnType<typeof setTimeout> | undefined
   const tooLong = new Promise<undefined>((resolve) => {
     timeout = setTimeout(() => { resolve(undefined) }, ms)

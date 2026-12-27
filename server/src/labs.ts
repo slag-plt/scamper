@@ -42,7 +42,7 @@ export class Labs {
   async describe(lab: LabEntry): Promise<LabDetail> {
     const [staff, groups] =
       await Promise.all([this.store.staffOf(lab.id), this.store.groupsOf(lab.id)])
-    return { lab, staff, groups }
+    return { lab, staff, groups, now: new Date().toISOString() }
   }
 
   /**

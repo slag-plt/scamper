@@ -3,10 +3,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { EditorView } from '@codemirror/view'
 import AppModal from './AppModal.vue'
 import {
-  editorThemeCompartment,
-  editorThemeExtension,
   mkDiffEditorState,
 } from '../codemirror/codemirror'
+import { editorThemeCompartment, editorThemeExtension } from '../codemirror/theme'
 import { getAccount } from '../../../fs/account'
 import { currentTheme } from '../../../theme'
 import {

@@ -18,7 +18,7 @@ export class ServerProjects implements Projects {
   readonly labs: ServerLabs
 
   /** @param serverUrl the address of the server's API, e.g. `/api/v1` */
-  constructor(private readonly serverUrl: string) {
+  constructor(readonly serverUrl: string) {
     this.labs = new ServerLabs(serverUrl)
   }
 

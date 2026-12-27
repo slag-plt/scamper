@@ -19,11 +19,10 @@ import { autoSuggest, editorFontSize } from '../editor-prefs'
 import {
   completionCompartment,
   completionExtension,
-  editorThemeCompartment,
-  editorThemeExtension,
   fontSizeCompartment,
   fontSizeExtension,
 } from './codemirror'
+import { editorThemeCompartment, editorThemeExtension } from './theme'
 import { CommentExtension } from './extensions/comment'
 import { IndentationExtension } from './extensions/indentation'
 import { ScamperLanguage, ScamperSupport } from './extensions/language'

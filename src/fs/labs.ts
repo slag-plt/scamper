@@ -69,4 +69,6 @@ export interface LabDetail {
   staff: Instructor[]
   /** What students have started from it, by the names of those who did. */
   groups: Group[]
+  /** When the server says this, by its own clock, from which the times of the groups are. */
+  now: string
 }

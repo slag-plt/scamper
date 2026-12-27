@@ -118,7 +118,7 @@ request has to decide which release it belongs to.
     - `src/app/cli/` — Node-based command-line entry point for running Scamper programs outside the browser.
     - `src/app/docs/` — Vue app rendering the searchable API/library documentation site (`docs.html`).
     - `src/app/files/` — The browser-storage rescue page (#130), at `files.html`: it lists everything in OPFS, downloads it, and deletes it, so a student wedged by an oversized file need not clear the site's data. Reachable **by URL only** — nothing in the IDE links to it, deliberately. See `docs/browser-files.md`.
-    - `src/app/labs/` — The page on which instructors run labs (#904), at `labs.html`: a table of theirs, and with `?lab=<id>` one of them with what its students have started. Students start from the lab's link, at `projects.html`.
+    - `src/app/labs/` — The page on which instructors run labs (#904), at `labs.html`: a table of theirs, and with `?lab=<id>` one of them with a live tile for each project that its students have started. Students start from the lab's link, at `projects.html`.
     - `src/app/projects/` — The page with the list of a user's projects (#903), at `projects.html`: making, renaming, copying, archiving and deleting them. The IDE shows one project at a time, and links here. It borrows the dialogs, menus and sign-in of `src/app/web/`, and loads nothing of the language.
     - `src/app/search/` — Only `search.html`, a redirect. Search was its own app until #403 folded it into the docs page; the URL stays so older links keep working.
     - `src/app/shared/` — What the pages beside the IDE have in common: the header with who is signed in, keeping what they show up to date, and doing things to a row of a table.

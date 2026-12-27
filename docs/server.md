@@ -209,7 +209,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `DELETE` | `/api/v1/projects/{id}/membership` | give up a project that someone else owns   |
 | `GET`    | `/api/v1/labs`                    | `{ isInstructor, labs: LabEntry[] }`: those that one runs, the newest first |
 | `POST`   | `/api/v1/labs`                    | `{ name, starter? }`: the new lab, which has a link. Its students start with the files of the project `starter` |
-| `GET`    | `/api/v1/labs/{id}`               | `{ lab, staff, groups }` (`LabDetail`): the groups are the projects started from it, each with who has it and their last edit |
+| `GET`    | `/api/v1/labs/{id}`               | `{ lab, staff, groups, now }` (`LabDetail`): the groups are the projects started from it, each with who has it and their last edit, and `now` is the server's time |
 | `PATCH`  | `/api/v1/labs/{id}`               | `{ name?, starter? }`: the lab as it is then; no starter if that is `null` |
 | `PUT`, `DELETE` | `/api/v1/labs/{id}/link`   | make another link, which ends the one before; end it; and answer the lab as it is then |
 | `PUT`    | `/api/v1/labs/{id}/staff`         | `{ email }`: add another instructor, and answer the `{ staff }` |

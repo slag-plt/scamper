@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- The page of a lab now shows a tile for each group that follows what they type, at the place where they type it, and names the groups that have not edited anything for five minutes.
 - Instructors have a new page, Labs, to make a lab from one of their projects, send its link to their students, and see what each of them has started.
 - Your instructor can send you a link to a lab, which gives you a project of your own with the lab's files.
 - In a project that others edit too, File history now says who edited the file before each version.
