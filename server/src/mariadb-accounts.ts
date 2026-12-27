@@ -8,16 +8,12 @@ import type { Accounts } from './stores'
 
 const SIGNED_IN: EventKind = 'signed-in'
 
-/**
- * How many files each account has in its projects, and how large they are. LENGTH reads
- * what is in a file, and that is several times faster for all of them in the order in which
- * they are stored than for one project after the other.
- */
-const FILES_HELD = `
-  SELECT owner_id, COUNT(*) AS files, SUM(LENGTH(contents)) AS bytes
-    FROM files IGNORE INDEX (uniq_project_name)
-    STRAIGHT_JOIN projects ON projects.id = project_id
-   GROUP BY owner_id`
+type SqlTime = Date | string | null
+
+/** @returns the later of these times, or null if there is neither */
+function latest(...times: SqlTime[]): string | null {
+  return times.filter((time) => time !== null).map(fromSql).sort().at(-1) ?? null
+}
 
 /** The accounts in the database (#920). Those tables are BetterAuth's, and only read here. */
 export class MariaDbAccounts implements Accounts {
@@ -30,33 +26,37 @@ export class MariaDbAccounts implements Accounts {
   }
 
   async list(): Promise<AccountEntry[]> {
-    // Whoever signed in before there was a log may still have a session. An account that is
-    // newer than the log would be in it.
+    // An account that was made after the log began is in it once it signs in. The files are
+    // counted by an index, while their sizes would take reading every one of them.
     const [rows] = await this.sql.query<RowDataPacket[]>(
       `SELECT user.id, user.name, user.email, user.createdAt,
               EXISTS (SELECT 1 FROM instructors WHERE user_id = user.id) AS isInstructor,
               EXISTS (SELECT 1 FROM administrators WHERE user_id = user.id) AS isAdministrator,
-              COALESCE(
-                (SELECT at FROM events WHERE actor_id = user.id AND kind = ?
-                  ORDER BY at DESC LIMIT 1),
-                (SELECT MAX(createdAt) FROM session WHERE userId = user.id)) AS signedInAt,
+              (SELECT at FROM events WHERE actor_id = user.id AND kind = ?
+                ORDER BY at DESC LIMIT 1) AS signedInAt,
+              (SELECT MAX(updatedAt) FROM session WHERE userId = user.id) AS prolongedAt,
               user.createdAt > (SELECT MIN(at) FROM events) AS isInLog,
-              COALESCE(files, 0) AS files, COALESCE(bytes, 0) AS bytes
-         FROM user LEFT JOIN (${FILES_HELD}) AS held ON owner_id = user.id
+              COALESCE(files, 0) AS files
+         FROM user LEFT JOIN (
+           SELECT owner_id, COUNT(*) AS files
+             FROM projects JOIN files ON project_id = projects.id
+            GROUP BY owner_id) AS held ON owner_id = user.id
         ORDER BY user.createdAt, user.id`,
       [SIGNED_IN],
     )
-    return rows.map((row) => ({
-      id: row.id as string,
-      name: row.name as string,
-      email: row.email as string,
-      isInstructor: row.isInstructor === 1,
-      isAdministrator: row.isAdministrator === 1,
-      createdAt: fromSql(row.createdAt as Date | string),
-      signedInAt: row.signedInAt === null ? null : fromSql(row.signedInAt as Date | string),
-      isUnused: row.signedInAt === null && row.isInLog === 1,
-      files: Number(row.files),
-      bytes: Number(row.bytes),
-    }))
+    return rows.map((row) => {
+      const activeAt = latest(row.signedInAt as SqlTime, row.prolongedAt as SqlTime)
+      return {
+        id: row.id as string,
+        name: row.name as string,
+        email: row.email as string,
+        isInstructor: row.isInstructor === 1,
+        isAdministrator: row.isAdministrator === 1,
+        createdAt: fromSql(row.createdAt as Date | string),
+        activeAt,
+        isUnused: activeAt === null && row.isInLog === 1,
+        files: Number(row.files),
+      }
+    })
   }
 }

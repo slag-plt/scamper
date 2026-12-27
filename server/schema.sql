@@ -269,9 +269,12 @@ CREATE TABLE IF NOT EXISTS events (
   -- What the project or lab was called at that moment, or the address of an account that
   -- was deleted.
   name       VARCHAR(255) NULL,
+  -- What else there is to say, such as what a project was called before, or whether someone
+  -- joined it to edit or to view.
+  detail     VARCHAR(255) NULL,
 
   KEY idx_event_time (at),
-  -- For when each account last signed in.
+  -- For the newest sign-in of each account.
   KEY idx_event_actor (actor_id, kind, at),
   CONSTRAINT fk_event_actor FOREIGN KEY (actor_id) REFERENCES user (id)
     ON DELETE SET NULL,

@@ -30,12 +30,12 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   const { accounts, projects } = site.stores
   accounts.add(USER, {
-    name: 'Ada Lovelace', email: 'ada@example.edu', signedInAt: '2026-12-27T13:00:00.000Z',
+    name: 'Ada Lovelace', email: 'ada@example.edu', activeAt: '2026-12-27T13:00:00.000Z',
   })
   accounts.administrators.add(USER)
   accounts.add('cleo', { name: 'Cleo Marsh', email: 'cleo@example.edu', isUnused: true })
   accounts.add('ben', {
-    name: 'Ben Ito', email: 'itoben@example.edu', signedInAt: '2026-12-06T13:00:00.000Z',
+    name: 'Ben Ito', email: 'itoben@example.edu', activeAt: '2026-12-06T13:00:00.000Z',
   })
   accounts.add('hart', { name: 'Prof. Hart', email: 'hart@example.edu' })
   projects.instructors.add('hart')
@@ -65,10 +65,13 @@ async function start() {
   await findByRole(document.body, 'table')
 }
 
+const cells = () => getAllByRole(document.body, 'row').slice(1).map((row) =>
+  getAllByRole(row, 'cell'))
 /** @returns the text of the cells of each row */
-const rows = () => getAllByRole(document.body, 'row').slice(1).map((row) =>
-  getAllByRole(row, 'cell').map((cell) => cell.textContent.trim().replace(/\s+/g, ' ')))
-const names = () => rows().map(([name]) => name)
+const rows = () => cells().map((row) =>
+  row.map((cell) => cell.textContent.trim().replace(/\s+/g, ' ')))
+/** @returns the name in each row, without the role below it */
+const names = () => cells().map(([cell]) => cell.firstChild?.textContent?.trim())
 
 // First, since what a page has found out about a server stays for all of this file.
 test('without a server, there are no accounts', async () => {
@@ -77,17 +80,18 @@ test('without a server, there are no accounts', async () => {
   await says('This page needs a server with accounts, and this copy of Scamper has none.')
 })
 
+// Each role is there twice, and the width of the window decides which one is visible.
 test('has every account, by name', async () => {
   const { projects, documents } = site.stores
   await documents.write(
     { projectId: await projects.scratchOf('ben'), name: 'a.scm' },
-    new Uint8Array(3000), undefined, 'ben')
+    new Uint8Array(3), undefined, 'ben')
   await start()
   expect(rows()).toEqual([
-    ['Ada Lovelace', 'ada@example.edu', 'Administrator', '1 hour ago', '0'],
-    ['Ben Ito', 'itoben@example.edu', '', '21 days ago', '1 (2.9 KB)'],
+    ['Ada Lovelace Administrator', 'ada@example.edu', 'Administrator', '1 hour ago', '0'],
+    ['Ben Ito', 'itoben@example.edu', '', '21 days ago', '1'],
     ['Cleo Marsh', 'cleo@example.edu', '', 'never', '0'],
-    ['Prof. Hart', 'hart@example.edu', 'Instructor', 'not known', '0'],
+    ['Prof. Hart Instructor', 'hart@example.edu', 'Instructor', 'not known', '0'],
   ])
   expect(status()).toBe('4 accounts')
 })
@@ -96,17 +100,17 @@ test('is sorted by the heading that is clicked, and the other way round after th
   await start()
   const orderOf = (name: string) =>
     getByRole(document.body, 'columnheader', { name }).getAttribute('aria-sort')
-  expect([orderOf('Name'), orderOf('Last signed in')]).toEqual(['ascending', null])
+  expect([orderOf('Name'), orderOf('Last active')]).toEqual(['ascending', null])
 
-  button('Last signed in').click()
+  button('Last active').click()
   await flushPromises()
-  expect([orderOf('Name'), orderOf('Last signed in')]).toEqual([null, 'ascending'])
-  // Those without a sign-in first, by name.
+  expect([orderOf('Name'), orderOf('Last active')]).toEqual([null, 'ascending'])
+  // Those of whom there is no trace first, by name.
   expect(names()).toEqual(['Cleo Marsh', 'Prof. Hart', 'Ben Ito', 'Ada Lovelace'])
 
-  button('Last signed in').click()
+  button('Last active').click()
   await flushPromises()
-  expect(orderOf('Last signed in')).toBe('descending')
+  expect(orderOf('Last active')).toBe('descending')
   expect(names()).toEqual(['Ada Lovelace', 'Ben Ito', 'Cleo Marsh', 'Prof. Hart'])
 
   button('Role').click()
@@ -183,9 +187,28 @@ test('says why the server cannot show it', async () => {
   await says('Scamper cannot show the accounts. (It broke)')
 })
 
-test('has someone sign in again whose sessions have ended, as with their role', async () => {
+test('hides the accounts once the session has ended, and has someone sign in again', async () => {
   await start()
   site.hasForgotten = true
   window.dispatchEvent(new Event('focus'))
   await says('Your session ended. Sign in to carry on.')
+  expect(queryByRole(document.body, 'table')).toBeNull()
+  expect(document.body.textContent).not.toMatch(/example\.edu|Loading/)
+})
+
+test('hides them from someone who is no administrator any more', async () => {
+  await start()
+  site.stores.accounts.administrators.delete(USER)
+  window.dispatchEvent(new Event('focus'))
+  await says('This page is only for the administrators of this server')
+  expect(document.body.textContent).not.toContain('example.edu')
+})
+
+test('goes on showing them while the server is away', async () => {
+  vi.spyOn(console, 'warn').mockReturnValue()
+  await start()
+  site.isAway = () => true
+  window.dispatchEvent(new Event('focus'))
+  await says('Not up to date. The server does not answer at the moment.')
+  expect(names()).toHaveLength(4)
 })

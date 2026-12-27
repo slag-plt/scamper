@@ -117,7 +117,7 @@ request has to decide which release it belongs to.
 + `public/` — Static assets (CSS, fonts, images) copied as-is into every build output.
 + `src/` — All application and language-implementation source code.
   - `src/app/` — The end-user apps, one folder each:
-    - `src/app/admin/` — The page of administrators (#920), at `admin.html`, which a server has at `/admin`: every account with its role, last sign-in and files. Reachable by URL only.
+    - `src/app/admin/` — The page of administrators (#920), at `admin.html`, which a server has at `/admin`: every account with its role, when it was last active, and how many files it has. Reachable by URL only.
     - `src/app/cli/` — Node-based command-line entry point for running Scamper programs outside the browser.
     - `src/app/docs/` — Vue app rendering the searchable API/library documentation site (`docs.html`).
     - `src/app/files/` — The browser-storage rescue page (#130), at `files.html`: it lists everything in OPFS, downloads it, and deletes it, so a student wedged by an oversized file need not clear the site's data. Reachable **by URL only** — nothing in the IDE links to it, deliberately. See `docs/browser-files.md`.

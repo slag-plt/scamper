@@ -208,6 +208,10 @@ async function main(): Promise<number> {
     console.error(error instanceof Error ? error.message : String(error))
     return 1
   } finally {
+    // BetterAuth checks its tables as soon as it is made, and would complain if the
+    // database closes meanwhile. What it finds, it says by itself.
+    const { checkSchema } = await auth.$context
+    await checkSchema?.()?.catch(() => undefined)
     db.pool.end()
   }
 }

@@ -27,16 +27,16 @@ export function rolesOf({ isInstructor, isAdministrator }: AccountEntry): string
 
 const { compare } = new Intl.Collator('en', { numeric: true })
 
-export type Column = 'name' | 'email' | 'roles' | 'signedInAt' | 'files'
+export type Column = 'name' | 'email' | 'roles' | 'activeAt' | 'files'
 
 /** What puts two accounts in order, by the column that is sorted by. */
 const ORDERS: Record<Column, (a: AccountEntry, b: AccountEntry) => number> = {
   name: (a, b) => compare(a.name, b.name),
   email: (a, b) => compare(a.email, b.email),
   roles: (a, b) => compare(rolesOf(a), rolesOf(b)),
-  // Those that have not signed in come first, as if that was long ago.
-  signedInAt: (a, b) => compare(a.signedInAt ?? '', b.signedInAt ?? ''),
-  files: (a, b) => a.files - b.files || a.bytes - b.bytes,
+  // Those of whom there is no trace come first, as if they were last here long ago.
+  activeAt: (a, b) => compare(a.activeAt ?? '', b.activeAt ?? ''),
+  files: (a, b) => a.files - b.files,
 }
 
 /** @returns `accounts` in the order of `column`, or the other way round, and then by name */

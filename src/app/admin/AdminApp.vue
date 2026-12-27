@@ -3,6 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 
 import type { AccountEntry } from '../../fs/admin'
 import { ServerAdmin } from '../../fs/server-admin'
+import { isNotSignedIn } from '../../fs/session'
 import PageHeader from '../shared/PageHeader.vue'
 import { useAccount } from '../shared/use-account'
 import { useFresh } from '../shared/use-fresh'
@@ -20,7 +21,10 @@ import AccountTable from './AccountTable.vue'
 const account = useAccount(new Turns())
 const { server, isKnown, find } = useServer(account, 'Sign in as an administrator.')
 
-/** All accounts, null until they are here, or undefined for whoever is no administrator. */
+/**
+ * All accounts, or undefined for whoever is no administrator. Null until they are here, and
+ * again once the session has ended.
+ */
 const accounts = shallowRef<AccountEntry[] | null | undefined>(null)
 /** When they were asked for. */
 const now = ref(new Date())
@@ -28,7 +32,12 @@ const now = ref(new Date())
 const { isAway, error } = useFresh(account, async () => {
   await find()
   if (server.value === null) return
-  accounts.value = await new ServerAdmin(server.value.serverUrl).accounts()
+  try {
+    accounts.value = await new ServerAdmin(server.value.serverUrl).accounts()
+  } catch (e) {
+    if (isNotSignedIn(e)) accounts.value = null
+    throw e
+  }
   now.value = new Date()
 }, (reason) => `Scamper cannot show the accounts. (${reason})`)
 
@@ -91,7 +100,9 @@ const count = computed(() => {
         <!-- Which remembers how it is sorted. -->
         <AccountTable v-show="shown.length > 0" :accounts="shown" :now="now" />
       </template>
-      <p v-else-if="!isAway && error === null" class="aside">Loading…</p>
+      <p v-else-if="!isAway && error === null && !account.isDialogOpen" class="aside">
+        Loading…
+      </p>
     </main>
 
     <ModalHost />

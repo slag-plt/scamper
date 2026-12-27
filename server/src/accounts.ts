@@ -179,7 +179,7 @@ export type AccountRole = 'instructor' | 'administrator'
 
 /**
  * Says whether an account may run labs (#904), or administer the server (#920). Whoever may
- * not is signed out everywhere, so that no page goes on showing them others' work.
+ * not is signed out everywhere, so that a page of theirs gets nothing more to show.
  *
  * @throws if there is no account with this address
  */

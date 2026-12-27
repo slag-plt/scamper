@@ -279,20 +279,26 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     await stop('SIGTERM')
   }, 60_000)
 
-  test('shows when everyone last signed in, to an administrator only', async () => {
+  test('shows when everyone was last active, to an administrator only', async () => {
     const ada = 'ada@example.edu'
     const accounts = () => send('GET', '/v1/admin/accounts')
     const before = Date.now()
     await start('on')
     await signInAgain()
     expect((await accounts()).status).toBe(403)
+    // The list would also do with the session.
+    const [noted] = await sql.query<RowDataPacket[]>(
+      `SELECT kind, email, at >= ? AS isNew
+         FROM events JOIN user ON user.id = actor_id ORDER BY events.id DESC LIMIT 1`,
+      [new Date(before)])
+    expect(noted).toEqual([{ kind: 'signed-in', email: ada, isNew: 1 }])
 
     expect(admin('administrator', ada, 'on')).toBe('ada@example.edu may administer this server.\n')
     expect(admin('list').trim()).toMatch(/^ada@example\.edu\t[^\n]*\tadministrator$/)
     expect(admin('info', ada)).toMatch(/admin: +yes/)
     const { accounts: [entry] } = (await (await accounts()).json()) as { accounts: AccountEntry[] }
     expect(entry).toMatchObject({ email: ada, isAdministrator: true, files: 11, isUnused: false })
-    expect(Date.parse(entry.signedInAt ?? '')).toBeGreaterThanOrEqual(before)
+    expect(Date.parse(entry.activeAt ?? '')).toBeGreaterThanOrEqual(before)
 
     admin('administrator', ada, 'off')
     expect((await accounts()).status).toBe(401)

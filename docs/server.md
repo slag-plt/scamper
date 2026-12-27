@@ -177,12 +177,19 @@ Reading a session is itself a query, so a database outage would otherwise make e
 `user-admin` says who may administer the server (#920), and is the only way to become an administrator.
 Someone can be an instructor as well, or not: neither makes them the other.
 Switching it off ends their sessions, as for instructors.
+A page that they have open then shows the accounts until it asks the server again, which it does whenever they come back to it.
 
 Administrators have a page at `/admin`, which nothing in Scamper links to.
-It lists every account: its role, when it last signed in, and the number and size of the files in its projects.
-BetterAuth forgets a session when it ends, so the server notes each sign-in in the table `events`, and keeps that for a year.
-For an account that has no entry there, the page shows when its newest session began.
-Without one of those either, it says "never" if the account is newer than the log's oldest entry, and "not known" otherwise.
+It lists every account: its role, when it was last active, and how many files are in its projects.
+It leaves out their size, since the database would have to read every file for that.
+
+The server notes each sign-in in the table `events`, and keeps that for a year.
+"Last active" is the later of two times: the newest sign-in there, and the last time that any of the account's sessions was prolonged.
+A session goes on for as long as someone comes back within a week, but BetterAuth prolongs it at most once a day.
+So the time shown can be up to a day before the last visit.
+It can be further off for someone who has signed out since: that deletes the session, and leaves only the sign-in.
+Without either time, the page says "never" if the account is newer than the log's oldest entry, and "not known" otherwise.
+
 If an entry cannot be written, whatever was done still stands, and the server's output says so.
 
 All of the page's routes are below `/api/v1/admin`, and answer 403 to anyone who is no administrator.

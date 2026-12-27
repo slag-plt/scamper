@@ -220,7 +220,7 @@ export class MemoryProjects implements Projects {
 
 /** What nothing else here says of an account. */
 type MemoryAccount =
-  Pick<AccountEntry, 'name' | 'email' | 'createdAt' | 'signedInAt' | 'isUnused'>
+  Pick<AccountEntry, 'name' | 'email' | 'createdAt' | 'activeAt' | 'isUnused'>
 
 /** Accounts in memory: only those that are put here, since there is no sign-in. */
 export class MemoryAccounts implements Accounts {
@@ -241,7 +241,7 @@ export class MemoryAccounts implements Accounts {
   /** Makes an account. Its id is also its name and address, unless `account` has others. */
   add(id: string, account: Partial<MemoryAccount> = {}): void {
     this.accounts.set(id, {
-      name: id, email: id, createdAt: new Date().toISOString(), signedInAt: null, isUnused: false,
+      name: id, email: id, createdAt: new Date().toISOString(), activeAt: null, isUnused: false,
       ...account,
     })
   }
@@ -251,19 +251,15 @@ export class MemoryAccounts implements Accounts {
   }
 
   list(): Promise<AccountEntry[]> {
-    return Promise.resolve([...this.accounts].map(([id, account]) => {
-      const files = [...this.projects.projects]
+    return Promise.resolve([...this.accounts].map(([id, account]) => ({
+      id,
+      ...account,
+      isInstructor: this.projects.instructors.has(id),
+      isAdministrator: this.administrators.has(id),
+      files: [...this.projects.projects]
         .filter(([, { ownerId }]) => ownerId === id)
-        .flatMap(([projectId]) => [...this.files.filesOf(projectId).values()])
-      return {
-        id,
-        ...account,
-        isInstructor: this.projects.instructors.has(id),
-        isAdministrator: this.administrators.has(id),
-        files: files.length,
-        bytes: files.reduce((sum, { contents }) => sum + contents.length, 0),
-      }
-    }))
+        .reduce((sum, [projectId]) => sum + this.files.filesOf(projectId).size, 0),
+    })))
   }
 }
 

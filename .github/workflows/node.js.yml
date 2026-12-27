@@ -233,7 +233,7 @@ jobs:
           exit 1
         fi
 
-    # The list says when they last signed in, which was above.
+    # The list says when they were last active, which was at the sign-in above.
     - name: Show every account to an administrator only
       run: |
         curl -fsS http://localhost:8080/admin | grep -q '<title>Administration'
@@ -243,7 +243,7 @@ jobs:
         }
         accounts | grep ' 403$'
         scripts/server/user-admin smoke@example.edu on
-        accounts | grep -E '"smoke@example.edu"[^}]*"signedInAt":"20.* 200$'
+        accounts | grep -E '"smoke@example.edu"[^}]*"activeAt":"20.* 200$'
 
     # That the session actually authorises the file routes, and that a file
     # survives the round trip through MariaDB.

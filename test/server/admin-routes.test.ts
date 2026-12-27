@@ -36,7 +36,7 @@ async function openDatabase() {
   // As BetterAuth makes them.
   await run('ALTER TABLE user ADD createdAt TIMESTAMP(3) NOT NULL')
   await run(`CREATE TABLE session (
-    id INT AUTO_INCREMENT PRIMARY KEY, userId VARCHAR(36) NOT NULL, createdAt TIMESTAMP(3) NOT NULL)`)
+    id INT AUTO_INCREMENT PRIMARY KEY, userId VARCHAR(36) NOT NULL, updatedAt TIMESTAMP(3) NOT NULL)`)
 }
 
 async function emptyTables() {
@@ -102,14 +102,13 @@ describe.each([
       }
     })
 
-    test('the list has every account, with its role and all of its files', async () => {
-      const write = (projectId: string, name: string, contents: string) =>
-        stores.documents.write(
-          { projectId, name }, new TextEncoder().encode(contents), undefined, 'ada')
+    test('the list has every account, with its role and how many files it has', async () => {
+      const write = (projectId: string, name: string) =>
+        stores.documents.write({ projectId, name }, new Uint8Array(3), undefined, 'ada')
       await stores.projects.create({ id: 'other', ownerId: 'ada', name: 'Other' })
-      await write(await stores.projects.scratchOf('ada'), 'a.scm', '(λ)')
-      await write('other', 'b.scm', '0123456789')
-      await write('other', 'empty.scm', '')
+      await write(await stores.projects.scratchOf('ada'), 'a.scm')
+      await write('other', 'b.scm')
+      await write('other', 'c.scm')
       // Hart may see one of them, but it is not his.
       await stores.shares.addLink('other', 'edit')
       const { links } = await stores.shares.sharingOf('other')
@@ -117,11 +116,11 @@ describe.each([
 
       const nobody = {
         isInstructor: false, isAdministrator: false, createdAt: MADE,
-        signedInAt: null, isUnused: false, files: 0, bytes: 0,
+        activeAt: null, isUnused: false, files: 0,
       }
       expect((await send('GET', '/admin/accounts', 'root')).body).toEqual({
         accounts: [
-          { ...nobody, id: 'ada', name: 'ada', email: 'ada', files: 3, bytes: 14 },
+          { ...nobody, id: 'ada', name: 'ada', email: 'ada', files: 3 },
           { ...nobody, id: 'hart', name: 'hart', email: 'hart', isInstructor: true },
           { ...nobody, id: 'root', name: 'root', email: 'root', isAdministrator: true },
         ],
@@ -143,34 +142,49 @@ describe.skipIf(DATABASE_URL === undefined)('the log', () => {
     await sql.end()
   })
 
-  const signedInAt = async (id: string): Promise<Pick<AccountEntry, 'signedInAt' | 'isUnused'>> => {
+  const activityOf = async (id: string): Promise<Pick<AccountEntry, 'activeAt' | 'isUnused'>> => {
     const account = (await mariaDbStores(sql, true).accounts.list()).find((each) => each.id === id)
     if (account === undefined) throw new Error(`No account ${id}`)
-    return { signedInAt: account.signedInAt, isUnused: account.isUnused }
+    return { activeAt: account.activeAt, isUnused: account.isUnused }
   }
 
   const entries = async () =>
     (await sql.query<RowDataPacket[]>('SELECT kind, actor_id FROM events ORDER BY id'))[0]
 
-  test('says when someone last signed in, whatever their sessions say', async () => {
-    await run('INSERT INTO events (at, kind, actor_id) VALUES ("2026-09-01", "signed-in", "ada")')
-    await run('INSERT INTO session (userId, createdAt) VALUES ("ben", "2026-08-02"), ("ben", "2026-08-03")')
+  test('says when someone was last active, by their sign-ins and their sessions', async () => {
+    const signIn = (id: string, at: string) =>
+      run('INSERT INTO events (at, kind, actor_id) VALUES (?, "signed-in", ?)', at, id)
+    const prolong = (id: string, at: string) =>
+      run('INSERT INTO session (userId, updatedAt) VALUES (?, ?)', id, at)
+    const activeAt = async (id: string) => (await activityOf(id)).activeAt
+
+    // Only a session, as from before there was a log.
+    await prolong('ben', '2026-08-02')
+    await prolong('ben', '2026-08-03')
+    expect(await activeAt('ben')).toBe('2026-08-03T00:00:00.000Z')
+    // Someone who has come back since they signed in.
+    await signIn('ada', '2026-08-30')
+    await signIn('ada', '2026-09-01')
+    await prolong('ada', '2026-09-20')
+    expect(await activeAt('ada')).toBe('2026-09-20T00:00:00.000Z')
+    // Who then signed out, and left an old session somewhere else.
+    await run('DELETE FROM session')
+    await prolong('ada', '2026-08-31')
+    expect(await activeAt('ada')).toBe('2026-09-01T00:00:00.000Z')
+
     const before = Date.now()
     await log.note('signed-in', 'ada')
-    const { signedInAt: ada } = await signedInAt('ada')
-    expect(Date.parse(ada ?? '')).toBeGreaterThanOrEqual(before)
-    expect(Date.parse(ada ?? '')).toBeLessThanOrEqual(Date.now())
-    // For Ben it has nothing yet.
-    expect(await signedInAt('ben'))
-      .toEqual({ signedInAt: '2026-08-03T00:00:00.000Z', isUnused: false })
+    const now = Date.parse(await activeAt('ada') ?? '')
+    expect(now).toBeGreaterThanOrEqual(before)
+    expect(now).toBeLessThanOrEqual(Date.now())
   })
 
   test('tells who never signed in from those of whom it does not know', async () => {
     await insertAccount('cleo', '2026-09-02T00:00:00.000Z')
-    expect(await signedInAt('cleo')).toEqual({ signedInAt: null, isUnused: false })
+    expect(await activityOf('cleo')).toEqual({ activeAt: null, isUnused: false })
     await run('INSERT INTO events (at, kind, actor_id) VALUES ("2026-09-01", "signed-in", "ada")')
-    expect(await signedInAt('cleo')).toEqual({ signedInAt: null, isUnused: true })
-    expect(await signedInAt('ben')).toEqual({ signedInAt: null, isUnused: false })
+    expect(await activityOf('cleo')).toEqual({ activeAt: null, isUnused: true })
+    expect(await activityOf('ben')).toEqual({ activeAt: null, isUnused: false })
   })
 
   test('keeps an entry for a year', async () => {

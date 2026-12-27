@@ -3,7 +3,6 @@
 import { computed, ref } from 'vue'
 
 import type { AccountEntry } from '../../fs/admin'
-import { formatSize } from '../files/entries'
 import { howLongAgo } from '../shared/how-long-ago'
 import { rolesOf, sorted, type Column } from './account-list'
 
@@ -17,7 +16,7 @@ const HEADINGS: Record<Column, string> = {
   name: 'Name',
   email: 'Address',
   roles: 'Role',
-  signedInAt: 'Last signed in',
+  activeAt: 'Last active',
   files: 'Files',
 }
 
@@ -62,21 +61,22 @@ const orderOf = (each: Column) => {
     </thead>
     <tbody>
       <tr v-for="account in rows" :key="account.id">
-        <td class="name">{{ account.name }}</td>
+        <td class="name">
+          {{ account.name }}
+          <!-- Instead of its own column, where that has no room. -->
+          <div class="aside role-below">{{ rolesOf(account) }}</div>
+        </td>
         <td class="email">{{ account.email }}</td>
         <td class="aside roles">{{ rolesOf(account) }}</td>
         <td class="aside">
           <time
-            v-if="account.signedInAt !== null"
-            :datetime="account.signedInAt"
-            :title="new Date(account.signedInAt).toLocaleString()"
-          >{{ howLongAgo(new Date(account.signedInAt), now) }}</time>
+            v-if="account.activeAt !== null"
+            :datetime="account.activeAt"
+            :title="new Date(account.activeAt).toLocaleString()"
+          >{{ howLongAgo(new Date(account.activeAt), now) }}</time>
           <template v-else>{{ account.isUnused ? 'never' : 'not known' }}</template>
         </td>
-        <td class="aside files">
-          {{ account.files }}
-          <template v-if="account.files > 0">({{ formatSize(account.bytes) }})</template>
-        </td>
+        <td class="aside files">{{ account.files }}</td>
       </tr>
     </tbody>
   </table>
@@ -108,25 +108,36 @@ const orderOf = (each: Column) => {
   width: 8rem;
 }
 
-.signedInAt,
-.files {
+.activeAt {
   width: 9rem;
 }
 
+.files {
+  width: 5rem;
+}
+
+.name .role-below {
+  display: none;
+  margin: 0;
+}
+
 @media (max-width: 50rem) {
-  .roles,
-  .files {
+  .roles {
     display: none;
   }
 
-  .email {
-    width: 40%;
+  .name .role-below {
+    display: block;
   }
 }
 
 @media (max-width: 40rem) {
-  .signedInAt {
-    width: 6.5rem;
+  .files {
+    display: none;
+  }
+
+  .activeAt {
+    width: 5.5rem;
   }
 }
 </style>
