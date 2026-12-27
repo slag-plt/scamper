@@ -19,6 +19,17 @@ const DEFAULT_REFRESH_RATE = 60
 
 export type SchedulerId = string
 
+let nextId = 0
+
+/**
+ * @returns an id that nothing else in this page has. It is a counter, since
+ *          `crypto.randomUUID` is only there on a page that is secure, and programs run on
+ *          others too: a reading at http://, or an IDE without storage (#915).
+ */
+export function newSchedulerId(): SchedulerId {
+  return `run-${(nextId++).toString()}`
+}
+
 // How far a paused step-mode run advances when resumed: one user-visible
 // reduction, to the next statement boundary, or to completion.
 export type StepMode = 'step' | 'statement' | 'all'
@@ -206,7 +217,7 @@ export class Scheduler {
     return new Promise((resolve, reject) => {
       let ok = true
       this.enqueue({
-        id: crypto.randomUUID(),
+        id: newSchedulerId(),
         // Tied to the importer, so that a stop reaches the module too (#578).
         parent: importer.id,
         run: importer.run ?? importer.id,
