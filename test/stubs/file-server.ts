@@ -37,6 +37,8 @@ export async function answer(
       body,
       ifMatch: headers.get('If-Match') ?? undefined,
       client: headers.get(CLIENT_HEADER) ?? undefined,
+      // Which a browser says by itself.
+      isFromSite: true,
       now,
       userId: USER,
     },

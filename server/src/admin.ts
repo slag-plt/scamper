@@ -10,17 +10,16 @@
 //
 //   docker compose exec server node_modules/.bin/tsx server/src/admin.ts list
 //
-// It talks to the database directly rather than to the running server, so it
-// needs no privileged HTTP route -- there is no way to make an account over the
-// network at all, which is the point.
+// It talks to the database directly rather than to the running server, so nobody has
+// to be signed in. That makes the first administrator, who can do the rest on a page
+// (#920, admin-routes.ts).
 
 import { createAuth } from './auth'
 import { connect } from './db'
 import { authBaseUrl, authSecret, databaseUrl } from './env'
 import {
+  accountOf,
   createAccount,
-  deleteAccount,
-  describeAccount,
   renameAccount,
   resetPassword,
   setRole,
@@ -102,9 +101,9 @@ async function main(): Promise<number> {
           console.error('reset needs an email address.')
           return 1
         }
-        const reset = await resetPassword(auth, email, password)
-        console.log(`Signed out every session for ${reset.email}.`)
-        announce(reset.email, reset.password)
+        const reset = await resetPassword(auth, await accountOf(auth, email), password)
+        console.log(`Signed out every session for ${email}.`)
+        announce(email, reset)
         return 0
       }
 
@@ -114,8 +113,8 @@ async function main(): Promise<number> {
           console.error('rename needs an email address and a new name.')
           return 1
         }
-        const renamed = await renameAccount(auth, email, name)
-        console.log(`${renamed.email} is now shown as "${renamed.name}".`)
+        const kept = await renameAccount(auth, await accountOf(auth, email), name)
+        console.log(`${email} is now shown as "${kept}".`)
         return 0
       }
 
@@ -125,21 +124,20 @@ async function main(): Promise<number> {
           console.error('info needs an email address.')
           return 1
         }
-        const account = await describeAccount(auth, db.sql, email)
-        if (account === null) {
-          console.error(`There is no account for ${email}.`)
-          return 1
-        }
+        const id = await accountOf(auth, email)
+        const account = await new MariaDbAccounts(db.sql, auth).describe(id)
+        if (account === undefined) throw new Error(`${email} was deleted just now.`)
         console.log(`  email:      ${account.email}`)
         console.log(`  name:       ${account.name}`)
         console.log(`  id:         ${account.id}`)
         console.log(`  instructor: ${account.isInstructor ? 'yes' : 'no'}`)
         console.log(`  admin:      ${account.isAdministrator ? 'yes' : 'no'}`)
-        console.log(`  verified:   ${account.emailVerified ? 'yes' : 'no'}`)
-        console.log(`  created:    ${account.createdAt.toISOString()}`)
-        console.log(`  updated:    ${account.updatedAt.toISOString()}`)
+        console.log(`  created:    ${account.createdAt}`)
+        console.log(`  updated:    ${account.updatedAt}`)
         console.log(`  signed in:  ${account.sessions.toString()} session(s)`)
+        console.log(`  projects:   ${account.projects.toString()}`)
         console.log(`  files:      ${account.files.toString()}`)
+        console.log(`  size:       ${account.size.toString()} bytes`)
         console.log(
           `  history:    ${account.snapshots.toString()} version(s) across ` +
             `${account.histories.toString()} file(s)`,
@@ -152,7 +150,7 @@ async function main(): Promise<number> {
       }
 
       case 'list': {
-        const accounts = await new MariaDbAccounts(db.sql).list()
+        const accounts = await new MariaDbAccounts(db.sql, auth).list()
         if (accounts.length === 0) {
           console.log('No accounts yet. Make one with `account create`.')
           return 0
@@ -174,7 +172,7 @@ async function main(): Promise<number> {
           console.error(`${command} needs an email address, and then on or off.`)
           return 1
         }
-        await setRole(auth, db.sql, email, command, is === 'on')
+        await setRole(auth, db.sql, await accountOf(auth, email), command, is === 'on')
         const what = command === 'instructor' ? 'run labs' : 'administer this server'
         console.log(
           is === 'on'
@@ -190,13 +188,9 @@ async function main(): Promise<number> {
           console.error('delete needs an email address.')
           return 1
         }
-        const removed = await deleteAccount(auth, db.sql, email)
-        console.log(
-          removed
-            ? `Removed ${email}, along with their files and history.`
-            : `There is no account for ${email}.`,
-        )
-        return removed ? 0 : 1
+        await new MariaDbAccounts(db.sql, auth).remove(await accountOf(auth, email))
+        console.log(`Removed ${email}, along with their files and history.`)
+        return 0
       }
 
       default:

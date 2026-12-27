@@ -8,13 +8,12 @@ import type { RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { giveUpProjects } from '../../server/src/accounts'
+import { deleteAccount } from '../../server/src/accounts'
 import { API_ROOT, route, type Stores } from '../../server/src/api'
-import { mariaDbStores } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
 import type { Instructor, LabDetail, LabEntry } from '../../src/fs/labs'
 import type { Access, ProjectEntry } from '../../src/fs/projects'
-import { DATABASE_URL, emptyDatabase } from './database'
+import { DATABASE_URL, emptyDatabase, storesIn } from './database'
 
 /** The ids of everyone here, which are also their names and addresses. */
 const INSTRUCTORS = ['hart', 'sam', 'kim']
@@ -50,7 +49,7 @@ describe.each([
     beforeEach(async () => {
       if (isMariaDb) {
         for (const table of ['labs', 'projects', 'instructors']) await sql.query(`DELETE FROM ${table}`)
-        stores = mariaDbStores(sql)
+        stores = storesIn(sql)
         setInstructor = (userId, isOne) => sql.query(
           isOne
             ? 'INSERT INTO instructors (user_id) VALUES (?)'
@@ -492,8 +491,7 @@ describe.each([
       const { id, link } = await make()
       const project = await start(link, 'zoe')
       await join(project, 'edit')
-      await giveUpProjects(sql, 'zoe')
-      await sql.query('DELETE FROM user WHERE id = \'zoe\'')
+      await deleteAccount(sql, 'zoe')
       expect((await follow(link, 'grace')).body)
         .toMatchObject({ joined: { id: project }, started: undefined })
       expect(await start(link, 'grace')).not.toBe(project)

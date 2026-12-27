@@ -7,7 +7,7 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-import { giveUpProjects } from '../../server/src/accounts'
+import { deleteAccount } from '../../server/src/accounts'
 import { DATABASE_URL, emptyDatabase } from './database'
 
 let sql: SqlPool
@@ -83,10 +83,7 @@ describe.skipIf(DATABASE_URL === undefined)('the tables of labs', () => {
   test('keep a project for the partner of a student whose account is deleted', async () => {
     await run(`INSERT INTO project_members (project_id, user_id, access, joined_at)
                VALUES ("ada", "owner of cleo", "edit", NOW(3))`)
-    for (const id of ['owner of ada', 'owner of ben']) {
-      await giveUpProjects(sql, id)
-      await run('DELETE FROM user WHERE id = ?', id)
-    }
+    for (const id of ['owner of ada', 'owner of ben']) await deleteAccount(sql, id)
     expect(await ask('SELECT project_id FROM lab_projects')).toEqual(['ada'])
     expect(await ask('SELECT started_by FROM lab_projects')).toEqual([null])
     // Who can still start a project of their own.

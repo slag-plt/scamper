@@ -1,6 +1,7 @@
-import type { AccountEntry } from '../../src/fs/admin'
+import type { AccountDetail, AccountEntry, Deletion, Person } from '../../src/fs/admin'
 import type { FileEntry } from '../../src/fs/fs'
 import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
+import { AccountProblem, generatePassword, goodName, problemsWith, tidied } from './accounts'
 import { Documents } from './documents'
 import { MemoryHistoryStore } from './history-store'
 import { MemoryLabStore, type StoredLab } from './lab-store'
@@ -31,7 +32,7 @@ export function memoryStores(staff: string[] = []) {
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
   const projects = new MemoryProjects(files, history, new Set(staff))
-  const accounts = new MemoryAccounts(projects, files, staff)
+  const accounts = new MemoryAccounts(projects, files, history, staff)
   const labStore = new MemoryLabStore(projects, files)
   const documents = new Documents(
     { projects, files, documents: documentStore, history, labs: labStore })
@@ -226,11 +227,14 @@ export class MemoryAccounts implements Accounts {
   /** By their ids. */
   readonly accounts = new Map<string, MemoryAccount>()
   readonly administrators: Set<string>
+  /** Those that were made or changed here, by the ids of the accounts. */
+  readonly passwords = new Map<string, string>()
 
   /** @param staff the ids of the accounts to begin with, which administer the server */
   constructor(
     private readonly projects: MemoryProjects,
     private readonly files: MemoryFileStore,
+    private readonly history: MemoryHistoryStore,
     staff: string[],
   ) {
     this.administrators = new Set(staff)
@@ -255,11 +259,125 @@ export class MemoryAccounts implements Accounts {
       ...account,
       isInstructor: this.projects.instructors.has(id),
       isAdministrator: this.administrators.has(id),
-      files: [...this.projects.projects]
-        .filter(([, { ownerId }]) => ownerId === id)
-        .reduce((sum, [projectId]) => sum + this.files.filesOf(projectId).size, 0),
+      files: this.filesIn(this.ownedBy([id])).length,
     })))
   }
+
+  idOf(id: string): Promise<string | undefined> {
+    return Promise.resolve(this.accounts.has(id) ? id : undefined)
+  }
+
+  async describe(id: string): Promise<AccountDetail | undefined> {
+    const entry = (await this.list()).find((each) => each.id === id)
+    if (entry === undefined) return undefined
+    const own = this.ownedBy([id])
+    const histories = own.flatMap(([projectId]) =>
+      [...(this.history.projects.get(projectId)?.values() ?? [])])
+    return {
+      ...entry,
+      updatedAt: entry.createdAt,
+      sessions: 0,
+      projects: own.length,
+      size: this.filesIn(own).reduce((sum, { contents }) => sum + contents.length, 0),
+      histories: histories.length,
+      snapshots: histories.reduce((sum, { snapshots }) => sum + snapshots.length, 0),
+    }
+  }
+
+  problemsWith(people: Person[]): Promise<(string | null)[]> {
+    return Promise.resolve(problemsWith(people, this.addresses()))
+  }
+
+  // Which waits for nothing in between, or two could make the same account.
+  async create(newOne: Person): Promise<string> {
+    const person = tidied(newOne)
+    const [problem] = problemsWith([person], this.addresses())
+    const [existingId] =
+      [...this.accounts].find(([, { email }]) => email === person.email) ?? []
+    if (problem !== null) throw new AccountProblem(problem, existingId)
+    this.add(person.email, { ...person, isUnused: true })
+    return this.resetPassword(person.email)
+  }
+
+  // Async, so that a bad name rejects rather than throws.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async rename(id: string, name: string): Promise<void> {
+    const account = this.accounts.get(id)
+    if (account !== undefined) account.name = goodName(name)
+  }
+
+  resetPassword(id: string): Promise<string> {
+    const password = generatePassword()
+    this.passwords.set(id, password)
+    return Promise.resolve(password)
+  }
+
+  setInstructor(id: string, isOne: boolean): Promise<void> {
+    if (isOne) this.projects.instructors.add(id)
+    else this.projects.instructors.delete(id)
+    return Promise.resolve()
+  }
+
+  signOut(): Promise<void> {
+    return Promise.resolve()
+  }
+
+  deletionOf(ids: string[]): Promise<Deletion> {
+    const own = this.ownedBy(ids).map((each) => ({ each, heir: heirOf(each[1], ids) }))
+    const going = own.filter(({ heir }) => heir === undefined).map(({ each }) => each)
+    return Promise.resolve({
+      projects: going.length,
+      files: this.filesIn(going).length,
+      labs: this.labsOf(ids).length,
+      labStaff: [...this.accounts]
+        .filter(([id]) => !ids.includes(id) &&
+          this.labsOf(ids).some((lab) => this.projects.runsLab(id, lab)))
+        .map(([, { name }]) => name).sort(),
+      staying: own.flatMap(({ each: [, { name }], heir }) => heir === undefined
+        ? []
+        : [{ name, heir: this.accounts.get(heir)?.name ?? heir }]),
+    })
+  }
+
+  remove(id: string): Promise<void> {
+    for (const [projectId, project] of this.ownedBy([id])) {
+      const heir = heirOf(project, [])
+      if (heir === undefined) {
+        this.projects.projects.delete(projectId)
+        this.files.projects.delete(projectId)
+        this.history.projects.delete(projectId)
+      } else {
+        project.ownerId = heir
+        project.members.delete(heir)
+      }
+    }
+    for (const { members } of this.projects.projects.values()) members.delete(id)
+    for (const lab of this.labsOf([id])) this.projects.labs.delete(lab.id)
+    this.accounts.delete(id)
+    return Promise.resolve()
+  }
+
+  private addresses(): string[] {
+    return [...this.accounts.values()].map(({ email }) => email)
+  }
+
+  /** @returns the projects of these accounts, with their ids */
+  private ownedBy(ids: string[]): [string, StoredProject][] {
+    return [...this.projects.projects].filter(([, { ownerId }]) => ids.includes(ownerId))
+  }
+
+  private filesIn(projects: [string, StoredProject][]): StoredFile[] {
+    return projects.flatMap(([id]) => [...this.files.filesOf(id).values()])
+  }
+
+  private labsOf(ids: string[]): StoredLab[] {
+    return [...this.projects.labs.values()].filter(({ ownerId }) => ids.includes(ownerId))
+  }
+}
+
+/** @returns whose a project is without its owner and `others`, if anyone else may edit it */
+function heirOf({ members }: StoredProject, others: string[]): string | undefined {
+  return [...members].find(([id, access]) => access === 'edit' && !others.includes(id))?.[0]
 }
 
 class MemorySharingStore implements SharingStore {

@@ -8,11 +8,10 @@ import type { Pool as SqlPool } from 'mysql2/promise'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { API_ROOT, route, type Stores } from '../../server/src/api'
-import { mariaDbStores } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
 import type { Access, ProjectEntry, Sharing } from '../../src/fs/projects'
 import type { HistoryIndex } from '../../src/history/history'
-import { DATABASE_URL, emptyDatabase } from './database'
+import { DATABASE_URL, emptyDatabase, storesIn } from './database'
 
 let sql: SqlPool
 
@@ -37,7 +36,7 @@ describe.each([
 
     beforeEach(async () => {
       if (isMariaDb) await sql.query('DELETE FROM projects')
-      stores = isMariaDb ? mariaDbStores(sql) : memoryStores()
+      stores = isMariaDb ? storesIn(sql) : memoryStores()
     })
 
     /** Asks for `path` as Ada. */

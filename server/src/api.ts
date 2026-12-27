@@ -75,6 +75,12 @@ export interface ApiRequest {
    */
   client?: string
   /**
+   * Whether it comes from a page of this site, by its `Origin` header. Anything else that
+   * the browser has open can only be another page on a host beside this one, for which it
+   * sends the cookie along too.
+   */
+  isFromSite?: boolean
+  /**
    * The server's clock, passed in rather than read here so routing stays a
    * pure function of its inputs and a test can pin the time.
    */
@@ -152,7 +158,7 @@ export async function route(
     }
     if (path === ADMIN_ROOT || path.startsWith(`${ADMIN_ROOT}/`)) {
       return await routeAdmin(
-        { method, path: path.slice(ADMIN_ROOT.length), userId }, stores.accounts)
+        { ...request, userId, path: path.slice(ADMIN_ROOT.length) }, stores.accounts)
     }
     const scratch = await stores.projects.scratchOf(userId)
     return await routeFiles(

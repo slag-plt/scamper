@@ -11,11 +11,10 @@ import type { Pool as SqlPool } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { Access, Role } from '../../src/fs/projects'
-import { giveUpProjects } from '../../server/src/accounts'
-import { mariaDbStores } from '../../server/src/mariadb-stores'
+import { deleteAccount } from '../../server/src/accounts'
 import type { SharingStore, Stores } from '../../server/src/stores'
 import { memoryStores } from '../../server/src/store'
-import { DATABASE_URL, emptyDatabase } from './database'
+import { DATABASE_URL, emptyDatabase, storesIn } from './database'
 
 const ADA = 'user-ada'
 const GRACE = 'user-grace'
@@ -74,7 +73,7 @@ describe.each([
 
     beforeEach(async () => {
       if (isMariaDb) await sql.query('DELETE FROM projects')
-      stores = isMariaDb ? mariaDbStores(sql) : memoryStores()
+      stores = isMariaDb ? storesIn(sql) : memoryStores()
       lab = await make(ADA, 'Lab')
     })
 
@@ -283,7 +282,8 @@ describe.skipIf(DATABASE_URL === undefined)('when an owner\'s account goes', () 
 
   beforeEach(async () => {
     await sql.query('DELETE FROM projects')
-    stores = mariaDbStores(sql)
+    await sql.query('INSERT IGNORE INTO user (id, name) VALUES (?, ?)', [ADA, ADA])
+    stores = storesIn(sql)
     lab = await make(ADA, 'Lab')
   })
 
@@ -296,7 +296,7 @@ describe.skipIf(DATABASE_URL === undefined)('when an owner\'s account goes', () 
       await join(userId, access)
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
-    await giveUpProjects(sql, ADA)
+    await deleteAccount(sql, ADA)
     expect([await roleOf(ADA), await roleOf(BEN), await roleOf(GRACE), await roleOf(ALAN)])
       .toEqual([undefined, 'view', 'owner', 'edit'])
     expect((await stores.shares.sharingOf(lab)).members.map(({ id }) => id)).toEqual([BEN, ALAN])
@@ -308,7 +308,7 @@ describe.skipIf(DATABASE_URL === undefined)('when an owner\'s account goes', () 
       await join(userId, 'edit')
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
-    await giveUpProjects(sql, ADA)
+    await deleteAccount(sql, ADA)
     expect([await roleOf(GRACE), await roleOf(ALAN)]).toEqual(['owner', 'edit'])
   })
 
@@ -328,12 +328,13 @@ describe.skipIf(DATABASE_URL === undefined)('when an owner\'s account goes', () 
   test('nobody loses a project by joining as it goes to someone else', async () => {
     const link = await linkTo('edit')
     for (let i = 0; i < 20; i++) {
-      const owner = i % 2 === 0 ? ADA : ALAN
+      const owner = `owner-${i}`
+      await sql.query('INSERT INTO user (id) VALUES (?)', [owner])
       await sql.query('UPDATE projects SET owner_id = ?', [owner])
       await sql.query('DELETE FROM project_members')
       await join(GRACE, 'edit')
       await Promise.all([
-        giveUpProjects(sql, owner),
+        deleteAccount(sql, owner),
         ...[1, 2, 3].map(() => stores.shares.follow(GRACE, link)),
       ])
       expect(await roleOf(GRACE)).toBe('owner')
@@ -344,7 +345,7 @@ describe.skipIf(DATABASE_URL === undefined)('when an owner\'s account goes', () 
     await join(GRACE, 'edit')
     await join(ALAN, 'edit')
     await sql.query('UPDATE project_members SET joined_at = NOW()')
-    await giveUpProjects(sql, ADA)
+    await deleteAccount(sql, ADA)
     expect([await roleOf(ALAN), await roleOf(GRACE)]).toEqual(['owner', 'edit'])
   })
 
@@ -354,8 +355,7 @@ describe.skipIf(DATABASE_URL === undefined)('when an owner\'s account goes', () 
     await join(GRACE, 'edit', theirs)
     await join(ADA, 'edit', theirs)
     await stores.projects.scratchOf(ADA)
-    await giveUpProjects(sql, ADA)
-    expect(await stores.projects.list(ADA)).toMatchObject([{ id: theirs, role: 'edit' }])
+    await deleteAccount(sql, ADA)
     expect(await stores.projects.list(GRACE)).toMatchObject([{ id: theirs, role: 'edit' }])
     expect(await roleOf(ALAN, theirs)).toBe('owner')
   })

@@ -10,14 +10,14 @@ import * as Y from 'yjs'
 import { API_ROOT, route, type Stores } from '../../server/src/api'
 import { MemoryLabStore } from '../../server/src/lab-store'
 import { MariaDbLabStore } from '../../server/src/mariadb-labs'
-import { MariaDbDocumentStore, mariaDbStores } from '../../server/src/mariadb-stores'
+import { MariaDbDocumentStore } from '../../server/src/mariadb-stores'
 import { MemoryDocumentStore, memoryStores } from '../../server/src/store'
 import type { LabStore } from '../../server/src/stores'
 import type { Group, LabDetail } from '../../src/fs/labs'
 import type { Access, JoinedProject, ProjectEntry } from '../../src/fs/projects'
 import { editTo, textIn } from '../../src/live/text'
 import { required } from '../dom'
-import { DATABASE_URL, emptyDatabase } from './database'
+import { DATABASE_URL, emptyDatabase, storesIn } from './database'
 
 /** The ids of everyone here, which are also their names. Hart is the instructor. */
 const EVERYONE = ['hart', 'ada', 'grace', 'cleo', 'dan', 'eve', 'finn']
@@ -53,7 +53,7 @@ describe.each([
       if (isMariaDb) {
         for (const table of ['labs', 'projects']) await sql.query(`DELETE FROM ${table}`)
       }
-      stores = isMariaDb ? mariaDbStores(sql) : memoryStores(['hart'])
+      stores = isMariaDb ? storesIn(sql) : memoryStores(['hart'])
       const { id: starter } = await ask('POST', '/projects', 'hart', { name: 'Starter' }) as Started
       await save(starter, 'a.scm', 'one two', 'hart')
       await save(starter, 'b.scm', '; b', 'hart')
