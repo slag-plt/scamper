@@ -6,7 +6,7 @@ import { ServerAdmin } from '../../fs/server-admin'
 import { isNotSignedIn } from '../../fs/session'
 import PageHeader from '../shared/PageHeader.vue'
 import { useAccount } from '../shared/use-account'
-import { useFresh } from '../shared/use-fresh'
+import { messageOf, useFresh } from '../shared/use-fresh'
 import { useServer } from '../shared/use-server'
 import ModalHost from '../web/components/ModalHost.vue'
 import { Turns } from '../web/turns'
@@ -39,7 +39,7 @@ const { isAway, error } = useFresh(account, async () => {
     throw e
   }
   now.value = new Date()
-}, (reason) => `Scamper cannot show the accounts. (${reason})`)
+}, (e) => `Scamper cannot show the accounts. (${messageOf(e)})`)
 
 const search = ref('')
 const audience = ref<Audience>('everyone')
