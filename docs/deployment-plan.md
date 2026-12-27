@@ -40,7 +40,11 @@ Files that students kept only in their browser are not touched, and appear in Sc
 - [ ] Add the nightly dump to the crontab; see [Backups](server-deployment.md#backups).
 - [ ] Make the accounts of the class.
 
-## What waits for the class
+## If live editing fails once the class has started
 
-Removing the old way of saving (#902, A6) comes after four weeks of class use.
-This is not for the last class's sake: once the next one has work on the server, restoring a dump would lose it, and `SCAMPER_LIVE=off` is the only quick way out if live editing fails.
+Restoring a dump would lose the class's work, and there is no switch for live editing any more (#902, A6).
+The way out is the last commit that has it, unless the tables have changed since (`server-up` then refuses):
+
+- On the server, run `git checkout "$(git log -1 --format=%H -S SCAMPER_LIVE -- docker-compose.yml)^"`.
+- In `.env`, set `SCAMPER_TAG` to the full SHA of that commit, and add `SCAMPER_LIVE=off`.
+- Run `scripts/server/server-up --pull always --no-build`.

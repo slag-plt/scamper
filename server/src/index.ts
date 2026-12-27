@@ -36,9 +36,6 @@ const OCTET_STREAM = 'application/octet-stream'
 /** Where BetterAuth's own routes live. Its handler owns everything below it. */
 const AUTH_ROOT = '/api/auth'
 
-/** Whether files are edited live (#902), rather than saved as wholes: `false` is off too. */
-const IS_LIVE = (process.env.SCAMPER_LIVE ?? 'on') === 'on'
-
 /**
  * The id every request is attributed to when the server runs without a
  * database. There is no sign-in then, so there is one user, and saying so
@@ -68,7 +65,7 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
       )
     }
     return {
-      stores: memoryStores(IS_LIVE, [STUB_USER_ID]),
+      stores: memoryStores([STUB_USER_ID]),
       auth: null,
     }
   }
@@ -78,7 +75,7 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
   const log = new EventLog(db.sql)
   log.keepTrimmed()
   return {
-    stores: mariaDbStores(db.sql, IS_LIVE),
+    stores: mariaDbStores(db.sql),
     auth: createAuth(
       db.pool,
       authSecret(),
@@ -307,7 +304,6 @@ server.listen(PORT, () => {
       ? 'Storage is the in-memory stub: no sign-in, no persistence, one shared namespace.'
       : 'Storage is MariaDB, and requests need a session.',
   )
-  console.log(`Live editing is ${IS_LIVE ? 'on' : 'off'}.`)
   if (auth !== null) {
     // No self-service sign-up and no mail, so say how anyone gets in at all.
     console.log(

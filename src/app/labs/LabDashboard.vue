@@ -36,8 +36,6 @@ const MAX_MISSES = 4
 
 const isConnected = ref(false)
 const misses = ref(0)
-/** Whether the server edits no files live. */
-const isOff = ref(false)
 
 const socket = openSocket(
   liveUrl(props.serverUrl, { lab: props.labId }), () => { emit('signedOut') })
@@ -47,20 +45,13 @@ socket.on('status', ({ status }: { status: string }) => {
 })
 onUnmounted(() => { socket.destroy() })
 
-const channel: LabChannel = {
-  socket,
-  serverUrl: props.serverUrl,
-  onOff: () => { isOff.value = true },
-}
+const channel: LabChannel = { socket, serverUrl: props.serverUrl }
 
 // Each time that the page has asked for them.
 watch(() => props.groups, () => { if (!isConnected.value) misses.value++ })
 
-const noTiles = computed(() => {
-  if (isOff.value) return 'This server does not edit files live at the moment, so there are no tiles.'
-  if (misses.value < MAX_MISSES) return null
-  return 'This network lets no live connection through, so there are no tiles.'
-})
+/** Whether there are no tiles, for want of a live connection. */
+const isCutOff = computed(() => misses.value >= MAX_MISSES)
 
 const summary = computed(() => summaryOf(props.groups, props.now))
 
@@ -73,7 +64,7 @@ const open = ({ id }: Group) => { previewed.value = id }
 <template>
   <div class="bar">
     <p class="summary" role="status">{{ summary }}</p>
-    <div v-if="noTiles === null" class="views" role="group" aria-label="Show the groups as">
+    <div v-if="!isCutOff" class="views" role="group" aria-label="Show the groups as">
       <button type="button" :aria-pressed="labView === 'tiles'" @click="setLabView('tiles')">
         Tiles
       </button>
@@ -82,11 +73,12 @@ const open = ({ id }: Group) => { previewed.value = id }
       </button>
     </div>
   </div>
-  <p v-if="noTiles !== null" class="banner">
-    {{ noTiles }} This list is up to date.
+  <p v-if="isCutOff" class="banner">
+    This network lets no live connection through, so there are no tiles. This list is up
+    to date.
   </p>
   <GroupTable
-    v-if="noTiles !== null || labView === 'list'"
+    v-if="isCutOff || labView === 'list'"
     :groups="groups"
     :now="now"
     @open="open"
@@ -109,8 +101,8 @@ const open = ({ id }: Group) => { previewed.value = id }
     :group="preview"
     :now="now"
     :channel="channel"
-    :is-live="noTiles === null"
-    :is-stale="isAway || (noTiles === null && !isConnected)"
+    :is-live="!isCutOff"
+    :is-stale="isAway || (!isCutOff && !isConnected)"
     @close="previewed = null"
   />
 </template>

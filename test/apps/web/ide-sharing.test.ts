@@ -22,7 +22,7 @@ import { initialize } from '../../../src/scamper'
 import { required } from '../../dom'
 import { connectPage } from '../../server/live-page'
 import { SCRATCH, USER } from '../../stubs/file-server'
-import { LiveServer } from '../../stubs/live-server'
+import { letNoSocketThrough, LiveServer } from '../../stubs/live-server'
 import { FakeLocks } from '../../stubs/locks'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 import { installStorage, uninstallStorage } from '../../stubs/opfs'
@@ -719,7 +719,7 @@ describe('a file of Scratch that is saved as a whole', () => {
     server.stores.files.write(SCRATCH, name, new TextEncoder().encode(contents))
 
   beforeEach(async () => {
-    await server.switchOff()
+    letNoSocketThrough()
     await write('lab1.scm', '(import "helper.scm")')
     await write('helper.scm', '"helper"')
     await start(SCRATCH)
@@ -900,7 +900,7 @@ describe('a project of someone else', () => {
 
   test('is only for looking at also where files are saved as wholes', async () => {
     await join(USER, 'view')
-    await server.switchOff()
+    letNoSocketThrough()
     await start('lab')
     await open('main.scm', '"main"')
     isReadOnly()
@@ -1019,7 +1019,7 @@ describe('a project of someone else', () => {
 
   test('leaves what was typed last in Scratch also where files are saved as wholes', async () => {
     await join(USER, 'edit')
-    await server.switchOff()
+    letNoSocketThrough()
     await start('lab')
     await open('main.scm', '"main"')
     type('"mine"')

@@ -128,9 +128,8 @@ export class Documents {
    * One thing at a time for the files of each project. Two stores of a document at
    * once would each take the other for something else that writes the file.
    */
-  private readonly turn: ReturnType<typeof takeTurns>
+  private readonly turn = takeTurns()
 
-  /** @param isLive whether files can be edited live. If not, none is ever loaded. */
   constructor(
     private readonly stores: {
       projects: Pick<Projects, 'create' | 'addFiles' | 'remove'>
@@ -139,11 +138,7 @@ export class Documents {
       history: HistoryStore
       labs: Pick<LabStore, 'isInLab' | 'noteEdit' | 'removeUntouched'>
     },
-    readonly isLive: boolean,
-  ) {
-    // Without documents, the database is all that has to keep things apart.
-    this.turn = isLive ? takeTurns() : (_, action) => action()
-  }
+  ) {}
 
   // ---------- whole files ----------
 
@@ -380,11 +375,7 @@ export class Documents {
    * @returns the id of the file's document, made if it has none; why it cannot be
    *          edited as one; or undefined if there is no such file
    */
-  async open(
-    file: FileName,
-  ): Promise<{ docId: string } | 'off' | 'not-a-document' | undefined> {
-    if (!this.isLive) return 'off'
-
+  async open(file: FileName): Promise<{ docId: string } | 'not-a-document' | undefined> {
     const { files, documents } = this.stores
     return this.turn(file.projectId, async () => {
       const bytes = await files.read(file.projectId, file.name)

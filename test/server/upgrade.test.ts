@@ -1,8 +1,8 @@
 // @vitest-environment node
 
-// The way of a server from Scamper 4.11.0 to projects (#903) and live editing (#902), and
-// back to whole files: the real server as a process, on a database that the real 4.11.0
-// made. Skipped without a MariaDB, see mariadb-stores.test.ts.
+// The way of a server from Scamper 4.11.0 to projects (#903) and live editing (#902): the
+// real server as a process, on a database that the real 4.11.0 made. Skipped without a
+// MariaDB, see mariadb-stores.test.ts.
 
 import { execFileSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
@@ -36,8 +36,8 @@ const pages: LivePage[] = []
 
 const origin = () => `http://localhost:${port}`
 
-const start = async (live: 'on' | 'off') => {
-  server = await startServer(port, { ...env, SCAMPER_LIVE: live })
+const start = async () => {
+  server = await startServer(port, env)
 }
 
 async function stop(signal: 'SIGTERM' | 'SIGKILL') {
@@ -132,7 +132,7 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     run('node', '--import', 'tsx', 'server/src/migrate.ts')
     expect(await checksums()).toEqual(old)
 
-    await start('off')
+    await start()
     await signInAgain()
     expect((await save('large.txt', LARGE)).status).toBe(204)
     before = await checksums()
@@ -153,7 +153,7 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
   })
 
   test('keeps every byte of every file when all of them are opened', async () => {
-    await start('on')
+    await start()
     const answers: Record<string, number> = {}
     for (const name of Object.keys(before)) {
       const { status } = await openAs(name)
@@ -191,7 +191,7 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
       if (line === 20) await stop('SIGKILL')
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
-    await start('on')
+    await start()
     await toldStored(here)
     await vi.waitFor(() => { expect(there.text()).toBe(typed) }, { timeout: 5000 })
     expect(await read('lab.scm')).toBe(typed)
@@ -224,13 +224,13 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     page.type('1 typed\n2\n3\n')
     await stop('SIGTERM')
 
-    // Whole files are saved to it now, as an older server does.
-    await start('off')
-    expect((await save('labs/lab1.scm', '1\n2\n3 saved\n')).status).toBe(204)
+    // An older server saves the file, and knows nothing of documents.
+    await sql.query(
+      'UPDATE files SET contents = ?, updated_at = ? WHERE name = "labs/lab1.scm"',
+      ['1\n2\n3 saved\n', new Date()])
     expect(await check()).toMatchObject({ live: 5, behind: 1 })
-    await stop('SIGTERM')
 
-    await start('on')
+    await start()
     const later = await open('labs/lab1.scm')
     Y.applyUpdate(later.provider.document, Y.encodeStateAsUpdate(page.provider.document))
     await toldStored(later)
@@ -256,7 +256,7 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     })
     const [ada, hart] = ['ada@example.edu', 'hart@example.edu']
     admin('create', hart, 'Hart', 'rehearsal-password')
-    await start('on')
+    await start()
     const signedIn = await send('POST', '/auth/sign-in/email',
       JSON.stringify({ email: hart, password: 'rehearsal-password' }))
     expect(signedIn.status).toBe(200)
@@ -320,7 +320,7 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
          project_id CHAR(36) COLLATE utf8mb4_nopad_bin,
          FOREIGN KEY (project_id) REFERENCES projects (id))
        AS SELECT id AS project_id FROM projects`)
-    await start('on')
+    await start()
     expect(() => admin('delete', 'ada@example.edu')).toThrow('foreign key')
     expect((await signIn()).status).toBe(200)
 

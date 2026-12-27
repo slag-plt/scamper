@@ -125,6 +125,8 @@ So if any of that fails, the old site stays up.
 Only if the database has to be upgraded too is the site down for a while: see [Versions of the database](#versions-of-the-database).
 A plain `docker compose up -d` stops the old server before the migrations, and goes past the checks that `db-migrate` makes.
 
+A line `SCAMPER_LIVE=off` that an `.env` still has from before does nothing: files are always edited live.
+
 On a pinned host, put the new version in `SCAMPER_TAG` and run the same `server-up`.
 Rolling back is putting the old version back.
 If the database has been upgraded since, that also takes a dump from before, and `server-up` says so.
@@ -217,9 +219,7 @@ Its last two counts are signs of damage: compare them with those from before a d
 
 `doc-check` compares each file that is edited live with its document, and tries the others.
 It shows no names either, only the ids of files to look into, and fails if any file is damaged or would change.
-To check every file before any is edited live, put `SCAMPER_LIVE=off` in `.env` before that upgrade and run `doc-check` after it.
-Then take the line out again and run `server-up`.
-Run it now and then after that, too.
+Run it right after the upgrade that brings live editing, since a file only gets its document when a page first opens it, and now and then after that.
 If it finds a damaged file, make a dump with `--keep` first and then report the ids: the next page to open the file takes the file's text for the right one, and what was wrong can no longer be seen.
 
 ## Versions of the database

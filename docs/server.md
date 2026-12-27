@@ -25,7 +25,6 @@ See [Running the two halves together](#running-the-two-halves-together) for how 
 | `BETTER_AUTH_SECRET`       | signs sessions; `openssl rand -base64 32`                       |
 | `BETTER_AUTH_URL`          | the origin Scamper is served from, **port included**            |
 | `SCAMPER_TRUSTED_ORIGINS`  | further origins allowed to sign in, comma-separated; empty in a real deployment |
-| `SCAMPER_LIVE`             | `off` to have pages save whole files instead of editing them live (#902) |
 | `PORT`                     | defaults to 3000                                                |
 | `SCAMPER_STUB`             | `1` to run in memory with no sign-in — development only         |
 
@@ -214,8 +213,6 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`    | `/api/v1/history/files/{name}/{id}` | one version's `{ contents }`, or 404      |
 | `POST`   | `/api/v1/history/files/{name}`    | record `{ contents, force }`                |
 | `POST`   | `/api/v1/history/files/{name}/has` | `{ contents }`: whether any version `{ has }` exactly these |
-| `DELETE` | `/api/v1/history/files/{name}`    | nothing: deleting the file marks it         |
-| `POST`   | `/api/v1/history/rename`          | nothing: renaming the file moves it         |
 | `POST`   | `/api/v1/documents`               | `{ name }`: the file's `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
 | `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |
 | `GET`    | `/api/v1/projects`                | `{ projects: ProjectEntry[] }`, the last changed first |
@@ -263,12 +260,11 @@ The header is the `fingerprint` (`src/fs/fs.ts`) of that text, and without one t
 Every request for files or history says which version of Scamper it comes from in a `Scamper-Client` header, which releases up to 4.11.0 do not send.
 A script that saves files should send one too, saying anything at all.
 A `Scamper-Account` header with the id of an account has a request answered with a 401 if the session is not that account's.
-Where files are edited live, a `PUT` over a file of text with neither header is refused, or a tab of such a release that was left open would undo what everyone else types.
+A `PUT` over a file of text with neither header is refused, or a tab of such a release that was left open would undo what everyone else types.
 It gets a 401, at which those releases reload the page, and its text goes into the history.
 `rename` is one route rather than a copy-then-delete pair, so an interruption cannot leave a user with two copies or none.
 It and `DELETE` change the file and its history in one transaction.
-Clients ask for the change to the history separately as well, since servers up to 4.11.0 need that.
-Here those two requests do nothing, since someone may have saved another file under the old name by then.
+Releases up to 4.11.0 ask for the change to the history in a request of its own as well, and ignore that it is refused.
 
 The history routes do **not** mirror the file routes.
 Listing and indexing answer with times and deletion marks only; contents come one version at a time from `files/{name}/{id}`.
@@ -279,7 +275,7 @@ See `server/schema.sql` for the queries these stand in for.
 
 ### Live editing
 
-Pages edit a file together (#902), unless the server has `SCAMPER_LIVE=off`.
+Pages edit a file together (#902).
 
 A page asks `POST /documents` for the id of the file's document, and opens that over its one socket, the live channel, with [Hocuspocus](https://tiptap.dev/docs/hocuspocus)'s client.
 The address of the socket ends in `?project={id}` if the page shows another project than Scratch.

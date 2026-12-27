@@ -37,7 +37,7 @@ describe.each([
 
     beforeEach(async () => {
       if (isMariaDb) await sql.query('DELETE FROM projects')
-      stores = isMariaDb ? mariaDbStores(sql, true) : memoryStores(true)
+      stores = isMariaDb ? mariaDbStores(sql) : memoryStores()
     })
 
     /** Asks for `path` as Ada. */

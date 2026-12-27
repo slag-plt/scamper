@@ -53,7 +53,7 @@ describe.each([
       if (isMariaDb) {
         for (const table of ['labs', 'projects']) await sql.query(`DELETE FROM ${table}`)
       }
-      stores = isMariaDb ? mariaDbStores(sql, true) : memoryStores(true, ['hart'])
+      stores = isMariaDb ? mariaDbStores(sql) : memoryStores(['hart'])
       const { id: starter } = await ask('POST', '/projects', 'hart', { name: 'Starter' }) as Started
       await save(starter, 'a.scm', 'one two', 'hart')
       await save(starter, 'b.scm', '; b', 'hart')

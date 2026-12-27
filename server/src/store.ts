@@ -23,11 +23,10 @@ import {
 } from './stores'
 
 /**
- * @param isLive whether its files can be edited live
  * @param staff the ids of those who may run labs, and administer the server
  * @returns the storage of a server that keeps everything in memory
  */
-export function memoryStores(isLive = false, staff: string[] = []) {
+export function memoryStores(staff: string[] = []) {
   const history = new MemoryHistoryStore()
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
@@ -35,7 +34,7 @@ export function memoryStores(isLive = false, staff: string[] = []) {
   const accounts = new MemoryAccounts(projects, files, staff)
   const labStore = new MemoryLabStore(projects, files)
   const documents = new Documents(
-    { projects, files, documents: documentStore, history, labs: labStore }, isLive)
+    { projects, files, documents: documentStore, history, labs: labStore })
   const sharingStore = new MemorySharingStore(projects)
   const shares = new Shares(sharingStore, projects, labStore, documents)
   const labs = new Labs(labStore, files, documents)

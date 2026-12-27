@@ -8,12 +8,12 @@ import { liveEvaluation } from '../../../src/app/web/run-prefs'
 import * as FS from '../../../src/fs'
 import { initialize } from '../../../src/scamper'
 import { SCRATCH } from '../../stubs/file-server'
-import { LiveServer } from '../../stubs/live-server'
+import { letNoSocketThrough, LiveServer } from '../../stubs/live-server'
 import { mockEditorHandle } from '../../stubs/mock-editor-handle'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
-// The IDE with the files of a signed-in student, and the server's own code at the
-// other end: where that edits files live (#902), and where it takes them as wholes.
+// The IDE with the files of a signed-in student, which are edited live (#902), and the
+// server's own code at the other end.
 
 vi.mock('../../../src/app/web/single-instance', () => ({
   acquireLock: vi.fn(() => Promise.resolve(true)),
@@ -45,9 +45,9 @@ let server: LiveServer
 let unmount: () => void
 
 /** Opens the IDE on two files and `others`. */
-async function start(isLive: boolean, others: Record<string, Uint8Array> = {}) {
+async function start(others: Record<string, Uint8Array> = {}) {
   installMemoryStorage()
-  server = await LiveServer.start(isLive)
+  server = await LiveServer.start()
   for (const [name, bytes] of Object.entries(others)) await server.put(name, bytes)
   await server.put('lab.scm', '(+ 1 2)')
   await server.put('other.scm', '"other"')
@@ -117,9 +117,9 @@ const versionsOf = async (name: string) => {
 
 const fileNamed = (name: string) => ({ projectId: SCRATCH, name })
 
-// What was fixed for files that are saved as wholes, which must not come back.
-describe.each([['live', true], ['as wholes', false]])('files saved %s', (_, isLive) => {
-  beforeEach(() => start(isLive))
+// What was fixed when files were saved as wholes, which must not come back.
+describe('files on the server', () => {
+  beforeEach(() => start())
 
   test('an edit is saved with Ctrl+S, with a version, and the header says so', async () => {
     expect(saveState()).toBe('Saved')
@@ -222,7 +222,7 @@ describe.each([['live', true], ['as wholes', false]])('files saved %s', (_, isLi
 })
 
 describe('a file that is edited live', () => {
-  beforeEach(() => start(true))
+  beforeEach(() => start())
 
   /** The control's look says whether it is about to run the program by itself. */
   const isAboutToRun = () => document.querySelector('.run-group--pending') !== null
@@ -275,18 +275,6 @@ describe('a file that is edited live', () => {
     await shows('mine')
     type('mine, too')
     await isStored({ 'lab.scm': 'other', [copy]: 'mine, too' })
-  }, 15_000)
-
-  test('is saved as a whole once the server no longer edits files live', async () => {
-    type('(+ 1 3)')
-    await server.switchOff()
-    type('(+ 1 4)')
-    await vi.waitFor(() => { expect(saveState()).not.toBe('Not saved yet') },
-      { timeout: 10_000 })
-    await shows('(+ 1 4)')
-    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
-    await isStored({ 'lab.scm': '(+ 1 4)' })
-    expect(Object.keys(await server.files())).toEqual(['lab.scm', 'other.scm'])
   }, 15_000)
 
   test('is not left without asking while it cannot be saved (#886)', async () => {
@@ -343,7 +331,8 @@ describe('a file that is edited live', () => {
 })
 
 test('the header says that a file saved as a whole is not, once offline', async () => {
-  await start(false)
+  letNoSocketThrough()
+  await start()
   type('(+ 1 3)')
   await flushPromises()
   expect(saveState()).toBe('Saving…')
@@ -354,7 +343,7 @@ test('the header says that a file saved as a whole is not, once offline', async 
 
 test('a file that cannot be edited is shown, with an offer to download it', async () => {
   const bytes = new Uint8Array([0x61, 0xff])
-  await start(true, { 'odd.txt': bytes })
+  await start({ 'odd.txt': bytes })
   const blobs: Blob[] = []
   vi.stubGlobal('URL', Object.assign(URL, {
     createObjectURL: (blob: Blob) => { blobs.push(blob); return 'blob:x' },
@@ -387,7 +376,7 @@ function chooseFile(history: HTMLElement, filename: string) {
 }
 
 test('restoring over a file that is only shown asks first, and makes it editable', async () => {
-  await start(true, { 'odd.txt': new Uint8Array([0x61, 0xff]) })
+  await start({ 'odd.txt': new Uint8Array([0x61, 0xff]) })
   await server.stores.history.record(SCRATCH, 'odd.txt', 'older', new Date(), true)
   await open('odd.txt', 'a\uFFFD')
   await answer('odd.txt cannot be edited here', 'Close')
@@ -405,7 +394,9 @@ test('restoring over a file that is only shown asks first, and makes it editable
 })
 
 test('a version is restored into the open file after that was deleted elsewhere', async () => {
-  await start(false)
+  // Or its page would hear of that, and close it.
+  letNoSocketThrough()
+  await start()
   await server.stores.history.record(SCRATCH, 'lab.scm', 'older', new Date(), true)
   await server.stores.documents.remove(fileNamed('lab.scm'), new Date())
   const history = await openHistory('lab.scm')
@@ -415,7 +406,7 @@ test('a version is restored into the open file after that was deleted elsewhere'
 })
 
 test('the history says that it cannot be read, also once told of being offline', async () => {
-  await start(true)
+  await start()
   await server.stores.history.record(SCRATCH, 'other.scm', 'older', new Date(), true)
   getByRole(document.body, 'button', { name: 'File history' }).click()
   const history = await findByRole(document.body, 'dialog', { name: 'File history' })

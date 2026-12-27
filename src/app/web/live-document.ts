@@ -276,7 +276,9 @@ export class LiveDocument implements OpenFile {
       (this.options.canSave?.() ?? true) &&
       (await Connectivity.checkNow()) === 'online'
     this.misses = isCutOff ? this.misses + 1 : 0
-    if (this.misses === MAX_MISSES) this.closedBy('off')
+    if (this.misses === MAX_MISSES && this.phase === 'open' && this.whole === null) {
+      this.goOnWhole()
+    }
   }
 
   get name(): string {
@@ -377,7 +379,7 @@ export class LiveDocument implements OpenFile {
       return
     }
     this.isDeleted = why === 'gone' && this.unstored.length === 0
-    this.isOutdated = why !== 'off'
+    this.isOutdated = true
     this.goOnWhole()
   }
 

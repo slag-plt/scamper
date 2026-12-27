@@ -45,7 +45,7 @@ async function versions() {
 
 beforeEach(async () => {
   now = Date.now()
-  stores = memoryStores(true)
+  stores = memoryStores()
   await send('PUT', '/fs/files/lab.scm', { body: bytes('old') })
   const opened = await send('POST', '/documents', { body: { name: 'lab.scm' } })
   docId = (opened.body as { docId: string }).docId
@@ -94,7 +94,6 @@ describe('a page from before the next release', () => {
 
     // It deletes a file before it uploads another.
     expect((await send('DELETE', '/fs/files/lab.scm')).status).toBe(204)
-    expect((await send('DELETE', '/history/files/lab.scm')).status).toBe(204)
     expect((await save('uploaded')).status).toBe(204)
     expect(await read()).toBe('uploaded')
     // The live page is over, and its text is not lost.
@@ -104,7 +103,6 @@ describe('a page from before the next release', () => {
 
     const names = { body: { from: 'new.scm', to: 'lab2.scm' } }
     expect((await send('POST', '/fs/rename', names)).status).toBe(204)
-    expect((await send('POST', '/history/rename', names)).status).toBe(204)
     expect(await read('lab2.scm')).toBe('new')
   })
 
@@ -115,16 +113,9 @@ describe('a page from before the next release', () => {
       expect(await read(name)).toBe('two')
     }
   })
-
-  test('and everything where files are not edited live', async () => {
-    stores = memoryStores(false)
-    expect((await save('one')).status).toBe(204)
-    expect((await save('two')).status).toBe(204)
-    expect(await read()).toBe('two')
-  })
 })
 
-// The next release, while a server does not edit files live.
+// The next release, where no socket gets through.
 describe('a page that says what it replaces', () => {
   const save = (contents: string, expected?: string) =>
     send('PUT', '/fs/files/lab.scm', {

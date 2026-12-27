@@ -14,7 +14,7 @@ import { ServerProjects } from '../../../src/fs/server-projects'
 import { editTo } from '../../../src/live/text'
 import { required } from '../../dom'
 import { SCRATCH, USER } from '../../stubs/file-server'
-import { LiveServer } from '../../stubs/live-server'
+import { cutOff, letNoSocketThrough, LiveServer } from '../../stubs/live-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
 // Files that are edited live in projects (#903): what a page hears of the files beside
@@ -280,10 +280,8 @@ describe('a file in a project of someone else', () => {
   test('is not written if it can only be looked at, live or not', async () => {
     await allow('view')
     const page = await Page.of(theirs, 'lab.scm')
-    await page.disconnect()
-    await server.switchOff()
-    page.connect()
-    await vi.waitFor(() => { expect(Reflect.get(page.file, 'whole')).not.toBeNull() })
+    await cutOff(page.live, page.file)
+    letNoSocketThrough()
     const put = vi.spyOn(globalThis, 'fetch')
     for (const each of [page, await Page.of(theirs, 'lab.scm')]) {
       expect(each.file.access).toBe('view')
@@ -380,7 +378,7 @@ describe('edits from an earlier visit are saved', () => {
 
   test('in their project if they were not made live', async () => {
     const id = await projects.create('a')
-    await server.switchOff()
+    letNoSocketThrough()
     const page = await Page.of(id)
     await page.backend.fs.saveFile('lab.scm', 'one')
     await page.session.switchTo('lab.scm', () => undefined)

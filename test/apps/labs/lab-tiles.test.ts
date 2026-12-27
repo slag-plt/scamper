@@ -69,8 +69,8 @@ afterEach(async () => {
 })
 
 /** Starts a server on which Ada has a lab, whose starter has `files`. */
-async function startServer(isLive = true) {
-  server = await LiveServer.start(isLive)
+async function startServer() {
+  server = await LiveServer.start()
   site.projects = new ServerProjects(server.url)
   const { projects, labs } = server.stores
   projects.instructors.add(USER)
@@ -131,6 +131,31 @@ function noteSockets() {
     }
   })
   return sockets
+}
+
+/** Has no socket of this page get through. @returns what ends that */
+function blockSockets() {
+  let isBlocked = true
+  const Real = globalThis.WebSocket
+  vi.stubGlobal('WebSocket', class extends Real {
+    constructor(url: string) {
+      super(isBlocked ? url.replace(/:\d+/, ':1') : url)
+    }
+  })
+  return () => { isBlocked = false }
+}
+
+/** Waits until the page has found out that none does. */
+async function isCutOff() {
+  const list = vi.spyOn(server.stores.labs, 'describe')
+  for (let times = 1; times <= 4; times++) {
+    expect(document.body.textContent).not.toContain('This network')
+    askAgain()
+    await vi.waitFor(() => { expect(list).toHaveBeenCalledTimes(times) })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  await says('This network lets no live connection through, so there are no tiles. ' +
+    'This list is up to date.')
 }
 
 /** @returns what tells whether the server has a file open for some page */
@@ -958,12 +983,12 @@ describe('the preview', () => {
     expect(textOf(dialog)).toBe('one')
   })
 
-  test('shows files as they are saved on a server that edits none live', async () => {
-    await server.stop()
-    await startServer(false)
+  test('shows files as they are saved where no live connection gets through', async () => {
+    blockSockets()
     for (const name of ['a.scm', 'b.scm']) await save('starter', name, `in ${name}`)
     const project = await begin('ben')
     await start()
+    await isCutOff()
     const dialog = await preview('ben')
     await shows(dialog, 'a.scm', 'in a.scm')
     const editor = getByRole(dialog, 'textbox')
@@ -1001,68 +1026,25 @@ describe('the preview', () => {
   })
 })
 
-describe('there are no tiles, but a list,', () => {
-  const isListed = async () => {
-    const table = await findByRole(document.body, 'table')
-    expect(table.textContent).toContain('ben')
-    expect(tiles()).toEqual([])
-    expect(queryByRole(document.body, 'button', { name: 'Tiles' })).toBeNull()
-  }
-
-  test('on a server that edits no files live', async () => {
-    await server.stop()
-    await startServer(false)
-    await save('starter', 'a.scm', 'one')
-    await begin('ben')
-    await start()
-    await says('This server does not edit files live at the moment, so there are no tiles. ' +
-      'This list is up to date.')
-    await isListed()
-  })
-
-  test('on a server that is started again without live editing', async () => {
-    const project = await begin('ben')
-    await save(project, 'a.scm', 'one', 'ben')
-    await start()
-    await areShown({ heading: ['ben', 'a.scm', 'just now'], text: 'one' })
-    await server.switchOff()
-    await vi.waitFor(() => {
-      askAgain()
-      expect(document.body.textContent).toContain('This server does not edit files live')
-    }, { timeout: 10_000, interval: 200 })
-    await isListed()
-  })
-
-  test('on a network that lets no live connection through, until one does', async () => {
-    await save('starter', 'a.scm', 'one')
-    await begin('ben')
-    const Real = globalThis.WebSocket
-    let isBlocked = true
-    vi.stubGlobal('WebSocket', class extends Real {
-      constructor(url: string) {
-        super(isBlocked ? url.replace(/:\d+/, ':1') : url)
-      }
-    })
-    await start()
-    const list = vi.spyOn(server.stores.labs, 'describe')
-    for (let times = 1; times <= 4; times++) {
-      expect(document.body.textContent).not.toContain('This network')
-      askAgain()
-      await vi.waitFor(() => { expect(list).toHaveBeenCalledTimes(times) })
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    }
-    await says('This network lets no live connection through, so there are no tiles.')
-    await isListed()
-    // The preview does not even try, and is not out of date.
-    button('ben').click()
-    const dialog = await findByRole(document.body, 'dialog', { name: 'ben · Lab 3' })
-    await vi.waitFor(() => { expect(textOf(dialog)).toBe('one') }, { timeout: 2000 })
-    expect(dialog.textContent).toContain('No edits yet')
-    getByRole(dialog, 'button', { name: 'Close' }).click()
-    isBlocked = false
-    await areShown({ heading: ['ben', 'a.scm', 'no edits yet'], text: 'one' })
-  }, 20_000)
-})
+test('there is a list where no live connection gets through, until one does', async () => {
+  await save('starter', 'a.scm', 'one')
+  await begin('ben')
+  const unblock = blockSockets()
+  await start()
+  await isCutOff()
+  const table = await findByRole(document.body, 'table')
+  expect(table.textContent).toContain('ben')
+  expect(tiles()).toEqual([])
+  expect(queryByRole(document.body, 'button', { name: 'Tiles' })).toBeNull()
+  // The preview does not even try, and is not out of date.
+  button('ben').click()
+  const dialog = await findByRole(document.body, 'dialog', { name: 'ben · Lab 3' })
+  await vi.waitFor(() => { expect(textOf(dialog)).toBe('one') }, { timeout: 2000 })
+  expect(dialog.textContent).toContain('No edits yet')
+  getByRole(dialog, 'button', { name: 'Close' }).click()
+  unblock()
+  await areShown({ heading: ['ben', 'a.scm', 'no edits yet'], text: 'one' })
+}, 20_000)
 
 test('the first program of a project comes before other texts', () => {
   expect(firstOf(['b.scm', 'a.txt', 'cat.png', 'a2.scm', '.hidden'])).toBe('a2.scm')

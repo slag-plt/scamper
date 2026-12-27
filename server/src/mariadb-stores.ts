@@ -121,13 +121,13 @@ async function unlessRefused(
 }
 
 /** @returns the storage of a server whose files are in the database behind `sql` */
-export function mariaDbStores(sql: SqlPool, isLive: boolean): Stores {
+export function mariaDbStores(sql: SqlPool): Stores {
   const projects = new MariaDbProjects(sql)
   const files = new MariaDbFileStore(sql)
   const history = new MariaDbHistoryStore(sql)
   const labs = new MariaDbLabStore(sql)
   const documents = new Documents(
-    { projects, files, history, labs, documents: new MariaDbDocumentStore(sql) }, isLive)
+    { projects, files, history, labs, documents: new MariaDbDocumentStore(sql) })
   return {
     accounts: new MariaDbAccounts(sql),
     projects,

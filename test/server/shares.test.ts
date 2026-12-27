@@ -73,7 +73,7 @@ describe.each([
 
     beforeEach(async () => {
       if (isMariaDb) await sql.query('DELETE FROM projects')
-      stores = isMariaDb ? mariaDbStores(sql, true) : memoryStores(true)
+      stores = isMariaDb ? mariaDbStores(sql) : memoryStores()
       lab = await make(ADA, 'Lab')
     })
 
@@ -282,7 +282,7 @@ describe.skipIf(DATABASE_URL === undefined)('when an owner\'s account goes', () 
 
   beforeEach(async () => {
     await sql.query('DELETE FROM projects')
-    stores = mariaDbStores(sql, true)
+    stores = mariaDbStores(sql)
     lab = await make(ADA, 'Lab')
   })
 
