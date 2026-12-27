@@ -4,8 +4,8 @@ import {
   FlatFileHistory,
   historyFilename,
 } from '../../src/history/flat-file'
-import { formatSnapshotTime } from '../../src/history/history'
-import { MAX_SNAPSHOTS, MERGE_WINDOW_MS } from '../../src/history/policy'
+import { formatSnapshotDay, formatSnapshotTime } from '../../src/history/history'
+import { MAX_SNAPSHOTS_IN_BROWSER, MERGE_WINDOW_MS } from '../../src/history/policy'
 import { MockFileSystem } from '../stubs/mock-file-system'
 
 // The flat-file save history (issue #42): one `.{filename}.history` blob per
@@ -125,15 +125,24 @@ describe('record', () => {
   })
 
   test('drops the oldest snapshots past the cap', async () => {
-    for (let i = 0; i <= MAX_SNAPSHOTS; i++) {
+    for (let i = 0; i <= MAX_SNAPSHOTS_IN_BROWSER; i++) {
       await history.record('hello.scm', `edit ${i.toString()}`, at(i * MERGE_WINDOW_MS))
     }
 
     const contents = await contentsOf('hello.scm')
-    expect(contents.length).toBe(MAX_SNAPSHOTS)
-    expect(contents[0]).toBe(`edit ${MAX_SNAPSHOTS.toString()}`)
+    expect(contents.length).toBe(MAX_SNAPSHOTS_IN_BROWSER)
+    expect(contents[0]).toBe(`edit ${MAX_SNAPSHOTS_IN_BROWSER.toString()}`)
     // 'edit 0' fell off the end; the oldest kept is the one after it.
     expect(contents[contents.length - 1]).toBe('edit 1')
+  })
+
+  test('says whether a snapshot has exactly these contents', async () => {
+    await history.record('hello.scm', 'one', START)
+    await history.record('hello.scm', 'two', at(MERGE_WINDOW_MS))
+
+    expect(await history.has('hello.scm', 'one')).toBe(true)
+    expect(await history.has('hello.scm', 'One')).toBe(false)
+    expect(await history.has('none.scm', 'one')).toBe(false)
   })
 
   test('keeps no history of internal files', async () => {
@@ -229,6 +238,18 @@ describe('formatSnapshotTime', () => {
 
   test('says so for a time it cannot read', () => {
     expect(formatSnapshotTime('not a date', now)).toBe('unknown')
+  })
+})
+
+describe('formatSnapshotDay', () => {
+  const now = new Date(2026, 7, 7, 0, 5)
+
+  test.each([
+    ['Today', new Date(2026, 7, 7, 0, 0)],
+    ['Aug 6', new Date(2026, 7, 6, 23, 59)],
+    ['Aug 7 2025', new Date(2025, 7, 7, 0, 5)],
+  ])('says %s', (day, time) => {
+    expect(formatSnapshotDay(time.toISOString(), now)).toBe(day)
   })
 })
 

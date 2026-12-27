@@ -9,6 +9,7 @@ import { editorThemeCompartment, editorThemeExtension } from '../codemirror/them
 import { getAccount } from '../../../fs/account'
 import { currentTheme } from '../../../theme'
 import {
+  formatSnapshotDay,
   formatSnapshotTime,
   type HistoryFile,
   type SnapshotRef,
@@ -58,6 +59,11 @@ const isDeleted = computed(
 
 // Which snapshot is selected, by index. -1 is the "current" row.
 const selectedIndex = ref(-1)
+// The version that has the focus, or null if none has. The list is one stop for Tab: that
+// version, and the selected one again once the focus has left.
+const focusedIndex = ref<number | null>(null)
+const tabStop = computed(() => focusedIndex.value ?? selectedIndex.value)
+const list = ref<HTMLElement | null>(null)
 const diffContainer = ref<HTMLDivElement | null>(null)
 let diffView: EditorView | null = null
 
@@ -78,13 +84,53 @@ watch(
   [() => props.open, () => props.filename, () => props.snapshots],
   ([open]) => {
     if (open) selectedIndex.value = props.snapshots.length > 0 ? 0 : -1
+    // Not every browser says that the focus has left if its version is taken away.
+    focusedIndex.value = null
+    if (list.value !== null) list.value.scrollTop = 0
   },
   { immediate: true },
 )
 
-/** @returns the label for a snapshot row. */
+/** @returns when a snapshot was taken, for where no heading says the day. */
 function labelFor(snapshot: SnapshotRef): string {
   return formatSnapshotTime(snapshot.time, new Date())
+}
+
+/** @returns the label for a snapshot row, which is under the heading of its day. */
+function clockOf({ time }: SnapshotRef): string {
+  return formatSnapshotTime(time, new Date(time))
+}
+
+/** The days with a snapshot, and the indices of theirs, since there can be hundreds (#953). */
+const days = computed(() => {
+  const now = new Date()
+  const dayOf = props.snapshots.map(({ time }) => formatSnapshotDay(time, now))
+  return [...new Set(dayOf)].map((name) => ({
+    name,
+    indices: [...dayOf.keys()].filter((index) => dayOf[index] === name),
+  }))
+})
+
+/**
+ * Up, Down, Home and End move between versions, as a listbox is expected to. They do not
+ * select, which would fetch every version on the way.
+ */
+function onListKey(event: KeyboardEvent) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  const options = [
+    ...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="option"]'),
+  ]
+  const at = options.indexOf(event.target as HTMLElement)
+  let to: number
+  if (event.key === 'ArrowDown') to = Math.min(at + 1, options.length - 1)
+  else if (event.key === 'ArrowUp') to = Math.max(at - 1, 0)
+  else if (event.key === 'Home') to = 0
+  else if (event.key === 'End') to = options.length - 1
+  else return
+  event.preventDefault()
+  options[to].focus()
+  // Firefox leaves a version that is partly in view where it is.
+  options[to].scrollIntoView({ block: 'nearest' })
 }
 
 // Only if someone else has edited the file too: in a project of one's own, it would say
@@ -154,34 +200,51 @@ function restoreSelected() {
       </select>
     </label>
     <div class="history">
-      <ul class="timeline" role="listbox" aria-label="Saved versions">
-        <li v-if="props.currentContents !== null">
+      <!-- By default, whatever scrolls is a stop for Tab in some browsers. -->
+      <div
+        ref="list"
+        class="timeline"
+        role="listbox"
+        tabindex="-1"
+        aria-label="Saved versions"
+        @keydown="onListKey"
+        @focusout="focusedIndex = null"
+      >
+        <button
+          v-if="props.currentContents !== null"
+          type="button"
+          role="option"
+          class="entry"
+          :class="{ selected: selectedIndex === -1 }"
+          :aria-selected="selectedIndex === -1"
+          :tabindex="tabStop === -1 ? 0 : -1"
+          @focus="focusedIndex = -1"
+          @click="selectedIndex = -1"
+        >
+          Current version
+        </button>
+        <div v-for="day in days" :key="day.name" role="group" :aria-label="day.name">
+          <div class="day" aria-hidden="true">{{ day.name }}</div>
           <button
-            type="button"
-            role="option"
-            class="entry"
-            :class="{ selected: selectedIndex === -1 }"
-            :aria-selected="selectedIndex === -1"
-            @click="selectedIndex = -1"
-          >
-            Current version
-          </button>
-        </li>
-        <li v-for="(snapshot, index) in props.snapshots" :key="snapshot.id">
-          <button
+            v-for="index in day.indices"
+            :key="props.snapshots[index].id"
             type="button"
             role="option"
             class="entry"
             :class="{ selected: selectedIndex === index }"
             :aria-selected="selectedIndex === index"
+            :tabindex="tabStop === index ? 0 : -1"
+            @focus="focusedIndex = index"
             @click="selectedIndex = index"
           >
-            {{ labelFor(snapshot) }}
+            {{ clockOf(props.snapshots[index]) }}
             <span v-if="index === 0" class="tag">newest</span>
-            <span v-if="showsAuthors" class="authors">{{ authorsOf(snapshot) }}</span>
+            <span v-if="showsAuthors" class="authors">
+              {{ authorsOf(props.snapshots[index]) }}
+            </span>
           </button>
-        </li>
-      </ul>
+        </div>
+      </div>
       <div class="preview">
         <p v-if="props.snapshots.length === 0" class="empty">
           This file has no saved versions yet. Scamper records one every so
@@ -255,11 +318,21 @@ function restoreSelected() {
 .timeline {
   flex: 0 0 12rem;
   overflow-y: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  /* Or a version that gets the focus could be under the heading. */
+  scroll-padding-top: 1.8em;
   border: 1px solid var(--border-muted);
   border-radius: 6px;
+}
+
+.day {
+  position: sticky;
+  top: 0;
+  /* Above what is see-through, such as the authors. */
+  z-index: 1;
+  padding: 0.3em 0.7em;
+  background: var(--modal-bg);
+  font-size: 0.85em;
+  font-weight: 600;
 }
 
 .entry {
@@ -285,6 +358,17 @@ function restoreSelected() {
 .entry.selected {
   background: var(--accent);
   color: var(--accent-fg);
+}
+
+/* Inside the row, or the list and the headings would cut it off. */
+.entry:focus-visible {
+  outline-offset: -2px;
+}
+
+/* With its background on both sides of the line. */
+.entry.selected:focus-visible {
+  outline-color: var(--accent-fg);
+  outline-offset: -4px;
 }
 
 .tag {

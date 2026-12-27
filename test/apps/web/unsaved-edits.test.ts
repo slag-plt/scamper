@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { bringBack, UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import { fingerprint } from '../../../src/fs/fs'
-import { FlatFileHistory } from '../../../src/history'
+import ServerFileSystem from '../../../src/fs/server'
+import { FlatFileHistory, ServerHistory } from '../../../src/history'
+import { memoryStores } from '../../../server/src/store'
+import { answer, BASE_URL } from '../../stubs/file-server'
 import { MockFileSystem } from '../../stubs/mock-file-system'
 import { FakeLocks } from '../../stubs/locks'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
@@ -169,6 +172,25 @@ describe('bringBack', () => {
       expect(await fs.fileExists('a (from this browser).scm')).toBe(false)
       expect(await fs.fileExists('a.scm')).toBe(contents !== undefined)
     })
+
+  test('asks the server once whether they were saved, however many versions there are', async () => {
+    const stores = memoryStores()
+    const fetched = vi.fn((input: string | URL, init?: RequestInit) => answer(stores, input, init))
+    vi.stubGlobal('fetch', fetched)
+    try {
+      const [fs, history] = [ServerFileSystem.create(BASE_URL), ServerHistory.create(BASE_URL)]
+      for (const contents of ['one', 'three', 'four', 'five', 'six']) {
+        await fs.saveFile('a.scm', contents)
+        await history.record('a.scm', contents, new Date(), { force: true })
+      }
+      fetched.mockClear()
+      expect(await bringBack({ fs, history }, null, edits('three', 'one'))).toBeNull()
+      expect(fetched.mock.calls.filter(([url]) => url.toString().includes('/history/')))
+        .toHaveLength(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 
   test('undoing to an older version is an edit like any other', async () => {
     const { fs, history } = await server('two')

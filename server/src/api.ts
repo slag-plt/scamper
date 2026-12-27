@@ -526,7 +526,7 @@ async function keepVersion(
  *
  * These deliberately do not mirror the file routes one for one: `files` and
  * `files/{name}` answer with times and deletion marks only, and contents come
- * from `files/{name}/{id}` one version at a time. A history holds up to fifty
+ * from `files/{name}/{id}` one version at a time. A history holds up to 200
  * copies of a file, so shipping them all to draw a list of timestamps would
  * undo the reason for keeping snapshots as rows.
  */
@@ -560,6 +560,18 @@ async function routeHistory(
 
   const rest = path.slice(`${HISTORY_ROOT}/files/`.length).split('/')
   const name = decodeURIComponent(rest[0])
+
+  // `files/{name}/has` -- whether any version has exactly these contents. The ids below
+  // are numbers, so none is called that.
+  if (rest.length === 2 && rest[1] === 'has') {
+    if (method !== 'POST') return methodNotAllowed(method)
+
+    const contents = field(body, 'contents')
+    if (contents === undefined) {
+      return badRequest('looking for a version needs a string `contents` field')
+    }
+    return { status: 200, body: { has: await history.has(projectId, name, contents) } }
+  }
 
   // `files/{name}/{id}` -- one version's contents.
   if (rest.length === 2) {

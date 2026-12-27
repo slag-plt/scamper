@@ -234,7 +234,7 @@ const historyFile = ref('')
 const historySnapshots = ref<SnapshotRef[]>([])
 const historyContents = ref<string | null>(null)
 // The selected version's contents, fetched only when a version is picked. A
-// history may hold fifty versions of a file; the browser needs one at a time.
+// history may hold hundreds of versions of a file; the browser needs one at a time.
 const historySelected = ref<string | null>(null)
 
 // ---------- signing in to the file server (#357) ----------
@@ -2645,8 +2645,8 @@ let previewRequest = 0
 
 /**
  * Loads the contents of the version the browser just selected. Guarded the same
- * way `showHistoryOf` is: arrowing down the list fires one change per key, and
- * the newest pick has to win rather than whichever read lands last.
+ * way `showHistoryOf` is: the next pick can come before the read is done, and the
+ * newest has to win rather than whichever read lands last.
  */
 async function handleSelectSnapshot(snapshot: SnapshotRef | null) {
   const request = ++previewRequest

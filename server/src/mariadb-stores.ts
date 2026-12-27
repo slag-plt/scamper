@@ -12,7 +12,7 @@ import type { Pool as SqlPool, PoolConnection } from 'mysql2/promise'
 
 import { isHiddenName, type FileEntry } from '../../src/fs/fs'
 import type { Access, Member, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
-import { addsNothing, MAX_SNAPSHOTS } from '../../src/history/policy'
+import { addsNothing, MAX_SNAPSHOTS_ON_SERVER } from '../../src/history/policy'
 import type {
   Author,
   HistoryFile,
@@ -798,6 +798,20 @@ async function addSnapshot(
   const head = await headOf(connection, historyId)
   if (addsNothing(head, contents, now, force)) return { recorded: false, head }
 
+  // A trim plus one insert, rather than rewriting every version -- the reason a
+  // row-per-snapshot store exists. The trim is first, since after the insert MariaDB
+  // reads every row of the history to find the old ones, and not just the index. It is
+  // two statements, since a DELETE that looks for them locks other histories too (#953).
+  const [old] = await connection.query<RowDataPacket[]>(
+    `SELECT id FROM snapshots WHERE history_id = ?
+      ORDER BY taken_at DESC, id DESC OFFSET ? ROWS`,
+    [historyId, MAX_SNAPSHOTS_ON_SERVER - 1],
+  )
+  if (old.length > 0) {
+    await connection.query('DELETE FROM snapshots WHERE id IN (?)', [
+      old.map(({ id }) => id as number),
+    ])
+  }
   const [{ insertId }] = await connection.query<ResultSetHeader>(
     'INSERT INTO snapshots (history_id, taken_at, contents) VALUES (?, ?, ?)',
     [historyId, toSql(now), contents],
@@ -809,18 +823,6 @@ async function addSnapshot(
       [insertId, authors],
     )
   }
-  // One insert plus a trim, rather than rewriting every version -- the reason
-  // a row-per-snapshot store exists. MAX_SNAPSHOTS comes from the module the
-  // client applies too, so the two cannot drift.
-  await connection.query(
-    `DELETE FROM snapshots WHERE history_id = ? AND id NOT IN (
-       SELECT id FROM (
-         SELECT id FROM snapshots WHERE history_id = ?
-          ORDER BY taken_at DESC, id DESC LIMIT ?
-       ) AS keep
-     )`,
-    [historyId, historyId, MAX_SNAPSHOTS],
-  )
   return { recorded: true, head: await headOf(connection, historyId) }
 }
 

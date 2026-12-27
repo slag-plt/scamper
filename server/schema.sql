@@ -138,15 +138,17 @@ CREATE TABLE IF NOT EXISTS histories (
 --
 -- This is the point of the whole arrangement. As a flat file, listing which
 -- files have a history meant reading every snapshot of every file, and adding
--- one meant rewriting the other forty-nine. As rows:
+-- one meant rewriting all the others. As rows:
 --
 --   list    SELECT filename, deleted_at FROM histories WHERE project_id = ?
 --   index   SELECT id, taken_at FROM snapshots WHERE history_id = ?
 --             ORDER BY taken_at DESC, id DESC
 --   read    SELECT contents FROM snapshots WHERE id = ? AND history_id = ?
---   record  INSERT, then trim past MAX_SNAPSHOTS
+--   has     SELECT 1 FROM snapshots WHERE history_id = ? AND SHA2(contents, 256) = ?
+--   record  trim to one less than MAX_SNAPSHOTS_ON_SERVER, then INSERT
 --
--- Only `read` touches `contents`, and only for the one version being shown.
+-- Only `read` and `has` touch `contents`, and only `read` sends any of it, that of the one
+-- version being shown.
 CREATE TABLE IF NOT EXISTS snapshots (
   id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   history_id BIGINT UNSIGNED NOT NULL,
@@ -245,15 +247,9 @@ CREATE TABLE IF NOT EXISTS lab_projects (
     ON DELETE SET NULL
 );
 
--- Retention (src/history/policy.ts MAX_SNAPSHOTS) is enforced after each
--- insert rather than by a trigger, so the limit lives in one place that both
--- halves of the codebase already share:
+-- Retention (src/history/policy.ts MAX_SNAPSHOTS_ON_SERVER) is enforced before each
+-- insert rather than by a trigger, so the limit lives beside that of the browser:
 --
---   DELETE FROM snapshots
---    WHERE history_id = ?
---      AND id NOT IN (
---        SELECT id FROM (
---          SELECT id FROM snapshots WHERE history_id = ?
---           ORDER BY taken_at DESC, id DESC LIMIT ?
---        ) AS keep
---      );
+--   SELECT id FROM snapshots WHERE history_id = ?
+--    ORDER BY taken_at DESC, id DESC OFFSET ? ROWS;
+--   DELETE FROM snapshots WHERE id IN (...);

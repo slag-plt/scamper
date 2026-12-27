@@ -1,7 +1,7 @@
 // Values from src/history/policy.ts, the second module (with src/fs/fs.ts)
 // designated as shared. Applying the same predicate on both sides is the point:
 // the client uses it to avoid asking, the server to decide authoritatively.
-import { addsNothing, MAX_SNAPSHOTS } from '../../src/history/policy'
+import { addsNothing, MAX_SNAPSHOTS_ON_SERVER } from '../../src/history/policy'
 import { isHiddenName } from '../../src/fs/fs'
 import type {
   HistoryFile,
@@ -131,7 +131,7 @@ export class MemoryHistoryStore implements HistoryStore {
     }
     // One insert plus a trim, rather than rewriting every snapshot -- the
     // reason a row-per-snapshot store exists.
-    history.snapshots = [snapshot, ...history.snapshots].slice(0, MAX_SNAPSHOTS)
+    history.snapshots = [snapshot, ...history.snapshots].slice(0, MAX_SNAPSHOTS_ON_SERVER)
     delete history.deletedAt
     histories.set(filename, history)
 
