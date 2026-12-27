@@ -1,17 +1,18 @@
 <script setup lang="ts">
 /** Looks at what a group of a lab does, without them knowing (#904). */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 
-import { extensionOf } from '../../fs/fs'
+import { projectUrl } from '../../fs'
 import type { Group } from '../../fs/labs'
+import ServerFileSystem from '../../fs/server'
 import { howLongAgo } from '../shared/how-long-ago'
+import PreviewedFiles from '../shared/PreviewedFiles.vue'
+import { usePreviewedFile } from '../shared/use-previewed-file'
 import AppModal from '../web/components/AppModal.vue'
 import PeopleHere from '../web/components/PeopleHere.vue'
 import { ideWith } from '../web/page-project'
-import PreviewedText from './PreviewedText.vue'
 import { addressesOf, peopleOf } from './quiet'
-import { usePreviewedFile } from './use-previewed-file'
-import type { LabChannel } from './use-watched-file'
+import { watchFile, type LabChannel } from './use-watched-file'
 
 const props = defineProps<{
   labName: string
@@ -27,8 +28,16 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>()
 
-const { names, chosen, file, note, choose } =
-  usePreviewedFile(() => props.group, () => props.isLive, props.channel)
+const { names, chosen, file, note, choose, look } = usePreviewedFile({
+  files: () => ServerFileSystem.create(projectUrl(props.channel.serverUrl, props.group)),
+  first: () => props.group.file,
+  ifNotText: 'Open to Edit shows what it is.',
+  isLive: () => props.isLive,
+  follow: (name, signal) => watchFile(props.channel, props.group.id, name, signal),
+})
+// Whenever the page has asked for the groups, which also tries again what has failed.
+watch([() => props.group, () => props.isLive], () => { look().catch(() => undefined) },
+  { immediate: true })
 
 const lastEdit = computed(() => {
   if (props.isStale) return 'Not up to date. Scamper keeps trying.'
@@ -36,21 +45,6 @@ const lastEdit = computed(() => {
   return editedAt === null
     ? 'No edits yet'
     : `Last edit ${howLongAgo(new Date(editedAt), props.now)}`
-})
-
-/** Each has an editor of its own, but not a file for each name that it is given. */
-const editorKey = computed(() => file.value === null
-  ? null
-  : `${file.value.text.doc?.guid} ${extensionOf(file.value.name.value)}`)
-
-const pane = ref<HTMLElement | null>(null)
-const shown = ref<{ focus: () => void } | null>(null)
-// Another editor has the focus if the one before had it, or the empty pane, but does not
-// take it from anything else.
-watch(editorKey, async () => {
-  if (!pane.value?.contains(document.activeElement)) return
-  await nextTick()
-  ;(shown.value ?? pane.value).focus()
 })
 </script>
 
@@ -61,30 +55,18 @@ watch(editorKey, async () => {
       <span>{{ lastEdit }}</span>
       <PeopleHere :people="file?.people.value ?? []" />
     </div>
-    <div class="panes">
-      <ul class="files" role="list" aria-label="Files">
-        <li v-for="name in names" :key="name">
-          <button
-            type="button"
-            class="file"
-            :aria-current="name === chosen ? 'true' : undefined"
-            @click="choose(name)"
-          >{{ name }}</button>
-        </li>
-      </ul>
-      <!-- The focus begins here. On Open to Edit, pressing Enter twice on a tile would have
-        the group see who looks. -->
-      <div ref="pane" class="pane" tabindex="-1" autofocus>
-        <PreviewedText
-          v-if="file !== null"
-          ref="shown"
-          :key="editorKey ?? ''"
-          :file="file"
-          :place="group.place"
-        />
-        <p v-else class="note" role="status">{{ note }}</p>
-      </div>
-    </div>
+    <!-- The focus begins there, and not on Open to Edit, as it would in Firefox. Pressing
+      Enter twice on a tile would have the group see who looks then. -->
+    <PreviewedFiles
+      class="panes"
+      has-focus
+      :names="names"
+      :chosen="chosen"
+      :file="file"
+      :note="note"
+      :place="group.place"
+      @choose="choose"
+    />
     <p class="explain">
       They are not told that you are looking. If you open it to edit, whoever has the same
       file open sees your name.
@@ -119,66 +101,18 @@ watch(editorKey, async () => {
 }
 
 .panes {
-  display: flex;
-  gap: var(--space-lg);
   width: min(70rem, 78vw);
   height: min(34rem, 60vh);
-}
-
-.files {
-  flex: 0 0 12rem;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-md);
-}
-
-.file {
-  width: 100%;
-  padding: var(--space-sm) var(--space-md);
-  font: inherit;
-  font-size: var(--text-md);
-  color: inherit;
-  text-align: start;
-  overflow-wrap: anywhere;
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-.file:hover {
-  background: var(--surface-hover);
-}
-
-.file[aria-current] {
-  font-weight: 600;
-  color: var(--selected-fg);
-  background: var(--selected-bg);
-}
-
-.pane {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
 }
 
 a.modal-button {
   text-decoration: none;
 }
 
+/* Leaves room for the addresses, which take several lines there. */
 @media (max-width: 40rem) {
   .panes {
-    flex-direction: column;
-    /* Leaves room for the addresses, which take several lines there. */
     height: 45vh;
-  }
-
-  .files {
-    flex: 0 0 auto;
-    max-height: 6rem;
   }
 }
 </style>

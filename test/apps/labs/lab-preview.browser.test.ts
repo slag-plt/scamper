@@ -6,8 +6,8 @@ import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from 'y-protoc
 import * as Y from 'yjs'
 
 import LabPreview from '../../../src/app/labs/LabPreview.vue'
-import PreviewedText from '../../../src/app/labs/PreviewedText.vue'
 import type { LabChannel } from '../../../src/app/labs/use-watched-file'
+import PreviewedText from '../../../src/app/shared/PreviewedText.vue'
 import type { Group } from '../../../src/fs/labs'
 import { textIn } from '../../../src/live/text'
 import { query } from '../../dom'
@@ -79,6 +79,19 @@ test('it begins at the last edit, and stays where one scrolls to', async () => {
   await userEvent.keyboard('{Control>}{End}{/Control}')
   await laidOut()
   expect(topOf(299)).toBeLessThan(300)
+})
+
+test('without a place to begin, the page around it stays where it is', async () => {
+  const text = textIn(new Y.Doc())
+  text.insert(0, LINES.join('\n'))
+  mount(PreviewedText, {
+    attachTo: query(document, '#page'),
+    props: { file: { text, name: ref('a.scm'), awareness: null }, place: null },
+    attrs: { style: 'height: 300px; margin: 600px 0' },
+  })
+  await laidOut()
+  expect(document.querySelector('.cm-line')?.textContent).toBe(LINES[0])
+  expect(window.scrollY).toBe(0)
 })
 
 /**

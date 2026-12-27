@@ -4,9 +4,10 @@ import { EditorView } from '@codemirror/view'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { editsBetween } from '../../live/text'
+import { indexOf } from '../shared/use-previewed-file'
 import { modeFor } from '../web/codemirror/modes'
 import { mkWatchedEditorState, setLastEdit } from '../web/codemirror/watched-editor'
-import { indexOf, type WatchedFile } from './watched-file'
+import type { WatchedFile } from './watched-file'
 
 const props = defineProps<{
   file: Pick<WatchedFile, 'text' | 'name'>

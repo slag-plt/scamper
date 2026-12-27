@@ -3,6 +3,21 @@ import { expect, vi } from 'vitest'
 
 // What the tests of the pages with a list have in common: buttons, menus and dialogs.
 
+// jsdom has no such dialogs, which take the focus, and then give it back to what had it.
+const openers = new WeakMap<HTMLDialogElement, Element | null>()
+HTMLDialogElement.prototype.showModal = function () {
+  openers.set(this, document.activeElement)
+  this.setAttribute('open', '')
+  this.querySelector('button')?.focus()
+}
+HTMLDialogElement.prototype.close = function () {
+  if (!this.open) return
+  this.removeAttribute('open')
+  const opener = openers.get(this)
+  if (opener instanceof HTMLElement) opener.focus()
+  setTimeout(() => { this.dispatchEvent(new Event('close')) })
+}
+
 /** @returns what was done last, by the page */
 export const status = () => getByRole(document.body, 'status').textContent
 

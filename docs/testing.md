@@ -108,7 +108,7 @@ Both type into one file, also while the server is killed and started again, or w
 `projects.e2e.ts` (#903) has an account with several projects, and `sharing.e2e.ts` two people who have one together.
 `labs.e2e.ts` (#904) has an instructor, and two students who work on their lab.
 `account.e2e.ts` (#920) changes the name and the password of the first account, while a file is open in another tab and on another computer, and changes them back.
-`admin.e2e.ts` (#920) has an administrator add someone, who then types while their password is reset and their account is deleted.
+`admin.e2e.ts` (#920) has an administrator add someone, who then types while their password is reset, their files are looked at, their address changes, and their account is deleted.
 CI's `server-smoke` job runs them in Chromium, Firefox and WebKit.
 To run them here, start the stack, and make four accounts with the same password (`scripts/server/user-add`).
 Have one of them run labs (`scripts/server/user-instructor`), and another administer the server (`scripts/server/user-admin`).

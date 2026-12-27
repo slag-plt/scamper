@@ -6,6 +6,7 @@ import { ref, shallowRef } from 'vue'
 import type { Closed, ServerMessage } from '../../live/messages'
 import type { Person } from '../../live/person'
 import { textIn } from '../../live/text'
+import type { PreviewedFile } from '../shared/use-previewed-file'
 import {
   areSame,
   awarenessOf,
@@ -19,7 +20,7 @@ import {
  * A file that students edit, for a page that only watches it (#904). What they type arrives
  * as they do. The server tells nobody that this page is there, and takes nothing from it.
  */
-export class WatchedFile {
+export class WatchedFile implements PreviewedFile {
   readonly docId: string
   readonly text: Y.Text
   readonly awareness: Awareness
@@ -88,14 +89,4 @@ export class WatchedFile {
     clearInterval(this.sayingHere)
     this.provider.destroy()
   }
-}
-
-/**
- * @param place where in a file somebody edited it last, as `Group` has it
- * @returns how far into `text` that is now, or null if it is not in this text
- */
-export function indexOf(place: string, text: Y.Text): number | null {
-  if (text.doc === null) return null
-  const position = Y.createRelativePositionFromJSON(JSON.parse(place))
-  return Y.createAbsolutePositionFromRelativePosition(position, text.doc)?.index ?? null
 }

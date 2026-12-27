@@ -20,8 +20,10 @@ import type {
   Snapshot,
   SnapshotRef,
 } from '../../src/history/history'
+import { AccountProjects } from './account-projects'
 import type { Auth } from './auth'
 import { Documents } from './documents'
+import { EventLog } from './event-log'
 import { Labs } from './labs'
 import { MariaDbAccounts, type OpenPages } from './mariadb-accounts'
 import { MariaDbLabStore, RUNS_LAB } from './mariadb-labs'
@@ -134,18 +136,24 @@ export function mariaDbStores(
   const projects = new MariaDbProjects(sql)
   const files = new MariaDbFileStore(sql)
   const history = new MariaDbHistoryStore(sql)
-  const labs = new MariaDbLabStore(sql)
-  const documents = new Documents(
-    { projects, files, history, labs, documents: new MariaDbDocumentStore(sql) })
+  const labStore = new MariaDbLabStore(sql)
+  const documents = new Documents({
+    projects, files, history, labs: labStore, documents: new MariaDbDocumentStore(sql),
+  })
+  const shares = new Shares(new MariaDbSharingStore(sql), projects, labStore, documents)
+  const labs = new Labs(labStore, files, documents)
+  const log = new EventLog(sql)
   return {
     accounts: new MariaDbAccounts(
       sql, auth, { signedOut, accessChanged: (id) => documents.accessChanged(id) }),
+    accountProjects: new AccountProjects({ projects, shares, labs, files, documents, log }),
     projects,
-    shares: new Shares(new MariaDbSharingStore(sql), projects, labs, documents),
-    labs: new Labs(labs, files, documents),
+    shares,
+    labs,
     files,
     history,
     documents,
+    log,
     reachable: () => ping(sql),
   }
 }

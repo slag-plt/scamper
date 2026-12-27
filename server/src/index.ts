@@ -84,7 +84,7 @@ async function configure(
     authSecret(),
     authBaseUrl(),
     extraTrustedOrigins(),
-    (userId) => log.note('signed-in', userId),
+    (userId) => log.note({ kind: 'signed-in', actorId: userId }),
   )
   return { stores: mariaDbStores(db.sql, auth, signedOut), auth }
 }
@@ -271,7 +271,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     )
 
     if (bytes !== undefined) {
-      res.writeHead(status, { 'Content-Type': OCTET_STREAM })
+      // Someone else can have written it (#920), so whoever goes to its address gets a
+      // download, and never a page of this site.
+      res.writeHead(status, {
+        'Content-Type': OCTET_STREAM,
+        'Content-Disposition': 'attachment',
+        'X-Content-Type-Options': 'nosniff',
+      })
       res.end(Buffer.from(bytes))
       return
     }

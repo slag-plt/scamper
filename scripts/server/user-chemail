@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+
+# Changes the email address that someone signs in with.
+#
+# Their password stays, and so do their files, their name and wherever they are signed in.
+# Scamper sends no mail, so tell them. For administrators this script is the only way, since
+# whoever does not know their new address cannot sign in.
+#
+#   scripts/server/user-chemail ada@example.edu ada.lovelace@example.edu
+
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 2 ] || usage "$0 <email> <new email>"
+
+admin chemail "$1" "$2"

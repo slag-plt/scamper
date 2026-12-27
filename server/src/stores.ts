@@ -23,7 +23,9 @@ import type {
 import type { AccountDetail, AccountEntry, Deletion, Person } from '../../src/fs/admin'
 import type { Group, Instructor, LabEntry, LabInvitation } from '../../src/fs/labs'
 import type { Access, ProjectEntry, ProjectLab, Role, Sharing } from '../../src/fs/projects'
+import type { AccountProjects } from './account-projects'
 import type { Documents } from './documents'
+import type { Log } from './event-log'
 import type { Labs } from './labs'
 import type { Shares } from './shares'
 
@@ -471,6 +473,13 @@ export interface Accounts {
   /** @throws AccountProblem if nobody can have that name */
   rename(id: string, name: string): Promise<void>
 
+  /**
+   * Changes the address that someone signs in with.
+   * @returns the one that they have now, and the one from before, which can be the same
+   * @throws AccountProblem if they cannot have it
+   */
+  changeAddress(id: string, email: string): Promise<{ email: string; before: string }>
+
   /** Gives someone a new password, and signs them out everywhere. @returns that */
   resetPassword(id: string): Promise<string>
 
@@ -494,6 +503,7 @@ export function checksum(contents: Uint8Array): string {
 /** The stores a request is dispatched against. */
 export interface Stores {
   accounts: Accounts
+  accountProjects: AccountProjects
   projects: Projects
   shares: Shares
   labs: Labs
@@ -501,6 +511,8 @@ export interface Stores {
   files: Pick<FileStore, 'list'>
   history: HistoryStore
   documents: Documents
+  /** What people did, for administrators (#920). */
+  log: Log
 
   /**
    * Whether the storage behind these is answering, for the health route.

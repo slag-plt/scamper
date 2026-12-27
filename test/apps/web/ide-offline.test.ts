@@ -233,12 +233,8 @@ describe('IDE offline behaviour', () => {
   // The one file action that still works offline, and the only way to get work
   // off a machine that cannot save. A stopgap until #364.
   test('downloading the open file works offline, from the editor', async () => {
-    const downloads: string[] = []
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
-      function (this: HTMLAnchorElement) {
-        downloads.push(this.href)
-      },
-    )
+    const download = vi.spyOn(URL, 'createObjectURL')
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue()
 
     const wrapper = await mountIde()
     try {
@@ -252,8 +248,8 @@ describe('IDE offline behaviour', () => {
 
       // Not refused, and carrying what the editor holds rather than what the
       // unreachable server last stored.
-      expect(downloads).toHaveLength(1)
-      expect(decodeURIComponent(downloads[0].split(',')[1])).toBe(editorText())
+      expect(click).toHaveBeenCalledOnce()
+      expect(await (download.mock.lastCall?.[0] as Blob).text()).toBe(editorText())
       expect(document.body.textContent).not.toContain('Scamper is offline')
     } finally {
       wrapper.unmount()

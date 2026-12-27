@@ -1,15 +1,14 @@
 <script setup lang="ts">
-/** The text of a file that students edit, to look around in while they do (#904). */
+/** The text of a file, only to look around in, also while students edit it (#904). */
 import { EditorView } from '@codemirror/view'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { modeFor } from '../web/codemirror/modes'
 import { mkPreviewState } from '../web/codemirror/watched-editor'
-import type { PreviewedFile } from './use-previewed-file'
-import { indexOf } from './watched-file'
+import { indexOf, type PreviewedFile } from './use-previewed-file'
 
 const props = defineProps<{
-  file: PreviewedFile
+  file: Pick<PreviewedFile, 'name' | 'text' | 'awareness'>
   /** Where to begin, as `Group` has it, if that is in this file. */
   place: string | null
 }>()
@@ -20,13 +19,14 @@ let view: EditorView | null = null
 onMounted(() => {
   if (container.value === null) return
   const { text, name, awareness } = props.file
-  const at = (props.place === null ? null : indexOf(props.place, text)) ?? 0
+  const at = props.place === null ? null : indexOf(props.place, text)
   view = new EditorView({
     state: mkPreviewState(text, modeFor(name.value), {
-      at, awareness, label: () => `${name.value}, only to look at`,
+      at: at ?? 0, awareness, label: () => `${name.value}, only to look at`,
     }),
     parent: container.value,
-    scrollTo: EditorView.scrollIntoView(at, { y: 'center' }),
+    // Not if it begins at the top, since this scrolls the page as well.
+    scrollTo: at === null ? undefined : EditorView.scrollIntoView(at, { y: 'center' }),
   })
 })
 watch(() => props.file.name.value, () => { view?.dispatch({}) })

@@ -1,9 +1,10 @@
 // An administrator adds an account, and someone signs in with it and types while its
-// password is reset and while it is deleted (#920).
+// password is reset, its files are looked at, its address changes, and it is deleted (#920).
 //
 // See `scamper.ts` for what it needs.
 
 import { buffer } from 'node:stream/consumers'
+import JSZip from 'jszip'
 import type { Browser, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
@@ -33,16 +34,17 @@ describe.each(BROWSERS)('an administrator with %s', (name) => {
   let admin: Page
   let person: Page
   const email = `new-${name}@example.edu`
+  const nextEmail = `next-${name}@example.edu`
   let password: string
 
   /** Deletes the account, if it is there. */
   async function removeAccount() {
     const { accounts } = (await (await admin.request.get(ACCOUNTS_URL)).json()) as
       { accounts: { id: string; email: string }[] }
-    const id = accounts.find((account) => account.email === email)?.id
-    if (id === undefined) return
-    const { request } = admin
-    await request.delete(`${ACCOUNTS_URL}/${id}`, { headers: { origin: SCAMPER_URL } })
+    for (const { id } of accounts.filter((each) => [email, nextEmail].includes(each.email))) {
+      const { request } = admin
+      await request.delete(`${ACCOUNTS_URL}/${id}`, { headers: { origin: SCAMPER_URL } })
+    }
   }
 
   beforeAll(async () => {
@@ -143,18 +145,68 @@ describe.each(BROWSERS)('an administrator with %s', (name) => {
     expect(await admin.getByRole('row').count()).toBe(2)
   })
 
-  test('deletes their account while they type', async () => {
+  test('looks at their files, and takes them along', async () => {
     await admin.getByRole('link', { name: 'Marsh, Cleo' }).click()
+    await admin.getByRole('link', { name: 'Scratch' }).click()
+    const text = admin.getByRole('textbox', { name: 'lab.scm, only to look at' })
+    await text.getByText('; one two').waitFor()
+    // Nobody who only looks changes anything.
+    await text.press('End')
+    await admin.keyboard.type(' three')
+    expect(await text.innerText()).toContain('; one two')
+    expect(await text.innerText()).not.toContain('three')
+    await admin.setViewportSize({ width: 320, height: 640 })
+    expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+    await admin.setViewportSize({ width: 1280, height: 720 })
+
+    // Whoever goes to the address of a file does not get a page of this site.
+    const { searchParams } = new URL(admin.url())
+    const file = await admin.request.get(`${ACCOUNTS_URL}/${searchParams.get('account')}` +
+      `/projects/${searchParams.get('project')}/fs/files/lab.scm`)
+    expect(await file.text()).toBe('; one two')
+    expect(file.headers()).toMatchObject(
+      { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment' })
+
+    await admin.getByRole('link', { name: 'Marsh, Cleo' }).click()
+    const downloading = admin.waitForEvent('download')
+    await admin.getByRole('button', { name: 'Download All as Zip' }).click()
+    const download = await downloading
+    // Some builds of WebKit have a _ for the space.
+    expect(download.suggestedFilename()).toMatch(/^scamper-Marsh,[ _]Cleo-.*\.zip$/)
+    const { files } = await JSZip.loadAsync(await buffer(await download.createReadStream()))
+    expect(await files['Scratch/lab.scm'].async('string')).toBe('; one two')
+  })
+
+  test('changes the address that they sign in with, and nothing else', async () => {
+    await admin.getByRole('button', { name: 'Change Address…' }).click()
+    // The text box has the focus, with the present one in it.
+    await admin.keyboard.press('ControlOrMeta+A')
+    await admin.keyboard.type(nextEmail)
+    await admin.keyboard.press('Enter')
+    await admin.getByText(`Marsh, Cleo signs in as ${nextEmail} now.`).waitFor()
+    await type(person, 1, ' three')
+    await isSaved(person)
+
+    const other = await (await browser.newContext()).newPage()
+    await other.goto(`${SCAMPER_URL}/labs.html`)
+    await signInByHand(other, email, password)
+    await other.getByText(/invalid|wrong|incorrect/i).waitFor()
+    await signInByHand(other, nextEmail, password)
+    await other.getByRole('button', { name: 'Sign out' }).waitFor()
+    await other.context().close()
+  })
+
+  test('deletes their account while they type', async () => {
     await admin.getByRole('button', { name: 'Delete…' }).click()
     await admin.getByText('This also deletes 1 project with 1 file').waitFor()
     // The text box has the focus.
-    await admin.keyboard.type(email)
+    await admin.keyboard.type(nextEmail)
     await admin.keyboard.press('Enter')
     await admin.getByRole('heading', { name: 'Accounts' }).waitFor()
     await admin.getByRole('table').waitFor()
-    expect(await admin.getByText(email).count()).toBe(0)
+    expect(await admin.getByText(nextEmail).count()).toBe(0)
     await person.getByText('Your session ended').waitFor({ timeout: AT_ONCE_MS })
-    await signInByHand(person, email, password)
+    await signInByHand(person, nextEmail, password)
     await person.getByText(/invalid|wrong|incorrect/i).waitFor()
   })
 })

@@ -64,6 +64,16 @@ if (!('ResizeObserver' in globalThis)) {
   }
 }
 
+// jsdom has no TextEncoder, and the bytes from Node's are no `Uint8Array` of its
+// realm. JSZip does not take them for bytes then, as it does in a browser.
+if (!(new TextEncoder().encode('') instanceof Uint8Array)) {
+  globalThis.TextEncoder = class extends TextEncoder {
+    encode(text?: string) {
+      return Uint8Array.from(super.encode(text))
+    }
+  }
+}
+
 // use-modals keeps a single module-level queue of pending dialogs, so a test
 // that opens one and never answers it leaves the request active -- and the next
 // test's freshly mounted ModalHost renders that stale dialog instead of the one

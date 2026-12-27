@@ -3,12 +3,13 @@
 // What administrators ask for (#920), in memory and against a real MariaDB (which is
 // skipped without one, see mariadb-stores.test.ts), and the log that part of it is from.
 
+import { execFileSync } from 'node:child_process'
 import { inspect } from 'node:util'
 
 import { getMigrations } from 'better-auth/db/migration'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { API_ROOT, route, type Stores } from '../../server/src/api'
 import { authOptions, createAuth, type Auth } from '../../server/src/auth'
@@ -16,7 +17,8 @@ import { applySchema, connect } from '../../server/src/db'
 import { EventLog } from '../../server/src/event-log'
 import { mariaDbStores } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
-import type { AccountDetail, AccountEntry } from '../../src/fs/admin'
+import type { AccountDetail, AccountEntry, AccountProject } from '../../src/fs/admin'
+import type { FileEntry } from '../../src/fs/fs'
 import { DATABASE_URL, makeDatabase } from './database'
 import { ORIGIN } from './memory-auth'
 
@@ -35,10 +37,18 @@ const ROUTES: [string, string, object?][] = [
   ['PUT', '/admin/accounts/ada/instructor'],
   ['DELETE', '/admin/accounts/hart/instructor'],
   ['DELETE', '/admin/accounts/ada/sessions'],
+  ['PUT', '/admin/accounts/ada/email', { email: 'ada@example.edu' }],
+  ['GET', '/admin/accounts/ada/projects'],
+  ['GET', '/admin/accounts/ada/projects/essay/fs/files'],
+  ['GET', '/admin/accounts/ada/projects/essay/fs/files/a.scm'],
+  ['POST', '/admin/accounts/ada/zip'],
 ]
 
 const MADE = '2026-08-01T00:00:00.000Z'
 
+const SECRET = 'a-secret-that-only-the-tests-use'
+
+let url: string
 let sql: SqlPool
 let auth: Auth
 /** The ids of those whose pages were checked after their sessions had ended. */
@@ -59,13 +69,12 @@ const insertSession = (userId: string, updatedAt: string, expiresAt = '2037-01-0
 
 /** Makes the database as the server's own migrations do, with BetterAuth's tables first. */
 async function openDatabase() {
-  const url = await makeDatabase('admin_routes', 'SELECT 1')
+  url = await makeDatabase('admin_routes', 'SELECT 1')
   const database = connect(url)
-  const secret = 'a-secret-that-only-the-tests-use'
-  await (await getMigrations(authOptions(database.pool, secret, ORIGIN))).runMigrations()
+  await (await getMigrations(authOptions(database.pool, SECRET, ORIGIN))).runMigrations()
   await applySchema(url)
   sql = database.sql
-  auth = createAuth(database.pool, secret, ORIGIN)
+  auth = createAuth(database.pool, SECRET, ORIGIN)
 }
 
 async function emptyTables() {
@@ -128,7 +137,19 @@ describe.each([
 
     const describeAccount = (id: string) => ask<AccountDetail>('GET', `/admin/accounts/${id}`)
 
+    /** @returns what is in the log, the first first */
+    async function noted(): Promise<object[]> {
+      if (!isMariaDb) return (stores as ReturnType<typeof memoryStores>).log.events
+      const [rows] = await sql.query<RowDataPacket[]>(
+        `SELECT kind, actor_id AS actorId, subject_id AS subjectId, name, detail
+           FROM events ORDER BY id`)
+      return rows.map((row) =>
+        Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null)))
+    }
+
     describe.each(ROUTES)('%s %s', (method, path, body) => {
+      beforeEach(() => makeProject('essay', 'ada', ['a.scm'], []))
+
       test('is for administrators', async () => {
         await ask(method, path, body)
       })
@@ -141,6 +162,7 @@ describe.each([
         expect((await send(method, path, null, body)).status).toBe(401)
         expect(await listed()).toEqual(before)
         expect(signedOut).toEqual([])
+        expect(await noted()).toEqual([])
       })
 
       // An administrator who visits it sends their cookie along.
@@ -151,6 +173,7 @@ describe.each([
           { status: 403, body: { error: 'Only a page of this server can ask for that' } })
         expect(await listed()).toEqual(before)
         expect(signedOut).toEqual([])
+        expect(await noted()).toEqual([])
       })
     })
 
@@ -164,6 +187,15 @@ describe.each([
         ['PUT', '/admin/accounts/ada', 405],
         ['GET', '/admin/accounts/ada/password', 405],
         ['PUT', '/admin/accounts/ada/administrator', 404],
+        ['POST', '/admin/accounts/ada/email', 405],
+        ['GET', '/admin/accounts/ada/zip', 405],
+        ['POST', '/admin/accounts/ada/projects', 405],
+        ['GET', '/admin/accounts/ada/projects/essay', 404],
+        ['DELETE', '/admin/accounts/ada/projects/essay', 404],
+        ['GET', '/admin/accounts/ada/projects/essay/history', 404],
+        ['PUT', '/admin/accounts/ada/projects/essay/fs/files/a.scm', 405],
+        ['DELETE', '/admin/accounts/ada/projects/essay/fs/files/a.scm', 405],
+        ['GET', '/admin/accounts/ada/projects/essay/fs/files/a.scm/more', 404],
       ] as const) {
         expect((await send(method, path, 'hart')).status, path).toBe(403)
         expect((await send(method, path, 'root')).status, path).toBe(status)
@@ -184,6 +216,8 @@ describe.each([
         expect(await send('DELETE', `/admin/accounts/${id}`, 'root')).toEqual(refused)
         expect(await send('POST', `/admin/accounts/${id}/password`, 'root')).toEqual(refused)
         expect(await send('DELETE', `/admin/accounts/${id}/sessions`, 'root')).toEqual(refused)
+        expect(await send('PUT', `/admin/accounts/${id}/email`, 'root', { email: NEW.email }))
+          .toEqual(refused)
       }
       expect(signedOut).toEqual([])
       await ask('PATCH', '/admin/accounts/ben', { name: 'Ben Ito' })
@@ -344,6 +378,152 @@ describe.each([
       expect((await send('DELETE', '/admin/accounts/ada', 'root')).status).toBe(404)
     })
 
+    test('an address can be changed to one that is good and free', async () => {
+      const change = (email: unknown) =>
+        send('PUT', '/admin/accounts/ada/email', 'root', { email })
+      await ask('POST', '/admin/accounts', NEW)
+      const existingId = (await listed()).find(({ email }) => email === NEW.email)?.id
+      expect(await change('CLEO@example.edu ')).toEqual({
+        status: 409,
+        body: { error: 'There is already an account for cleo@example.edu.', existingId },
+      })
+      for (const email of [undefined, 1, '', 'ada', `${'x'.repeat(250)}@example.edu`]) {
+        expect(await change(email)).toEqual(
+          { status: 400, body: { error: 'That is not an email address.' } })
+      }
+      expect((await describeAccount('ada')).email).toBe('ada')
+      expect(await noted()).toEqual([])
+
+      await ask('PUT', '/admin/accounts/ada/email', { email: ' Ada@Example.edu' })
+      expect(await describeAccount('ada')).toMatchObject({ name: 'ada', email: 'ada@example.edu' })
+      expect(signedOut).toEqual([])
+      // Their own is not in their way, and is no news.
+      await ask('PUT', '/admin/accounts/ada/email', { email: 'ADA@example.edu' })
+      expect(await noted()).toEqual(
+        [{ kind: 'changed-address', actorId: 'root', subjectId: 'ada', detail: 'ada' }])
+      // The one from before is free.
+      await ask('PUT', '/admin/accounts/ada/email', { email: 'ada.l@example.edu' })
+      await ask('POST', '/admin/accounts', { name: 'Ada Byron', email: 'ada@example.edu' })
+      expect((await listed()).map(({ name, email }) => `${name} ${email}`)).toEqual(
+        expect.arrayContaining(['ada ada.l@example.edu', 'Ada Byron ada@example.edu']))
+    })
+
+    describe("someone's projects", () => {
+      const READ_ONLY = '/admin/accounts/ada/projects'
+      const read = async (path: string) => {
+        const { status, bytes } = await send('GET', READ_ONLY + path, 'root')
+        return status === 200 ? new TextDecoder().decode(bytes) : status
+      }
+      const LOOKED = {
+        kind: 'looked-at-project', actorId: 'root', subjectId: 'ada', name: 'The essay',
+      }
+
+      beforeEach(async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        await makeProject('essay', 'ada', ['a.scm', 'sub/ü &?.scm', 'old/.folder'], ['ben', 'hart'])
+        await makeProject('notes', 'ben', ['d.scm'], ['ada'])
+      })
+      afterEach(() => { vi.useRealTimers() })
+
+      const wait = (minutes: number) => { vi.setSystemTime(Date.now() + minutes * 60_000) }
+
+      test('are those that they own, with who else has them, and no links', async () => {
+        const scratch = await stores.projects.scratchOf('ada')
+        const lab = await stores.labs.create('hart', 'Lab 3', null)
+        const started = await stores.labs.start('ada', lab?.link ?? '')
+        const { projects } = await ask<{ projects: AccountProject[] }>('GET', READ_ONLY)
+        const byId = Object.fromEntries(projects.map((project) => [project.id, project]))
+        expect(Object.keys(byId).sort()).toEqual(['essay', scratch, started?.id].sort())
+        expect(byId.essay).toMatchObject({
+          name: 'The essay',
+          files: 2,
+          members: [{ name: 'ben', access: 'edit' }, { name: 'hart', access: 'edit' }],
+        })
+        expect(byId[scratch]).toMatchObject({ isScratch: true, files: 0, members: [] })
+        expect(byId[started?.id ?? '']).toMatchObject(
+          { lab: { name: 'Lab 3', instructors: ['hart'] } })
+        const { links } = await stores.shares.sharingOf('essay')
+        expect(links.edit).toBeTruthy()
+        for (const secret of [links.edit, lab?.link]) {
+          expect(JSON.stringify(projects)).not.toContain(secret)
+        }
+        expect(await noted()).toEqual([])
+      })
+
+      test('are noted once an hour for each that one looks at, and not for each file', async () => {
+        await makeProject('poem', 'ada', ['d.scm'], [])
+        const look = async () => {
+          const { files } = await ask<{ files: FileEntry[] }>(
+            'GET', `${READ_ONLY}/essay/fs/files`)
+          expect(files.map(({ name }) => name).sort())
+            .toEqual(['a.scm', 'old/.folder', 'sub/ü &?.scm'])
+          expect(await read(`/essay/fs/files/${encodeURIComponent('sub/ü &?.scm')}`))
+            .toBe('\0\0\0')
+        }
+        await look()
+        wait(59)
+        await look()
+        expect(await noted()).toEqual([LOOKED])
+        expect(await read('/poem/fs/files/d.scm')).toBe('\0\0\0')
+        expect(await noted()).toEqual([LOOKED, { ...LOOKED, name: 'The poem' }])
+        // An hour after the one that is noted, and not after the last.
+        wait(1)
+        await look()
+        expect(await noted()).toEqual([LOOKED, { ...LOOKED, name: 'The poem' }, LOOKED])
+      })
+
+      test('are noted once for someone who asks for several files at once', async () => {
+        await Promise.all(['a.scm', 'old%2F.folder', 'nothing.scm'].map((name) =>
+          read(`/essay/fs/files/${name}`)))
+        expect(await noted()).toEqual([LOOKED])
+      })
+
+      test('are noted for each administrator who looks', async () => {
+        if (isMariaDb) await run('INSERT INTO administrators (user_id) VALUES ("hart")')
+        else (stores as ReturnType<typeof memoryStores>).accounts.administrators.add('hart')
+        for (const userId of ['root', 'hart', 'root', 'hart']) {
+          expect((await send('GET', `${READ_ONLY}/essay/fs/files`, userId)).status).toBe(200)
+        }
+        expect(await noted()).toEqual([LOOKED, { ...LOOKED, actorId: 'hart' }])
+      })
+
+      test('are noted once for a zip of all, which has the files then', async () => {
+        const { projects } = await ask<{ projects: AccountProject[] }>(
+          'POST', '/admin/accounts/ada/zip')
+        expect(projects.map(({ id }) => id)).toEqual(['essay'])
+        await ask('GET', `${READ_ONLY}/essay/fs/files`)
+        await read('/essay/fs/files/a.scm')
+        expect(await noted()).toEqual([{ kind: 'took-files', actorId: 'root', subjectId: 'ada' }])
+      })
+
+      test('are only found below the account that owns them, while it does', async () => {
+        const missing = { status: 404, body: { error: 'That is not there any more' } }
+        const tryAll = async (id: string) => {
+          expect(await send('GET', `${READ_ONLY}/${id}/fs/files`, 'root')).toEqual(missing)
+          expect(await send('GET', `${READ_ONLY}/${id}/fs/files/d.scm`, 'root')).toEqual(missing)
+        }
+        // Ben's, which Ada may edit, and one that nobody has.
+        await tryAll('notes')
+        await tryAll('nothing')
+        expect(await noted()).toEqual([])
+        await makeProject('poem', 'ada', ['d.scm'], [])
+        expect(await read('/poem/fs/files/nothing.scm')).toBe(404)
+        await stores.projects.remove('poem')
+        await tryAll('poem')
+      })
+
+      test('are no nearer to an administrator anywhere else', async () => {
+        await ask('GET', `${READ_ONLY}/essay/fs/files`)
+        expect(await stores.projects.roleOf('root', 'essay')).toBeUndefined()
+        expect((await stores.projects.list('root')).map(({ id }) => id)).not.toContain('essay')
+        for (const [method, path] of [
+          ['GET', '/projects/essay'],
+          ['GET', '/projects/essay/fs/files'],
+          ['GET', '/projects/essay/fs/files/a.scm'],
+        ]) expect((await send(method, path, 'root')).status, path).toBe(404)
+      })
+    })
+
     test('the labs of an instructor go, and not the projects of their students', async () => {
       const lab = await stores.labs.create('hart', 'Lab 3', null)
       const started = await stores.labs.start('ada', lab?.link ?? '')
@@ -448,6 +628,46 @@ describe.skipIf(DATABASE_URL === undefined)('accounts with a password', () => {
     }
   })
 
+  test('has their owner sign in with a new address, and stay signed in until then', async () => {
+    await send('PUT', `/${id}/email`, { email: 'Cleo.Marsh@example.edu' })
+    expect(await stores.accounts.describe(id)).toMatchObject(
+      { email: 'cleo.marsh@example.edu', sessions: 1 })
+    expect(signedOut).toEqual([])
+    expect(await signIn(NEW.email, password)).toBe(false)
+    expect(await signIn('cleo.marsh@example.edu', password)).toBe(true)
+  })
+
+  test('gets a new address from the script, which notes that if it is another', async () => {
+    const chemail = (from: string, to: string) => execFileSync(
+      process.execPath, ['--import', 'tsx', 'server/src/admin.ts', 'chemail', from, to], {
+        env: {
+          ...process.env, DATABASE_URL: url, BETTER_AUTH_SECRET: SECRET, BETTER_AUTH_URL: ORIGIN,
+        },
+        encoding: 'utf-8',
+      })
+    expect(chemail(NEW.email, 'Cleo@example.edu')).toBe(
+      'They sign in as cleo@example.edu already.\n')
+    expect(chemail(NEW.email, 'cleo.marsh@example.edu')).toContain(
+      'Whoever was cleo@example.edu signs in as cleo.marsh@example.edu from now on')
+    expect(await signIn('cleo.marsh@example.edu', password)).toBe(true)
+    const [rows] = await sql.query<RowDataPacket[]>(
+      'SELECT subject_id, by_script, detail FROM events WHERE kind = "changed-address"')
+    expect(rows).toEqual([{ subject_id: id, by_script: 1, detail: NEW.email }])
+  }, 30_000)
+
+  test('keeps its address if someone else gets the new one at the same moment', async () => {
+    const { internalAdapter } = await auth.$context
+    const updateUser = internalAdapter.updateUser.bind(internalAdapter)
+    vi.spyOn(internalAdapter, 'updateUser').mockImplementationOnce(async (id, data) => {
+      await insertAccount('dan')
+      await run('UPDATE user SET email = "dan@example.edu" WHERE id = "dan"')
+      return updateUser<never>(id, data)
+    })
+    expect(await send('PUT', `/${id}/email`, { email: 'dan@example.edu' })).toEqual(
+      { error: 'There is already an account for dan@example.edu.', existingId: 'dan' })
+    expect(await signIn(NEW.email, password)).toBe(true)
+  })
+
   // As in auth.test.ts, with the times that the database keeps.
   test('lets nobody in who began to sign in before it was reset', async () => {
     const context = await auth.$context
@@ -514,7 +734,7 @@ describe.skipIf(DATABASE_URL === undefined)('the log', () => {
     expect(await activeAt('ada')).toBe('2026-09-01T00:00:00.000Z')
 
     const before = Date.now()
-    await log.note('signed-in', 'ada')
+    await log.note({ kind: 'signed-in', actorId: 'ada' })
     const now = Date.parse(await activeAt('ada') ?? '')
     expect(now).toBeGreaterThanOrEqual(before)
     expect(now).toBeLessThanOrEqual(Date.now())
@@ -537,14 +757,14 @@ describe.skipIf(DATABASE_URL === undefined)('the log', () => {
   })
 
   test('keeps the entries of an account that is deleted, without whose they were', async () => {
-    await log.note('signed-in', 'ada')
+    await log.note({ kind: 'signed-in', actorId: 'ada' })
     await run('DELETE FROM user WHERE id = "ada"')
     expect(await entries()).toEqual([{ kind: 'signed-in', actor_id: null }])
   })
 
   test('does not stand in the way of what it cannot note', async () => {
     const error = vi.spyOn(console, 'error').mockReturnValue()
-    await log.note('signed-in', 'nobody')
+    await log.note({ kind: 'signed-in', actorId: 'nobody' })
     expect(error).toHaveBeenCalledOnce()
     error.mockRestore()
     expect(await entries()).toEqual([])

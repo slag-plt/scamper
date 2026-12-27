@@ -1,6 +1,8 @@
 // What administrators see (#920). Only types, which is all that the server may import from
 // here.
 
+import type { Member, ProjectEntry } from './projects'
+
 /** Whom an account is for. */
 export interface Person {
   name: string
@@ -37,6 +39,14 @@ export interface AccountDetail extends AccountEntry {
   /** How many files have a history, also deleted ones, and how many versions they have. */
   histories: number
   snapshots: number
+}
+
+/** A project of an account, as its owner has it in their list. */
+export interface AccountProject extends ProjectEntry {
+  /** Everyone else who has it, and what they may do. */
+  members: Member[]
+  /** How many files its owner sees in it. */
+  files: number
 }
 
 /** What goes with some accounts if they are deleted, and what stays. */

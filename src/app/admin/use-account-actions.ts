@@ -146,6 +146,25 @@ export function useAccountActions(
     await change(`Renaming ${name}`, (admin) => admin.rename(id, to), `${name} is now called ${to}.`)
   }
 
+  async function changeAddress({ id, name, email }: AccountEntry) {
+    const typed = await modalPrompt({
+      title: `Change the address of ${name}`,
+      message:
+        'Enter the email address that they sign in with from then on. The password stays the ' +
+        'same, and they stay signed in. Tell them, since Scamper sends no mail.',
+      defaultValue: email,
+      confirmLabel: 'Change Address',
+    })
+    // As the server keeps it.
+    const to = typed?.trim().toLowerCase() ?? ''
+    if (to === '' || to === email) return
+    await change(
+      `Changing the address of ${name}`,
+      (admin) => admin.changeAddress(id, to),
+      `${name} signs in as ${to} now.`,
+    )
+  }
+
   const makeInstructor = ({ id, name }: AccountEntry) => change(
     `Making ${name} an instructor`,
     (admin) => admin.setInstructor(id, true),
@@ -183,8 +202,8 @@ export function useAccountActions(
   }
 
   return {
-    run, problemsWith, add, resetPasswords, removeAll, remove, rename, makeInstructor,
-    endInstructor, signOut,
+    run, problemsWith, add, resetPasswords, removeAll, remove, rename, changeAddress,
+    makeInstructor, endInstructor, signOut,
   }
 }
 

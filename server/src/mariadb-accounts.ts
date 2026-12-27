@@ -3,6 +3,7 @@ import type { Pool as SqlPool } from 'mysql2/promise'
 
 import type { AccountDetail, AccountEntry, Deletion, Person } from '../../src/fs/admin'
 import {
+  changeAddress,
   createAccount,
   deleteAccount,
   deletionOf,
@@ -143,6 +144,10 @@ export class MariaDbAccounts implements Accounts {
 
   async rename(id: string, name: string): Promise<void> {
     await renameAccount(this.auth, id, name)
+  }
+
+  changeAddress(id: string, email: string): Promise<{ email: string; before: string }> {
+    return changeAddress(this.auth, id, email)
   }
 
   async resetPassword(id: string): Promise<string> {

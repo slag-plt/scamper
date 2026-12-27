@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 
 import {
   AccountProblem,
+  changeAddress,
   createAccount,
   generatePassword,
   problemsWith,
@@ -72,6 +73,26 @@ test('an account is made with a good address and name, once', async () => {
   }
   expect(tables.user).toHaveLength(1)
   expect(await signInError(auth, 'ada@example.edu', made.password)).toBeUndefined()
+})
+
+test('an account can have another address, which one signs in with then', async () => {
+  const { auth, tables } = memoryAuth()
+  const { password } = await createAccount(auth, 'ada@example.edu', 'Ada')
+  await createAccount(auth, 'ben@example.edu', 'Ben')
+  const id = tables.user[0].id as string
+  for (const email of ['ada', '', 'Ben@example.edu']) {
+    await expect(changeAddress(auth, id, email)).rejects.toThrow(AccountProblem)
+  }
+  expect(await signInError(auth, 'ada@example.edu', password)).toBeUndefined()
+
+  const { updatedAt } = tables.user[0]
+  expect(await changeAddress(auth, id, 'ADA@example.edu'))
+    .toEqual({ email: 'ada@example.edu', before: 'ada@example.edu' })
+  expect(tables.user[0].updatedAt).toBe(updatedAt)
+  expect(await changeAddress(auth, id, ' Ada.L@Example.edu'))
+    .toEqual({ email: 'ada.l@example.edu', before: 'ada@example.edu' })
+  expect(await signInError(auth, 'ada.l@example.edu', password)).toBeUndefined()
+  expect(await signInError(auth, 'ada@example.edu', password)).toBe('INVALID_EMAIL_OR_PASSWORD')
 })
 
 test('an account without a password can be given one', async () => {

@@ -7,12 +7,14 @@ import {
   within,
 } from '@testing-library/dom'
 import { flushPromises, mount } from '@vue/test-utils'
+import JSZip from 'jszip'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import AdminApp from '../../../src/app/admin/AdminApp.vue'
 import { activeModal, dismissModal } from '../../../src/app/web/composables/use-modals'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { setAccount } from '../../../src/fs/account'
+import { ANSWER_TIMEOUT_MS } from '../../../src/fs/unreachable'
 import { USER } from '../../stubs/file-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 import { Site } from '../../stubs/site'
@@ -197,7 +199,7 @@ test('says why the server cannot show it', async () => {
       ? Promise.resolve(Response.json({ error: 'It broke' }, { status: 500 }))
       : respond(input, init))
   openPage()
-  await says('Scamper cannot show the accounts. (It broke)')
+  await says('Scamper cannot show this page. (It broke)')
 })
 
 test('hides the accounts once the session has ended, and has someone sign in again', async () => {
@@ -535,14 +537,14 @@ test('leads to the page of an account, and back to the list as it was', async ()
     .toBe('descending')
 })
 
-describe('the page of an account', () => {
-  /** Opens it, and waits until it is there. */
-  async function openAccount(id: string, name: string) {
-    window.history.replaceState(null, '', `/admin?account=${id}`)
-    openPage()
-    await findByRole(document.body, 'heading', { name })
-  }
+/** Opens the page of an account, and waits until it is there. */
+async function openAccount(id: string, name: string) {
+  window.history.replaceState(null, '', `/admin?account=${id}`)
+  openPage()
+  await findByRole(document.body, 'heading', { name })
+}
 
+describe('the page of an account', () => {
   const facts = () => Object.fromEntries(
     getAllByRole(document.body, 'term').map((term) =>
       [term.textContent, term.nextElementSibling?.textContent]))
@@ -573,6 +575,32 @@ describe('the page of an account', () => {
     expect(await startOf('Should <b>Ben</b> not run labs any more?')).toBe('Cancel')
     await answer('Should <b>Ben</b> not run labs any more?', 'End Running Labs')
     await vi.waitFor(() => { expect(facts().Role).toBe('None') })
+  })
+
+  test('changes the address that they sign in with, unless it is taken', async () => {
+    const TITLE = 'Change the address of Ben Ito'
+    await openAccount('ben', 'Ben Ito')
+    await press('Change Address…')
+    const field = getByRole<HTMLInputElement>(await dialog(TITLE), 'textbox')
+    expect(field.value).toBe('itoben@example.edu')
+    // The same one, which changes nothing.
+    await answer(TITLE, 'Change Address', ' ItoBen@example.edu')
+    await flushPromises()
+    expect(status()).toBe('')
+
+    await press('Change Address…')
+    await answer(TITLE, 'Change Address', 'cleo@example.edu')
+    expect(await answer('Changing the address of Ben Ito did not work', 'OK'))
+      .toContain('There is already an account for cleo@example.edu.')
+    expect(facts().Address).toBe('itoben@example.edu')
+
+    await press('Change Address…')
+    expect(await answer(TITLE, 'Change Address', ' Ben.Ito@Example.edu')).toContain('Tell them')
+    await says('Ben Ito signs in as ben.ito@example.edu now.')
+    await vi.waitFor(() => { expect(facts().Address).toBe('ben.ito@example.edu') })
+    expect(site.stores.log.events).toEqual([
+      { kind: 'changed-address', actorId: USER, subjectId: 'ben', detail: 'itoben@example.edu' },
+    ])
   })
 
   test('signs them out, and gives them a new password', async () => {
@@ -630,6 +658,7 @@ describe('the page of an account', () => {
     expect(within(getByRole(document.body, 'main')).getAllByRole('button')
       .map((each) => each.textContent.trim())).toEqual(['Rename…', 'Make Instructor'])
     await says(`scripts/server/user-chpwd ${email}`)
+    await says('To change their address or delete the account, use user-chemail or user-delete')
     await says(`scripts/server/user-admin ${email} off`)
     const link = queryByRole(document.body, 'link', { name: 'Your account' })
     expect(link?.getAttribute('href')).toBe(id === USER ? 'projects.html#account' : undefined)
@@ -649,6 +678,237 @@ describe('the page of an account', () => {
     window.dispatchEvent(new Event('focus'))
     await says('There is no such account. It may have been deleted.')
     expect(document.title).toBe('Administration')
+  })
+})
+
+describe("someone's projects", () => {
+  const save = (projectId: string, name: string, contents: string | Uint8Array<ArrayBuffer>) =>
+    site.stores.documents.write({ projectId, name },
+      typeof contents === 'string' ? new TextEncoder().encode(contents) : contents,
+      undefined, 'ben')
+  const looks = () => site.stores.log.events.filter(({ kind }) => kind === 'looked-at-project')
+  const looked = { kind: 'looked-at-project', actorId: USER, subjectId: 'ben', name: 'Essay' }
+
+  /** What the browser was given to download. */
+  let downloads: { name: string; contents: Blob }[]
+
+  // Ben has Scratch, an essay that Cleo may edit and Ada may view, and part of a lab. Cleo
+  // lets him edit her notes.
+  beforeEach(async () => {
+    const { projects, shares, labs } = site.stores
+    const share = async (id: string, access: 'edit' | 'view', userId: string) => {
+      await shares.addLink(id, access)
+      await shares.follow(userId, (await shares.sharingOf(id)).links[access] ?? '')
+    }
+    await save(await projects.scratchOf('ben'), 'a.scm', '(+ 1 2)')
+    await projects.create({ id: 'essay', ownerId: 'ben', name: 'Essay' })
+    await share('essay', 'edit', 'cleo')
+    await share('essay', 'view', USER)
+    await save('essay', 'main.scm', '(display "hello")')
+    await save('essay', 'data/list.csv', 'a,b')
+    await save('essay', 'data/cat.png', new Uint8Array([0x89, 0x50, 0xff]))
+    await save('essay', 'ideas/.folder', '')
+    const lab = await labs.create('hart', 'Lab 3', null)
+    await labs.start('ben', lab?.link ?? '')
+    await projects.create({ id: 'notes', ownerId: 'cleo', name: 'Notes' })
+    await share('notes', 'edit', 'ben')
+
+    downloads = []
+    const contents = new Map<string, Blob>()
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      const url = `blob:mock/${contents.size}`
+      contents.set(url, blob)
+      return url
+    })
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
+      function (this: HTMLAnchorElement) {
+        downloads.push({ name: this.download, contents: contents.get(this.href) ?? new Blob() })
+      })
+  })
+
+  async function openProject(id: string, name: string) {
+    window.history.replaceState(null, '', `/admin?account=ben&project=${id}`)
+    openPage()
+    await findByRole(document.body, 'heading', { name })
+  }
+
+  const list = () => getByRole(document.body, 'list', { name: 'Files' })
+  const files = () => within(list()).getAllByRole('button').map((each) =>
+    (each.getAttribute('aria-current') === 'true' ? '> ' : '') + each.textContent)
+  const showsText = (name: string, text: string) => vi.waitFor(() => {
+    expect(getByRole(document.body, 'textbox', { name: `${name}, only to look at` }).textContent)
+      .toBe(text)
+  })
+
+  // Who has it is there twice, and the width of the window decides which one is visible.
+  test('are on the page of the account, but not what others share with them', async () => {
+    const ESSAY = `cleo (may edit) and ${USER} (may view)`
+    await openAccount('ben', 'Ben Ito')
+    const rows = getAllByRole(getByRole(document.body, 'table'), 'row').slice(1)
+      .map((row) => getAllByRole(row, 'cell').map((cell) =>
+        cell.textContent.trim().replace(/\s+/g, ' ')))
+    expect(rows).toHaveLength(3)
+    expect(rows).toEqual(expect.arrayContaining([
+      ['Scratch1 file', 'Nobody', '1', 'just now'],
+      // In memory, people in projects are called by their ids.
+      [`Essay${ESSAY} · 3 files`, ESSAY, '3', 'just now'],
+      ['Lab 3From Lab 3, seen by hart · 0 files', 'NobodyFrom Lab 3, seen by hart', '0',
+        'just now'],
+    ]))
+    await says('Only those that Ben Ito owns.')
+    expect(getByRole(document.body, 'link', { name: 'Essay' }).getAttribute('href'))
+      .toBe('/admin?account=ben&project=essay')
+    expect(site.stores.log.events).toEqual([])
+  })
+
+  test('are not there for someone who has none', async () => {
+    await openAccount('hart', 'Prof. Hart')
+    await says('No projects yet.')
+    expect(queryByRole(document.body, 'button', { name: 'Download All as Zip' })).toBeNull()
+  })
+
+  test('can be opened, to look at the files as they are stored', async () => {
+    await openProject('essay', 'Essay')
+    await showsText('main.scm', '(display "hello")')
+    expect(files()).toEqual(['data/cat.png', 'data/list.csv', '> main.scm'])
+    expect(document.title).toBe('Essay · Ben Ito · Scamper')
+    await says(`Also has it: cleo (may edit) and ${USER} (may view)`)
+    await says('Folders without files: ideas')
+    await says('Ben Ito is not told that you look at them')
+    expect(getByRole(document.body, 'link', { name: 'Ben Ito' }).getAttribute('href'))
+      .toBe('/admin?account=ben')
+    expect(getByRole(document.body, 'textbox').getAttribute('aria-readonly')).toBe('true')
+
+    getByRole(list(), 'button', { name: 'data/list.csv' }).click()
+    await showsText('data/list.csv', 'a,b')
+    // It keeps to that one, and has what is stored by the time that one comes back.
+    await save('essay', 'data/list.csv', 'a,b,c')
+    await save('essay', 'new.scm', '1')
+    window.dispatchEvent(new Event('focus'))
+    await showsText('data/list.csv', 'a,b,c')
+    expect(files()).toEqual(['data/cat.png', '> data/list.csv', 'main.scm', 'new.scm'])
+    // One look, for as long as nobody comes back an hour later.
+    expect(looks()).toEqual([looked])
+  })
+
+  test('are there again after a request that got lost', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    site.isAway = (url) => url.endsWith('/main.scm')
+    await openProject('essay', 'Essay')
+    await says('This cannot be shown at the moment.')
+    await says('Not up to date. The server does not answer at the moment. Scamper keeps trying.')
+    site.isAway = () => false
+    await vi.advanceTimersByTimeAsync(3000)
+    await showsText('main.scm', '(display "hello")')
+    expect(queryByRole(document.body, 'alert')).toBeNull()
+
+    // Also for one that is chosen, or if there is no answer at all.
+    site.isAway = (url) => url.endsWith('list.csv')
+    site.isSilent = true
+    getByRole(list(), 'button', { name: 'data/list.csv' }).click()
+    await vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS * 2)
+    await says('Not up to date. The server does not answer at the moment.')
+    site.isAway = () => false
+    await vi.advanceTimersByTimeAsync(3000)
+    await showsText('data/list.csv', 'a,b')
+    expect(queryByRole(document.body, 'alert')).toBeNull()
+  })
+
+  test('are gone if the session ends before one chooses the next', async () => {
+    await openProject('essay', 'Essay')
+    await showsText('main.scm', '(display "hello")')
+    site.hasForgotten = true
+    getByRole(list(), 'button', { name: 'data/list.csv' }).click()
+    await says('Your session ended. Sign in to carry on.')
+    expect(document.body.textContent).not.toMatch(/Essay|list\.csv/)
+  })
+
+  test('say so of a file that is not text, which one can download', async () => {
+    await openProject('essay', 'Essay')
+    await showsText('main.scm', '(display "hello")')
+    getByRole(list(), 'button', { name: 'data/cat.png' }).click()
+    await says('data/cat.png is not text. You can download it.')
+    await press('Download data/cat.png')
+    await says('Downloaded data/cat.png.')
+    expect(downloads.map(({ name }) => name)).toEqual(['cat.png'])
+    const [{ contents }] = downloads
+    expect(contents.type).toBe('application/octet-stream')
+    expect(new Uint8Array(await contents.arrayBuffer())).toEqual(
+      new Uint8Array([0x89, 0x50, 0xff]))
+  })
+
+  test.each(['notes', 'nothing'])('are not at an address with %s', async (id) => {
+    window.history.replaceState(null, '', `/admin?account=ben&project=${id}`)
+    openPage()
+    await says('There is no such project of Ben Ito. It may have been deleted.')
+    expect(looks()).toEqual([])
+  })
+
+  test('are all in one zip, with a folder for each', async () => {
+    await site.stores.projects.create({ id: 'again', ownerId: 'ben', name: 'essay' })
+    await save('again', 'main.scm', 'another')
+    await openAccount('ben', 'Ben Ito')
+    await press('Download All as Zip')
+    await says('Downloaded the files of Ben Ito.')
+    expect(document.body.textContent).not.toContain('5 of 5 files')
+    expect(downloads.map(({ name }) => name)).toEqual(['scamper-Ben Ito-2026-12-27.zip'])
+    const zip = await JSZip.loadAsync(await downloads[0].contents.arrayBuffer())
+    const essays = Object.keys(zip.files).filter((name) => /^essay/i.test(name)).sort()
+    // Which of the two comes first depends on when they changed.
+    const [one, two] = essays.includes('Essay/') ? ['Essay', 'essay (2)'] : ['Essay (2)', 'essay']
+    expect(essays).toEqual([
+      `${one}/`, `${one}/data/`, `${one}/data/cat.png`, `${one}/data/list.csv`,
+      `${one}/ideas/`, `${one}/main.scm`, `${two}/`, `${two}/main.scm`,
+    ].sort())
+    expect(await zip.file(`${one}/main.scm`)?.async('string')).toBe('(display "hello")')
+    expect(await zip.file(`${two}/main.scm`)?.async('string')).toBe('another')
+    expect(await zip.file('Scratch/a.scm')?.async('string')).toBe('(+ 1 2)')
+    expect(zip.files).toHaveProperty(['Lab 3/'])
+    expect(Object.keys(zip.files).join()).not.toMatch(/Notes|\.folder/)
+    expect(site.stores.log.events).toEqual(
+      [{ kind: 'took-files', actorId: USER, subjectId: 'ben' }])
+  })
+
+  test('are in one zip at a time, which nothing else waits for', async () => {
+    await openAccount('ben', 'Ben Ito')
+    let answerNow = () => { /* nobody has asked */ }
+    intercept((_, url) => url.endsWith('/main.scm')
+      ? new Promise((resolve) => { answerNow = () => { resolve(new Response('late')) } })
+      : undefined)
+    await press('Download All as Zip')
+    await says('Making a zip of the files of Ben Ito…')
+    await vi.waitFor(() => { expect(document.body.textContent).toMatch(/\d of 4 files/) })
+    await press('Download All as Zip')
+    await press('Rename…')
+    await answer('Rename Ben Ito', 'Rename', 'Ben')
+    await says('Ben Ito is now called Ben.')
+    await findByRole(document.body, 'heading', { name: 'Ben' })
+    expect(downloads).toEqual([])
+    await vi.waitFor(() => {
+      answerNow()
+      expect(downloads).toHaveLength(1)
+    })
+    await flushPromises()
+    expect(site.stores.log.events.filter(({ kind }) => kind === 'took-files')).toHaveLength(1)
+    expect(downloads).toHaveLength(1)
+  })
+
+  test('are not in half a zip if one file cannot be read', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    await openAccount('ben', 'Ben Ito')
+    site.isAway = (url) => url.endsWith('/main.scm')
+    await press('Download All as Zip')
+    expect(await answer('Making a zip of the files of Ben Ito did not work', 'OK'))
+      .toContain('Could not read "main.scm"')
+    expect(downloads).toEqual([])
+    expect(document.body.textContent).not.toContain('of 4 files')
+    site.isAway = () => false
+    await vi.waitFor(async () => {
+      await press('Download All as Zip')
+      expect(downloads).toHaveLength(1)
+    })
   })
 })
 
@@ -675,6 +935,19 @@ describe.each([
     await flushPromises()
     lose()
     await press('Add 1 Account')
+    await isGone()
+  })
+
+  test('while they look at a file', async () => {
+    const { projects, documents } = site.stores
+    const projectId = await projects.scratchOf('ben')
+    await documents.write(
+      { projectId, name: 'Ben.scm' }, new TextEncoder().encode('Ben 1'), undefined, 'ben')
+    window.history.replaceState(null, '', `/admin?account=ben&project=${projectId}`)
+    openPage()
+    await says('Ben 1')
+    lose()
+    window.dispatchEvent(new Event('focus'))
     await isGone()
   })
 

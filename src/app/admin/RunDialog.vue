@@ -7,6 +7,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 
 import { RefusedError } from '../../fs/server-admin'
 import { isUnreachable } from '../../fs/unreachable'
+import { download } from '../shared/download'
 import { messageOf } from '../shared/use-fresh'
 import AppModal from '../web/components/AppModal.vue'
 import { modalConfirm } from '../web/composables/use-modals'
@@ -117,17 +118,10 @@ async function copy() {
   }
 }
 
-/** How long a browser may take to begin with a download. */
-const DOWNLOAD_MS = 10_000
-
-function download() {
+function downloadAll() {
   // The mark at the start has Excel read it as UTF-8.
   const file = new Blob([`\uFEFF${tableOf(withPassword.value, ',')}`], { type: 'text/csv' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(file)
-  link.download = 'scamper-passwords.csv'
-  link.click()
-  setTimeout(() => { URL.revokeObjectURL(link.href) }, DOWNLOAD_MS)
+  download('scamper-passwords.csv', file)
   isKept.value = true
   status.value = 'Downloaded as scamper-passwords.csv.'
 }
@@ -211,7 +205,7 @@ defineExpose({ report })
           <button type="button" class="modal-button" :disabled="isRunning" @click="copy">
             Copy
           </button>
-          <button type="button" class="modal-button" :disabled="isRunning" @click="download">
+          <button type="button" class="modal-button" :disabled="isRunning" @click="downloadAll">
             Download CSV
           </button>
         </template>

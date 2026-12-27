@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
-import type { AccountDetail, AccountEntry } from '../../fs/admin'
+import type { AccountDetail, AccountEntry, AccountProject } from '../../fs/admin'
 import { ServerAdmin } from '../../fs/server-admin'
 import { isNotSignedIn } from '../../fs/session'
 import PageHeader from '../shared/PageHeader.vue'
@@ -11,20 +11,28 @@ import { messageOf, useFresh } from '../shared/use-fresh'
 import { useServer } from '../shared/use-server'
 import ModalHost from '../web/components/ModalHost.vue'
 import { activeModal, dismissModal } from '../web/composables/use-modals'
-import { accountInAddress, adminPageWith, leaveFor } from '../web/page-project'
+import {
+  accountInAddress,
+  adminPageWith,
+  leaveFor,
+  projectInAddress,
+} from '../web/page-project'
 import { Turns } from '../web/turns'
 import AccountList from './AccountList.vue'
 import AccountPage from './AccountPage.vue'
 import { keepInPage, pageState } from './page-state'
+import ProjectFiles from './ProjectFiles.vue'
 import RunDialog from './RunDialog.vue'
 import { useAccountActions } from './use-account-actions'
+import { useDownloads } from './use-downloads'
 
 /*
- * The accounts of this server, for its administrators (#920), or one of them, if the page's
- * address has one. Nothing leads to this page, which is at /admin.
+ * The accounts of this server, for its administrators (#920), or one of them, or a project of
+ * one, if the page's address has that. Nothing leads to this page, which is at /admin.
  */
 
 const id = accountInAddress()
+const projectId = projectInAddress()
 
 const turns = new Turns()
 const account = useAccount(turns)
@@ -37,11 +45,16 @@ const isAdministrator = ref<boolean | null>(null)
 const accounts = shallowRef<AccountEntry[] | null>(null)
 /** The one in the address, or null if there is none. */
 const detail = shallowRef<AccountDetail | null>(null)
+/** The projects that it owns. */
+const projects = shallowRef<AccountProject[]>([])
+const project = computed(() => projects.value.find((each) => each.id === projectId))
 /** When that was asked for. */
 const now = ref(new Date())
 
 /** Whether the account is gone by what one did here, which is no news then. */
 let isLeaving = false
+/** The part of the page that is shown, which can have more to ask for. */
+const shownPart = ref<{ focus: () => void; look?: () => Promise<void> } | null>(null)
 
 const { isAway, error, refresh } = useFresh(account, async () => {
   if (isLeaving) return
@@ -49,29 +62,31 @@ const { isAway, error, refresh } = useFresh(account, async () => {
   if (admin.value === null) return
   try {
     const found = await (id === null ? admin.value.accounts() : admin.value.account(id))
+    if (id !== null && found) projects.value = await admin.value.projects(id)
     isAdministrator.value = found !== undefined
     if (Array.isArray(found)) accounts.value = found
     else detail.value = found ?? null
+    now.value = new Date()
+    await nextTick()
+    await shownPart.value?.look?.()
   } catch (e) {
     if (isNotSignedIn(e)) isAdministrator.value = null
     throw e
   }
-  now.value = new Date()
-}, (e) => `Scamper cannot show the accounts. (${messageOf(e)})`)
+}, (e) => `Scamper cannot show this page. (${messageOf(e)})`)
 
-const shownPart = ref<{ focus: () => void } | null>(null)
 const changes = useChanges(account, turns, refresh, () => shownPart.value)
-const { notice, keepFocus } = changes
+const { notice, update } = changes
 const actions = useAccountActions(admin, changes, refresh, () => {
   isLeaving = true
   leaveFor(adminPageWith(null), 'replace')
 })
 const { run } = actions
+const downloads = useDownloads(admin, changes)
 
 async function endRun() {
   run.value = null
-  await refresh()
-  await keepFocus()
+  await update()
 }
 
 const runDialog = ref<{ report: () => string } | null>(null)
@@ -88,14 +103,16 @@ watch(isAdministrator, (isOne) => {
   keepInPage({ cutOff: cutOff.value })
   accounts.value = null
   detail.value = null
+  projects.value = []
   run.value = null
   notice.value = ''
   while (activeModal.value !== null) dismissModal()
 })
 
 const { title } = document
-watch(detail, (now) => {
-  document.title = now === null ? title : `${now.name} · Scamper`
+watch([detail, project], ([account, project]) => {
+  const shown = [project?.name, account?.name].filter((name) => name !== undefined)
+  document.title = shown.length === 0 ? title : `${shown.join(' · ')} · Scamper`
 })
 </script>
 
@@ -104,7 +121,13 @@ watch(detail, (now) => {
     <PageHeader page="" :has-labs="false" :account="account" />
 
     <main class="content">
-      <p v-if="id !== null"><a :href="adminPageWith(null)">All accounts</a></p>
+      <p v-if="id !== null" class="path">
+        <a :href="adminPageWith(null)">All accounts</a>
+        <template v-if="projectId !== null && detail !== null">
+          <span aria-hidden="true"> › </span>
+          <a :href="adminPageWith(id)">{{ detail.name }}</a>
+        </template>
+      </p>
       <div v-if="isAdministrator !== true" class="title-row"><h1>Accounts</h1></div>
 
       <p v-if="error !== null" class="banner banner--error" role="alert">{{ error }}</p>
@@ -136,13 +159,28 @@ watch(detail, (now) => {
         :actions="actions"
       />
       <AccountPage
-        v-else-if="detail !== null"
+        v-else-if="detail !== null && projectId === null"
         ref="shownPart"
         :account="detail"
+        :projects="projects"
         :now="now"
         :is-own="detail.id === account.user?.id"
         :actions="actions"
+        :downloads="downloads"
       />
+      <ProjectFiles
+        v-else-if="admin !== null && detail !== null && project !== undefined"
+        ref="shownPart"
+        :account="detail"
+        :project="project"
+        :files="admin.filesOf(detail.id, project.id)"
+        :now="now"
+        :downloads="downloads"
+        @failed="refresh"
+      />
+      <p v-else-if="detail !== null" class="banner" role="alert">
+        There is no such project of {{ detail.name }}. It may have been deleted.
+      </p>
       <p v-else-if="isAdministrator" class="banner" role="alert">
         There is no such account. It may have been deleted.
       </p>
@@ -165,3 +203,8 @@ watch(detail, (now) => {
 </template>
 
 <style scoped src="../shared/page.css"></style>
+<style scoped>
+.path {
+  overflow-wrap: anywhere;
+}
+</style>

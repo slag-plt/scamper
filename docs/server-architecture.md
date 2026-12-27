@@ -248,6 +248,9 @@ A higher limit would have to be measured with a class of students, and the datab
 - `src/app/admin/` is the page of administrators (#920).
   The `Caddyfile` serves it at `/admin`, and so does the development server.
   Whatever is done to several accounts is one request for each (`RunDialog.vue`), so that the page knows how far it came.
+  Its preview of someone's files (`ProjectFiles.vue`) is the one that a lab has, `src/app/shared/PreviewedFiles.vue`, without the live part, which `LabPreview.vue` adds.
+  The zip of all files is made in the browser, by what the IDE exports one project with (`src/app/web/archive.ts`).
+  The server, one process on which everybody types, only answers one file after the other, and `server/` needs no library for zips.
 - `src/app/web/local-import.ts` offers whoever signs in to copy what is in the browser into their account, once for each project; the browser keeps its own.
   The browser's `.project` file remembers the copy from its start, so a try that broke off goes on with the same one.
   It is offered until it is complete, and only to the account that has the part.

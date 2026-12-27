@@ -8,7 +8,7 @@ import {
 } from '../../fs/opfs-names'
 import { opfsWriter } from '../../fs/opfs-writer'
 import type JSZip from 'jszip'
-import { safeFilename } from '../web/archive'
+import { folderFor } from '../web/archive'
 
 /*
  * A direct, deliberately minimal view of the browser's private file storage
@@ -299,8 +299,8 @@ async function addAll(
  * Builds a zip of *everything* in storage. If there is more than one project, each has a
  * folder in it.
  *
- * Everything, deliberately: the IDE's exporter filters with `isUserFile`
- * (archive.ts:32), which drops dotfiles and directories. This is the copy a
+ * Everything, deliberately: the IDE's exporter (archive.ts) filters with
+ * `isUserFile`, which drops dotfiles and directories. This is the copy a
  * student takes before deleting, so it leaves nothing behind.
  *
  * @returns a promise that resolves to the archive's contents
@@ -316,16 +316,6 @@ export async function zipAll(root: FileSystemDirectoryHandle): Promise<Blob> {
     await addAll(zip, dir, projects.length === 1 ? '' : `${folderFor(name, taken)}/`)
   }
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' })
-}
-
-/** @returns a folder's name for the project `name`, which it adds to those `taken` */
-function folderFor(name: string, taken: Set<string>): string {
-  const wanted = safeFilename(name)
-  let folder = wanted
-  // Many systems take "Lab" and "lab" for the same folder.
-  for (let n = 2; taken.has(folder.toLowerCase()); n++) folder = `${wanted} (${n.toString()})`
-  taken.add(folder.toLowerCase())
-  return folder
 }
 
 /**

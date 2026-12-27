@@ -98,13 +98,18 @@ export function labInAddress(): string | null {
 
 const ACCOUNT_PARAMETER = 'account'
 
-/** @returns the address of the page of administrators (#920) for the account `id`, or of the list */
-export function adminPageWith(id: string | null): string {
+/**
+ * @param id an account, or null for the list of them
+ * @param project one of its projects, or null for the account itself
+ * @returns the address of the page of administrators (#920) for that
+ */
+export function adminPageWith(id: string | null, project: string | null = null): string {
   // Which is /admin on a server, and admin.html where there is none.
   const { pathname } = window.location
-  return id === null
-    ? pathname
-    : `${pathname}?${new URLSearchParams({ [ACCOUNT_PARAMETER]: id }).toString()}`
+  if (id === null) return pathname
+  const parameters = new URLSearchParams({ [ACCOUNT_PARAMETER]: id })
+  if (project !== null) parameters.set(PARAMETER, project)
+  return `${pathname}?${parameters.toString()}`
 }
 
 /** @returns the account that that page was opened for, or null for the list of them */

@@ -30,16 +30,17 @@ await initialize()
 // implicit, which is what these tests pin down.
 describe('IDE file menu', () => {
   let fs: MockFileSystem
-  /** The `download` name and href of every anchor that was clicked. */
-  let downloads: { name: string; url: string }[]
+  /** The name of every file that was downloaded, and what was in it. */
+  let downloads: { name: string; contents: Blob }[]
 
   beforeEach(() => {
     fs = new MockFileSystem()
     FS.setBackend(FS.localBackend(fs))
     downloads = []
+    const blob = vi.spyOn(URL, 'createObjectURL')
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
       function (this: HTMLAnchorElement) {
-        downloads.push({ name: this.download, url: this.href })
+        downloads.push({ name: this.download, contents: blob.mock.lastCall?.[0] as Blob })
       },
     )
   })
@@ -185,9 +186,7 @@ describe('IDE file menu', () => {
 
       expect(downloads).toHaveLength(1)
       expect(downloads[0].name).toBe('open.scm')
-      expect(decodeURIComponent(downloads[0].url.split(',')[1])).toBe(
-        '(display "open")',
-      )
+      expect(await downloads[0].contents.text()).toBe('(display "open")')
     } finally {
       wrapper.unmount()
     }
