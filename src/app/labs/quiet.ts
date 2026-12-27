@@ -12,6 +12,10 @@ export function isQuiet({ editedAt, startedAt }: Group, now: Date): boolean {
 /** @returns who is in `group`, as in "Ann and Ben" */
 export const peopleOf = ({ people }: Group) => allInWords(people.map(({ name }) => name))
 
+/** @returns the same with their addresses, as names can be alike: "Ann (ann@a.edu) and …" */
+export const addressesOf = ({ people }: Group) =>
+  allInWords(people.map(({ name, email }) => `${name} (${email})`))
+
 /**
  * @returns which of a lab's groups may need a look, or nothing if all are busy. A group that
  *          has just started is not among them: a screen reader reads this out each time that

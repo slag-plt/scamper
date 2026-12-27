@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { isQuiet, peopleOf, summaryOf } from '../../../src/app/labs/quiet'
+import { addressesOf, isQuiet, peopleOf, summaryOf } from '../../../src/app/labs/quiet'
 import type { Group } from '../../../src/fs/labs'
 
 const NOW = new Date('2026-09-01T10:00:00Z')
@@ -9,7 +9,10 @@ const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toIS
 /** @returns a group that started an hour ago, or `started` minutes ago */
 const group = (names: string, edited: number | null, started = 60): Group => ({
   id: names,
-  people: names.split(' ').map((name) => ({ id: name.toLowerCase(), name })),
+  people: names.split(' ').map((name) => {
+    const id = name.toLowerCase()
+    return { id, name, email: `${id}@example.edu` }
+  }),
   startedAt: ago(started),
   editedAt: edited === null ? null : ago(edited),
   file: null,
@@ -27,6 +30,8 @@ test('a group is quiet after five minutes without an edit, or since it has start
 test('people are named as in a sentence', () => {
   expect(['Ada', 'Ada Ben', 'Ada Ben Cleo'].map((names) => peopleOf(group(names, 0))))
     .toEqual(['Ada', 'Ada and Ben', 'Ada, Ben, and Cleo'])
+  expect(addressesOf(group('Ada Ben', 0)))
+    .toBe('Ada (ada@example.edu) and Ben (ben@example.edu)')
 })
 
 test('the summary names the groups that may need a look', () => {

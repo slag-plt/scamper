@@ -94,7 +94,10 @@ async function openPreview(files: Record<string, string>, answering = Promise.re
       : new Response(files[decodeURIComponent(name)]))
   })
   const group: Group = {
-    id: 'one', people: [{ id: 'ben', name: 'Ben' }], startedAt: new Date().toISOString(),
+    id: 'one',
+    people: ['Ben', 'Cleo', 'Dan'].map((name) =>
+      ({ id: name, name, email: `${name}.of.the.class@example.edu` })),
+    startedAt: new Date().toISOString(),
     editedAt: null, file: null, place: null, doc: null,
   }
   // Only what it uses where files are not live.

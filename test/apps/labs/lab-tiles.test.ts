@@ -682,6 +682,8 @@ describe('the preview', () => {
     expect(dialog.getAttribute('aria-describedby')).toBeNull()
     await says(dialog, 'No edits yet')
     await says(dialog, 'They are not told that you are looking.')
+    // A name can be anyone's.
+    await says(dialog, 'ben (ben) and cleo (cleo)')
 
     await open('cleo', project, 'a.scm')
     const ben = await open('ben', project, 'a.scm')

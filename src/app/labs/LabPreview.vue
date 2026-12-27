@@ -9,7 +9,7 @@ import AppModal from '../web/components/AppModal.vue'
 import PeopleHere from '../web/components/PeopleHere.vue'
 import { ideWith } from '../web/page-project'
 import PreviewedText from './PreviewedText.vue'
-import { peopleOf } from './quiet'
+import { addressesOf, peopleOf } from './quiet'
 import { usePreviewedFile } from './use-previewed-file'
 import type { LabChannel } from './use-watched-file'
 
@@ -56,6 +56,7 @@ watch(editorKey, async () => {
 
 <template>
   <AppModal open wide :title="`${peopleOf(group)} · ${labName}`" @dismiss="emit('close')">
+    <p class="addresses">{{ addressesOf(group) }}</p>
     <div class="about">
       <span>{{ lastEdit }}</span>
       <PeopleHere :people="file?.people.value ?? []" />
@@ -102,6 +103,12 @@ watch(editorKey, async () => {
 
 <style scoped src="../shared/dialog.css"></style>
 <style scoped>
+.addresses {
+  margin: 0;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
 .about {
   display: flex;
   flex-wrap: wrap;
@@ -165,6 +172,8 @@ a.modal-button {
 @media (max-width: 40rem) {
   .panes {
     flex-direction: column;
+    /* Leaves room for the addresses, which take several lines there. */
+    height: 45vh;
   }
 
   .files {
