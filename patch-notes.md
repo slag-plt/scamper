@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- Losing the connection no longer interrupts your typing, and a message that opens while you type is not closed by the next space or Enter.
 - A click on a tile, or on the name of a group, now opens a preview of all its files that follows each keystroke without telling the group, and Open to Edit there opens their project to help them in it.
 - The page of a lab now shows a tile for each group that follows what they type, at the place where they type it, and names the groups that have not edited anything for five minutes.
 - Instructors have a new page, Labs, to make a lab from one of their projects, send its link to their students, and see what each of them has started.

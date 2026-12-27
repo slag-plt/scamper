@@ -1,0 +1,136 @@
+import { mount } from '@vue/test-utils'
+import { findByRole, getByRole, queryByRole, waitFor } from '@testing-library/dom'
+import { userEvent } from 'vitest/browser'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import * as Y from 'yjs'
+
+import IdeApp from '../../src/app/web/components/IdeApp.vue'
+import ModalHost from '../../src/app/web/components/ModalHost.vue'
+import * as Connectivity from '../../src/app/web/connectivity'
+import type { LiveOptions } from '../../src/app/web/live-document'
+import {
+  activeModal,
+  dismissModal,
+  modalAlert,
+  modalConfirm,
+} from '../../src/app/web/composables/use-modals'
+import * as FS from '../../src/fs'
+import { ServerUnreachableError } from '../../src/fs/unreachable'
+import type { OpenFile } from '../../src/live/open-file'
+import { initialize } from '../../src/scamper'
+import '../../src/app/web/renderers'
+import { MockFileSystem } from '../stubs/mock-file-system'
+
+// #954: a message that opened while someone was typing took the keyboard from them, and
+// their next space pressed its button, so it was gone before they could read it. jsdom has
+// no showModal, and gives nothing the focus by itself, so this needs a browser.
+
+vi.mock('../../src/app/web/server-session', () => ({
+  serverSession: () => ({
+    client: {},
+    methods: { password: true },
+    user: { id: 'u1', name: 'Ada', email: 'ada@example.edu' },
+  }),
+  usesServerFiles: () => true,
+  restart: vi.fn(),
+}))
+/** Stands in for the server, which cannot run in a browser. */
+const live = vi.hoisted(() => ({ open: vi.fn() }))
+vi.mock('../../src/app/web/live-files', () => ({
+  LiveFiles: class {
+    open = live.open
+    close = () => undefined
+  },
+}))
+
+await initialize()
+
+let unmount: () => void = () => undefined
+
+afterEach(() => {
+  while (activeModal.value !== null) dismissModal()
+  unmount()
+  Connectivity.stop()
+  document.body.innerHTML = ''
+})
+
+const dialog = () => queryByRole(document.body, 'dialog')
+
+test('someone who types goes on if the open file cannot be opened again (#954)', async () => {
+  localStorage.clear()
+  const fs = new MockFileSystem()
+  await fs.saveFile('lab.scm', '')
+  FS.setBackend({ ...FS.localBackend(fs), serverUrl: '/api/v1' })
+  const text = new Y.Doc().getText()
+  let options: LiveOptions = {}
+  const file = {
+    name: 'lab.scm', text, access: 'edit', state: 'saved', others: [], awareness: null,
+    settled: () => Promise.resolve(true),
+    pin: () => Promise.resolve(true),
+    close: () => undefined,
+  } as unknown as OpenFile & { name: string }
+  live.open.mockImplementationOnce((_name, _turns, given: LiveOptions) => {
+    options = given
+    return Promise.resolve(file)
+  })
+  const ide = mount(IdeApp, { attachTo: document.body })
+  unmount = () => { ide.unmount() }
+  ;(await findByRole(document.body, 'button', { name: 'Open lab.scm' })).click()
+  await waitFor(() => getByRole(document.body, 'button', { name: 'Actions for lab.scm' }))
+
+  const editor = document.querySelector<HTMLElement>('.cm-content')
+  editor?.focus()
+  await userEvent.keyboard('one ')
+  // Somebody else gives it another name, and then the network is gone.
+  live.open.mockRejectedValue(new ServerUnreachableError())
+  file.name = 'lab.txt'
+  options.onChange?.()
+  await waitFor(() => { expect(Connectivity.connection.value).toBe('offline') })
+  await userEvent.keyboard('two three')
+
+  expect(text.toJSON()).toBe('one two three')
+  expect(dialog()).toBeNull()
+  expect(document.activeElement).toBe(editor)
+})
+
+describe('a message', () => {
+  let field: HTMLElement
+
+  beforeEach(() => {
+    document.body.innerHTML = '<button>Act</button><div></div>'
+    const host = mount(ModalHost, { attachTo: document.body.querySelector('div') ?? '' })
+    unmount = () => { host.unmount() }
+  })
+
+  test.each([
+    ['a text field', '<textarea></textarea>'],
+    ['an editor', '<div contenteditable="true"></div>'],
+  ])('is not answered by what is typed into %s', async (_, html) => {
+    document.body.insertAdjacentHTML('afterbegin', html)
+    field = document.body.firstElementChild as HTMLElement
+    field.focus()
+    const answers: (boolean | undefined)[] = []
+    void modalAlert({ title: 'First', message: 'Read this' }).then(() => answers.push(undefined))
+    void modalConfirm({ title: 'Second', message: 'Go there?' }).then((is) => answers.push(is))
+    for (const title of ['First', 'Second']) {
+      await waitFor(() => { expect(dialog()?.textContent).toContain(title) })
+      await userEvent.keyboard('and so on{Enter} ')
+      expect(dialog()?.textContent).toContain(title)
+      // Tab gets to its buttons, and Esc closes it as always.
+      if (title === 'First') await userEvent.keyboard('{Tab}{Enter}')
+      else await userEvent.keyboard('{Escape}')
+    }
+    await waitFor(() => { expect(answers).toEqual([undefined, false]) })
+    expect(document.activeElement).toBe(field)
+  })
+
+  test('is answered with Enter by whoever pressed a button for it', async () => {
+    const button = getByRole(document.body, 'button', { name: 'Act' })
+    button.focus()
+    const answer = modalConfirm({ message: 'Delete it?' })
+    await waitFor(() => { expect(dialog()).not.toBeNull() })
+    await userEvent.keyboard('{Enter}')
+    expect(await answer).toBe(true)
+    await waitFor(() => { expect(document.activeElement).toBe(button) })
+  })
+})

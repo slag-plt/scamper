@@ -33,10 +33,13 @@ const emit = defineEmits<{
 }>()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
+const panelRef = ref<HTMLElement | null>(null)
 
 const titleId = useId()
 const bodyId = useId()
 const labelledBy = computed(() => (props.title ? titleId : undefined))
+
+const TYPED_INTO = 'input, textarea, [contenteditable="true"]'
 
 function sync(open: boolean) {
   const el = dialogRef.value
@@ -44,7 +47,11 @@ function sync(open: boolean) {
   if (open) {
     if (el.open) return
     if (typeof el.showModal === 'function') {
+      const isTyping = document.activeElement?.matches(TYPED_INTO)
       el.showModal()
+      // Whoever is typing does not stop at once, and their next space would press the
+      // button that has the focus, before they could read any of this (#954).
+      if (isTyping) panelRef.value?.focus()
     } else {
       el.setAttribute('open', '')
     }
@@ -112,7 +119,7 @@ function onBackdropClick(e: MouseEvent) {
     @mousedown="pressedOn = $event.target"
     @click="onBackdropClick"
   >
-    <div class="app-modal__panel">
+    <div ref="panelRef" class="app-modal__panel" tabindex="-1">
       <h2 v-if="title" :id="titleId" class="app-modal__title">{{ title }}</h2>
       <div :id="bodyId" class="app-modal__body">
         <slot />
@@ -149,6 +156,7 @@ function onBackdropClick(e: MouseEvent) {
   gap: 1rem;
   padding: 1.25rem;
   min-width: 18rem;
+  outline: none;
 }
 
 .app-modal__title {

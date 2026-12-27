@@ -280,7 +280,6 @@ describe('other ways to leave a file', () => {
   test('signing out asks before losing the edits', async () => {
     failOneSave()
     await signOut()
-    await answer('Scamper is offline', 'OK')
     await answer('Sign out without saving?', 'Cancel')
     expect(editor().value).toBe('lab, edited')
     expect(restart).not.toHaveBeenCalled()
