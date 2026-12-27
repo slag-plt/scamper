@@ -4,7 +4,7 @@ import type { EventKind, LogEntry, LogPerson } from '../../fs/admin'
 // by itself.
 
 /** What one can ask the log for alone. */
-export const GROUPS = ['Sharing', 'Labs', 'Accounts', 'Sign-ins'] as const
+export const GROUPS = ['Sharing', 'Labs', 'Accounts', 'Sign-ins', 'Administration'] as const
 
 export type Group = (typeof GROUPS)[number]
 
@@ -51,6 +51,9 @@ const SENTENCES: Record<EventKind, readonly [Group, string]> = {
   'took-files': ['Accounts', 'downloaded all files of {subject}'],
 
   'signed-in': ['Sign-ins', 'signed in'],
+
+  'database-dumped': ['Administration', 'made a backup of the database'],
+  'database-copied': ['Administration', 'took a copy of the database'],
 }
 
 /** @returns the kinds that belong to `group` */

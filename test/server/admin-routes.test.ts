@@ -4,12 +4,15 @@
 // skipped without one, see mariadb-stores.test.ts), and the log that part of it is from.
 
 import { execFileSync } from 'node:child_process'
+import { Readable } from 'node:stream'
+import { text } from 'node:stream/consumers'
 import { inspect } from 'node:util'
 
 import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { version } from '../../server/package.json'
 import { API_ROOT, route, type Stores } from '../../server/src/api'
 import type { Auth } from '../../server/src/auth'
 import { EventLog } from '../../server/src/event-log'
@@ -21,12 +24,15 @@ import type {
   AccountProject,
   EventKind,
   LogEntry,
+  Overview,
 } from '../../src/fs/admin'
 import type { FileEntry } from '../../src/fs/fs'
 import { DATABASE_URL, databaseWithAccounts } from './database'
 import { ORIGIN, SECRET } from './memory-auth'
 
 const NEW = { name: 'Cleo Marsh', email: 'cleo@example.edu' }
+/** That of Root. */
+const PASSWORD = 'the-password-of-root'
 
 /** Every route there is, for administrators only. */
 const ROUTES: [string, string, object?][] = [
@@ -47,6 +53,8 @@ const ROUTES: [string, string, object?][] = [
   ['GET', '/admin/accounts/ada/projects/essay/fs/files/a.scm'],
   ['POST', '/admin/accounts/ada/zip'],
   ['GET', '/admin/log'],
+  ['GET', '/admin/overview'],
+  ['POST', '/admin/database/copy', { password: PASSWORD }],
 ]
 
 const MADE = '2026-08-01T00:00:00.000Z'
@@ -54,6 +62,8 @@ const MADE = '2026-08-01T00:00:00.000Z'
 let url: string
 let sql: SqlPool
 let auth: Auth
+/** What the database has for {@link PASSWORD}. */
+let hash: string
 /** The ids of those whose pages were checked after their sessions had ended. */
 let signedOut: string[]
 
@@ -75,6 +85,7 @@ const insertSession = (userId: string, updatedAt: string, expiresAt = '2037-01-0
 
 async function openDatabase() {
   ({ url, sql, auth } = await databaseWithAccounts('admin_routes'))
+  hash = await (await auth.$context).password.hash(PASSWORD)
 }
 
 async function emptyTables() {
@@ -87,6 +98,8 @@ describe.each([
 ])('administrators %s', (_, isMariaDb) => {
   describe.skipIf(isMariaDb && DATABASE_URL === undefined)('', () => {
     let stores: Stores
+    /** The copies of the database that were begun. */
+    let begun: Readable[]
 
     beforeAll(async () => {
       if (isMariaDb) await openDatabase()
@@ -104,6 +117,8 @@ describe.each([
         for (const id of ['ada', 'ben', 'hart', 'root']) await insertAccount(id)
         await run('INSERT INTO instructors (user_id) VALUES ("hart")')
         await run('INSERT INTO administrators (user_id) VALUES ("root")')
+        await run(`INSERT INTO account (id, accountId, providerId, userId, password, updatedAt)
+                   VALUES ("root", "root", "credential", "root", ?, NOW())`, hash)
         stores = mariaDbStores(sql, auth, (id) => {
           signedOut.push(id)
           return Promise.resolve()
@@ -115,7 +130,16 @@ describe.each([
         }
         memory.projects.instructors.add('hart')
         memory.accounts.administrators.add('root')
+        memory.accounts.passwords.set('root', PASSWORD)
         stores = memory
+      }
+      begun = []
+      stores.copies = {
+        begin() {
+          const copy = Readable.from(['all of it'])
+          begun.push(copy)
+          return Promise.resolve(copy)
+        },
       }
     })
 
@@ -160,7 +184,7 @@ describe.each([
         expect(await send(method, path, 'hart', body)).toEqual(refused)
         expect((await send(method, path, null, body)).status).toBe(401)
         expect([await listed(), await noted()]).toEqual(before)
-        expect(signedOut).toEqual([])
+        expect([signedOut, begun]).toEqual([[], []])
       })
 
       // An administrator who visits it sends their cookie along.
@@ -170,7 +194,7 @@ describe.each([
         expect(reply).toEqual(
           { status: 403, body: { error: 'Only a page of this server can ask for that' } })
         expect([await listed(), await noted()]).toEqual(before)
-        expect(signedOut).toEqual([])
+        expect([signedOut, begun]).toEqual([[], []])
       })
     })
 
@@ -195,10 +219,66 @@ describe.each([
         ['GET', '/admin/accounts/ada/projects/essay/fs/files/a.scm/more', 404],
         ['DELETE', '/admin/log', 405],
         ['GET', '/admin/log/1', 404],
+        ['POST', '/admin/overview', 405],
+        ['GET', '/admin/database', 404],
+        ['GET', '/admin/database/copy', 405],
       ] as const) {
         expect((await send(method, path, 'hart')).status, path).toBe(403)
         expect((await send(method, path, 'root')).status, path).toBe(status)
       }
+    })
+
+    test('the overview counts what there is', async () => {
+      const projectId = await stores.projects.scratchOf('ada')
+      for (const name of ['a.scm', 'b.scm']) {
+        await stores.documents.write({ projectId, name }, new Uint8Array(3), undefined, 'ada')
+      }
+      for (const contents of ['one', 'two', 'three']) {
+        await stores.history.record(projectId, 'gone.scm', contents, new Date(), true)
+      }
+      const { startedAt, ...overview } = await ask<Overview>('GET', '/admin/overview')
+      expect(overview).toMatchObject(
+        { version, accounts: 4, files: 2, versions: 3, people: 0 })
+      expect(overview.database === null).toBe(!isMariaDb)
+      expect(Date.parse(startedAt)).toBeLessThanOrEqual(Date.now())
+
+      stores.peopleHere = () => 7
+      expect(await ask('GET', '/admin/overview')).toMatchObject({ people: 7 })
+    })
+
+    describe('a copy of the database', () => {
+      const copy = (password?: unknown) =>
+        send('POST', '/admin/database/copy', 'root', { password })
+
+      test('is for an administrator who types their password, and is noted', async () => {
+        const { status, gzip, body } = await copy(PASSWORD)
+        expect([status, body]).toEqual([200, undefined])
+        expect(gzip && await text(gzip)).toBe('all of it')
+        expect(await noted()).toEqual([{ kind: 'database-copied', actorId: 'root' }])
+      })
+
+      test('is not made for anyone else at their computer', async () => {
+        const wrong = { status: 400, body: { error: 'That is not your password.' } }
+        expect(await copy('the-password-of-ada')).toEqual(wrong)
+        expect(await copy('')).toEqual(wrong)
+        for (const password of [undefined, null, 1, [PASSWORD]]) {
+          expect((await copy(password)).status).toBe(400)
+        }
+        // Who has none.
+        if (isMariaDb) await run('DELETE FROM account')
+        else (stores as ReturnType<typeof memoryStores>).accounts.passwords.clear()
+        expect(await copy(PASSWORD)).toEqual(wrong)
+        expect([begun, await noted()]).toEqual([[], []])
+      })
+
+      test('is refused while there is another one, or no database', async () => {
+        stores.copies = { begin: () => Promise.resolve(undefined) }
+        expect((await copy(PASSWORD)).status).toBe(409)
+        delete stores.copies
+        expect(await copy(PASSWORD))
+          .toEqual({ status: 409, body: { error: 'This server has no database' } })
+        expect(await noted()).toEqual([])
+      })
     })
 
     test('nobody can make someone an administrator, nor shut one out', async () => {
@@ -549,6 +629,30 @@ describe.each([
       expect(await stores.projects.roleOf('ada', started?.id ?? '')).toBe('owner')
       if (isMariaDb) expect(checked.mock.calls).toEqual([[started?.id]])
     })
+  })
+})
+
+describe.skipIf(DATABASE_URL === undefined)('the overview of a database', () => {
+  beforeAll(openDatabase)
+  beforeEach(emptyTables)
+  afterAll(async () => { await sql.end() })
+
+  test('has its size, and the last backup that the scripts have made', async () => {
+    await insertAccount('ada')
+    const { census } = mariaDbStores(sql, auth)
+    const { database } = await census()
+    expect(database?.size).toBeGreaterThan(100_000)
+    expect(database?.backupAt).toBeNull()
+
+    const insertEvent = (kind: string, at: string, actorId: string | null) =>
+      run('INSERT INTO events (at, kind, actor_id, by_script) VALUES (?, ?, ?, ?)',
+        at, kind, actorId, actorId === null)
+    await insertEvent('database-dumped', '2026-12-02 03:00', null)
+    await insertEvent('database-dumped', '2026-12-01 03:00', null)
+    // Neither of which is one.
+    await insertEvent('database-copied', '2026-12-03', 'ada')
+    await insertEvent('account-added', '2026-12-04', null)
+    expect((await census()).database?.backupAt).toBe('2026-12-02T03:00:00.000Z')
   })
 })
 

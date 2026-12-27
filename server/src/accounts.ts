@@ -214,6 +214,13 @@ async function setHash(auth: Auth, userId: string, password: string): Promise<vo
   }
 }
 
+/** @returns whether an account has that password */
+export async function hasPassword(auth: Auth, id: string, typed: string): Promise<boolean> {
+  const { internalAdapter, password } = await auth.$context
+  const hash = (await internalAdapter.findCredentialAccount(id))?.password
+  return hash != null && password.verify({ hash, password: typed })
+}
+
 /**
  * @returns the id of the account with this address, which the functions below take
  * @throws if there is none

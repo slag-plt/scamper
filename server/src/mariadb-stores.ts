@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import type { RowDataPacket, ResultSetHeader } from 'mysql2'
 import type { Pool as SqlPool, PoolConnection } from 'mysql2/promise'
 
+import type { EventKind } from '../../src/fs/admin'
 import { isHiddenName, type FileEntry } from '../../src/fs/fs'
 import type { Access, Member, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import { addsNothing, MAX_SNAPSHOTS_ON_SERVER } from '../../src/history/policy'
@@ -42,6 +43,7 @@ import {
   encodeText,
   mayReplace,
   previewOf,
+  type Census,
   type DocumentStore,
   type FileStore,
   type HistoryStore,
@@ -110,6 +112,31 @@ export async function ping(sql: SqlPool): Promise<boolean> {
 }
 
 /**
+ * Counts what is in the database. That takes reading an index of each table, and none of the
+ * contents. The size is MariaDB's own estimate.
+ */
+async function takeCensus(sql: SqlPool): Promise<Census> {
+  const dumped: EventKind = 'database-dumped'
+  const [[row]] = await sql.query<RowDataPacket[]>(
+    `SELECT (SELECT COUNT(*) FROM user) AS accounts,
+            (SELECT COUNT(*) FROM files) AS files,
+            (SELECT COUNT(*) FROM snapshots) AS versions,
+            (SELECT SUM(DATA_LENGTH + INDEX_LENGTH) FROM information_schema.TABLES
+              WHERE TABLE_SCHEMA = DATABASE()) AS size,
+            (SELECT at FROM events WHERE actor_id IS NULL AND kind = ?
+              ORDER BY at DESC LIMIT 1) AS backupAt`,
+    [dumped],
+  )
+  const backupAt = row.backupAt as Date | string | null
+  return {
+    accounts: Number(row.accounts),
+    files: Number(row.files),
+    versions: Number(row.versions),
+    database: { size: Number(row.size), backupAt: backupAt && fromSql(backupAt) },
+  }
+}
+
+/**
  * Does `work` in a transaction, which stands unless it answers why not.
  * @returns what `work` answered
  */
@@ -156,6 +183,7 @@ export function mariaDbStores(
     history,
     documents,
     log,
+    census: () => takeCensus(sql),
     reachable: () => ping(sql),
   }
 }

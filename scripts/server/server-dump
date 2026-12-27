@@ -32,6 +32,7 @@ esac
 refuse_unfinished_restore
 require_database
 dump_database "${OUT}"
+note_dump
 
 if [ "${1:-}" = "--nightly" ]; then
   keep_newest_dumps "${DUMPS}/nightly" 14

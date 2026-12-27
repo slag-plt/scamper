@@ -3,6 +3,26 @@
 
 import type { Member, ProjectEntry } from './projects'
 
+/** How the server is doing. */
+export interface Overview {
+  /** The version of Scamper that it runs, and since when. */
+  version: string
+  startedAt: string
+  accounts: number
+  files: number
+  /** How many versions the save histories have, also of deleted files. */
+  versions: number
+  /** How many people have a file open now. */
+  people: number
+  /** Null for a server that has none, and keeps everything in memory. */
+  database: {
+    /** In bytes. */
+    size: number
+    /** When `server-dump` last made a backup, or null if the log has none. */
+    backupAt: string | null
+  } | null
+}
+
 /** Whom an account is for. */
 export interface Person {
   name: string
@@ -76,6 +96,7 @@ export type EventKind =
   | 'instructor-made' | 'instructor-ended' | 'administrator-made' | 'administrator-ended'
   | 'looked-at-project' | 'took-files'
   | 'signed-in'
+  | 'database-dumped' | 'database-copied'
 
 /** Someone in the log, as they are called now. */
 export interface LogPerson extends Person {

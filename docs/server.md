@@ -245,6 +245,7 @@ Whatever is in a file, the server never has a browser show it as a page: each is
 What a script does is in it too, as done on the server.
 It never has what is in a file, nor a link, a password, or whether someone tried and failed.
 `EventKind` in `src/fs/admin.ts` has everything that is noted, and `shares.ts`, `labs.ts`, `mariadb-accounts.ts`, `account-projects.ts` and `auth.ts` note it, once it is done, and a change only if it changed something.
+`admin-routes.ts` notes a copy of the database as it begins, since a part of one is enough to know much, and `server-dump` notes each dump.
 If an entry cannot be written, whatever was done still stands, and the server's output says so.
 
 When an account is deleted, its entries stay without saying whose they were, and without the names and addresses that it had before.
@@ -326,6 +327,8 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`    | `/api/v1/admin/accounts/{id}/projects/{project}/fs/files`, `/fs/files/{name}` | as above, only to read, and noted in the log once an hour |
 | `POST`   | `/api/v1/admin/accounts/{id}/zip` | note in the log that one takes all their files, and answer the `{ projects }` that have them |
 | `GET`    | `/api/v1/admin/log`               | `{ entries, hasMore }`: the newest 100 entries of the log. Each of these leaves some out: `?kind=` (which can be there more than once), `?person=<id>`, `?since=<time>`, and both `?before=<time>` and `&beforeId=<id>` of the last entry that one has |
+| `GET`    | `/api/v1/admin/overview`          | an `Overview`: the version, and how much there is of everything |
+| `POST`   | `/api/v1/admin/database/copy`     | `{ password }`, their own: a dump of the database, compressed; or 400 if that is wrong, 409 while there is another one, or without a database |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session, changing one's name or password |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.

@@ -1,4 +1,5 @@
-import type { LogQuery, Person } from '../../src/fs/admin'
+import { version } from '../package.json'
+import type { LogQuery, Overview, Person } from '../../src/fs/admin'
 import type { AccountProjects } from './account-projects'
 import { AccountProblem } from './accounts'
 import { badRequest, field, methodNotAllowed, type ApiResponse } from './replies'
@@ -25,10 +26,11 @@ export interface AdminRequest {
  */
 export async function routeAdmin(
   request: AdminRequest,
-  stores: Administered,
+  stores: Stores,
 ): Promise<ApiResponse> {
   const { method, path, query, isFromSite = false, userId } = request
-  if (!(await stores.accounts.isAdministrator(userId))) {
+  const { accounts, log } = stores
+  if (!(await accounts.isAdministrator(userId))) {
     return refused('Only an administrator can do that')
   }
   if (method !== 'GET' && !isFromSite) {
@@ -37,12 +39,57 @@ export async function routeAdmin(
 
   const [part, ...rest] = path.slice(1).split('/').map(decodeURIComponent)
   if (part === 'accounts') return routeAccounts(request, rest, stores)
-  if (part !== 'log' || rest.length > 0) return NO_ENDPOINT
-  if (method !== 'GET') return methodNotAllowed(method)
-  const asked = logQueryIn(query ?? new URLSearchParams())
-  return asked === undefined
-    ? badRequest('`since` and `before` have to be times, and `beforeId` a number')
-    : { status: 200, body: await stores.log.list(asked) }
+
+  switch ([part, ...rest].join('/')) {
+    case 'overview':
+      if (method !== 'GET') return methodNotAllowed(method)
+      return { status: 200, body: await overviewOf(stores) }
+
+    case 'log': {
+      if (method !== 'GET') return methodNotAllowed(method)
+      const asked = logQueryIn(query ?? new URLSearchParams())
+      return asked === undefined
+        ? badRequest('`since` and `before` have to be times, and `beforeId` a number')
+        : { status: 200, body: await log.list(asked) }
+    }
+
+    case 'database/copy':
+      return method === 'POST' ? copyDatabase(request, stores) : methodNotAllowed(method)
+
+    default:
+      return NO_ENDPOINT
+  }
+}
+
+const overviewOf = async ({ census, peopleHere }: Stores): Promise<Overview> => ({
+  version,
+  startedAt: new Date(performance.timeOrigin).toISOString(),
+  people: peopleHere?.() ?? 0,
+  ...await census(),
+})
+
+/**
+ * Answers with a copy of the whole database, for an administrator who types their password
+ * once more. So nobody gets one who only finds their page open.
+ */
+async function copyDatabase(
+  { body, userId }: AdminRequest,
+  { accounts, copies, log }: Stores,
+): Promise<ApiResponse> {
+  if (copies === undefined) return conflict('This server has no database')
+  const password = field(body, 'password')
+  if (password === undefined) return badRequest('needs a string `password`')
+  if (!(await accounts.hasPassword(userId, password))) {
+    return badRequest('That is not your password.')
+  }
+
+  const gzip = await copies.begin()
+  if (gzip === undefined) {
+    return conflict('Someone is downloading a copy already. Try again once they have it.')
+  }
+  // Not once they have it, since most of it is enough to know much.
+  await log.note({ kind: 'database-copied', actorId: userId })
+  return { status: 200, gzip }
 }
 
 /** @returns what `query` asks of the log, or undefined if that makes no sense */
@@ -213,13 +260,14 @@ const NOT_THERE: ApiResponse = { status: 404, body: { error: 'That is not there 
 const NO_ENDPOINT: ApiResponse = { status: 404, body: { error: 'No such endpoint' } }
 
 /** So nobody shuts out the other administrators, nor themselves. */
-const ADMINISTRATOR: ApiResponse = {
-  status: 409,
-  body: { error: 'Only the scripts on the server do that to an administrator' },
-}
+const ADMINISTRATOR = conflict('Only the scripts on the server do that to an administrator')
 
 function refused(error: string): ApiResponse {
   return { status: 403, body: { error } }
+}
+
+function conflict(error: string): ApiResponse {
+  return { status: 409, body: { error } }
 }
 
 /** Does `action`, and says why if there can be no account like that. */

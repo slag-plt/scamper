@@ -23,7 +23,7 @@ import {
   LIVE_SERVER_OPTIONS,
   type LiveChannel,
 } from '../../server/src/live'
-import { createLiveDocuments } from '../../server/src/live-documents'
+import { createLiveDocuments, type LiveDocuments } from '../../server/src/live-documents'
 import { memoryStores } from '../../server/src/store'
 import { connectPage, toldStored, type LivePage } from './live-page'
 import { ORIGIN } from './memory-auth'
@@ -37,6 +37,7 @@ const SCRATCH = await memoryStores().projects.scratchOf(ADA)
 
 let stores: ReturnType<typeof memoryStores>
 let server: Server
+let documents: LiveDocuments
 let live: LiveChannel
 let port = 0
 let pages: LivePage[]
@@ -47,10 +48,11 @@ let pages: LivePage[]
  */
 async function start(beatMs?: number) {
   server = createServer(LIVE_SERVER_OPTIONS).listen(port, '127.0.0.1')
+  documents = createLiveDocuments(stores, RETRY_MS)
   live = createLiveChannel(server, {
     isTrusted: ({ origin }) => Promise.resolve(origin === ORIGIN),
     userOf: ({ cookie = '' }) => Promise.resolve({ id: cookie, name: `${cookie} Lovelace` }),
-    documents: createLiveDocuments(stores, RETRY_MS),
+    documents,
     beatMs,
   })
   await once(server, 'listening')
@@ -733,6 +735,16 @@ describe('a page that watches a lab', () => {
       const state = prof.provider.awareness?.getStates().get(clientOf(ada)) as Presence | undefined
       expect([state?.user?.id, state?.cursor === null]).toEqual([ADA, false])
     })
+  })
+
+  test('is not among the people who have a file open', async () => {
+    const pages = [await openIn(project, 'a.scm'), await openIn(project, 'a.scm')]
+    await watch()
+    expect(documents.peopleHere()).toBe(1)
+    await openIn(project, 'a.scm', PROF)
+    expect(documents.peopleHere()).toBe(2)
+    for (const page of pages) page.provider.destroy()
+    await vi.waitFor(() => { expect(documents.peopleHere()).toBe(1) })
   })
 
   test('leaves no sign on the page of a student, whatever it does', async () => {

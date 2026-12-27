@@ -1,0 +1,15 @@
+How mariadb-dump writes the whole database, for scripts/server/server-dump and for the
+page of administrators (server/src/database-copies.ts). Only lines that begin with -- count.
+
+A consistent snapshot without locking anyone out, so students can go on working.
+
+--single-transaction
+
+Not optional: files.contents is a LONGBLOB holding whatever a student uploaded (#385), and
+without this, binary is written as escaped strings that do not survive a restore.
+
+--hex-blob
+
+One row can be larger than what it takes by default.
+
+--max-allowed-packet=1G
