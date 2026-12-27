@@ -630,6 +630,34 @@ describe('IDE file history', () => {
 describe('the versions of a file', () => {
   afterEach(() => { setAccount(null) })
 
+  test('are in a group for each day, the newest first', async () => {
+    const at = (month: number, day: number, hour: number) =>
+      new Date(new Date().getFullYear() - 1, month, day, hour).toISOString()
+    const snapshots = [
+      new Date().toISOString(), at(7, 8, 9), at(7, 7, 23), at(7, 7, 9),
+    ].map((time, i) => ({ id: i.toString(), time }))
+    const wrapper = mount(FileHistoryModal, {
+      props: {
+        open: true, files: [{ filename: 'a.scm' }], filename: 'a.scm', snapshots,
+        selectedContents: null, currentContents: 'now',
+      },
+      attachTo: document.body,
+    })
+    const list = getByRole(document.body, 'listbox', { name: 'Saved versions' })
+    const year = (new Date().getFullYear() - 1).toString()
+    expect(getAllByRole(list, 'group').map((day) => [
+      day.getAttribute('aria-label'), getAllByRole(day, 'option').length,
+    ])).toEqual([['Today', 1], [`Aug 8 ${year}`, 1], [`Aug 7 ${year}`, 2]])
+
+    // The day is said again where the heading is not in sight.
+    const day = getByRole(list, 'group', { name: `Aug 7 ${year}` })
+    fireEvent.click(getByRole(day, 'option', { name: '9:00am' }))
+    await flushPromises()
+    expect(wrapper.emitted('selectSnapshot')?.at(-1)).toEqual([snapshots[3]])
+    expect(document.body.textContent).toContain(`Changes since Aug 7 ${year}, 9:00am:`)
+    wrapper.unmount()
+  })
+
   /** @returns what the dialog says of versions by each of `authors`, newest first */
   function shown(authors: SnapshotRef['authors'][]) {
     const snapshots = authors.map((people, i) => ({

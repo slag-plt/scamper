@@ -86,10 +86,13 @@ export interface History {
    */
   read(filename: string, id: string): Promise<string | null>
 
+  /** @returns whether any snapshot of `filename` is exactly `contents` */
+  has(filename: string, contents: string): Promise<boolean>
+
   /**
    * Records `contents` as `filename`'s newest snapshot, unless the save adds
-   * nothing (see `addsNothing`). Drops the oldest entries past `MAX_SNAPSHOTS`
-   * and clears any deletion mark, since the file is plainly back.
+   * nothing (see `addsNothing`). Drops the oldest entries past the limit in
+   * `policy.ts` and clears any deletion mark, since the file is plainly back.
    * @param now the time to stamp the snapshot with. A server-backed history
    *        stamps with its own clock instead -- see `ServerHistory` -- so that
    *        snapshots from two machines stay comparable.
@@ -122,11 +125,25 @@ const MONTHS = [
 ]
 
 /**
- * Renders a snapshot's time for the history list: `2:04pm` for one taken
- * today, `Aug 7, 2:04pm` earlier this year, `Aug 7 2025, 2:04pm` before that.
- * Histories of deleted files are kept indefinitely, so the year has to appear
- * or last year's version reads as this week's. Formatted by hand rather than
- * through toLocaleString so the result doesn't shift with the host's locale.
+ * Renders the day of a snapshot, as a heading for the history list: `Today`, `Aug 7`
+ * earlier this year, `Aug 7 2025` before that. Histories of deleted files are kept
+ * indefinitely, so the year has to appear or last year's version reads as this week's.
+ * @param now the day to read `time` as relative to
+ */
+export function formatSnapshotDay(time: string, now: Date): string {
+  const at = new Date(time)
+  if (Number.isNaN(at.getTime())) return 'unknown'
+  if (at.toDateString() === now.toDateString()) return 'Today'
+  const day = `${MONTHS[at.getMonth()]} ${at.getDate().toString()}`
+  return at.getFullYear() === now.getFullYear()
+    ? day
+    : `${day} ${at.getFullYear().toString()}`
+}
+
+/**
+ * Renders a snapshot's time: `2:04pm` for one taken today, and with the day in front
+ * otherwise, as `Aug 7, 2:04pm`. Formatted by hand rather than through toLocaleString
+ * so the result doesn't shift with the host's locale.
  * @param now the day to read `time` as relative to
  */
 export function formatSnapshotTime(time: string, now: Date): string {
@@ -136,12 +153,6 @@ export function formatSnapshotTime(time: string, now: Date): string {
   const clock = `${hour.toString()}:${at.getMinutes().toString().padStart(2, '0')}${
     at.getHours() < 12 ? 'am' : 'pm'
   }`
-  const sameYear = at.getFullYear() === now.getFullYear()
-  const sameDay =
-    sameYear && at.getMonth() === now.getMonth() && at.getDate() === now.getDate()
-  if (sameDay) return clock
-  const day = `${MONTHS[at.getMonth()]} ${at.getDate().toString()}`
-  return sameYear
-    ? `${day}, ${clock}`
-    : `${day} ${at.getFullYear().toString()}, ${clock}`
+  const day = formatSnapshotDay(time, now)
+  return day === 'Today' ? clock : `${day}, ${clock}`
 }

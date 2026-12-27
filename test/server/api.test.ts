@@ -293,6 +293,27 @@ describe('rename', () => {
   })
 })
 
+describe('asking whether a version has some contents', () => {
+  test('answers for any version of that file', async () => {
+    await history('POST', '/files/a.scm', { contents: 'one', force: true })
+    await history('POST', '/files/a.scm', { contents: 'two', force: true })
+
+    const has = async (name: string, contents: string) =>
+      (await history('POST', `/files/${name}/has`, { contents })).body
+    expect(await has('a.scm', 'one')).toEqual({ has: true })
+    expect(await has('a.scm', 'three')).toEqual({ has: false })
+    expect(await has('b.scm', 'one')).toEqual({ has: false })
+    // Asking adds nothing.
+    const { snapshots } = (await history('GET', '/files/a.scm')).body as HistoryIndex
+    expect(snapshots).toHaveLength(2)
+  })
+
+  test('needs the contents, in a POST', async () => {
+    expect((await history('POST', '/files/a.scm/has', {})).status).toBe(400)
+    expect((await history('GET', '/files/a.scm/has')).status).toBe(405)
+  })
+})
+
 describe('listing', () => {
   test('carries a preview so the client need not read every file', async () => {
     // The client computing previews would cost one request per file; this is
@@ -373,6 +394,7 @@ describe('sessions', () => {
       ['GET', `${API_ROOT}/history/files/hello.scm`],
       ['GET', `${API_ROOT}/history/files/hello.scm/1`],
       ['POST', `${API_ROOT}/history/files/hello.scm`],
+      ['POST', `${API_ROOT}/history/files/hello.scm/has`],
       ['DELETE', `${API_ROOT}/history/files/hello.scm`],
       ['POST', `${API_ROOT}/history/rename`],
     ]
@@ -427,6 +449,16 @@ describe('sessions', () => {
       'user-2',
     )
     expect(stolen.status).toBe(404)
+
+    // Nor does asking for its contents tell anything.
+    const asked = await call(
+      'POST',
+      `${API_ROOT}/history/files/hello.scm/has`,
+      { contents: 'ada' },
+      NOW,
+      'user-2',
+    )
+    expect(asked.body).toEqual({ has: false })
   })
 })
 

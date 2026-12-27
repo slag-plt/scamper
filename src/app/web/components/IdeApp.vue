@@ -234,7 +234,7 @@ const historyFile = ref('')
 const historySnapshots = ref<SnapshotRef[]>([])
 const historyContents = ref<string | null>(null)
 // The selected version's contents, fetched only when a version is picked. A
-// history may hold fifty versions of a file; the browser needs one at a time.
+// history may hold hundreds of versions of a file; the browser needs one at a time.
 const historySelected = ref<string | null>(null)
 
 // ---------- signing in to the file server (#357) ----------

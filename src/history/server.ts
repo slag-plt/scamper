@@ -17,7 +17,7 @@ import type {
  *
  * Rows rather than a blob is the whole reason this exists separately. Listing
  * every file with a history is an indexed query that reads no contents at all;
- * recording is a single insert instead of rewriting fifty snapshots; drawing
+ * recording is a single insert instead of rewriting every snapshot; drawing
  * the browser's list of times moves no file contents over the network.
  *
  * Two behaviours differ from the flat-file history, deliberately:
@@ -107,6 +107,17 @@ export class ServerHistory implements History {
       typeof (body as { contents: unknown }).contents === 'string'
       ? (body as { contents: string }).contents
       : null
+  }
+
+  async has(filename: string, contents: string): Promise<boolean> {
+    const response = await this.request('POST', `history/files/${encode(filename)}/has`, {
+      contents,
+    })
+    const { has } = ((await response.json()) ?? {}) as { has: unknown }
+    if (typeof has !== 'boolean') {
+      throw new Error('File server did not say whether it has that version')
+    }
+    return has
   }
 
   async record(

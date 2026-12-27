@@ -8,8 +8,11 @@
  * makes it safe for the server to import as values.
  */
 
-/** How many snapshots a file keeps before the oldest are dropped. */
-export const MAX_SNAPSHOTS = 50
+/** How many snapshots a file keeps on the server before the oldest are dropped (#953). */
+export const MAX_SNAPSHOTS_ON_SERVER = 200
+
+/** The same in browser storage, where adding one writes all the others anew. */
+export const MAX_SNAPSHOTS_IN_BROWSER = 50
 
 /**
  * How long a snapshot stays open to further edits. Saves within this long of

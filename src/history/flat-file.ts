@@ -1,6 +1,6 @@
 import { baseName, folderOf, isHiddenName, nameIn } from '../fs/fs'
 import type * as FS from '../fs'
-import { addsNothing, MAX_SNAPSHOTS } from './policy'
+import { addsNothing, MAX_SNAPSHOTS_IN_BROWSER } from './policy'
 import type {
   History,
   HistoryFile,
@@ -174,6 +174,11 @@ export class FlatFileHistory implements History {
     return at < 0 ? null : history.snapshots[at].contents
   }
 
+  async has(filename: string, contents: string): Promise<boolean> {
+    const { snapshots } = await this.load(filename)
+    return snapshots.some((snapshot) => snapshot.contents === contents)
+  }
+
   async record(
     filename: string,
     contents: string,
@@ -201,7 +206,7 @@ export class FlatFileHistory implements History {
     const snapshot: StoredSnapshot = { time: now.toISOString(), contents }
     const snapshots = skip
       ? history.snapshots
-      : [snapshot, ...history.snapshots].slice(0, MAX_SNAPSHOTS)
+      : [snapshot, ...history.snapshots].slice(0, MAX_SNAPSHOTS_IN_BROWSER)
     await this.write(filename, { version: HISTORY_VERSION, snapshots })
 
     return { head: headOf(snapshots), recorded: !skip }

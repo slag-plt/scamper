@@ -19,6 +19,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import type { Pool as SqlPool, RowDataPacket } from 'mysql2/promise'
 
 import { fingerprint } from '../../src/fs/fs'
+import { MAX_SNAPSHOTS_ON_SERVER } from '../../src/history/policy'
 import {
   MariaDbFileStore,
   MariaDbHistoryStore,
@@ -410,6 +411,40 @@ describe.skipIf(DATABASE_URL === undefined)('the MariaDB stores', () => {
 
       expect(again.recorded).toBe(false)
       expect((await history.index(ADA, 'hello.scm')).snapshots).toHaveLength(1)
+    })
+
+    // Up to 4.11.0 a file had 50 at most.
+    test('goes on from 50 versions to the limit, and then drops the oldest', async () => {
+      const record = (n: number) => history.record(
+        ADA, 'a.scm', `edit ${n.toString()}`, new Date(T1.getTime() + n * 60_000), true)
+      const kept = async () => {
+        const { snapshots } = await history.index(ADA, 'a.scm')
+        const oldest = snapshots[snapshots.length - 1]
+        return [snapshots.length, await history.read(ADA, 'a.scm', oldest.id)]
+      }
+      await history.record(ADA, 'b.scm', 'older, but another file', T1, true)
+      for (let n = 1; n <= 50; n++) await record(n)
+      const { recorded, head } = await record(51)
+      expect([recorded, head?.contents]).toEqual([true, 'edit 51'])
+      expect(await kept()).toEqual([51, 'edit 1'])
+
+      for (let n = 52; n <= MAX_SNAPSHOTS_ON_SERVER; n++) await record(n)
+      expect(await kept()).toEqual([MAX_SNAPSHOTS_ON_SERVER, 'edit 1'])
+      await record(MAX_SNAPSHOTS_ON_SERVER + 1)
+      expect(await kept()).toEqual([MAX_SNAPSHOTS_ON_SERVER, 'edit 2'])
+      expect((await history.index(ADA, 'b.scm')).snapshots).toHaveLength(1)
+    })
+
+    test('says whether a version has exactly these contents', async () => {
+      await history.record(ADA, 'a.scm', '(define é 1)', T1, true)
+      await history.record(ADA, 'a.scm', 'two', T2, true)
+
+      expect(await history.has(ADA, 'a.scm', '(define é 1)')).toBe(true)
+      for (const other of ['(define e 1)', '(Define é 1)', '(define é 1) ']) {
+        expect(await history.has(ADA, 'a.scm', other)).toBe(false)
+      }
+      expect(await history.has(ADA, 'b.scm', 'two')).toBe(false)
+      expect(await history.has(GRACE, 'a.scm', 'two')).toBe(false)
     })
 
     test('keeps one user out of another\'s history', async () => {

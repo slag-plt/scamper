@@ -26,6 +26,10 @@ export class NoHistory implements History {
     return Promise.resolve(null)
   }
 
+  has(): Promise<boolean> {
+    return Promise.resolve(false)
+  }
+
   record(): Promise<RecordResult> {
     return Promise.resolve({ head: null, recorded: false })
   }

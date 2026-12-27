@@ -9,6 +9,7 @@ import { editorThemeCompartment, editorThemeExtension } from '../codemirror/them
 import { getAccount } from '../../../fs/account'
 import { currentTheme } from '../../../theme'
 import {
+  formatSnapshotDay,
   formatSnapshotTime,
   type HistoryFile,
   type SnapshotRef,
@@ -82,10 +83,25 @@ watch(
   { immediate: true },
 )
 
-/** @returns the label for a snapshot row. */
+/** @returns when a snapshot was taken, for where no heading says the day. */
 function labelFor(snapshot: SnapshotRef): string {
   return formatSnapshotTime(snapshot.time, new Date())
 }
+
+/** @returns the label for a snapshot row, which is under the heading of its day. */
+function clockOf({ time }: SnapshotRef): string {
+  return formatSnapshotTime(time, new Date(time))
+}
+
+/** The days with a snapshot, and the indices of theirs, since there can be hundreds (#953). */
+const days = computed(() => {
+  const now = new Date()
+  const dayOf = props.snapshots.map(({ time }) => formatSnapshotDay(time, now))
+  return [...new Set(dayOf)].map((name) => ({
+    name,
+    indices: [...dayOf.keys()].filter((index) => dayOf[index] === name),
+  }))
+})
 
 // Only if someone else has edited the file too: in a project of one's own, it would say
 // the same everywhere.
@@ -154,21 +170,23 @@ function restoreSelected() {
       </select>
     </label>
     <div class="history">
-      <ul class="timeline" role="listbox" aria-label="Saved versions">
-        <li v-if="props.currentContents !== null">
+      <div class="timeline" role="listbox" aria-label="Saved versions">
+        <button
+          v-if="props.currentContents !== null"
+          type="button"
+          role="option"
+          class="entry"
+          :class="{ selected: selectedIndex === -1 }"
+          :aria-selected="selectedIndex === -1"
+          @click="selectedIndex = -1"
+        >
+          Current version
+        </button>
+        <div v-for="day in days" :key="day.name" role="group" :aria-label="day.name">
+          <div class="day" aria-hidden="true">{{ day.name }}</div>
           <button
-            type="button"
-            role="option"
-            class="entry"
-            :class="{ selected: selectedIndex === -1 }"
-            :aria-selected="selectedIndex === -1"
-            @click="selectedIndex = -1"
-          >
-            Current version
-          </button>
-        </li>
-        <li v-for="(snapshot, index) in props.snapshots" :key="snapshot.id">
-          <button
+            v-for="index in day.indices"
+            :key="props.snapshots[index].id"
             type="button"
             role="option"
             class="entry"
@@ -176,12 +194,14 @@ function restoreSelected() {
             :aria-selected="selectedIndex === index"
             @click="selectedIndex = index"
           >
-            {{ labelFor(snapshot) }}
+            {{ clockOf(props.snapshots[index]) }}
             <span v-if="index === 0" class="tag">newest</span>
-            <span v-if="showsAuthors" class="authors">{{ authorsOf(snapshot) }}</span>
+            <span v-if="showsAuthors" class="authors">
+              {{ authorsOf(props.snapshots[index]) }}
+            </span>
           </button>
-        </li>
-      </ul>
+        </div>
+      </div>
       <div class="preview">
         <p v-if="props.snapshots.length === 0" class="empty">
           This file has no saved versions yet. Scamper records one every so
@@ -255,11 +275,21 @@ function restoreSelected() {
 .timeline {
   flex: 0 0 12rem;
   overflow-y: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  /* Or a version that gets the focus could be under the heading. */
+  scroll-padding-top: 1.8em;
   border: 1px solid var(--border-muted);
   border-radius: 6px;
+}
+
+.day {
+  position: sticky;
+  top: 0;
+  /* Above what is see-through, such as the authors. */
+  z-index: 1;
+  padding: 0.3em 0.7em;
+  background: var(--modal-bg);
+  font-size: 0.85em;
+  font-weight: 600;
 }
 
 .entry {

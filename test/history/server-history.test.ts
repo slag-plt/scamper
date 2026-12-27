@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import ServerFileSystem from '../../src/fs/server'
 import { ServerHistory } from '../../src/history/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
-import { MERGE_WINDOW_MS, MAX_SNAPSHOTS } from '../../src/history/policy'
+import { MERGE_WINDOW_MS, MAX_SNAPSHOTS_ON_SERVER } from '../../src/history/policy'
 import { memoryStores } from '../../server/src/store'
 import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
 
@@ -10,7 +10,7 @@ import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
 // stubbed fetch, so these check the actual contract -- paths, encodings, status
 // codes -- rather than a mock that could drift from server/src/api.ts.
 //
-// What is worth pinning here is the traffic. A history holds up to fifty copies
+// What is worth pinning here is the traffic. A history holds up to 200 copies
 // of a file, and the reason it moved out of a flat blob is so that listing and
 // browsing it stop moving those copies around.
 
@@ -129,14 +129,14 @@ describe('recording', () => {
 
   test('drops the oldest past the cap', async () => {
     const history = ServerHistory.create(BASE_URL)
-    for (let i = 0; i <= MAX_SNAPSHOTS; i++) {
+    for (let i = 0; i <= MAX_SNAPSHOTS_ON_SERVER; i++) {
       await record(history, 'hello.scm', `edit ${i.toString()}`, at(i * MERGE_WINDOW_MS))
     }
 
     const { snapshots } = await history.index('hello.scm')
-    expect(snapshots).toHaveLength(MAX_SNAPSHOTS)
+    expect(snapshots).toHaveLength(MAX_SNAPSHOTS_ON_SERVER)
     expect(await history.read('hello.scm', snapshots[0].id)).toBe(
-      `edit ${MAX_SNAPSHOTS.toString()}`,
+      `edit ${MAX_SNAPSHOTS_ON_SERVER.toString()}`,
     )
     // 'edit 0' fell off the end; the oldest kept is the one after it.
     expect(await history.read('hello.scm', snapshots[snapshots.length - 1].id)).toBe(
@@ -252,6 +252,20 @@ describe('browsing moves no more than it must', () => {
     expect(requestCount()).toBe(1)
   })
 
+  test('whether a version has some contents is one question, however many there are', async () => {
+    const history = ServerHistory.create(BASE_URL)
+    const name = 'my program (v2).scm'
+    for (let i = 0; i < 5; i++) {
+      await record(history, name, `edit ${i.toString()}`, at(i * MERGE_WINDOW_MS))
+    }
+    seen = []
+
+    expect(await history.has(name, 'edit 1')).toBe(true)
+    expect(requestCount()).toBe(1)
+    expect(await history.has(name, 'Edit 1')).toBe(false)
+    expect(await history.has('none.scm', 'edit 1')).toBe(false)
+  })
+
   test('a snapshot that aged out reads as null rather than throwing', async () => {
     // The list a version was picked from is always a moment old, so this is an
     // ordinary outcome the browser has to render, not a failure.
@@ -320,7 +334,7 @@ describe('failures surface rather than corrupt', () => {
     await expect(history.list()).rejects.toThrow(ServerUnreachableError)
   })
 
-  test('a malformed listing throws rather than yielding junk entries', async () => {
+  test('a malformed reply throws rather than yielding junk', async () => {
     vi.stubGlobal('fetch', () =>
       Promise.resolve({
         ok: true,
@@ -332,6 +346,7 @@ describe('failures surface rather than corrupt', () => {
     const history = ServerHistory.create(BASE_URL)
 
     await expect(history.list()).rejects.toThrow(/malformed/)
+    await expect(history.has('hello.scm', 'x')).rejects.toThrow(/did not say/)
   })
 
   test('a version from a server that names no authors has none', async () => {

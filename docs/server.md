@@ -189,6 +189,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`    | `/api/v1/history/files/{name}`    | snapshot **times**, newest first            |
 | `GET`    | `/api/v1/history/files/{name}/{id}` | one version's `{ contents }`, or 404      |
 | `POST`   | `/api/v1/history/files/{name}`    | record `{ contents, force }`                |
+| `POST`   | `/api/v1/history/files/{name}/has` | `{ contents }`: whether any version `{ has }` exactly these |
 | `DELETE` | `/api/v1/history/files/{name}`    | nothing: deleting the file marks it         |
 | `POST`   | `/api/v1/history/rename`          | nothing: renaming the file moves it         |
 | `POST`   | `/api/v1/documents`               | `{ name }`: the file's `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
@@ -246,7 +247,9 @@ Here those two requests do nothing, since someone may have saved another file un
 
 The history routes do **not** mirror the file routes.
 Listing and indexing answer with times and deletion marks only; contents come one version at a time from `files/{name}/{id}`.
-A history holds up to fifty copies of a file, so a listing never carries contents.
+A history holds up to 200 copies of a file, so a listing never carries contents.
+Nor does a page read them all to find out whether one has a certain text: it asks `files/{name}/has`.
+In browser storage a file keeps 50 versions, since all of them are written anew with each one (`src/history/policy.ts`).
 See `server/schema.sql` for the queries these stand in for.
 
 ### Live editing

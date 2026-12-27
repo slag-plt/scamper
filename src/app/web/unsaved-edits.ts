@@ -313,11 +313,7 @@ async function isRecorded(
   contents: string,
 ): Promise<boolean> {
   try {
-    const { snapshots } = await history.index(filename)
-    const versions = await Promise.all(
-      snapshots.map(({ id }) => history.read(filename, id)),
-    )
-    return versions.includes(contents)
+    return await history.has(filename, contents)
   } catch {
     return false
   }
