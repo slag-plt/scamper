@@ -81,6 +81,7 @@ Two things bite here:
 
 **There is no sign-up.** An administrator creates every account, because Scamper
 has no mail server and so no way to verify an address or send a reset link.
+`user-admin` makes someone an administrator, who can do that on a page at `/admin`.
 `scripts/server/` holds the rest: `user-list`, `user-info`, `user-rename`,
 `user-chpwd`, `user-instructor`, `user-admin`, `user-delete`, plus `server-down`,
 `server-dump` and `server-restore`. Each goes through the container, because the

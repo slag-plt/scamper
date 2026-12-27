@@ -2,9 +2,9 @@
 
 # Makes an account and prints its password.
 #
-# There is no sign-up (server/src/auth.ts explains why), so this is the only way
-# anyone gets in. The password is shown once and cannot be read back -- pass it
-# on before closing the terminal.
+# There is no sign-up (server/src/auth.ts explains why): an account is made with
+# this, or by an administrator at /admin. The password is shown once and cannot be
+# read back -- pass it on before closing the terminal.
 #
 #   scripts/server/user-add ada@example.edu "Ada Lovelace" [password]
 

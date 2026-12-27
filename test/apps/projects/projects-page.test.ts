@@ -248,7 +248,7 @@ describe.each([
     expect((await findByRole(document.body, 'button', { name: 'Delete for Good' })).className)
       .toContain('danger')
     await answer('Delete Lab 3 for good?', 'Delete for Good', 'lab')
-    expect(await answer(undefined, 'OK')).toContain('Lab 3 was not deleted')
+    expect(await answer(undefined, 'OK')).toContain('Nothing was deleted')
     expect(await projects.open(id)).toBeDefined()
 
     await pick('Lab 3', 'Delete…')

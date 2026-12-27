@@ -137,7 +137,8 @@ They have the role `instructor` in it, although nobody shared it with them.
 - They may do with its files what those may who edit it. They do not share, rename, archive or delete it, and it is not in their list.
 - Whoever has several parts in a project has the role of the first of these: owner, member who may edit, instructor, member who may view.
 - `server/src/labs.ts` changes who runs a lab, and has the pages that are open checked, as `shares.ts` does.
-  An administrator changes that in another process (`user-delete`, `user-instructor`), so the live channel also checks every open file once in 30 seconds.
+  A script changes that in another process (`user-delete`, `user-instructor`), so the live channel also checks every open file once in 30 seconds.
+  The page of administrators changes it in the server's own, where `mariadb-accounts.ts` has the pages checked at once.
 - Wherever Scamper says who has a project, it also says which instructors can see it, by name (`in-words.ts`): in the bar at the top, in the list of projects, and in `ShareDialog.vue`.
 
 **Those who run a lab see when and where a student last edited each of its projects** (#904).
@@ -236,6 +237,7 @@ A higher limit would have to be measured with a class of students, and the datab
   Its Open to Edit leads to the IDE (`#open=<file>` in the address), an ordinary page of the project, so whoever has the same file open sees the instructor there.
 - `src/app/admin/` is the page of administrators (#920).
   The `Caddyfile` serves it at `/admin`, and so does the development server.
+  Whatever is done to several accounts is one request for each (`RunDialog.vue`), so that the page knows how far it came.
 - `src/app/web/local-import.ts` offers whoever signs in to copy what is in the browser into their account, once for each project; the browser keeps its own.
   The browser's `.project` file remembers the copy from its start, so a try that broke off goes on with the same one.
   It is offered until it is complete, and only to the account that has the part.

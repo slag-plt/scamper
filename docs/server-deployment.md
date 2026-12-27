@@ -15,9 +15,11 @@ git clone <this repo> scamper && cd scamper
 cp .env.example .env          # then fill it in -- see below
 scripts/server/server-up --pull always --no-build
 scripts/server/user-add ada@example.edu "Ada Lovelace"
+scripts/server/user-admin ada@example.edu on
 ```
 
 That is the whole deployment.
+Ada is an administrator now, and can add everyone else at `/admin`, a whole class at once; see [Administrators](server.md#administrators).
 It pulls the three images, brings up MariaDB, waits for it, runs the migrations to completion, starts the API, starts Caddy in front of it, waits until the chain answers, and prints the URL.
 
 On a host that has never run a release, put `latest` in `SCAMPER_TAG` for the first deployment and move it to `release` once one exists.

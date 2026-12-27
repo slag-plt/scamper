@@ -1,7 +1,8 @@
 // What the tests in real browsers do with Scamper's pages. They need the compose stack,
 // and accounts in it: SCAMPER_URL, SCAMPER_EMAIL and SCAMPER_PASSWORD. For sharing they need
 // SCAMPER_PARTNER, the address of someone else with the same password, and for labs
-// SCAMPER_INSTRUCTOR, that of someone who may run them.
+// SCAMPER_INSTRUCTOR, that of someone who may run them. SCAMPER_ADMINISTRATOR is that of
+// someone who administers the server.
 
 import {
   chromium,

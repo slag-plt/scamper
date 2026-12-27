@@ -25,6 +25,14 @@ export function rolesOf({ isInstructor, isAdministrator }: AccountEntry): string
     .filter((role) => role !== false).join(', ')
 }
 
+/** What the list shows, and how it is sorted. */
+export interface ListView {
+  search: string
+  audience: Audience
+  column: Column
+  isReversed: boolean
+}
+
 const { compare } = new Intl.Collator('en', { numeric: true })
 
 export type Column = 'name' | 'email' | 'roles' | 'activeAt' | 'files'

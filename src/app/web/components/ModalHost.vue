@@ -97,6 +97,7 @@ function onCancel() {
         v-if="activeModal?.cancelLabel"
         type="button"
         class="modal-button"
+        :autofocus="activeModal.startsAtCancel"
         @click="onCancel"
       >
         {{ activeModal?.cancelLabel }}
@@ -105,7 +106,8 @@ function onCancel() {
         type="button"
         class="modal-button modal-button--primary"
         :class="{ 'modal-button--danger': activeModal?.danger }"
-        :autofocus="activeModal?.kind === 'alert' || activeModal?.kind === 'confirm'"
+        :autofocus="activeModal?.kind === 'alert' ||
+          (activeModal?.kind === 'confirm' && !activeModal.startsAtCancel)"
         @click="onConfirm"
       >
         {{ activeModal?.confirmLabel }}
