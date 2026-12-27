@@ -48,6 +48,8 @@ vi.mock('../../src/app/web/live-files', () => ({
 vi.mock('../../src/app/web/local-import', () => ({
   offerAgain: vi.fn(),
   offerLocalProjects: () => Promise.resolve(false),
+  sayWhatWasTaken: vi.fn(),
+  takeFilesAlong: vi.fn(),
 }))
 
 await initialize()
