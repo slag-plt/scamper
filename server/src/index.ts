@@ -84,7 +84,7 @@ async function configure(
     authSecret(),
     authBaseUrl(),
     extraTrustedOrigins(),
-    (userId) => log.note({ kind: 'signed-in', actorId: userId }),
+    log,
   )
   return { stores: mariaDbStores(db.sql, auth, signedOut), auth }
 }
@@ -260,6 +260,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       {
         method,
         path: url.pathname,
+        query: url.searchParams,
         body,
         ifMatch: req.headers['if-match'],
         client: req.headers['scamper-client']?.toString(),

@@ -1,18 +1,21 @@
 // Whom projects are shared with (#903). Every change of that is made here, so that nobody
-// keeps a file open that they may not.
+// keeps a file open that they may not, and that the log has it (#920).
 
 import { randomBytes } from 'node:crypto'
 
 import type { Access, JoinedProject, Sharing } from '../../src/fs/projects'
 import type { Documents } from './documents'
+import { noteAbout, type Log, type LoggedEvent } from './event-log'
 import type { LabStore, Projects, SharingStore } from './stores'
 
 export class Shares {
   constructor(
     private readonly store: SharingStore,
-    private readonly projects: Pick<Projects, 'roleOf'>,
-    private readonly labs: Pick<LabStore, 'startedBeside'>,
-    private readonly documents: Pick<Documents, 'accessChanged' | 'removeUntouched'>,
+    private readonly projects: Pick<Projects, 'roleOf' | 'infoOf'>,
+    private readonly labs: Pick<LabStore, 'isInLab' | 'startedBeside' | 'startingFrom'>,
+    private readonly documents:
+      Pick<Documents, 'accessChanged' | 'removeProject' | 'removeUntouched'>,
+    private readonly log: Pick<Log, 'note'>,
   ) {}
 
   // ---------- for a project's owner ----------
@@ -25,21 +28,45 @@ export class Shares {
    * Makes a link to a project, unless there is one.
    * @returns false for a Scratch project, which stays private
    */
-  addLink(projectId: string, access: Access): Promise<boolean> {
-    return this.store.addLink(projectId, access, newSecret())
+  async addLink(projectId: string, access: Access): Promise<boolean> {
+    const link = newSecret()
+    const existing = await this.store.addLink(projectId, access, link)
+    if (existing === link) await this.note(projectId, { kind: 'link-made', detail: access })
+    return existing !== undefined
   }
 
   /** Ends a link. Those who have followed it keep the project. */
-  removeLink(projectId: string, access: Access): Promise<void> {
-    return this.store.removeLink(projectId, access)
+  async removeLink(projectId: string, access: Access): Promise<void> {
+    if (await this.store.removeLink(projectId, access)) {
+      await this.note(projectId, { kind: 'link-ended', detail: access })
+    }
   }
 
   /**
    * Takes a project from the member `userId`, or from all of them. That ends its links as
    * well: whoever has followed one could do so again.
    */
-  remove(projectId: string, userId?: string): Promise<void> {
-    return this.change(projectId, userId, this.store.remove(projectId, userId))
+  async remove(projectId: string, userId?: string): Promise<void> {
+    const { links, members } =
+      await this.change(projectId, userId, this.store.remove(projectId, userId))
+    for (const access of links) await this.note(projectId, { kind: 'link-ended', detail: access })
+    for (const subjectId of members) await this.note(projectId, { kind: 'member-removed', subjectId })
+  }
+
+  /**
+   * Deletes a project for good, but not one that others have. The log only has it if they
+   * could, by a link or through a lab.
+   * @returns whether it did
+   */
+  async removeProject(projectId: string): Promise<boolean> {
+    const project = await this.projects.infoOf(projectId)
+    const { links } = await this.store.sharingOf(projectId)
+    const isShared = Object.keys(links).length > 0 || (await this.labs.isInLab(projectId))
+    const labs = await this.labs.startingFrom(projectId)
+    if (!(await this.documents.removeProject(projectId))) return false
+    if (isShared) await noteAbout(this.log, project, { kind: 'project-deleted' })
+    for (const lab of labs) await noteAbout(this.log, lab, { kind: 'lab-starter-removed' })
+    return true
   }
 
   // ---------- for those it is shared with ----------
@@ -49,13 +76,12 @@ export class Shares {
     const id = await this.store.linked(token)
     if (id === undefined) return undefined
 
-    const before = await this.projects.roleOf(userId, id)
-    await this.change(id, userId, this.store.join(userId, token))
-    const role = await this.projects.roleOf(userId, id)
+    const access = await this.change(id, userId, this.store.join(userId, token))
     // The link can have ended meanwhile.
-    if (role === undefined) return undefined
-    const isPartnerNow = role === 'edit' && before !== 'edit'
-    return { id, ...(isPartnerNow ? await this.settleOwn(userId, id) : {}) }
+    if ((await this.projects.roleOf(userId, id)) === undefined) return undefined
+    if (access === undefined) return { id }
+    await this.note(id, { kind: 'joined', detail: access }, userId)
+    return { id, ...(access === 'edit' ? await this.settleOwn(userId, id) : {}) }
   }
 
   /**
@@ -71,7 +97,11 @@ export class Shares {
       const own = await this.labs.startedBeside(joinedId, userId)
       if (own === undefined) return {}
       const isRemoved = await this.documents.removeUntouched(own.id, userId)
-      if (isRemoved) return { replaced: own.name }
+      if (isRemoved) {
+        const { name } = own
+        await noteAbout(this.log, { ownerId: userId, name }, { kind: 'project-deleted' })
+        return { replaced: name }
+      }
       // Another tab can have followed the link at the same moment, and it is gone by now.
       const stays = await this.labs.startedBeside(joinedId, userId)
       return stays === undefined ? {} : { own: stays }
@@ -83,8 +113,15 @@ export class Shares {
   }
 
   /** Gives up a project. @returns false if `userId` was no member of it */
-  leave(userId: string, projectId: string): Promise<boolean> {
-    return this.change(projectId, userId, this.store.leave(userId, projectId))
+  async leave(userId: string, projectId: string): Promise<boolean> {
+    const hasLeft = await this.change(projectId, userId, this.store.leave(userId, projectId))
+    if (hasLeft) await this.note(projectId, { kind: 'left' }, userId)
+    return hasLeft
+  }
+
+  /** As `noteAbout`, for a project that is still there. */
+  private async note(projectId: string, event: Omit<LoggedEvent, 'actorId'>, by?: string) {
+    await noteAbout(this.log, await this.projects.infoOf(projectId), event, by)
   }
 
   /**

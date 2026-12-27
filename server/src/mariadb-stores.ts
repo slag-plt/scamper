@@ -46,6 +46,7 @@ import {
   type FileStore,
   type HistoryStore,
   type NewProject,
+  type Owned,
   type Projects,
   type RecordOutcome,
   type Refused,
@@ -54,6 +55,7 @@ import {
   type Stores,
   type Transfer,
   type Transfers,
+  type Unshared,
 } from './stores'
 
 /**
@@ -137,15 +139,15 @@ export function mariaDbStores(
   const files = new MariaDbFileStore(sql)
   const history = new MariaDbHistoryStore(sql)
   const labStore = new MariaDbLabStore(sql)
+  const log = new EventLog(sql)
   const documents = new Documents({
     projects, files, history, labs: labStore, documents: new MariaDbDocumentStore(sql),
   })
-  const shares = new Shares(new MariaDbSharingStore(sql), projects, labStore, documents)
-  const labs = new Labs(labStore, files, documents)
-  const log = new EventLog(sql)
+  const shares = new Shares(new MariaDbSharingStore(sql), projects, labStore, documents, log)
+  const labs = new Labs(labStore, projects, files, documents, log)
   return {
     accounts: new MariaDbAccounts(
-      sql, auth, { signedOut, accessChanged: (id) => documents.accessChanged(id) }),
+      sql, auth, log, { signedOut, accessChanged: (id) => documents.accessChanged(id) }),
     accountProjects: new AccountProjects({ projects, shares, labs, files, documents, log }),
     projects,
     shares,
@@ -223,6 +225,12 @@ export class MariaDbProjects implements Projects {
   async find(userId: string, projectId: string): Promise<ProjectEntry | undefined> {
     const found = await this.entries(userId, 'SELECT id FROM projects WHERE id = ?', [projectId])
     return found.at(0)
+  }
+
+  async infoOf(projectId: string): Promise<Owned | undefined> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT owner_id AS ownerId, name FROM projects WHERE id = ?', [projectId])
+    return rows.at(0) as Owned | undefined
   }
 
   /** @returns those of the projects that `ids` selects that `userId` has a part in */
@@ -354,36 +362,46 @@ export class MariaDbSharingStore implements SharingStore {
     }
   }
 
-  async addLink(projectId: string, access: Access, token: string): Promise<boolean> {
-    const [result] = await retrying(() =>
-      this.sql.query<ResultSetHeader>(
+  async addLink(
+    projectId: string,
+    access: Access,
+    token: string,
+  ): Promise<string | undefined> {
+    const [links] = await retrying(() =>
+      this.sql.query<RowDataPacket[]>(
         `INSERT INTO project_links (project_id, access, token)
          SELECT id, ?, ? FROM projects WHERE id = ? AND scratch_of IS NULL
-         ON DUPLICATE KEY UPDATE project_links.token = project_links.token`,
+         ON DUPLICATE KEY UPDATE project_links.token = project_links.token
+         RETURNING token`,
         [access, token, projectId],
       ),
+    )
+    return links.at(0)?.token as string | undefined
+  }
+
+  async removeLink(projectId: string, access: Access): Promise<boolean> {
+    const [result] = await retrying(() =>
+      this.sql.query<ResultSetHeader>(
+        'DELETE FROM project_links WHERE project_id = ? AND access = ?', [projectId, access]),
     )
     return result.affectedRows > 0
   }
 
-  async removeLink(projectId: string, access: Access): Promise<void> {
-    await retrying(() =>
-      this.sql.query('DELETE FROM project_links WHERE project_id = ? AND access = ?', [
-        projectId,
-        access,
-      ]),
-    )
-  }
-
-  async remove(projectId: string, userId?: string): Promise<void> {
-    await transact(this.sql, async (connection) => {
+  async remove(projectId: string, userId?: string): Promise<Unshared> {
+    return transact(this.sql, async (connection) => {
       // The links first, as `join` reads them before it adds a member. The other way
       // round, each could wait for the other.
-      await connection.query('DELETE FROM project_links WHERE project_id = ?', [projectId])
-      await connection.query(
-        'DELETE FROM project_members WHERE project_id = ? AND (? IS NULL OR user_id = ?)',
+      const [links] = await connection.query<RowDataPacket[]>(
+        'DELETE FROM project_links WHERE project_id = ? RETURNING access', [projectId])
+      const [members] = await connection.query<RowDataPacket[]>(
+        `DELETE FROM project_members WHERE project_id = ? AND (? IS NULL OR user_id = ?)
+         RETURNING user_id`,
         [projectId, userId ?? null, userId ?? null],
       )
+      return {
+        links: links.map(({ access }) => access as Access),
+        members: members.map(({ user_id }) => user_id as string),
+      }
     })
   }
 
@@ -395,14 +413,21 @@ export class MariaDbSharingStore implements SharingStore {
     return rows[0]?.project_id as string | undefined
   }
 
-  async join(userId: string, token: string): Promise<void> {
-    await transact(this.sql, async (connection) => {
-      await connection.query(
+  join(userId: string, token: string): Promise<Access | undefined> {
+    return transact(this.sql, async (connection) => {
+      // If another tab follows the link meanwhile, this starts again and finds that.
+      const [before] = await connection.query<RowDataPacket[]>(
+        `SELECT project_members.access FROM project_members JOIN project_links USING (project_id)
+          WHERE token = ? AND user_id = ?`,
+        [token, userId],
+      )
+      const [now] = await connection.query<RowDataPacket[]>(
         `INSERT INTO project_members (project_id, user_id, access, joined_at)
          SELECT id, ?, access, ? FROM project_links JOIN projects ON id = project_id
           WHERE token = ? AND owner_id <> ?
          ON DUPLICATE KEY UPDATE project_members.access =
-           IF(project_members.access = 'edit', 'edit', VALUES(access))`,
+           IF(project_members.access = 'edit', 'edit', VALUES(access))
+         RETURNING access`,
         [userId, toSql(new Date()), token, userId],
       )
       await connection.query(
@@ -410,6 +435,8 @@ export class MariaDbSharingStore implements SharingStore {
           WHERE token = ? AND user_id = ?`,
         [token, userId],
       )
+      const access = now.at(0)?.access as Access | undefined
+      return access === before.at(0)?.access ? undefined : access
     })
   }
 

@@ -9,8 +9,9 @@
 // this deployment does not have, and a reset link is only as trustworthy as the
 // mailbox it lands in.
 //
-// The administrators' page (#920, `admin-routes.ts`) and the scripts (`admin.ts`)
-// both change accounts with what is here.
+// The administrators' page (#920, `admin-routes.ts`) and the scripts (`admin.ts`) both
+// change accounts by `MariaDbAccounts`, which does so with what is here and has the log
+// note it.
 //
 // These use BetterAuth's own internals rather than its HTTP routes, because the
 // public sign-up route is turned off (`disableSignUp`). Going through
@@ -20,12 +21,13 @@
 
 import { randomInt } from 'node:crypto'
 
-import type { RowDataPacket } from 'mysql2'
+import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
 import type { Deletion, Person } from '../../src/fs/admin'
 import type { Auth } from './auth'
-import { DUPLICATE_KEY, isSqlError, transact } from './sql'
+import { NAMES_PEOPLE } from './event-log'
+import { DUPLICATE_KEY, isSqlError, retrying, transact } from './sql'
 
 /** BetterAuth's name for an email-and-password account. */
 const CREDENTIAL_PROVIDER = 'credential'
@@ -151,7 +153,7 @@ async function refuseTaken(auth: Auth, email: string, id?: string): Promise<void
 }
 
 /**
- * Creates an account and returns the password to give its owner.
+ * Creates an account, and returns its id with the password to give its owner.
  *
  * The address is marked verified because the administrator is the one
  * vouching for it -- there is no mail to confirm it with, and leaving it
@@ -165,7 +167,7 @@ export async function createAccount(
   email: string,
   name: string,
   password = generatePassword(),
-): Promise<{ email: string; password: string }> {
+): Promise<{ id: string; email: string; password: string }> {
   const ctx = await auth.$context
   const person = tidied({ name, email })
   const problem = problemWith(person)
@@ -175,10 +177,10 @@ export async function createAccount(
 
   // Which takes the longest, so that nothing is there yet if it fails.
   const hash = await ctx.password.hash(password)
-  const user = await ctx.internalAdapter.createUser(
+  const user = await retrying(() => ctx.internalAdapter.createUser(
     { ...person, emailVerified: true },
     { method: 'admin' },
-  ).catch(async (error: unknown) => {
+  )).catch(async (error: unknown) => {
     // Someone else can have made it meanwhile.
     if (isSqlError(error, DUPLICATE_KEY)) await refuseTaken(auth, person.email)
     throw error
@@ -190,7 +192,7 @@ export async function createAccount(
     await ctx.internalAdapter.deleteUser(user.id).catch(() => undefined)
     throw error
   }
-  return { email: person.email, password }
+  return { id: user.id, email: person.email, password }
 }
 
 /** Sets what a password is compared with, also for an account that never had one. */
@@ -298,6 +300,7 @@ export type AccountRole = 'instructor' | 'administrator'
 /**
  * Says whether an account may run labs (#904), or administer the server (#920). Whoever may
  * not is signed out everywhere, so that a page of theirs gets nothing more to show.
+ * @returns whether that is new
  */
 export async function setRole(
   auth: Auth,
@@ -305,16 +308,15 @@ export async function setRole(
   id: string,
   role: AccountRole,
   isOne: boolean,
-): Promise<void> {
-  if (isOne) {
-    await sql.query(
-      `INSERT INTO ${role}s (user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id = user_id`,
-      [id],
-    )
-  } else {
-    await sql.query(`DELETE FROM ${role}s WHERE user_id = ?`, [id])
-    await endSessions(auth, id)
-  }
+): Promise<boolean> {
+  const [{ affectedRows }] = await sql.query<ResultSetHeader>(
+    isOne
+      ? `INSERT IGNORE INTO ${role}s (user_id) VALUES (?)`
+      : `DELETE FROM ${role}s WHERE user_id = ?`,
+    [id],
+  )
+  if (!isOne) await endSessions(auth, id)
+  return affectedRows > 0
 }
 
 // ---------- deleting ----------
@@ -326,9 +328,10 @@ export async function setRole(
  *
  * Its sessions should have ended before. A page that is open could be given a new Scratch
  * project otherwise, which the account cannot be deleted with.
+ * @returns whether there was such an account
  */
-export async function deleteAccount(sql: SqlPool, userId: string): Promise<void> {
-  await transact(sql, async (connection) => {
+export function deleteAccount(sql: SqlPool, userId: string): Promise<boolean> {
+  return transact(sql, async (connection) => {
     await connection.query(
       `UPDATE projects JOIN project_members AS heir ON heir.project_id = id
           SET owner_id = heir.user_id
@@ -344,8 +347,15 @@ export async function deleteAccount(sql: SqlPool, userId: string): Promise<void>
         WHERE user_id = owner_id`,
     )
     await connection.query('DELETE FROM projects WHERE owner_id = ?', [userId])
+    // What else they did stays in the log, without saying who it was.
+    await connection.query(
+      'UPDATE events SET name = NULL, detail = NULL WHERE subject_id = ? AND kind IN (?)',
+      [userId, NAMES_PEOPLE],
+    )
     // With its sessions and its password, which are BetterAuth's.
-    await connection.query('DELETE FROM user WHERE id = ?', [userId])
+    const [{ affectedRows }] =
+      await connection.query<ResultSetHeader>('DELETE FROM user WHERE id = ?', [userId])
+    return affectedRows > 0
   })
 }
 

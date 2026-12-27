@@ -1,10 +1,13 @@
+import { getMigrations } from 'better-auth/db/migration'
 import { createConnection } from 'mysql2/promise'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
+import { authOptions, createAuth, type Auth } from '../../server/src/auth'
 import { applySchema, connect } from '../../server/src/db'
+import { EventLog } from '../../server/src/event-log'
 import { mariaDbStores } from '../../server/src/mariadb-stores'
 import type { Stores } from '../../server/src/stores'
-import { memoryAuth } from './memory-auth'
+import { memoryAuth, ORIGIN, SECRET } from './memory-auth'
 
 /** The MariaDB for tests, or undefined to skip those: see mariadb-stores.test.ts. */
 export const DATABASE_URL = process.env.SCAMPER_TEST_DATABASE_URL
@@ -46,6 +49,21 @@ export async function emptyDatabase(name: string, projects: string[]): Promise<S
       [id, `owner of ${id}`])
   }
   return sql
+}
+
+/**
+ * Makes a database as the server's own migrations do, with BetterAuth's tables first.
+ * @param name as for {@link makeDatabase}
+ * @returns how to sign in there, which its log notes
+ */
+export async function databaseWithAccounts(
+  name: string,
+): Promise<{ url: string; sql: SqlPool; auth: Auth }> {
+  const url = await makeDatabase(name, 'SELECT 1')
+  const { pool, sql } = connect(url)
+  await (await getMigrations(authOptions(pool, SECRET, ORIGIN))).runMigrations()
+  await applySchema(url)
+  return { url, sql, auth: createAuth(pool, SECRET, ORIGIN, [], new EventLog(sql)) }
 }
 
 /** @returns the server's stores in that database, except for changing accounts */

@@ -114,6 +114,12 @@ export type Refused = { missing: string } | { taken: string }
 /** What was to be saved is in a project that has been deleted meanwhile. */
 export class ProjectGone extends Error {}
 
+/** What a project or a lab is called and the id of whose it is, for the log (#920). */
+export interface Owned {
+  ownerId: string
+  name: string
+}
+
 /** The projects that files are in (#903). */
 export interface Projects {
   /** @returns the id of the project that `userId` always has, made when it is first asked for */
@@ -130,6 +136,9 @@ export interface Projects {
    *          who run its lab have one, though it is not in their list.
    */
   find(userId: string, projectId: string): Promise<ProjectEntry | undefined>
+
+  /** @returns undefined if there is no such project */
+  infoOf(projectId: string): Promise<Owned | undefined>
 
   /**
    * Makes a project, with `files` in it if there are any. All of that or nothing.
@@ -160,20 +169,29 @@ export interface Projects {
   remove(projectId: string): Promise<boolean>
 }
 
+/** How a project was shared, once that has ended. */
+export interface Unshared {
+  links: Access[]
+  /** The ids of those who had it. */
+  members: string[]
+}
+
 /** Whom projects are shared with. What that lets them do is for {@link Projects} to say. */
 export interface SharingStore {
   sharingOf(projectId: string): Promise<Sharing>
 
   /**
    * Makes a link to a project, unless there is one.
-   * @returns false for a Scratch project, which stays private
+   * @returns the token of the one that there is then: none for a Scratch project, which
+   *          stays private
    */
-  addLink(projectId: string, access: Access, token: string): Promise<boolean>
+  addLink(projectId: string, access: Access, token: string): Promise<string | undefined>
 
-  removeLink(projectId: string, access: Access): Promise<void>
+  /** @returns whether there was one */
+  removeLink(projectId: string, access: Access): Promise<boolean>
 
   /** Removes the member `userId`, or all of them, and every link: all or nothing. */
-  remove(projectId: string, userId?: string): Promise<void>
+  remove(projectId: string, userId?: string): Promise<Unshared>
 
   /** @returns the project that the link `token` is to, or undefined if there is none */
   linked(token: string): Promise<string | undefined>
@@ -181,8 +199,9 @@ export interface SharingStore {
   /**
    * Makes `userId` a member through a link, if there still is one, unless the project is
    * theirs. Whoever may edit already still may after following a link to view.
+   * @returns what they may do there by that, if they could not before
    */
-  join(userId: string, token: string): Promise<void>
+  join(userId: string, token: string): Promise<Access | undefined>
 
   /** @returns whether `userId` was a member */
   leave(userId: string, projectId: string): Promise<boolean>
@@ -212,6 +231,9 @@ export interface LabStore {
   /** @returns a lab as `userId` sees it, or undefined if they do not run it */
   find(userId: string, id: string): Promise<LabEntry | undefined>
 
+  /** @returns undefined if there is no such lab */
+  infoOf(id: string): Promise<Owned | undefined>
+
   /** @returns false if its owner is no instructor, or if it cannot start from that project */
   create(lab: NewLab): Promise<boolean>
 
@@ -219,12 +241,15 @@ export interface LabStore {
 
   /**
    * @param starterId a project of the lab's owner, other than Scratch, or null for none
-   * @returns false if it is not such a project
+   * @returns whether that is new, or undefined if it is not such a project
    */
-  setStarter(id: string, starterId: string | null): Promise<boolean>
+  setStarter(id: string, starterId: string | null): Promise<boolean | undefined>
 
-  /** Gives a lab another link, or none. */
-  setLink(id: string, token: string | null): Promise<void>
+  /** @returns the labs whose students start with that project */
+  startingFrom(projectId: string): Promise<Owned[]>
+
+  /** Gives a lab another link, or none. @returns false if it has that already */
+  setLink(id: string, token: string | null): Promise<boolean>
 
   /** Deletes a lab, and leaves its projects. */
   remove(id: string): Promise<void>
@@ -238,7 +263,8 @@ export interface LabStore {
    */
   addStaff(id: string, email: string): Promise<boolean>
 
-  removeStaff(id: string, userId: string): Promise<void>
+  /** @returns whether they were there */
+  removeStaff(id: string, userId: string): Promise<boolean>
 
   /** @returns the ids of the projects in a lab */
   projectsOf(id: string): Promise<string[]>
@@ -300,6 +326,7 @@ export interface ProjectEdit {
 /** A lab for someone who follows its link, and what the server has to know to start it. */
 export interface LinkedLab {
   id: string
+  ownerId: string
   starterId: string | null
   invitation: LabInvitation
 }
@@ -444,6 +471,9 @@ export interface DocumentStore {
 /**
  * The accounts, for those who administer the server (#920). Whoever is signed out or
  * deleted here also loses the files that their pages have open, at once.
+ *
+ * The log has each change, with `by`, the id of who asks for it. That is undefined for a
+ * script.
  */
 export interface Accounts {
   isAdministrator(userId: string): Promise<boolean>
@@ -468,31 +498,35 @@ export interface Accounts {
    * @returns its password, which nobody can find out later
    * @throws AccountProblem if there can be none
    */
-  create(person: Person): Promise<string>
+  create(person: Person, by: string | undefined): Promise<string>
 
   /** @throws AccountProblem if nobody can have that name */
-  rename(id: string, name: string): Promise<void>
+  rename(id: string, name: string, by: string | undefined): Promise<void>
 
   /**
    * Changes the address that someone signs in with.
    * @returns the one that they have now, and the one from before, which can be the same
    * @throws AccountProblem if they cannot have it
    */
-  changeAddress(id: string, email: string): Promise<{ email: string; before: string }>
+  changeAddress(
+    id: string,
+    email: string,
+    by: string | undefined,
+  ): Promise<{ email: string; before: string }>
 
   /** Gives someone a new password, and signs them out everywhere. @returns that */
-  resetPassword(id: string): Promise<string>
+  resetPassword(id: string, by: string | undefined): Promise<string>
 
   /** Says whether someone may run labs. Whoever may not is signed out everywhere. */
-  setInstructor(id: string, isOne: boolean): Promise<void>
+  setInstructor(id: string, isOne: boolean, by: string | undefined): Promise<void>
 
-  signOut(id: string): Promise<void>
+  signOut(id: string, by: string | undefined): Promise<void>
 
   /** @returns what deleting all of these accounts does */
   deletionOf(ids: string[]): Promise<Deletion>
 
   /** Deletes an account, for good. */
-  remove(id: string): Promise<void>
+  remove(id: string, by: string | undefined): Promise<void>
 }
 
 /** @returns what tells `contents` from any others, computed as MariaDB's SHA2 does */

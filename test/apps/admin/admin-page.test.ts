@@ -394,7 +394,7 @@ describe('adding accounts', () => {
     const create = accounts.create.bind(accounts)
     let isLost = true
     vi.spyOn(accounts, 'create').mockImplementation(async (person) => {
-      const password = await create(person)
+      const password = await create(person, USER)
       // It is made, and then the connection breaks.
       if (isLost && person.name === 'Eve') throw new TypeError('Failed to fetch')
       return password
@@ -598,7 +598,7 @@ describe('the page of an account', () => {
     expect(await answer(TITLE, 'Change Address', ' Ben.Ito@Example.edu')).toContain('Tell them')
     await says('Ben Ito signs in as ben.ito@example.edu now.')
     await vi.waitFor(() => { expect(facts().Address).toBe('ben.ito@example.edu') })
-    expect(site.stores.log.events).toEqual([
+    expect(site.stores.log.events).toMatchObject([
       { kind: 'changed-address', actorId: USER, subjectId: 'ben', detail: 'itoben@example.edu' },
     ])
   })
@@ -610,7 +610,7 @@ describe('the page of an account', () => {
     expect(await startOf('Sign out Ben Ito everywhere?')).toBe('Cancel')
     await answer('Sign out Ben Ito everywhere?', 'Sign Out Everywhere')
     await says('Ben Ito is signed out everywhere.')
-    expect(signOut).toHaveBeenCalledWith('ben')
+    expect(signOut).toHaveBeenCalledWith('ben', USER)
     await press('Reset Password…')
     await answer('Reset the password of Ben Ito?', 'Reset Password')
     await says('Reset the password of 1 account.')
@@ -759,7 +759,7 @@ describe("someone's projects", () => {
     await says('Only those that Ben Ito owns.')
     expect(getByRole(document.body, 'link', { name: 'Essay' }).getAttribute('href'))
       .toBe('/admin?account=ben&project=essay')
-    expect(site.stores.log.events).toEqual([])
+    expect(looks()).toEqual([])
   })
 
   test('are not there for someone who has none', async () => {
@@ -789,7 +789,7 @@ describe("someone's projects", () => {
     await showsText('data/list.csv', 'a,b,c')
     expect(files()).toEqual(['data/cat.png', '> data/list.csv', 'main.scm', 'new.scm'])
     // One look, for as long as nobody comes back an hour later.
-    expect(looks()).toEqual([looked])
+    expect(looks()).toMatchObject([looked])
   })
 
   test('are there again after a request that got lost', async () => {
@@ -867,8 +867,9 @@ describe("someone's projects", () => {
     expect(await zip.file('Scratch/a.scm')?.async('string')).toBe('(+ 1 2)')
     expect(zip.files).toHaveProperty(['Lab 3/'])
     expect(Object.keys(zip.files).join()).not.toMatch(/Notes|\.folder/)
-    expect(site.stores.log.events).toEqual(
-      [{ kind: 'took-files', actorId: USER, subjectId: 'ben' }])
+    expect(site.stores.log.events.filter(({ kind }) => kind === 'took-files'))
+      .toMatchObject([{ actorId: USER, subjectId: 'ben' }])
+    expect(looks()).toEqual([])
   })
 
   test('are in one zip at a time, which nothing else waits for', async () => {
@@ -961,7 +962,7 @@ describe.each([
     const create = accounts.create.bind(accounts)
     vi.spyOn(accounts, 'create').mockImplementation((person) => {
       lose()
-      return create(person)
+      return create(person, USER)
     })
     await press('Add 3 Accounts')
     await isGone()

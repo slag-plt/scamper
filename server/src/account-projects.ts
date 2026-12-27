@@ -23,7 +23,7 @@ export class AccountProjects {
       labs: Pick<Labs, 'addTo'>
       files: Pick<FileStore, 'list'>
       documents: Pick<Documents, 'read'>
-      log: Log
+      log: Pick<Log, 'note'>
     },
   ) {}
 

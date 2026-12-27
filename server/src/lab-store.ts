@@ -5,6 +5,7 @@ import type {
   LabStore,
   LinkedLab,
   NewLab,
+  Owned,
   ProjectEdit,
   StartedProject,
 } from './stores'
@@ -50,6 +51,11 @@ export class MemoryLabStore implements LabStore {
       lab !== undefined && this.projects.runsLab(userId, lab) ? this.entryOf(lab, userId) : undefined)
   }
 
+  infoOf(id: string): Promise<Owned | undefined> {
+    const lab = this.labs.get(id)
+    return Promise.resolve(lab && { ownerId: lab.ownerId, name: lab.name })
+  }
+
   create(lab: NewLab): Promise<boolean> {
     const isGood = this.instructors.has(lab.ownerId) && this.canStartFrom(lab, lab.starterId)
     if (isGood) this.labs.set(lab.id, { ...lab, createdAt: Date.now(), staff: new Set() })
@@ -60,15 +66,23 @@ export class MemoryLabStore implements LabStore {
     return this.change(id, (lab) => { lab.name = name })
   }
 
-  async setStarter(id: string, starterId: string | null): Promise<boolean> {
+  setStarter(id: string, starterId: string | null): Promise<boolean | undefined> {
     const lab = this.labs.get(id)
-    if (lab === undefined || !this.canStartFrom(lab, starterId)) return false
-    await this.change(id, () => { lab.starterId = starterId })
-    return true
+    if (lab === undefined || !this.canStartFrom(lab, starterId)) return Promise.resolve(undefined)
+    const isNew = lab.starterId !== starterId
+    lab.starterId = starterId
+    return Promise.resolve(isNew)
   }
 
-  setLink(id: string, token: string | null): Promise<void> {
-    return this.change(id, (lab) => { lab.token = token })
+  startingFrom(projectId: string): Promise<Owned[]> {
+    return Promise.resolve([...this.labs.values()].filter(({ starterId }) => starterId === projectId))
+  }
+
+  setLink(id: string, token: string | null): Promise<boolean> {
+    const lab = this.labs.get(id)
+    if (lab === undefined || lab.token === token) return Promise.resolve(false)
+    lab.token = token
+    return Promise.resolve(true)
   }
 
   remove(id: string): Promise<void> {
@@ -89,8 +103,8 @@ export class MemoryLabStore implements LabStore {
     return Promise.resolve(isGood)
   }
 
-  removeStaff(id: string, userId: string): Promise<void> {
-    return this.change(id, (lab) => { lab.staff.delete(userId) })
+  removeStaff(id: string, userId: string): Promise<boolean> {
+    return Promise.resolve(this.labs.get(id)?.staff.delete(userId) ?? false)
   }
 
   projectsOf(id: string): Promise<string[]> {
@@ -149,15 +163,16 @@ export class MemoryLabStore implements LabStore {
     const lab = [...this.labs.values()].find((each) => each.token === token)
     if (lab === undefined) return Promise.resolve(undefined)
 
-    const { id, name, starterId } = lab
+    const { id, ownerId, name, starterId } = lab
     const projects = this.projects.inLab(id)
-      .map(([projectId, { name, ownerId, members }]) => ({
-        entry: { id: projectId, name },
-        isStarted: ownerId === userId,
-        isJoined: members.get(userId) === 'edit',
+      .map(([projectId, project]) => ({
+        entry: { id: projectId, name: project.name },
+        isStarted: project.ownerId === userId,
+        isJoined: project.members.get(userId) === 'edit',
       }))
     return Promise.resolve({
       id,
+      ownerId,
       starterId,
       invitation: {
         name,

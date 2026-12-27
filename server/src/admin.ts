@@ -17,15 +17,8 @@
 import { createAuth } from './auth'
 import { connect } from './db'
 import { authBaseUrl, authSecret, databaseUrl } from './env'
+import { accountOf, goodName, tidied } from './accounts'
 import { EventLog } from './event-log'
-import {
-  accountOf,
-  changeAddress,
-  createAccount,
-  renameAccount,
-  resetPassword,
-  setRole,
-} from './accounts'
 import { MariaDbAccounts } from './mariadb-accounts'
 
 const USAGE = `Usage:
@@ -84,6 +77,10 @@ async function main(): Promise<number> {
     return 1
   }
 
+  const accounts = new MariaDbAccounts(db.sql, auth, new EventLog(db.sql))
+  /** Who does all of this, for the log: nobody who is signed in. */
+  const by = undefined
+
   try {
     switch (command) {
       case 'create': {
@@ -92,8 +89,8 @@ async function main(): Promise<number> {
           console.error('create needs an email address and a name.')
           return 1
         }
-        const created = await createAccount(auth, email, name, password)
-        announce(created.email, created.password)
+        const person = tidied({ name, email })
+        announce(person.email, await accounts.create(person, by, password))
         return 0
       }
 
@@ -104,7 +101,7 @@ async function main(): Promise<number> {
           console.error('reset needs an email address.')
           return 1
         }
-        const reset = await resetPassword(auth, await accountOf(auth, email), password)
+        const reset = await accounts.resetPassword(await accountOf(auth, email), by, password)
         console.log(`Signed out every session for ${email}.`)
         announce(email, reset)
         return 0
@@ -116,8 +113,8 @@ async function main(): Promise<number> {
           console.error('rename needs an email address and a new name.')
           return 1
         }
-        const kept = await renameAccount(auth, await accountOf(auth, email), name)
-        console.log(`${email} is now shown as "${kept}".`)
+        await accounts.rename(await accountOf(auth, email), name, by)
+        console.log(`${email} is now shown as "${goodName(name)}".`)
         return 0
       }
 
@@ -127,14 +124,11 @@ async function main(): Promise<number> {
           console.error('chemail needs an email address and a new one.')
           return 1
         }
-        const id = await accountOf(auth, email)
-        const changed = await changeAddress(auth, id, to)
+        const changed = await accounts.changeAddress(await accountOf(auth, email), to, by)
         if (changed.email === changed.before) {
           console.log(`They sign in as ${changed.email} already.`)
           return 0
         }
-        await new EventLog(db.sql).note(
-          { kind: 'changed-address', subjectId: id, detail: changed.before })
         console.log(`Whoever was ${changed.before} signs in as ${changed.email} from now on,`)
         console.log('with the same password. Tell them, since nobody else does.')
         return 0
@@ -147,7 +141,7 @@ async function main(): Promise<number> {
           return 1
         }
         const id = await accountOf(auth, email)
-        const account = await new MariaDbAccounts(db.sql, auth).describe(id)
+        const account = await accounts.describe(id)
         if (account === undefined) throw new Error(`${email} was deleted just now.`)
         console.log(`  email:      ${account.email}`)
         console.log(`  name:       ${account.name}`)
@@ -172,12 +166,12 @@ async function main(): Promise<number> {
       }
 
       case 'list': {
-        const accounts = await new MariaDbAccounts(db.sql, auth).list()
-        if (accounts.length === 0) {
+        const all = await accounts.list()
+        if (all.length === 0) {
           console.log('No accounts yet. Make one with `account create`.')
           return 0
         }
-        for (const account of accounts) {
+        for (const account of all) {
           console.log(
             `${account.email}\t${account.name}\t${account.createdAt}` +
               (account.isInstructor ? '\tinstructor' : '') +
@@ -194,7 +188,7 @@ async function main(): Promise<number> {
           console.error(`${command} needs an email address, and then on or off.`)
           return 1
         }
-        await setRole(auth, db.sql, await accountOf(auth, email), command, is === 'on')
+        await accounts.setRole(await accountOf(auth, email), command, is === 'on', by)
         const what = command === 'instructor' ? 'run labs' : 'administer this server'
         console.log(
           is === 'on'
@@ -210,7 +204,7 @@ async function main(): Promise<number> {
           console.error('delete needs an email address.')
           return 1
         }
-        await new MariaDbAccounts(db.sql, auth).remove(await accountOf(auth, email))
+        await accounts.remove(await accountOf(auth, email), by)
         console.log(`Removed ${email}, along with their files and history.`)
         return 0
       }

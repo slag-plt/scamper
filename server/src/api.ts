@@ -56,6 +56,8 @@ export interface ApiRequest {
   method: string
   /** The request's pathname, still percent-encoded. */
   path: string
+  /** What comes after the question mark, if there is one. */
+  query?: URLSearchParams
   /**
    * The request body: a `Uint8Array` when it arrived as
    * `application/octet-stream`, the parsed JSON otherwise, and undefined if the
@@ -233,7 +235,7 @@ async function routeProjects(
       if (method !== 'PATCH' && method !== 'DELETE') return methodNotAllowed(method)
       if (role !== 'owner') return notAllowed(role)
       if (method === 'DELETE') {
-        if (await documents.removeProject(id)) return { status: 204 }
+        if (await shares.removeProject(id)) return { status: 204 }
         const { members } = await shares.sharingOf(id)
         return members.length > 0
           ? { status: 409, body: { error: 'Others have this project' } }

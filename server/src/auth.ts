@@ -4,6 +4,7 @@ import { MysqlDialect } from 'kysely'
 import type { Pool } from 'mysql2'
 
 import { AccountProblem, goodName } from './accounts'
+import type { Log } from './event-log'
 
 /** Longer than a sign-in can take. */
 const SIGN_IN_MS = 60_000
@@ -40,8 +41,7 @@ export function createAuth(...settings: Parameters<typeof authOptions>) {
 }
 
 /**
- * @param noteSignIn told of each account that signs in. A sign-in waits for it, and fails
- *        if it does.
+ * @param log notes who signs in, and who changes their name or password. Those wait for it.
  * @returns how BetterAuth is set up here, for `createAuth` and the tests
  */
 export function authOptions(
@@ -49,7 +49,7 @@ export function authOptions(
   secret: string,
   baseURL: string,
   extraOrigins: string[] = [],
-  noteSignIn: (userId: string) => Promise<void> = () => Promise.resolve(),
+  log: Pick<Log, 'note'> = { note: () => Promise.resolve() },
 ) {
   return {
     // Which origins may create a session. BetterAuth defaults this to
@@ -86,6 +86,15 @@ export function authOptions(
         const { returned, session, newSession, adapter, internalAdapter, password } = context
         if (isAPIError(returned)) return
 
+        // `session` still has the name from before.
+        if (path === '/update-user' && session !== null && newSession !== null) {
+          const [{ id, name: before }, { name }] = [session.user, newSession.user]
+          if (name !== before) {
+            await log.note(
+              { kind: 'own-name-changed', actorId: id, subjectId: id, name, detail: before })
+          }
+        }
+
         // A new password ends all other sessions, since someone else may know the old one.
         // BetterAuth's `revokeOtherSessions` would replace this session too, and the live
         // connections of this browser's tabs go by its cookie: they would end.
@@ -98,6 +107,7 @@ export function authOptions(
               { field: 'token', operator: 'ne', value: token },
             ],
           })
+          await log.note({ kind: 'own-password-changed', actorId: userId })
         }
 
         // Neither that nor a reset ends a session that begins only now, with a password that
@@ -105,17 +115,18 @@ export function authOptions(
         if (path === '/sign-in/email' && newSession !== null) {
           const { userId, token } = newSession.session
           const credential = await internalAdapter.findCredentialAccount(userId)
-          if (credential == null || Date.now() - credential.updatedAt.getTime() > SIGN_IN_MS) return
           const { password: typed } = body as { password: string }
-          if (await password.verify({ hash: credential.password ?? '', password: typed })) return
-          await internalAdapter.deleteSession(token)
-          throw new APIError('UNAUTHORIZED', { message: 'Invalid email or password' })
+          if (
+            credential != null && Date.now() - credential.updatedAt.getTime() <= SIGN_IN_MS &&
+            !(await password.verify({ hash: credential.password ?? '', password: typed }))
+          ) {
+            await internalAdapter.deleteSession(token)
+            throw new APIError('UNAUTHORIZED', { message: 'Invalid email or password' })
+          }
+          // The session itself is deleted when it ends, and tells nothing after that.
+          await log.note({ kind: 'signed-in', actorId: userId })
         }
       }),
-    },
-    databaseHooks: {
-      // The session itself is deleted when it ends, and tells nothing after that.
-      session: { create: { after: ({ userId }) => noteSignIn(userId) } },
     },
     // Requests are limited by address, which a whole class can share: a campus
     // network often has a single public one.
