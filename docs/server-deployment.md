@@ -221,12 +221,17 @@ Between deployments nothing does, so add a nightly one to the crontab:
 0 9 * * * /root/scamper/scripts/server/server-dump --nightly >> /var/log/scamper-dump.log 2>&1
 ```
 
+The page of administrators warns if the last dump is more than two days old, which it knows from the log.
+The log takes a note of each that `server-dump` makes, and if it cannot, the dump stands all the same.
+An administrator can also download one, at `/admin?page=database`; see [Administrators](server.md#administrators).
+
 A dump is only kept if it is complete.
 They all are on the same disk as the database, so copy one elsewhere now and then.
 It holds every student's files and password hash.
 
 `server-restore` puts **everything** back to what the dump holds, and everyone has to sign in again.
 It first dumps what is there now, into `dumps/kept/`, so it can be undone the same way.
+The log goes back too, so it has no note of the dump itself, and the administrators' page can warn until the next one.
 If it fails halfway, it says how to go back, and neither `server-up` nor `server-sync` starts the server until that is done.
 
 `db-census` shows no names and no contents.

@@ -79,7 +79,7 @@ describe.each(BROWSERS)('an administrator with %s', (name) => {
   }
 
   test('adds someone, who signs in and saves a file', async () => {
-    await admin.goto(`${SCAMPER_URL}/admin`)
+    await admin.goto(`${SCAMPER_URL}/admin?page=accounts`)
     await admin.getByRole('button', { name: 'Add Accounts…' }).click()
     // The text box has the focus.
     await admin.keyboard.type(`${setting('SCAMPER_EMAIL')}, Someone\n${email}, Marsh, Cleo`)

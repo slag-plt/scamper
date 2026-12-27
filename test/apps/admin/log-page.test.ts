@@ -312,11 +312,13 @@ test('nobody else sees any of it, also once their session or their role ends', a
   expect(document.body.textContent).not.toContain('Lab 3')
 })
 
-test('is one click away from the accounts, and from each of them', async () => {
+test('is one click away from the other pages, and from each account', async () => {
   const links = () => getAllByRole(getByRole(document.body, 'navigation', { name: 'Administration' }), 'link')
     .map((link) => [text(link), link.getAttribute('href'), link.getAttribute('aria-current')])
+  const linksOn = (page: string) => ['Overview', 'Accounts', 'Log', 'Database'].map((name) =>
+    [name, `/admin?page=${name.toLowerCase()}`, name === page ? 'page' : null])
   await start()
-  expect(links()).toEqual([['Accounts', '/admin', null], ['Log', '/admin?page=log', 'page']])
+  expect(links()).toEqual(linksOn('Log'))
 
   unmount?.()
   window.history.replaceState(null, '', '/admin?account=ben')
@@ -324,7 +326,7 @@ test('is one click away from the accounts, and from each of them', async () => {
   unmount = () => { page.unmount() }
   const link = await findByRole(document.body, 'link', { name: 'Their entries in the log' })
   expect(link.getAttribute('href')).toBe('/admin?page=log&person=ben')
-  expect(links()).toEqual([['Accounts', '/admin', null], ['Log', '/admin?page=log', null]])
+  expect(links()).toEqual(linksOn('none'))
 })
 
 // ---------- without the page ----------

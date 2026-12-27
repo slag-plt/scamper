@@ -1,0 +1,23 @@
+/* What there is to know of an account or of the server (#920). For `<style scoped src>`. */
+
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-md) var(--space-2xl);
+  margin: var(--space-2xl) 0;
+}
+
+dt {
+  color: var(--syntax-comment);
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}

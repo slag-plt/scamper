@@ -311,7 +311,7 @@ jobs:
         cache: 'npm'
     - run: npm ci
     - run: npx playwright install --with-deps chromium firefox webkit
-    - name: Edit files on two computers, share a project, run a lab, and add an account
+    - name: Edit files on two computers, share a project, run a lab, add an account, and copy the database
       run: npm run test:e2e
       env:
         SCAMPER_URL: http://localhost:8080

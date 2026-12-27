@@ -196,8 +196,15 @@ Someone can be an instructor as well, or not: neither makes them the other.
 Switching it off ends their sessions, as for instructors.
 A page that they have open then shows the accounts until it asks the server again, which it does whenever they come back to it.
 
-Administrators have a page at `/admin`, which nothing in Scamper links to.
-It lists every account: its role, when it was last active, and how many files are in its projects.
+Administrators have pages at `/admin`, which nothing in Scamper links to: an overview, the accounts, the log, and the database.
+
+**The overview** says which version of Scamper runs and since when, how much there is of everything, and how many people have a file open.
+An instructor who only watches a lab is not counted.
+It warns if the last backup is more than two days old, or if there is none.
+That is the last one that `server-dump` noted in the log, so a dump made in any other way does not count, nor does a copy that an administrator downloaded: nobody can tell whether they still have it.
+With 100,000 files and 100,000 versions its counts take 30 ms, and with a million versions a second or two.
+
+`/admin?page=accounts` lists every account: its role, when it was last active, and how many files are in its projects.
 It leaves out their size, since the database would have to read every file for that.
 The page of one account, at `/admin?account=<id>`, has the size, and the rest of what `user-info` prints.
 
@@ -262,6 +269,17 @@ A session goes on for as long as someone comes back within a week, but BetterAut
 So the time shown can be up to a day before the last visit.
 It can be further off for someone who has signed out since: that deletes the session, and leaves only the sign-in.
 Without either time, the page says "never" if the account is newer than the log's oldest entry, and "not known" otherwise.
+
+**A copy of the database** can be downloaded at `/admin?page=database`, by whoever types their own password once more.
+That is for someone who finds the page open, and is no protection against guessing.
+It is the file that `server-dump` writes, and `server-restore` takes it. The page itself cannot put one back.
+`database-copies.ts` runs `mariadb-dump` for it, which the server's image has, with the options in `server/dump-options.txt`, by which the scripts go too.
+The dump is compressed and sent while it is made, so neither the server's memory nor its disk has to hold it, but the browser keeps it until all of it is there.
+There is one at a time, and it ends when the page is closed, when the server stops, or when nothing of it has moved for a minute.
+If it breaks off, so does the reply, and the page keeps nothing of it.
+A very slow download of a large database, of 50 KB/s or so, always breaks off: MariaDB itself gives up once it could send nothing for 60 seconds (`net_write_timeout`).
+A copy that has begun goes on for someone who is no administrator any more, or whose session has ended, until their page asks the server again.
+The page then ends it, and says so after signing in again.
 
 All of the page's routes are below `/api/v1/admin`, and answer 403 to anyone who is no administrator.
 The one check for that is at the top of `server/src/admin-routes.ts`.
