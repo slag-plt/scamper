@@ -3,9 +3,9 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import PopupMenu from './PopupMenu.vue'
 import type { MenuItem } from '../menu'
 import type { OpenProject } from '../../../fs'
-import { isPrivate, whoCanSee } from '../in-words'
+import { inWords, isPrivate, whoCanSee } from '../in-words'
 import { placesFor, type DrawerItem } from '../folders'
-import { PROJECTS_PAGE } from '../page-project'
+import { LABS_PAGE, labsPageWith, PROJECTS_PAGE } from '../page-project'
 import { useScamperSession } from '../composables/use-scamper-session'
 import { useEditor } from '../composables/editor-context'
 import type { CodeMirrorEditorAdapter } from '../composables/codemirror-editor-adapter'
@@ -58,7 +58,8 @@ import { currentTheme, toggleTheme } from '../../../theme'
 const props = defineProps<{
   /** The project whose files these are, and the way to the others (#903). */
   project?: OpenProject | null
-  openProjects?: () => void
+  /** Goes to another page, once the open file is saved. */
+  leaveTo?: (address: string) => Promise<void>
   /** Whether whoever is here may share it, or a file of Scratch, and what then asks how. */
   canShare?: boolean
   share?: () => void
@@ -178,6 +179,14 @@ function openPage(url: string) {
   window.open(url, '_blank')
 }
 
+/** The pages that lead to the project. An instructor comes from its lab (#904). */
+const wayHere = computed(() => {
+  const { role, lab } = props.project ?? {}
+  return role === 'instructor' && lab !== undefined
+    ? [{ page: 'Labs', address: LABS_PAGE }, { page: lab.name, address: labsPageWith(lab.id) }]
+    : [{ page: 'Projects', address: PROJECTS_PAGE }]
+})
+
 const fileMenu = computed<MenuItem[]>(() => {
   const file = props.currentFile ?? null
   const open: DrawerItem | null = file === null ? null : { kind: 'file', name: file }
@@ -239,7 +248,7 @@ const fileMenu = computed<MenuItem[]>(() => {
           run: () => props.share?.(),
         }]
       : []),
-    { label: 'All Projects', run: () => props.openProjects?.() },
+    { label: 'All Projects', run: () => props.leaveTo?.(PROJECTS_PAGE) },
   ]
   // Flat rather than the submenu a desktop editor would use, since PopupMenu
   // has one level. At five entries a section reads fine; a submenu would be
@@ -693,16 +702,27 @@ onUnmounted(() => {
       />
     </div>
     <nav v-if="project" class="project" aria-label="Project">
-      <!-- A click saves first. Any other way to follow it is the browser's. -->
-      <a :href="PROJECTS_PAGE" @click.exact.prevent="openProjects?.()">Projects</a>
-      <span aria-hidden="true">/</span>
-      <span class="project-name" :title="project.name">{{ project.name }}</span>
-      <!-- Always in sight, since they can read whatever is typed here. -->
-      <span
-        v-if="!isPrivate(project)"
-        class="project-people"
-        :title="[...project.others, ...(project.lab?.instructors ?? [])].join(', ')"
-      >{{ whoCanSee(project) }}</span>
+      <!-- A click saves first. Any other way to follow one is the browser's. -->
+      <template v-for="{ page, address } in wayHere" :key="address">
+        <a :href="address" @click.exact.prevent="leaveTo?.(address)">{{ page }}</a>
+        <span aria-hidden="true">/</span>
+      </template>
+      <!-- To those who run its lab (#904), whose it is says more than its name. -->
+      <template v-if="project.role === 'instructor'">
+        <span class="project-name" :title="project.name">
+          {{ inWords(project.others) }}’s project
+        </span>
+        <span class="project-people">Whoever has this file open sees your name</span>
+      </template>
+      <template v-else>
+        <span class="project-name" :title="project.name">{{ project.name }}</span>
+        <!-- Always in sight, since they can read whatever is typed here. -->
+        <span
+          v-if="!isPrivate(project)"
+          class="project-people"
+          :title="[...project.others, ...(project.lab?.instructors ?? [])].join(', ')"
+        >{{ whoCanSee(project) }}</span>
+      </template>
       <button v-if="canShare" type="button" class="share" @click="share?.()">Share…</button>
     </nav>
   </div>
@@ -771,7 +791,8 @@ onUnmounted(() => {
 
 .project {
   display: flex;
-  gap: var(--space-sm);
+  flex-wrap: wrap;
+  gap: 0 var(--space-sm);
   min-width: 0;
   margin-inline-start: auto;
   padding-inline: var(--space-sm);
@@ -785,12 +806,16 @@ onUnmounted(() => {
 
 .project-name,
 .project-people {
-  max-width: 16rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.project-people {
+  max-width: 20rem;
+}
+
 .project-name {
+  max-width: 16rem;
   font-weight: 600;
   color: var(--fg);
 }

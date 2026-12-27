@@ -9,6 +9,8 @@ defineProps<{
   /** When they were asked for, which the times are from. */
   now: Date
 }>()
+
+const emit = defineEmits<{ open: [group: Group] }>()
 </script>
 
 <template>
@@ -23,7 +25,13 @@ defineProps<{
     </thead>
     <tbody>
       <tr v-for="group in groups" :key="group.id">
-        <td class="name">{{ peopleOf(group) }}</td>
+        <td class="name">
+          <button
+            type="button"
+            class="link"
+            @click="emit('open', group)"
+          >{{ peopleOf(group) }}</button>
+        </td>
         <td class="aside file">{{ group.file }}</td>
         <td class="aside">
           <time :datetime="group.startedAt" :title="new Date(group.startedAt).toLocaleString()">
@@ -43,8 +51,13 @@ defineProps<{
   </table>
 </template>
 
+<style scoped src="../shared/page.css"></style>
 <style scoped src="../shared/table.css"></style>
 <style scoped>
+.link {
+  text-align: start;
+}
+
 .file {
   width: 28%;
   overflow-wrap: anywhere;

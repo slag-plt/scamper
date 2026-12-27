@@ -25,6 +25,7 @@ export function addressWith(id: string | null): string {
 }
 
 const SHARE = '#share='
+const OPEN = '#open='
 
 /** @returns that address, for a page that opens `file` and asks how to share the project */
 export function addressToShare(id: string, file: string): string {
@@ -32,11 +33,21 @@ export function addressToShare(id: string, file: string): string {
 }
 
 /** @returns the file to open for that, if this page is such a one. Only once. */
-export function takeFileToShare(): string | null {
+export const takeFileToShare = () => takeFile(SHARE)
+
+/** @returns the file to open, if a link to this page has one. Only once. */
+export const takeFileToOpen = () => takeFile(OPEN)
+
+function takeFile(what: string): string | null {
   const { hash } = window.location
-  if (!hash.startsWith(SHARE)) return null
+  if (!hash.startsWith(what)) return null
   window.history.replaceState(window.history.state, '', addressWith(projectInAddress()))
-  return decodeURIComponent(hash.slice(SHARE.length))
+  try {
+    return decodeURIComponent(hash.slice(what.length))
+  } catch {
+    // Someone has changed it.
+    return null
+  }
 }
 
 /** Leaves this page for one that shows the project `id`. */
@@ -70,9 +81,13 @@ export function labInAddress(): string | null {
   return new URLSearchParams(window.location.search).get(LAB_PARAMETER)
 }
 
-/** @returns the address of the IDE for the project `id`, as those pages link to it */
-export function ideWith(id: string): string {
-  return `index.html?${new URLSearchParams({ [PARAMETER]: id }).toString()}`
+/**
+ * @param file one to open there, if any
+ * @returns the address of the IDE for the project `id`, as those pages link to it
+ */
+export function ideWith(id: string, file: string | null = null): string {
+  const address = `index.html?${new URLSearchParams({ [PARAMETER]: id }).toString()}`
+  return file === null ? address : address + OPEN + encodeURIComponent(file)
 }
 
 const MISSING_PARAMETER = 'missing'

@@ -222,6 +222,7 @@ watch(lab, (now) => {
         <LabDashboard
           v-if="detail.groups.length > 0 && projects !== null"
           :lab-id="detail.lab.id"
+          :lab-name="detail.lab.name"
           :groups="detail.groups"
           :now="now"
           :server-url="projects.serverUrl"

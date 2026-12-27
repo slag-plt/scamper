@@ -265,6 +265,7 @@ export class MariaDbLabStore implements LabStore {
     )
     const instructors = await this.instructorsOf(rows.map(({ id }) => id as string))
     return new Map(rows.map((row) => [row.project_id as string, {
+      id: row.id as string,
       name: row.name as string,
       instructors: instructors.get(row.id as string) ?? [],
       hasLink: row.hasLink === 1,

@@ -175,7 +175,8 @@ export class MemoryLabStore implements LabStore {
       const lab = this.labs.get(this.projects.projects.get(id)?.labId ?? '')
       if (lab === undefined) continue
       const { name, token } = lab
-      found.set(id, { name, instructors: this.instructorsOf(lab), hasLink: token !== null })
+      const instructors = this.instructorsOf(lab)
+      found.set(id, { id: lab.id, name, instructors, hasLink: token !== null })
     }
     return Promise.resolve(found)
   }

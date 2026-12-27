@@ -211,6 +211,8 @@ A higher limit would have to be measured with a class of students, and the datab
 - A tile is a `WatchedFile`, the document of the file that the group last edited.
   It takes in once a second what was typed (`WatchedText.vue`): thirty editors that draw each keystroke are too much for a slow laptop.
   It scrolls by itself to the last edit, which the page has from the server (`codemirror/watched-editor.ts`), so it is a few seconds behind when students jump to another place.
+- A click on a tile, or on a name in the list, opens `LabPreview.vue`: any file of the group, with each keystroke and cursor of theirs, still without telling them.
+  Its Open to Edit leads to the IDE (`#open=<file>` in the address), an ordinary page of the project, so whoever has the same file open sees the instructor there.
 - `src/app/web/local-import.ts` offers whoever signs in to copy what is in the browser into their account, once for each project; the browser keeps its own.
   The browser's `.project` file remembers the copy from its start, so a try that broke off goes on with the same one.
   It is offered until it is complete, and only to the account that has the part.

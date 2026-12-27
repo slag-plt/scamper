@@ -1,5 +1,6 @@
 import { HocuspocusProvider } from '@hocuspocus/provider'
-import { findByRole, getAllByRole, queryByRole } from '@testing-library/dom'
+import { findByRole, getAllByRole, getByRole, queryByRole } from '@testing-library/dom'
+import { EditorView } from '@codemirror/view'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Awareness } from 'y-protocols/awareness'
@@ -207,6 +208,22 @@ describe('a tile', () => {
     await areShown(
       { heading: ['ben', 'notes.txt', 'no edits yet'], text: 'mine' },
       { heading: ['cleo', 'new.scm', 'just now'], text: 'here now' })
+  })
+
+  test('is a button that says what it shows', async () => {
+    await save('starter', 'a.scm', 'one')
+    const [ben, cleo] = [await begin('ben'), await begin('cleo')]
+    await join('dan', cleo)
+    await save(ben, 'a.scm', 'two', 'ben')
+    await start()
+    await vi.waitFor(() => {
+      expect(tiles().map((tile) => getByRole(tile, 'button').getAttribute('aria-label')))
+        .toEqual(['ben, a.scm, last edit just now', 'cleo and dan, a.scm, no edits yet'])
+    })
+    // A click anywhere on it is one on that button, to which the focus returns.
+    tiles()[1].click()
+    expect(document.activeElement).toBe(getByRole(tiles()[1], 'button'))
+    await findByRole(document.body, 'dialog', { name: 'cleo and dan · Lab 3' })
   })
 
   test('follows what is typed, and marks where', async () => {
@@ -503,9 +520,15 @@ describe('the tiles', () => {
     }, { timeout: 10_000 })
     await areShown({ heading: ['ben', 'a.scm', 'no edits yet'], text: 'one' })
     await isStale(false)
+    getByRole(tiles()[0], 'button').click()
+    const dialog = await findByRole(document.body, 'dialog', { name: 'ben · Lab 3' })
+    const isPreviewStale = () => dialog.textContent.includes('Not up to date')
+    expect(isPreviewStale()).toBe(false)
     sockets[0].close()
     await isStale(true)
+    expect(isPreviewStale()).toBe(true)
     await isStale(false)
+    expect(isPreviewStale()).toBe(false)
     ben.type('two')
     await areShown({ heading: ['ben', 'a.scm', 'no edits yet'], text: 'two' })
   })
@@ -591,6 +614,393 @@ describe('the tiles', () => {
   })
 })
 
+describe('the preview', () => {
+  /** Opens it from the tile, or the row, of `who`. */
+  async function preview(who: string) {
+    const isOne = new RegExp(`^${who}`)
+    await vi.waitFor(() => { button(isOne).click() })
+    return findByRole(document.body, 'dialog', { name: `${who} · Lab 3` })
+  }
+
+  const says = (dialog: HTMLElement, text: string) => vi.waitFor(() => {
+    expect(dialog.textContent.replace(/\s+/g, ' ')).toContain(text)
+  }, { timeout: 5000 })
+  const filesIn = (dialog: HTMLElement) =>
+    getAllByRole(getByRole(dialog, 'list', { name: 'Files' }), 'button').map((file) =>
+      file.getAttribute('aria-current') === 'true' ? `> ${file.textContent}` : file.textContent)
+  const pick = (dialog: HTMLElement, name: string) => {
+    getByRole(dialog, 'button', { name }).click()
+  }
+  const editorIn = (dialog: HTMLElement) =>
+    required(EditorView.findFromDOM(getByRole(dialog, 'textbox')), 'the editor')
+  /** Waits until its editor has `text`. */
+  const shows = (dialog: HTMLElement, name: string, text: string) => vi.waitFor(() => {
+    expect(getByRole(dialog, 'textbox').getAttribute('aria-label'))
+      .toBe(`${name}, only to look at`)
+    expect(editorIn(dialog).state.doc.toString()).toBe(text)
+  }, { timeout: 5000 })
+  const linkIn = (dialog: HTMLElement) =>
+    getByRole(dialog, 'link', { name: 'Open to Edit' }).getAttribute('href')
+
+  test('follows each keystroke, and shows who is where', async () => {
+    // jsdom has none.
+    const raised = vi.fn(() => [])
+    Element.prototype.getAnimations = raised
+    await save('starter', 'a.scm', 'one\ntwo')
+    const project = await begin('ben')
+    await join('cleo', project)
+    await start()
+    await areShown({ heading: ['ben, cleo', 'a.scm', 'no edits yet'], text: 'one\ntwo' })
+    const dialog = await preview('ben and cleo')
+    await shows(dialog, 'a.scm', 'one\ntwo')
+    // Its text is not the description of it, or a screen reader would read out everything.
+    expect(dialog.getAttribute('aria-describedby')).toBeNull()
+    await says(dialog, 'No edits yet')
+    await says(dialog, 'They are not told that you are looking.')
+
+    await open('cleo', project, 'a.scm')
+    const ben = await open('ben', project, 'a.scm')
+    await vi.waitFor(() => {
+      const here = getByRole(dialog, 'list', { name: 'Also in this file' })
+      expect(getAllByRole(here, 'listitem').map((person) => person.textContent.trim()))
+        .toEqual(['ben', 'cleo'])
+    })
+    const place: unknown = Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(textIn(ben.provider.document), 5))
+    ben.provider.setAwarenessField('cursor', { anchor: place, head: place })
+    await vi.waitFor(() => {
+      expect(dialog.querySelector('.cm-ySelectionInfo')?.textContent).toBe('ben')
+    })
+    raised.mockClear()
+    ben.provider.setAwarenessField('edits', 1)
+    await vi.waitFor(() => { expect(raised).toHaveBeenCalled() })
+    ben.type('one\ntwo!')
+    await shows(dialog, 'a.scm', 'one\ntwo!')
+    await isNoted(project)
+    askAgain()
+    await says(dialog, 'Last edit just now')
+    // Nor is there any sign of it.
+    expect(ben.heardOf.size).toBeLessThanOrEqual(2)
+  })
+
+  test('takes nothing that is typed into it', async () => {
+    await save('starter', 'a.scm', 'one')
+    const project = await begin('ben')
+    await start()
+    const dialog = await preview('ben')
+    await shows(dialog, 'a.scm', 'one')
+    const view = editorIn(dialog)
+    view.dispatch({ changes: { from: 0, insert: 'mine ' } })
+    expect([view.state.readOnly, view.state.doc.toString()]).toEqual([true, 'one'])
+    expect(new TextDecoder().decode(
+      await server.stores.documents.read({ projectId: project, name: 'a.scm' }))).toBe('one')
+  })
+
+  test('begins with the last edit, and has the other files as well', async () => {
+    for (const name of ['a.scm', 'B.scm', 'b.scm', 'cat.png', 'empty/.folder']) {
+      await save('starter', name, `in ${name}`)
+    }
+    const project = await begin('ben')
+    ;(await open('ben', project, 'b.scm')).type('in b.scm, new')
+    await isNoted(project)
+    await start()
+    const dialog = await preview('ben')
+    await shows(dialog, 'b.scm', 'in b.scm, new')
+    const at = () => editorIn(dialog).state.selection.main.head
+    expect(at()).toBe('in b.scm, new'.length)
+    expect(filesIn(dialog)).toEqual(['a.scm', '> b.scm', 'B.scm', 'cat.png'])
+    expect(linkIn(dialog)).toBe(`index.html?project=${project}#open=b.scm`)
+
+    const isOpen = await opennessOf(project, 'a.scm')
+    pick(dialog, 'a.scm')
+    await shows(dialog, 'a.scm', 'in a.scm')
+    expect(at()).toBe(0)
+    expect(filesIn(dialog)).toEqual(['> a.scm', 'b.scm', 'B.scm', 'cat.png'])
+    expect(linkIn(dialog)).toBe(`index.html?project=${project}#open=a.scm`)
+    // It stays there, whatever they edit.
+    await save(project, 'b.scm', 'newer', 'ben')
+    await save(project, 'c.scm', 'more', 'ben')
+    askAgain()
+    await vi.waitFor(() => {
+      expect(filesIn(dialog)).toEqual(['> a.scm', 'b.scm', 'B.scm', 'c.scm', 'cat.png'])
+    })
+    await shows(dialog, 'a.scm', 'in a.scm')
+
+    expect(isOpen()).toBe(true)
+    pick(dialog, 'cat.png')
+    await says(dialog, 'cat.png is not text. Open to Edit shows what it is.')
+    await vi.waitFor(() => { expect(isOpen()).toBe(false) })
+  })
+
+  test('has the file that was chosen last, however long the others take', async () => {
+    for (const name of ['a.scm', 'b.scm', 'c.scm']) await save('starter', name, `in ${name}`)
+    await begin('ben')
+    await start()
+    const dialog = await preview('ben')
+    await shows(dialog, 'a.scm', 'in a.scm')
+    const close = vi.spyOn(WatchedFile.prototype, 'close')
+    pick(dialog, 'b.scm')
+    pick(dialog, 'c.scm')
+    await shows(dialog, 'c.scm', 'in c.scm')
+    pick(dialog, 'b.scm')
+    await vi.waitFor(() => { expect(close).toHaveBeenCalledTimes(2) })
+    pick(dialog, 'a.scm')
+    await shows(dialog, 'a.scm', 'in a.scm')
+    expect(filesIn(dialog)).toEqual(['> a.scm', 'b.scm', 'c.scm'])
+  })
+
+  test('leaves the focus on the name of a file that one chooses', async () => {
+    for (const name of ['a.scm', 'b.scm']) await save('starter', name, `in ${name}`)
+    await begin('ben')
+    setLabView('list')
+    await start()
+    // It is slow to say where the first one is.
+    let answerNow: (() => void) | undefined
+    const respond = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (input.endsWith('/documents') && answerNow === undefined) {
+        await new Promise<void>((resolve) => { answerNow = resolve })
+      }
+      return respond(input, init)
+    })
+    const dialog = await preview('ben')
+    await vi.waitFor(() => { expect(answerNow).toBeDefined() })
+    const attach = vi.spyOn(HocuspocusProvider.prototype, 'attach')
+    getByRole(dialog, 'button', { name: 'b.scm' }).focus()
+    pick(dialog, 'b.scm')
+    answerNow?.()
+    await shows(dialog, 'b.scm', 'in b.scm')
+    expect(document.activeElement?.textContent).toBe('b.scm')
+    // Nor is the first one opened any more.
+    expect(attach).toHaveBeenCalledOnce()
+  })
+
+  test('shows a file as it is saved if it does not open', async () => {
+    for (const name of ['a.scm', 'b.scm']) await save('starter', name, `in ${name}`)
+    await begin('ben')
+    setLabView('list')
+    await start()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    const attach = vi.spyOn(HocuspocusProvider.prototype, 'attach').mockReturnValue()
+    const close = vi.spyOn(WatchedFile.prototype, 'close')
+    const dialog = await preview('ben')
+    await vi.waitFor(() => { expect(attach).toHaveBeenCalledOnce() })
+    await says(dialog, 'Opening…')
+    await vi.advanceTimersByTimeAsync(OPEN_WITHIN_MS)
+    await shows(dialog, 'a.scm', 'in a.scm')
+    expect(close).toHaveBeenCalledOnce()
+    // It tries again, but not for a file that one has left.
+    askAgain()
+    await vi.waitFor(() => { expect(attach).toHaveBeenCalledTimes(2) })
+    pick(dialog, 'b.scm')
+    await vi.waitFor(() => { expect(attach).toHaveBeenCalledTimes(3) }, { timeout: 500 })
+    close.mockClear()
+    pick(dialog, 'Close')
+    await vi.waitFor(() => { expect(close).toHaveBeenCalled() }, { timeout: 500 })
+  })
+
+  test('does not wait for an answer that never comes', async () => {
+    await save('starter', 'a.scm', 'one')
+    await begin('ben')
+    setLabView('list')
+    await start()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    const respond = globalThis.fetch
+    for (const question of ['/files', '/documents']) {
+      vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+        input.endsWith(question) ? new Promise(() => undefined) : respond(input, init))
+      const dialog = await preview('ben')
+      await says(dialog, 'Opening…')
+      await vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS)
+      await says(dialog, 'This cannot be shown at the moment.')
+      vi.stubGlobal('fetch', respond)
+      askAgain()
+      await shows(dialog, 'a.scm', 'one')
+      pick(dialog, 'Close')
+      await vi.waitFor(() => { expect(queryByRole(document.body, 'dialog')).toBeNull() })
+    }
+  })
+
+  test('keeps a file that gets another name, and says so if it is gone', async () => {
+    for (const name of ['a.scm', 'b.scm']) await save('starter', name, `in ${name}`)
+    const project = await begin('ben')
+    await start()
+    const dialog = await preview('ben')
+    await shows(dialog, 'a.scm', 'in a.scm')
+    const { documents } = server.stores
+    const editor = getByRole(dialog, 'textbox')
+    await documents.rename({ projectId: project, name: 'a.scm' }, 'c.scm')
+    await shows(dialog, 'c.scm', 'in a.scm')
+    // The same one, so that it stays where one has scrolled to, and has the focus.
+    expect(getByRole(dialog, 'textbox', { name: 'c.scm, only to look at' })).toBe(editor)
+    editor.focus()
+    await documents.rename({ projectId: project, name: 'c.scm' }, 'z.txt')
+    await shows(dialog, 'z.txt', 'in a.scm')
+    // That is no program, and has another.
+    expect(getByRole(dialog, 'textbox')).not.toBe(editor)
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(getByRole(dialog, 'textbox', { name: /^z.txt/ }))
+    })
+    askAgain()
+    await vi.waitFor(() => { expect(filesIn(dialog)).toEqual(['b.scm', '> z.txt']) })
+    await documents.remove({ projectId: project, name: 'z.txt' }, new Date())
+    await vi.waitFor(() => {
+      askAgain()
+      expect(getAllByRole(dialog, 'status').map((it) => it.textContent))
+        .toEqual(['z.txt is not here any more.'])
+    })
+    expect(filesIn(dialog)).toEqual(['b.scm'])
+    await save(project, 'z.txt', 'again', 'ben')
+    askAgain()
+    await shows(dialog, 'z.txt', 'again')
+  })
+
+  test('opens a file again that the server had closed', async () => {
+    await save('starter', 'a.scm', 'one')
+    const project = await begin('ben')
+    await start()
+    const dialog = await preview('ben')
+    await shows(dialog, 'a.scm', 'one')
+    getByRole(dialog, 'button', { name: 'Close' }).focus()
+    const { instructors } = server.stores.projects
+    instructors.delete(USER)
+    await vi.waitFor(() => { expect(tiles()[0].classList).toContain('stale') })
+    instructors.add(USER)
+    const ben = await open('ben', project, 'a.scm')
+    ben.type('two')
+    askAgain()
+    await shows(dialog, 'a.scm', 'two')
+    ben.type('three')
+    await shows(dialog, 'a.scm', 'three')
+    expect(document.activeElement?.textContent).toBe('Close')
+  })
+
+  test('closes its file with it, also one that is not open yet', async () => {
+    await save('starter', 'a.scm', 'one')
+    await begin('ben')
+    setLabView('list')
+    await start()
+    const attach = vi.spyOn(HocuspocusProvider.prototype, 'attach')
+    const close = vi.spyOn(WatchedFile.prototype, 'close')
+    const destroy = vi.spyOn(EditorView.prototype, 'destroy')
+    const dialog = await preview('ben')
+    await shows(dialog, 'a.scm', 'one')
+    pick(dialog, 'Close')
+    await vi.waitFor(() => { expect(queryByRole(document.body, 'dialog')).toBeNull() })
+    expect([attach, close, destroy].map(({ mock }) => mock.calls.length)).toEqual([1, 1, 1])
+
+    let answerNow: (() => void) | undefined
+    const respond = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (input.endsWith('/documents')) {
+        await new Promise<void>((resolve) => { answerNow = resolve })
+      }
+      return respond(input, init)
+    })
+    pick(await preview('ben'), 'Close')
+    await vi.waitFor(() => { expect(answerNow).toBeDefined() })
+    answerNow?.()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(attach).toHaveBeenCalledOnce()
+  })
+
+  test('has a group without files, and goes with the group', async () => {
+    const project = await begin('ben')
+    await start()
+    const dialog = await preview('ben')
+    await says(dialog, 'No files')
+    expect(linkIn(dialog)).toBe(`index.html?project=${project}`)
+    await save(project, 'a.scm', 'one', 'ben')
+    askAgain()
+    await shows(dialog, 'a.scm', 'one')
+    await server.stores.projects.remove(project)
+    askAgain()
+    await vi.waitFor(() => { expect(queryByRole(document.body, 'dialog')).toBeNull() })
+  })
+
+  test('says that it is not up to date, and why a file is not shown', async () => {
+    await save('starter', 'a.scm', 'one')
+    await begin('ben')
+    await start()
+    await areShown({ heading: ['ben', 'a.scm', 'no edits yet'], text: 'one' })
+    vi.spyOn(console, 'warn').mockReturnValue()
+    const respond = globalThis.fetch
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+      input.endsWith('/files')
+        ? Promise.resolve(Response.json({ error: 'It broke' }, { status: 500 }))
+        : respond(input, init))
+    const dialog = await preview('ben')
+    await says(dialog, 'This cannot be shown at the moment.')
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
+    askAgain()
+    await says(dialog, 'Not up to date. Scamper keeps trying.')
+    vi.stubGlobal('fetch', respond)
+    askAgain()
+    await shows(dialog, 'a.scm', 'one')
+    await says(dialog, 'No edits yet')
+  })
+
+  test('keeps what it shows if the server does not say which files there are', async () => {
+    await save('starter', 'a.scm', 'one')
+    await begin('ben')
+    setLabView('list')
+    await start()
+    const dialog = await preview('ben')
+    await shows(dialog, 'a.scm', 'one')
+    const respond = globalThis.fetch
+    const failed = vi.fn(() => Promise.resolve(Response.json({ error: '' }, { status: 500 })))
+    vi.spyOn(console, 'warn').mockReturnValue()
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+      input.endsWith('/files') ? failed() : respond(input, init))
+    askAgain()
+    await vi.waitFor(() => { expect(failed).toHaveBeenCalled() })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(textOf(dialog)).toBe('one')
+  })
+
+  test('shows files as they are saved on a server that edits none live', async () => {
+    await server.stop()
+    await startServer(false)
+    for (const name of ['a.scm', 'b.scm']) await save('starter', name, `in ${name}`)
+    const project = await begin('ben')
+    await start()
+    const dialog = await preview('ben')
+    await shows(dialog, 'a.scm', 'in a.scm')
+    const editor = getByRole(dialog, 'textbox')
+    await save(project, 'a.scm', 'new', 'ben')
+    askAgain()
+    await shows(dialog, 'a.scm', 'new')
+    // The same one, or it would not stay where one has scrolled to.
+    expect(getByRole(dialog, 'textbox')).toBe(editor)
+    pick(dialog, 'b.scm')
+    await shows(dialog, 'b.scm', 'in b.scm')
+
+    // One that takes its time is not shown if one has left it meanwhile.
+    const respond = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const response = await respond(input, init)
+      if (input.endsWith('/a.scm')) await new Promise((resolve) => setTimeout(resolve, 100))
+      return response
+    })
+    pick(dialog, 'a.scm')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    pick(dialog, 'b.scm')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    await shows(dialog, 'b.scm', 'in b.scm')
+    expect(filesIn(dialog)).toEqual(['a.scm', '> b.scm'])
+
+    // Nor is one waited for forever.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+      input.endsWith('/a.scm') ? new Promise(() => undefined) : respond(input, init))
+    pick(dialog, 'a.scm')
+    await vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS)
+    await says(dialog, 'This cannot be shown at the moment.')
+    pick(dialog, 'b.scm')
+    await shows(dialog, 'b.scm', 'in b.scm')
+  })
+})
+
 describe('there are no tiles, but a list,', () => {
   const isListed = async () => {
     const table = await findByRole(document.body, 'table')
@@ -643,6 +1053,12 @@ describe('there are no tiles, but a list,', () => {
     }
     await says('This network lets no live connection through, so there are no tiles.')
     await isListed()
+    // The preview does not even try, and is not out of date.
+    button('ben').click()
+    const dialog = await findByRole(document.body, 'dialog', { name: 'ben · Lab 3' })
+    await vi.waitFor(() => { expect(textOf(dialog)).toBe('one') }, { timeout: 2000 })
+    expect(dialog.textContent).toContain('No edits yet')
+    getByRole(dialog, 'button', { name: 'Close' }).click()
     isBlocked = false
     await areShown({ heading: ['ben', 'a.scm', 'no edits yet'], text: 'one' })
   }, 20_000)

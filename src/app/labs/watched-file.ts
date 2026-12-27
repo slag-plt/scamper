@@ -4,11 +4,13 @@ import * as Y from 'yjs'
 import { ref, shallowRef } from 'vue'
 
 import type { Closed, ServerMessage } from '../../live/messages'
-import type { Presence } from '../../live/person'
+import type { Person } from '../../live/person'
 import { textIn } from '../../live/text'
 import {
+  areSame,
   awarenessOf,
   forgetOthers,
+  peopleIn,
   SAY_HERE_MS,
   type LiveSocket,
 } from '../web/live-document'
@@ -23,8 +25,8 @@ export class WatchedFile {
   readonly awareness: Awareness
   /** Its name, which can change. */
   readonly name = ref('')
-  /** The ids of those who have it open to edit. */
-  readonly here = shallowRef<ReadonlySet<string>>(new Set())
+  /** Those who have it open to edit. */
+  readonly people = shallowRef<readonly Person[]>([])
   /** Whether the server has closed it. What there is of the text is out of date by now. */
   readonly isOver = ref(false)
   /** Resolves once the text is there, or with why it cannot be. */
@@ -72,8 +74,8 @@ export class WatchedFile {
   }
 
   private noteWhoIsHere() {
-    const states = [...this.awareness.getStates().values()] as Presence[]
-    this.here.value = new Set(states.flatMap(({ user }) => user?.id ?? []))
+    const people = peopleIn(this.awareness)
+    if (!areSame(people, this.people.value)) this.people.value = people
   }
 
   private closedBy(why: Closed) {

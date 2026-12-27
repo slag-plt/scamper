@@ -7,12 +7,14 @@ import { openSocket } from '../web/live-document'
 import { liveUrl } from '../web/live-files'
 import GroupTable from './GroupTable.vue'
 import { labView, setLabView } from './lab-view'
+import LabPreview from './LabPreview.vue'
 import LabTile from './LabTile.vue'
 import { summaryOf } from './quiet'
 import type { LabChannel } from './use-watched-file'
 
 const props = defineProps<{
   labId: string
+  labName: string
   groups: Group[]
   /** When they were asked for, which the times are from. */
   now: Date
@@ -61,6 +63,11 @@ const noTiles = computed(() => {
 })
 
 const summary = computed(() => summaryOf(props.groups, props.now))
+
+/** The id of the group that one has a closer look at, if one does. */
+const previewed = ref<string | null>(null)
+const preview = computed(() => props.groups.find(({ id }) => id === previewed.value))
+const open = ({ id }: Group) => { previewed.value = id }
 </script>
 
 <template>
@@ -78,7 +85,12 @@ const summary = computed(() => summaryOf(props.groups, props.now))
   <p v-if="noTiles !== null" class="banner">
     {{ noTiles }} This list is up to date.
   </p>
-  <GroupTable v-if="noTiles !== null || labView === 'list'" :groups="groups" :now="now" />
+  <GroupTable
+    v-if="noTiles !== null || labView === 'list'"
+    :groups="groups"
+    :now="now"
+    @open="open"
+  />
   <ul v-else class="tiles" role="list" aria-label="Groups">
     <LabTile
       v-for="group in groups"
@@ -87,8 +99,20 @@ const summary = computed(() => summaryOf(props.groups, props.now))
       :now="now"
       :channel="channel"
       :is-stale="isAway || !isConnected"
+      @open="open(group)"
     />
   </ul>
+  <LabPreview
+    v-if="preview !== undefined"
+    :key="preview.id"
+    :lab-name="labName"
+    :group="preview"
+    :now="now"
+    :channel="channel"
+    :is-live="noTiles === null"
+    :is-stale="isAway || (noTiles === null && !isConnected)"
+    @close="previewed = null"
+  />
 </template>
 
 <style scoped src="../shared/page.css"></style>
