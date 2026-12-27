@@ -25,6 +25,8 @@ export function devFlatHtmlPlugin(entryPaths, idePath) {
     rewrites.set(`/${basename(path)}`, `/${path}`)
   }
   rewrites.set('/', `/${idePath}`)
+  // As the Caddyfile does.
+  rewrites.set('/admin', rewrites.get('/admin.html'))
 
   return {
     name: 'dev-flat-html',

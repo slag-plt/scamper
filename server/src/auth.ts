@@ -31,12 +31,17 @@ export function createAuth(...settings: Parameters<typeof authOptions>) {
   return betterAuth(authOptions(...settings))
 }
 
-/** @returns how BetterAuth is set up here, for `createAuth` and the tests */
+/**
+ * @param noteSignIn told of each account that signs in. A sign-in waits for it, and fails
+ *        if it does.
+ * @returns how BetterAuth is set up here, for `createAuth` and the tests
+ */
 export function authOptions(
   pool: Pool,
   secret: string,
   baseURL: string,
   extraOrigins: string[] = [],
+  noteSignIn: (userId: string) => Promise<void> = () => Promise.resolve(),
 ) {
   return {
     // Which origins may create a session. BetterAuth defaults this to
@@ -66,6 +71,10 @@ export function authOptions(
     },
     // Others know people by their names (#903), which only an administrator gives.
     disabledPaths: ['/update-user'],
+    databaseHooks: {
+      // The session itself is deleted when it ends, and tells nothing after that.
+      session: { create: { after: ({ userId }) => noteSignIn(userId) } },
+    },
     // Requests are limited by address, which a whole class can share: a campus
     // network often has a single public one.
     rateLimit: {

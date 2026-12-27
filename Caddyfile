@@ -56,9 +56,12 @@
 	# The browser has to ask each time whether a file is still the same, which
 	# costs little. The names have only the version in them, so without this it
 	# goes on with the old files when a deployment does not change that.
+	#
+	# Nothing leads to the administrators' page, so it has an address to remember (#920).
 	handle {
 		root * /srv
 		header Cache-Control no-cache
+		rewrite /admin /admin.html
 		file_server
 	}
 }

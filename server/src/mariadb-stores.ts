@@ -22,6 +22,7 @@ import type {
 } from '../../src/history/history'
 import { Documents } from './documents'
 import { Labs } from './labs'
+import { MariaDbAccounts } from './mariadb-accounts'
 import { MariaDbLabStore, RUNS_LAB } from './mariadb-labs'
 import { Shares } from './shares'
 import {
@@ -128,6 +129,7 @@ export function mariaDbStores(sql: SqlPool, isLive: boolean): Stores {
   const documents = new Documents(
     { projects, files, history, labs, documents: new MariaDbDocumentStore(sql) }, isLive)
   return {
+    accounts: new MariaDbAccounts(sql),
     projects,
     shares: new Shares(new MariaDbSharingStore(sql), projects, labs, documents),
     labs: new Labs(labs, files, documents),

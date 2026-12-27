@@ -10,6 +10,7 @@ import { API_ROOT, route } from './api'
 import { createAuth, type Auth } from './auth'
 import { applySchema, connect } from './db'
 import { authBaseUrl, authSecret, extraTrustedOrigins } from './env'
+import { EventLog } from './event-log'
 import { createLiveChannel, LIVE_SERVER_OPTIONS, type LiveUser } from './live'
 import { createLiveDocuments } from './live-documents'
 import { mariaDbStores } from './mariadb-stores'
@@ -74,6 +75,8 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
 
   await applySchema(url)
   const db = connect(url)
+  const log = new EventLog(db.sql)
+  log.keepTrimmed()
   return {
     stores: mariaDbStores(db.sql, IS_LIVE),
     auth: createAuth(
@@ -81,6 +84,7 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
       authSecret(),
       authBaseUrl(),
       extraTrustedOrigins(),
+      (userId) => log.note('signed-in', userId),
     ),
   }
 }

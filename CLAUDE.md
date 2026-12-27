@@ -62,7 +62,7 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 + `scripts/server/db-checks`: prints checksums of every file and version, to compare before and after a migration, and changes nothing
 + `scripts/server/doc-check`: checks every file against its live document (#902), and changes nothing
 + `scripts/server/live-check <address> <email>`: tells whether WebSockets reach the server through its public address, by holding one open for ten minutes
-+ `scripts/server/user-{add,list,info,rename,chpwd,instructor,delete}`: account management, each running `server/src/admin.ts` inside the container. There is no sign-up, so `user-add` is the only way in. `BETTER_AUTH_URL` in `.env` must match the origin the browser is on, port included, or sign-in fails with `Invalid origin`
++ `scripts/server/user-{add,list,info,rename,chpwd,instructor,admin,delete}`: account management, each running `server/src/admin.ts` inside the container. `user-admin` says who may administer the server, on the page at `/admin` (#920). There is no sign-up, so `user-add` is the only way in. `BETTER_AUTH_URL` in `.env` must match the origin the browser is on, port included, or sign-in fails with `Invalid origin`
 + `npm run db:migrate --workspace @scamper/server`: creates BetterAuth's tables. Only needed when running the server *without* Docker — compose does it
 + `npm run account -- <command>`: the same account commands, for a database reachable from the host (i.e. no Docker). Against the compose stack its port is deliberately unpublished, so use the scripts above
 + `npm run start:server`: runs the back end without watching, as the container does
@@ -117,6 +117,7 @@ request has to decide which release it belongs to.
 + `public/` — Static assets (CSS, fonts, images) copied as-is into every build output.
 + `src/` — All application and language-implementation source code.
   - `src/app/` — The end-user apps, one folder each:
+    - `src/app/admin/` — The page of administrators (#920), at `admin.html`, which a server has at `/admin`: every account with its role, last sign-in and files. Reachable by URL only.
     - `src/app/cli/` — Node-based command-line entry point for running Scamper programs outside the browser.
     - `src/app/docs/` — Vue app rendering the searchable API/library documentation site (`docs.html`).
     - `src/app/files/` — The browser-storage rescue page (#130), at `files.html`: it lists everything in OPFS, downloads it, and deletes it, so a student wedged by an oversized file need not clear the site's data. Reachable **by URL only** — nothing in the IDE links to it, deliberately. See `docs/browser-files.md`.
@@ -175,6 +176,7 @@ Scamper programs as a collection of fibers of execution. See `docs/language.md`.
 + `src/app/cli`: the command-line driver for console-based execution of Scamper programs
 + `src/app/projects`: the list of a user's projects, at `projects.html`
 + `src/app/labs`: the labs of an instructor, at `labs.html`
++ `src/app/admin`: every account of a server, for its administrators, at `/admin`
 + `src/app/docs`: the standard library documentation pages 
 + `src/app/search`: a redirect to the docs page, which absorbed search in #403
 + `src/app/files`: the browser-storage rescue page, at `files.html` (e.g. `http://localhost:5173/files.html`). Not linked from anywhere in the UI — the URL is the only way in

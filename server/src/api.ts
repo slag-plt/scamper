@@ -1,6 +1,7 @@
 import { version } from '../package.json'
 import type { Access, ProjectFiles, Role } from '../../src/fs/projects'
 import { isDocumentName } from '../../src/live/text'
+import { routeAdmin } from './admin-routes'
 import type { FileName } from './documents'
 import { routeLabs } from './lab-routes'
 import {
@@ -37,6 +38,9 @@ const PROJECTS_ROOT = `${API_ROOT}/projects`
 
 /** The same for labs. See `lab-routes.ts`. */
 const LABS_ROOT = `${API_ROOT}/labs`
+
+/** What only administrators do. See `admin-routes.ts`. */
+const ADMIN_ROOT = `${API_ROOT}/admin`
 
 // What each project has, below its own address. Below `API_ROOT` itself, these are of
 // the Scratch project of whoever asks, for pages from before projects and for scripts.
@@ -145,6 +149,10 @@ export async function route(
     if (path === LABS_ROOT || path.startsWith(`${LABS_ROOT}/`)) {
       return await routeLabs(
         { method, path: path.slice(LABS_ROOT.length), body, userId }, stores.labs)
+    }
+    if (path === ADMIN_ROOT || path.startsWith(`${ADMIN_ROOT}/`)) {
+      return await routeAdmin(
+        { method, path: path.slice(ADMIN_ROOT.length), userId }, stores.accounts)
     }
     const scratch = await stores.projects.scratchOf(userId)
     return await routeFiles(

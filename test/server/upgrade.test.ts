@@ -13,6 +13,7 @@ import * as Y from 'yjs'
 
 import { checkDocuments, type Condition } from '../../server/src/check-documents'
 import { connect } from '../../server/src/db'
+import type { AccountEntry } from '../../src/fs/admin'
 import type { HistoryIndex } from '../../src/history/history'
 import { DATABASE_URL, makeDatabase } from './database'
 import { connectPage, toldStored, type LivePage } from './live-page'
@@ -63,6 +64,13 @@ const signIn = () => {
   cookie = ''
   return send('POST', '/auth/sign-in/email',
     JSON.stringify({ email: 'ada@example.edu', password: 'rehearsal-password' }))
+}
+
+/** Signs in, which has to work, for the requests from then on. */
+async function signInAgain() {
+  const signedIn = await signIn()
+  expect(signedIn.status).toBe(200)
+  cookie = signedIn.headers.getSetCookie().map((each) => each.split(';')[0]).join('; ')
 }
 
 /** Runs a command as in the container. */
@@ -125,9 +133,7 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     expect(await checksums()).toEqual(old)
 
     await start('off')
-    const signedIn = await signIn()
-    expect(signedIn.status).toBe(200)
-    cookie = signedIn.headers.getSetCookie().map((each) => each.split(';')[0]).join('; ')
+    await signInAgain()
     expect((await save('large.txt', LARGE)).status).toBe(204)
     before = await checksums()
     expect(before).toMatchObject(old)
@@ -270,6 +276,32 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     expect(() => admin('instructor', ada)).toThrow('on or off')
     expect(() => admin('instructor', 'nobody@example.edu', 'on')).toThrow('There is no account')
     admin('delete', hart)
+    await stop('SIGTERM')
+  }, 60_000)
+
+  test('shows when everyone last signed in, to an administrator only', async () => {
+    const ada = 'ada@example.edu'
+    const accounts = () => send('GET', '/v1/admin/accounts')
+    const before = Date.now()
+    await start('on')
+    await signInAgain()
+    expect((await accounts()).status).toBe(403)
+
+    expect(admin('administrator', ada, 'on')).toBe('ada@example.edu may administer this server.\n')
+    expect(admin('list').trim()).toMatch(/^ada@example\.edu\t[^\n]*\tadministrator$/)
+    expect(admin('info', ada)).toMatch(/admin: +yes/)
+    const { accounts: [entry] } = (await (await accounts()).json()) as { accounts: AccountEntry[] }
+    expect(entry).toMatchObject({ email: ada, isAdministrator: true, files: 11, isUnused: false })
+    expect(Date.parse(entry.signedInAt ?? '')).toBeGreaterThanOrEqual(before)
+
+    admin('administrator', ada, 'off')
+    expect((await accounts()).status).toBe(401)
+    expect(admin('info', ada)).toMatch(/admin: +no/)
+
+    // The next start makes it again.
+    await sql.query('DROP TABLE events')
+    await signInAgain()
+    expect((await accounts()).status).toBe(403)
     await stop('SIGTERM')
   }, 60_000)
 

@@ -136,6 +136,7 @@ scripts/server/user-info ada@example.edu    # who they are, and how much they ha
 scripts/server/user-rename ada@example.edu "Ada Lovelace"   # the shown name
 scripts/server/user-chpwd ada@example.edu   # new password, ends all sessions
 scripts/server/user-instructor ada@example.edu on   # may run labs; off ends all sessions
+scripts/server/user-admin ada@example.edu on        # may administer the server; likewise
 scripts/server/user-delete ada@example.edu  # and their files, irreversibly
 ```
 
@@ -158,7 +159,7 @@ Switching it off keeps the labs that someone made, and shows them none of their 
 It also ends their sessions, whether or not they were an instructor.
 
 These commands run against the database, not the running server.
-There is no privileged HTTP route, so no account can be created over the network.
+No account can be created over the network.
 
 `server/src/accounts.ts` writes through BetterAuth's own internals — its hasher, its adapter — so the rows are exactly the ones a sign-up would have written, and signing in cannot tell the difference.
 
@@ -170,6 +171,22 @@ The check lives in `server/src/api.ts` rather than the HTTP layer, so the rule i
 One exception: when the database is unreachable, those routes answer **503** rather than 401.
 Reading a session is itself a query, so a database outage would otherwise make every request look unauthenticated.
 `health` reports the database too, so the IDE's heartbeat sees the outage and enters its offline state.
+
+### Administrators
+
+`user-admin` says who may administer the server (#920), and is the only way to become an administrator.
+Someone can be an instructor as well, or not: neither makes them the other.
+Switching it off ends their sessions, as for instructors.
+
+Administrators have a page at `/admin`, which nothing in Scamper links to.
+It lists every account: its role, when it last signed in, and the number and size of the files in its projects.
+BetterAuth forgets a session when it ends, so the server notes each sign-in in the table `events`, and keeps that for a year.
+For an account that has no entry there, the page shows when its newest session began.
+Without one of those either, it says "never" if the account is newer than the log's oldest entry, and "not known" otherwise.
+If an entry cannot be written, whatever was done still stands, and the server's output says so.
+
+All of the page's routes are below `/api/v1/admin`, and answer 403 to anyone who is no administrator.
+The one check for that is at the top of `server/src/admin-routes.ts`.
 
 ## The API
 
@@ -218,6 +235,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `DELETE` | `/api/v1/labs/{id}`               | delete it, and leave the projects of its students |
 | `POST`   | `/api/v1/labs/link`               | `{ link }`: the lab that a student's link leads to (`LabInvitation`), with the project that they have of it |
 | `POST`   | `/api/v1/labs/start`              | `{ link }`: the `{ id }` of their project of that lab, made now or before |
+| `GET`    | `/api/v1/admin/accounts`          | for administrators only: `{ accounts: AccountEntry[] }` (`src/fs/admin.ts`), the oldest first |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.

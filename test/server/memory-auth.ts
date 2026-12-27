@@ -10,8 +10,9 @@ export const ORIGIN = 'http://localhost:3000'
 /**
  * @returns the server's own sign-in, keeping its tables in memory rather than
  *          in MariaDB, and with limits on requests, as in production
+ * @param noteSignIn as for `authOptions`
  */
-export function memoryAuth() {
+export function memoryAuth(noteSignIn?: (userId: string) => Promise<void>) {
   const tables = {
     user: [] as Record<string, unknown>[],
     session: [],
@@ -24,6 +25,8 @@ export function memoryAuth() {
     {} as Pool,
     'a-secret-that-only-the-tests-use',
     ORIGIN,
+    [],
+    noteSignIn,
   )
   const auth: Auth = betterAuth({
     ...options,
