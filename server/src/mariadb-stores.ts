@@ -28,6 +28,7 @@ import { EventLog } from './event-log'
 import { Labs } from './labs'
 import { MariaDbAccounts, type OpenPages } from './mariadb-accounts'
 import { MariaDbLabStore, RUNS_LAB } from './mariadb-labs'
+import { MariaDbNotices } from './notices'
 import { Shares } from './shares'
 import {
   DUPLICATE_KEY,
@@ -183,6 +184,7 @@ export function mariaDbStores(
     history,
     documents,
     log,
+    notices: new MariaDbNotices(sql),
     census: () => takeCensus(sql),
     reachable: () => ping(sql),
   }

@@ -82,6 +82,10 @@ const CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
 
+/** @returns whether `text` has none of those controls, and something that can be seen */
+export const isPlainLine = (text: string): boolean =>
+  !CONTROLS.test(text) && VISIBLE.test(text.replace(INVISIBLE, ''))
+
 /** Why there can be no account with a certain name or address. */
 export class AccountProblem extends Error {
   /** @param existingId the account that has that address already, if that is why */
@@ -99,9 +103,7 @@ function problemWithName(name: string): string | null {
   if (name === '' || name.length > MAX_NAME_LENGTH) {
     return `A name has to be 1 to ${MAX_NAME_LENGTH.toString()} characters long.`
   }
-  return CONTROLS.test(name) || !VISIBLE.test(name.replace(INVISIBLE, ''))
-    ? 'A name cannot have line breaks or hidden characters in it.'
-    : null
+  return isPlainLine(name) ? null : 'A name cannot have line breaks or hidden characters in it.'
 }
 
 /**

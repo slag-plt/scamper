@@ -19,6 +19,7 @@ import { NAMES_PEOPLE, PART_LENGTH, partOf, type Log, type LoggedEvent } from '.
 import { MemoryHistoryStore } from './history-store'
 import { MemoryLabStore, type StoredLab } from './lab-store'
 import { Labs } from './labs'
+import { MemoryNotices } from './notices'
 import { Shares } from './shares'
 import {
   checksum,
@@ -69,7 +70,7 @@ export function memoryStores(staff: string[] = []) {
   }
   return {
     accounts, accountProjects, projects, sharingStore, shares, labStore, labs, files, history,
-    documentStore, documents, log, census,
+    documentStore, documents, log, census, notices: new MemoryNotices(),
   }
 }
 

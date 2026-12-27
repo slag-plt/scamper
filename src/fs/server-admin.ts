@@ -156,6 +156,23 @@ export class ServerAdmin {
     }
   }
 
+  /**
+   * Sets the notice for everyone, in place of the last one.
+   * @param endsAt when it ends by itself, or null if it does not
+   */
+  async setNotice(text: string, endsAt: Date | null): Promise<void> {
+    await this.changeNotice('PUT', { text, endsAt })
+  }
+
+  async removeNotice(): Promise<void> {
+    await this.changeNotice('DELETE')
+  }
+
+  private async changeNotice(method: string, body?: unknown) {
+    const signal = AbortSignal.timeout(CHANGE_TIMEOUT_MS)
+    await accepted(await ask(method, `${this.serverUrl}/admin/notice`, body, signal))
+  }
+
   /** Asks for something to show, for which a page waits. */
   private async look<T>(path: string): Promise<T | undefined> {
     const response = await ask(

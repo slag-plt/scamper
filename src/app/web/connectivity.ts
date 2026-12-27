@@ -18,8 +18,9 @@
 // down. Its events are still worth listening to -- they are a free hint that
 // something changed -- but the answer always comes from asking the server.
 
-import { ref, type Ref } from 'vue'
+import { ref, shallowRef, type Ref } from 'vue'
 
+import type { Notice } from '../../fs/notice'
 import { ANSWER_TIMEOUT_MS } from '../../fs/unreachable'
 
 /** Whether the server answered the last time it was asked. */
@@ -47,6 +48,13 @@ const state = ref<Connection>('online')
 
 /** The current connection state. Always `online` where there is no server. */
 export const connection: Ref<Connection> = state
+
+/**
+ * The notice for everyone (#920), or null if there is none. It comes with each answer to
+ * the heartbeat, which so tells the pages of it without another request. While the server
+ * is away it stays, since that can be what it is about.
+ */
+export const notice = shallowRef<Notice | null>(null)
 
 // Null when no heartbeat is running, which is every deployment without a file
 // server -- the default `npm run dev` checkout included.
@@ -106,6 +114,7 @@ export async function checkNow(): Promise<Connection> {
   if (url === null) return 'online'
 
   let answered: boolean
+  let told: Notice | null | undefined
   try {
     const response = await fetch(url, {
       cache: 'no-store',
@@ -115,6 +124,7 @@ export async function checkNow(): Promise<Connection> {
     // connection: something answered, but it was not the server. `fetchServer`
     // draws the same line for real requests, deliberately.
     answered = response.ok
+    if (answered) told = await noticeIn(response)
   } catch {
     answered = false
   }
@@ -124,8 +134,21 @@ export async function checkNow(): Promise<Connection> {
   // put a torn-down module back into a state nothing is watching or clearing.
   if (healthUrl === null) return 'online'
 
+  if (told !== undefined) notice.value = told
   setState(answered ? 'online' : 'offline')
   return state.value
+}
+
+/**
+ * @returns the notice in an answer to the heartbeat, or null if there is none, as in all of
+ *          an older server, or undefined if this is no answer of ours
+ */
+async function noticeIn(response: Response): Promise<Notice | null | undefined> {
+  try {
+    return ((await response.json()) as { notice?: Notice }).notice ?? null
+  } catch {
+    return undefined
+  }
 }
 
 /** Queues the next heartbeat at the interval the current state calls for. */
@@ -174,4 +197,5 @@ export function stop(): void {
   window.removeEventListener('online', handleBrowserOnline)
   window.removeEventListener('offline', handleBrowserOffline)
   setState('online')
+  notice.value = null
 }

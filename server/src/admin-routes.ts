@@ -1,7 +1,7 @@
 import { version } from '../package.json'
 import type { LogQuery, Overview, Person } from '../../src/fs/admin'
 import type { AccountProjects } from './account-projects'
-import { AccountProblem } from './accounts'
+import { AccountProblem, isPlainLine } from './accounts'
 import { badRequest, field, methodNotAllowed, type ApiResponse } from './replies'
 import type { Stores } from './stores'
 
@@ -56,6 +56,9 @@ export async function routeAdmin(
     case 'database/copy':
       return method === 'POST' ? copyDatabase(request, stores) : methodNotAllowed(method)
 
+    case 'notice':
+      return routeNotice(request, stores)
+
     default:
       return NO_ENDPOINT
   }
@@ -90,6 +93,44 @@ async function copyDatabase(
   // Not once they have it, since most of it is enough to know much.
   await log.note({ kind: 'database-copied', actorId: userId })
   return { status: 200, gzip }
+}
+
+/** The longest notice. The page allows no more either. */
+const MAX_NOTICE = 200
+
+/** @returns whether `time` is one at all, and in the next year */
+function isWithinYear(time: Date): boolean {
+  const left = time.getTime() - Date.now()
+  return left > 0 && left < 365 * 24 * 60 * 60 * 1000
+}
+
+/** Sets the notice for everyone, or takes it away. Everyone reads it from `/health`. */
+async function routeNotice(
+  { method, body, userId }: AdminRequest,
+  { notices, log }: Stores,
+): Promise<ApiResponse> {
+  if (method === 'DELETE') {
+    const last = await notices.current()
+    if (last === undefined) return DONE
+    await notices.remove()
+    await log.note({ kind: 'notice-removed', actorId: userId, detail: last.text })
+    return DONE
+  }
+  if (method !== 'PUT') return methodNotAllowed(method)
+
+  const text = field(body, 'text')?.replace(/\s+/g, ' ').trim() ?? ''
+  if (text === '' || text.length > MAX_NOTICE) {
+    return badRequest(`A notice has to be 1 to ${MAX_NOTICE.toString()} characters long.`)
+  }
+  if (!isPlainLine(text)) return badRequest('A notice cannot have hidden characters in it.')
+  const { endsAt = null } = body as { endsAt?: string | null }
+  const end = endsAt === null ? null : new Date(endsAt)
+  if (end !== null && !isWithinYear(end)) {
+    return badRequest('A notice can only end within a year from now.')
+  }
+  await notices.set(text, end)
+  await log.note({ kind: 'notice-set', actorId: userId, detail: text })
+  return DONE
 }
 
 /** @returns what `query` asks of the log, or undefined if that makes no sense */

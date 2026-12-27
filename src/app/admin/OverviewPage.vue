@@ -3,14 +3,19 @@
 import { computed } from 'vue'
 
 import type { Overview } from '../../fs/admin'
+import type { ServerAdmin } from '../../fs/server-admin'
 import { formatSize } from '../shared/format-size'
 import { howLongAgo } from '../shared/how-long-ago'
+import type { useChanges } from '../shared/use-changes'
 import { adminPage } from '../web/page-project'
+import NoticeForm from './NoticeForm.vue'
 
 const props = defineProps<{
   overview: Overview
   /** When it was asked for. */
   now: Date
+  admin: ServerAdmin
+  changes: ReturnType<typeof useChanges>
 }>()
 
 /** A backup that is older is worth a warning, since one should be made every night. */
@@ -72,6 +77,8 @@ const warning = computed(() => {
     downloads from <a :href="adminPage('database')">Database</a> does not count, since nobody
     can tell whether they still have it.
   </p>
+
+  <NoticeForm :admin="admin" :changes="changes" />
 </template>
 
 <style scoped src="../shared/page.css"></style>

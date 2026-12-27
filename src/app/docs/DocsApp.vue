@@ -3,7 +3,10 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import ModuleList from './ModuleList.vue'
 import ApiEntries from './ApiEntries.vue'
 import SearchResults from './SearchResults.vue'
+import NoticeBar from '../shared/NoticeBar.vue'
 import ThemeToggle from '../shared/ThemeToggle.vue'
+import * as Connectivity from '../web/connectivity'
+import { loadServerConfig } from '../../fs/config'
 import { moduleDocRegistry } from '../../lib'
 import { moduleEntries, moduleOrder } from './modules'
 import type { SearchRequest } from './search'
@@ -79,10 +82,20 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('popstate', syncFromUrl)
 })
+
+/** Asks the server that this is on, if any, which this page only does for the notice (#920). */
+async function watchServer() {
+  const config = await loadServerConfig()
+  if (config) Connectivity.start(config.serverUrl)
+}
+
+onMounted(watchServer)
+onUnmounted(Connectivity.stop)
 </script>
 
 <template>
   <div class="docs-root">
+    <NoticeBar />
     <div class="header">
       <div class="header-left">
         <a href="index.html">Scamper</a> <span>({{ appVersion }})</span> ⋅

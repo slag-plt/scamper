@@ -39,6 +39,7 @@ import ValuesWindow from './ValuesWindow.vue'
 import DebugConsole from './DebugConsole.vue'
 import EnvironmentWindow from './EnvironmentWindow.vue'
 import IdeHeader from './IdeHeader.vue'
+import NoticeBar from '../../shared/NoticeBar.vue'
 import ResultsPane from './ResultsPane.vue'
 import CodeMirrorEditor from './CodeMirrorEditor.vue'
 import IdeStatusBar from './IdeStatusBar.vue'
@@ -3183,6 +3184,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <NoticeBar />
   <div class="ide-app">
     <!-- The first thing Tab reaches: the file drawer and the menu bar sit
          between the top of the page and the editor, and a keyboard user who
@@ -3476,6 +3478,8 @@ onUnmounted(() => {
   display: flex;
   flex-direction: row;
   height: 100%;
+  /* Less by the notice above it, if there is one. */
+  min-height: 0;
 }
 
 /*

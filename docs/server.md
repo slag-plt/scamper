@@ -281,6 +281,15 @@ A very slow download of a large database, of 50 KB/s or so, always breaks off: M
 A copy that has begun goes on for someone who is no administrator any more, or whose session has ended, until their page asks the server again.
 The page then ends it, and says so after signing in again.
 
+**The notice for everyone** is one line of text on top of the IDE, Projects, Labs, `/admin` and the documentation, also for people who are not signed in.
+Administrators set and remove it at the end of the overview, and can have it end by itself at some time within a year.
+It is in the table `notice`, and the log has who set it and who removed it.
+It comes with the answers of `/api/v1/health`, which open pages ask for every 20 seconds anyway (`src/app/web/connectivity.ts`), so it takes no request of its own and shows without a reload.
+Only the documentation asks for nothing but this.
+If it cannot be read, `health` still says `ok`, and the server's output says why.
+Pages that are open keep it while the server is away.
+Whoever hides it (`NoticeBar.vue`) does not see it again in that browser, but does see the next one, also if that says the same.
+
 All of the page's routes are below `/api/v1/admin`, and answer 403 to anyone who is no administrator.
 The one check for that is at the top of `server/src/admin-routes.ts`.
 Beside it is one for the `Origin` of every request but a `GET`: it has to be that of `BETTER_AUTH_URL`, or one of `SCAMPER_TRUSTED_ORIGINS`.
@@ -294,7 +303,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 
 | Method   | Path                              | Meaning                                     |
 | -------- | --------------------------------- | ------------------------------------------- |
-| `GET`    | `/api/v1/health`                  | liveness (**503** if the database is away)  |
+| `GET`    | `/api/v1/health`                  | liveness (**503** if the database is away), and the `notice` for everyone if there is one (`src/fs/notice.ts`) |
 | `GET`    | `/api/v1/fs/files`                | `{ files: FileEntry[] }`, previews included |
 | `GET`    | `/api/v1/fs/files/{name}`         | the file's bytes, or 404                    |
 | `PUT`    | `/api/v1/fs/files/{name}`         | save the bytes sent, creating if needed     |
@@ -347,6 +356,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`    | `/api/v1/admin/log`               | `{ entries, hasMore }`: the newest 100 entries of the log. Each of these leaves some out: `?kind=` (which can be there more than once), `?person=<id>`, `?since=<time>`, and both `?before=<time>` and `&beforeId=<id>` of the last entry that one has |
 | `GET`    | `/api/v1/admin/overview`          | an `Overview`: the version, and how much there is of everything |
 | `POST`   | `/api/v1/admin/database/copy`     | `{ password }`, their own: a dump of the database, compressed; or 400 if that is wrong, 409 while there is another one, or without a database |
+| `PUT`, `DELETE` | `/api/v1/admin/notice`     | `{ text, endsAt }`: set the notice for everyone, with up to 200 characters, and a time or `null`; or remove it |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session, changing one's name or password |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.

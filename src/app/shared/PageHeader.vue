@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import SignInModal from '../web/components/SignInModal.vue'
 import { LABS_PAGE, PROJECTS_PAGE, YOUR_ACCOUNT } from '../web/page-project'
+import NoticeBar from './NoticeBar.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import type { Account } from './use-account'
 
@@ -23,6 +24,7 @@ const pages = computed(() => [
 </script>
 
 <template>
+  <NoticeBar />
   <header class="header">
     <div class="header-left">
       <a href="index.html">Scamper</a> <span>({{ appVersion }})</span> ⋅

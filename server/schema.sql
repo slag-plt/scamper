@@ -286,6 +286,16 @@ CREATE TABLE IF NOT EXISTS events (
     ON DELETE SET NULL
 );
 
+-- The notice for everyone (#920): see notices.ts.
+CREATE TABLE IF NOT EXISTS notice (
+  -- Always 1, so there is one row at most.
+  id      TINYINT      PRIMARY KEY CHECK (id = 1),
+  text    VARCHAR(255) NOT NULL,
+  set_at  DATETIME(3)  NOT NULL,
+  -- When it ends by itself, or NULL if it does not.
+  ends_at DATETIME(3)  NULL
+);
+
 -- Retention (src/history/policy.ts MAX_SNAPSHOTS_ON_SERVER) is enforced before each
 -- insert rather than by a trigger, so the limit lives beside that of the browser:
 --
