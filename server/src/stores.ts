@@ -20,7 +20,7 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
-import type { Instructor, LabEntry, LabInvitation } from '../../src/fs/labs'
+import type { Group, Instructor, LabEntry, LabInvitation } from '../../src/fs/labs'
 import type { Access, ProjectEntry, ProjectLab, Role, Sharing } from '../../src/fs/projects'
 import type { Documents } from './documents'
 import type { Labs } from './labs'
@@ -240,6 +240,18 @@ export interface LabStore {
   /** @returns the ids of the projects in a lab */
   projectsOf(id: string): Promise<string[]>
 
+  /** @returns those projects, as `LabDetail` has them */
+  groupsOf(id: string): Promise<Group[]>
+
+  isInLab(projectId: string): Promise<boolean>
+
+  /**
+   * Notes that someone has changed something in a project, for those who run its lab. Only
+   * if that is one of its students, who are its owner and those who may edit it by a link,
+   * and unless something later is noted.
+   */
+  noteEdit(edit: ProjectEdit): Promise<void>
+
   // ---------- for students ----------
 
   /** @returns the lab that the link `token` leads `userId` to, if any */
@@ -253,6 +265,30 @@ export interface LabStore {
    * @returns whether it is in none
    */
   takeOut(projectId: string): Promise<boolean>
+
+  /** @returns the project that `userId` has started from the lab that the given one is in */
+  startedBeside(projectId: string, userId: string): Promise<StartedProject | undefined>
+
+  /**
+   * Deletes a project that `userId` has started from a lab, for good, if it is untouched:
+   * no edit is noted, no file is newer than its start, nobody else has it, and no lab
+   * starts from it.
+   */
+  removeUntouched(projectId: string, userId: string): Promise<boolean>
+}
+
+export interface StartedProject {
+  id: string
+  name: string
+}
+
+/** That someone has changed something in a project. */
+export interface ProjectEdit {
+  projectId: string
+  userId: string
+  at: Date
+  /** Where, unless they have deleted, renamed or copied files. As in `Group`. */
+  where?: { file: string; place: string | null }
 }
 
 /** A lab for someone who follows its link, and what the server has to know to start it. */

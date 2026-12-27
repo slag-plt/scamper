@@ -12,6 +12,7 @@ import { fingerprint } from '../../src/fs/fs'
 import { MERGE_WINDOW_MS } from '../../src/history/policy'
 import { editTo, textIn } from '../../src/live/text'
 import { DocumentEnded, Documents, MAX_NEW_LENGTH } from '../../server/src/documents'
+import { MariaDbLabStore } from '../../server/src/mariadb-labs'
 import {
   MariaDbDocumentStore,
   MariaDbFileStore,
@@ -24,6 +25,7 @@ import {
   type DocumentStore,
   type FileStore,
   type HistoryStore,
+  type LabStore,
   type Projects,
 } from '../../server/src/stores'
 import { DATABASE_URL, emptyDatabase } from './database'
@@ -41,6 +43,7 @@ interface Storage {
   files: FileStore
   history: HistoryStore
   documents: DocumentStore
+  labs: LabStore
 }
 
 let sql: SqlPool
@@ -70,10 +73,11 @@ describe.each([
           files: new MariaDbFileStore(sql),
           history: new MariaDbHistoryStore(sql),
           documents: new MariaDbDocumentStore(sql),
+          labs: new MariaDbLabStore(sql),
         }
       } else {
-        const { projects, files, history, documentStore } = memoryStores()
-        storage = { projects, files, history, documents: documentStore }
+        const { projects, files, history, labStore, documentStore } = memoryStores()
+        storage = { projects, files, history, documents: documentStore, labs: labStore }
         await projects.create({ id: ADA, ownerId: 'ada', name: 'Test' })
         await projects.create({ id: GRACE, ownerId: 'grace', name: 'Test' })
       }

@@ -41,6 +41,18 @@ export interface ProjectLab {
   hasLink: boolean
 }
 
+/** What someone has after following a link to a project. */
+export interface JoinedProject {
+  id: string
+  /**
+   * The name of their own project of the same lab (#904). It was deleted, since nothing
+   * had happened in it, and they work in this one now.
+   */
+  replaced?: string
+  /** That project, if it stays since something has. */
+  own?: { id: string; name: string }
+}
+
 /** Whom a project is shared with, for its owner. */
 export interface Sharing {
   /** The secret part of each link there is. Whoever is signed in can follow it. */

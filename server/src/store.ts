@@ -30,11 +30,11 @@ export function memoryStores(isLive = false, instructors: string[] = []) {
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
   const projects = new MemoryProjects(files, history, new Set(instructors))
+  const labStore = new MemoryLabStore(projects, files)
   const documents = new Documents(
-    { projects, files, documents: documentStore, history }, isLive)
+    { projects, files, documents: documentStore, history, labs: labStore }, isLive)
   const sharingStore = new MemorySharingStore(projects)
-  const shares = new Shares(sharingStore, projects, documents)
-  const labStore = new MemoryLabStore(projects)
+  const shares = new Shares(sharingStore, projects, labStore, documents)
   const labs = new Labs(labStore, files, documents)
   return {
     projects, sharingStore, shares, labStore, labs, files, history, documentStore, documents,
@@ -45,6 +45,7 @@ interface StoredProject {
   ownerId: string
   name: string
   isScratch: boolean
+  /** With the files that it was made with, which are no newer than it. */
   createdAt: Date
   /** The ids of those who have put it out of the way. */
   archivedBy: Set<string>
@@ -54,6 +55,8 @@ interface StoredProject {
   members: Map<string, Access>
   /** The id of the lab that its owner started it from. */
   labId?: string
+  /** The last edit by one of its students since then. */
+  edited?: { at: Date; file?: StoredFile; place: string | null }
 }
 
 export class MemoryProjects implements Projects {
@@ -128,8 +131,9 @@ export class MemoryProjects implements Projects {
       const isStarted = this.inLab(labId).some(([, other]) => other.ownerId === ownerId)
       if (isStarted) throw new Error('They have started that lab before')
     }
-    this.add(project, false)
+    const made = this.add(project, false)
     const refused = files && (await this.addFiles(project.id, files))
+    made.createdAt = new Date()
     if (refused !== undefined) await this.remove(project.id)
     return refused
   }
@@ -184,17 +188,19 @@ export class MemoryProjects implements Projects {
     return [...this.projects].filter(([, project]) => project.labId === labId)
   }
 
-  private add({ id, ownerId, name, labId }: NewProject, isScratch: boolean): void {
-    this.projects.set(id, {
+  private add({ id, ownerId, name, labId }: NewProject, isScratch: boolean): StoredProject {
+    const project: StoredProject = {
       ownerId, name, isScratch, labId, createdAt: new Date(),
       archivedBy: new Set(), links: new Map(), members: new Map(),
-    })
+    }
+    this.projects.set(id, project)
     this.files.projects.set(id, new Map())
     this.history.projects.set(id, new Map())
+    return project
   }
 
   /** @returns when a file of a project was last saved, or it was made if that is later */
-  private changedAt(id: string, createdAt: Date): Date {
+  changedAt(id: string, createdAt: Date): Date {
     const times = [...this.files.filesOf(id).values()].map(({ updatedAt }) => updatedAt)
     return new Date(Math.max(createdAt.getTime(), ...times.map((time) => time.getTime())))
   }
@@ -271,7 +277,7 @@ class MemorySharingStore implements SharingStore {
   }
 }
 
-interface StoredFile {
+export interface StoredFile {
   contents: Uint8Array
   updatedAt: Date
   document?: { id: string; state: Uint8Array }
@@ -287,7 +293,7 @@ interface StoredFile {
  * shaped by the database, and a synchronous variant would only let a caller
  * forget an `await` that matters in production.
  */
-class MemoryFileStore implements FileStore {
+export class MemoryFileStore implements FileStore {
   /** By project, and then by name. A project has an entry for as long as it is there. */
   readonly projects = new Map<string, Map<string, StoredFile>>()
 
@@ -323,7 +329,10 @@ class MemoryFileStore implements FileStore {
     if (expected !== undefined && !mayReplace(file?.contents, expected)) {
       return Promise.resolve(false)
     }
-    files.set(name, { ...file, contents: bytes, updatedAt: new Date() })
+    const now = { contents: bytes, updatedAt: new Date() }
+    // The same one as before, which a lab may know as the last that was edited.
+    if (file === undefined) files.set(name, now)
+    else Object.assign(file, now)
     return Promise.resolve(true)
   }
 
@@ -352,7 +361,7 @@ class MemoryFileStore implements FileStore {
 }
 
 /** The documents of files in memory, each kept with its file. */
-class MemoryDocumentStore implements DocumentStore {
+export class MemoryDocumentStore implements DocumentStore {
   constructor(private readonly files: MemoryFileStore) {}
 
   idOf(projectId: string, name: string): Promise<string | undefined> {

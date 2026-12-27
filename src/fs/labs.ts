@@ -27,6 +27,27 @@ export interface Instructor {
   name: string
 }
 
+/** A project that was started from a lab, for those who run it. */
+export interface Group {
+  /** The project's. */
+  id: string
+  /** Its owner, and then those who may edit it by a link, the first of them first. */
+  people: { id: string; name: string }[]
+  startedAt: string
+  /** When one of them last changed something in it, or null if nobody has. */
+  editedAt: string | null
+  /** The file that they last edited, or null if there is none, or it is gone. */
+  file: string | null
+  /** The id of its document, if it has one. */
+  doc: string | null
+  /**
+   * Where in it that was, as a Yjs relative position in JSON, which holds while the text
+   * around it changes. Null if it is not known, as when all of the file was saved. It is not
+   * found in `doc` if that has replaced the document that it is from.
+   */
+  place: string | null
+}
+
 /** What the link of a lab leads to, for whoever follows it. */
 export interface LabInvitation {
   name: string
@@ -46,4 +67,6 @@ export interface LabDetail {
    * any more stays among them without seeing the lab, until the owner removes them.
    */
   staff: Instructor[]
+  /** What students have started from it, by the names of those who did. */
+  groups: Group[]
 }
