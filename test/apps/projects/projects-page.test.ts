@@ -437,7 +437,7 @@ test('on a server without accounts, everyone has the same projects', async () =>
   site.hasAccounts = false
   await start()
   expect(links()[0].getAttribute('href')).toBe(`index.html?project=${SCRATCH}`)
-  expect(queryByRole(document.body, 'button', { name: /sign (in|out)/i })).toBeNull()
+  expect(queryByRole(document.body, 'button', { name: /sign (in|out)|password/i })).toBeNull()
 })
 
 /** Has Hart make a lab. @returns its id, and the part of its link that the page reads */
@@ -1269,6 +1269,21 @@ describe('signing in and out', () => {
     await vi.waitFor(() => { expect(address.leaveFor.mock.calls).toEqual([['projects.html']]) })
     expect(site.user).toBeNull()
     expect(localStorage.getItem('scamper-account-changed')).not.toBeNull()
+  })
+
+  test('someone changes their password, and stays signed in (#920)', async () => {
+    await start()
+    button('Change password…').click()
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Change your password' })
+    for (const label of [/^Current password/, /^New password \(/, /^New password again/]) {
+      fireEvent.input(getByLabelText(dialog, label), { target: { value: PASSWORD } })
+    }
+    getByRole(dialog, 'button', { name: 'Change Password' }).click()
+    await answer('Your password is changed', 'OK')
+    await flushPromises()
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect([address.restart.mock.calls, address.leaveFor.mock.calls]).toEqual([[], []])
+    expect(localStorage.getItem('scamper-account-changed')).toBeNull()
   })
 
   test('nobody signs out without a question while a tab has edits', async () => {

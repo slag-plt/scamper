@@ -18,6 +18,8 @@ import type { Pool } from 'mysql2'
  * and a forgotten password is another visit to the administrator. See
  * `accounts.ts` and `admin.ts`. This is not a stopgap -- a reset link is only
  * as trustworthy as the mailbox it lands in, and there is no mailbox here.
+ * Whoever knows their password can change it themselves, with BetterAuth's own
+ * `/change-password`.
  *
  * The client and this server share an origin -- `web` serves the front end and
  * proxies `/api` here (see docker-compose.yml) -- so the session cookie needs
@@ -82,6 +84,9 @@ export function authOptions(
         // As many as BetterAuth allows of anything else, rather than three. The
         // count starts again after ten seconds without a sign-in.
         '/sign-in/email': { window: 10, max: 100 },
+        // Three here too, by default, and a class may be told to do this together.
+        // It is no help in guessing a password: signing in allows more tries.
+        '/change-password': { window: 10, max: 30 },
         // The IDE asks this on every page load, and takes a refusal for being
         // signed out. The file routes look up the same session, with no limit.
         '/get-session': false,

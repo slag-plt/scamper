@@ -44,3 +44,21 @@ test('a sign-in is noted, but no other request, nor a wrong password', async () 
   expect(status).toBe(401)
   expect(noteSignIn.mock.calls).toEqual([[tables.user[0].id]])
 })
+
+// BetterAuth would let three through (#920).
+test('a class at one address can change their passwords together, and guessing is limited', async () => {
+  const { auth } = memoryAuth()
+  const change = async (address: string) => {
+    const { status } = await auth.handler(new Request(`${ORIGIN}/api/auth/change-password`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-forwarded-for': address },
+      body: JSON.stringify({ currentPassword: 'a guess', newPassword: 'a new password' }),
+    }))
+    return status
+  }
+  // Without a session, so that nothing is hashed and this is quick.
+  const tries = await Promise.all(Array.from({ length: 30 }, () => change('203.0.113.1')))
+  expect(tries).toEqual(Array(30).fill(401))
+  expect(await change('203.0.113.1')).toBe(429)
+  expect(await change('203.0.113.2')).toBe(401)
+})

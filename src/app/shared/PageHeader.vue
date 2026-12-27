@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** The top of a page beside the IDE: the way to the others, and who is signed in. */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import ChangePasswordModal from '../web/components/ChangePasswordModal.vue'
 import SignInModal from '../web/components/SignInModal.vue'
 import { LABS_PAGE, PROJECTS_PAGE } from '../web/page-project'
 import ThemeToggle from './ThemeToggle.vue'
@@ -15,6 +16,8 @@ const props = defineProps<{
 }>()
 
 const appVersion = APP_VERSION
+
+const isChangingPassword = ref(false)
 
 const pages = computed(() => [
   { name: 'Projects', address: PROJECTS_PAGE },
@@ -35,6 +38,9 @@ const pages = computed(() => [
     <div class="header-right">
       <template v-if="account.user !== null">
         <span>{{ account.user.name }}</span>
+        <button type="button" class="link" @click="isChangingPassword = true">
+          Change password…
+        </button>
         <button type="button" class="link" @click="account.signOut">Sign out</button>
       </template>
       <button
@@ -56,6 +62,12 @@ const pages = computed(() => [
       close-label="Not now"
       @password="account.signInWith"
       @close="account.closeDialog"
+    />
+    <ChangePasswordModal
+      v-if="isChangingPassword && account.session !== null && account.user !== null"
+      :client="account.session.client"
+      :email="account.user.email"
+      @close="isChangingPassword = false"
     />
   </header>
 </template>

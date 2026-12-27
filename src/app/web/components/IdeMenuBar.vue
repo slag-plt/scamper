@@ -90,6 +90,7 @@ const props = defineProps<{
   selectFile?: (filename: string) => void
   signIn?: () => void
   signOut?: () => void
+  changePassword?: () => void
   /** One entry per panel that exists, for the View menu's placement section. */
   panelPlacement?: { label: string; floating: boolean; toggle: () => void }[]
   /** Shown at the left end of the bar, e.g. "(3.5.0)". */
@@ -266,9 +267,12 @@ const fileMenu = computed<MenuItem[]>(() => {
     const who = props.signedInAs ?? null
     items.push({ separator: true })
     items.push(
-      who === null
-        ? { label: 'Sign In…', run: () => props.signIn?.() }
-        : { label: `Sign Out (${who})`, run: () => props.signOut?.() },
+      ...(who === null
+        ? [{ label: 'Sign In…', run: () => props.signIn?.() }]
+        : [
+            { label: 'Change Password…', run: () => props.changePassword?.() },
+            { label: `Sign Out (${who})`, run: () => props.signOut?.() },
+          ]),
     )
   }
   return items

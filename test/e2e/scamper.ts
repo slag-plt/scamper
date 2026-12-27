@@ -55,10 +55,11 @@ export async function signIn(
 export async function signInByHand(
   page: Page,
   email = setting('SCAMPER_EMAIL'),
+  password = setting('SCAMPER_PASSWORD'),
 ): Promise<void> {
   const dialog = page.getByRole('dialog', { name: 'Sign in to Scamper' })
   await dialog.getByLabel('Email').fill(email)
-  await dialog.getByLabel('Password').fill(setting('SCAMPER_PASSWORD'))
+  await dialog.getByLabel('Password').fill(password)
   await dialog.getByRole('button', { name: 'Sign in' }).click()
 }
 

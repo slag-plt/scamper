@@ -125,6 +125,10 @@ The server is a plain Node process, so it runs directly too — set the variable
 Accounts are simple email/password pairs, managed via BetterAuth mounted at `/api/auth/*`.
 Scamper does not have a mail server to reduce complexity, so the server administrator must add accounts manually.
 The administrator creates each account and passes the password to its owner directly.
+The owner can change it with Change Password… in the IDE's File menu, or at the top of the Projects and Labs pages.
+That takes the present password, so whoever has forgotten it needs a new one from the administrator.
+Changing it ends their sessions on other computers and in other browsers.
+A page that is open there notices at its next request, or within 30 seconds if it has a file open.
 
 Against the compose stack, use the scripts in `scripts/server/`:
 
@@ -240,7 +244,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `POST`   | `/api/v1/labs/link`               | `{ link }`: the lab that a student's link leads to (`LabInvitation`), with the project that they have of it |
 | `POST`   | `/api/v1/labs/start`              | `{ link }`: the `{ id }` of their project of that lab, made now or before |
 | `GET`    | `/api/v1/admin/accounts`          | for administrators only: `{ accounts: AccountEntry[] }` (`src/fs/admin.ts`), the oldest first |
-| *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session |
+| *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session, changing one's password |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.
 A project that one has no part in answers 404, as one that does not exist does, and 403 for what one's role in it does not allow.

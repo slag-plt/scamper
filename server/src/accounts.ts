@@ -1,7 +1,8 @@
 // Accounts, made by hand.
 //
 // There is no mail server and no self-service sign-up: an administrator creates
-// each account and passes the password to the person out of band, and a
+// each account and passes the password to the person out of band. They can change
+// it themselves (`ChangePasswordModal.vue`), which takes the present one, so a
 // forgotten password is another visit to the administrator. That is a
 // deliberate constraint, not a gap waiting to be filled -- every route that
 // would normally send mail (verification, reset links) needs a mail transport

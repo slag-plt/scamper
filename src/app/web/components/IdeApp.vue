@@ -114,6 +114,7 @@ import FileHistoryModal from './FileHistoryModal.vue'
 import ShareDialog from './ShareDialog.vue'
 import ShareFileDialog from './ShareFileDialog.vue'
 import SignInModal from './SignInModal.vue'
+import ChangePasswordModal from './ChangePasswordModal.vue'
 import { restart, serverSession, usesServerFiles } from '../server-session'
 import {
   addressToShare,
@@ -256,6 +257,7 @@ const signedInAs = ref<string | null>(fileServer?.user?.email ?? null)
 const showSignIn = ref(false)
 const signInBusy = ref(false)
 const signInError = ref<string | null>(null)
+const isChangingPassword = ref(false)
 // Set when a session ended mid-edit rather than the user asking to sign in.
 // Dismissing then has to restart, because the file system this tab is holding
 // answers 401 to everything and there is no way back to it without a session.
@@ -3139,6 +3141,7 @@ onUnmounted(() => {
         :select-file="handleSelectFile"
         :sign-in="openSignIn"
         :sign-out="handleSignOut"
+        :change-password="() => { isChangingPassword = true }"
         :panel-placement="panelPlacement"
         :toggle-sidebar="toggleSidebar"
         :can-step="canStep"
@@ -3313,6 +3316,12 @@ onUnmounted(() => {
     :error="signInError"
     @password="handleSignInPassword"
     @close="closeSignIn"
+  />
+  <ChangePasswordModal
+    v-if="isChangingPassword && fileServer !== null && signedInAs !== null"
+    :client="fileServer.client"
+    :email="signedInAs"
+    @close="isChangingPassword = false"
   />
   <ShareDialog
     v-if="sharing !== null && project !== null"

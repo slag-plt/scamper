@@ -59,6 +59,9 @@ export class Site {
       this.user = USER
       return Promise.resolve(Response.json({ user: { id: USER } }))
     }
+    if (url.endsWith('/change-password') || url.endsWith('/revoke-other-sessions')) {
+      return Promise.resolve(Response.json({ status: true }))
+    }
     if (url.endsWith('/sign-out')) {
       this.user = null
       return Promise.resolve(Response.json({ success: true }))
