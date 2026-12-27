@@ -662,7 +662,7 @@ describe('the link of a lab', () => {
     await start(query)
     const dialog = await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
     expect(dialog.textContent).toContain('Sign in to start the lab.')
-    getByRole(dialog, 'button', { name: 'Keep working in this browser instead' }).click()
+    getByRole(dialog, 'button', { name: 'Not now' }).click()
     await says('This is a link to a lab. Sign in')
     expect(document.body.textContent).not.toContain('Sign in for those in your account.')
     expect(window.location.search).toBe(query)
@@ -962,7 +962,7 @@ describe('the link to a project', () => {
     site.user = null
     await start(link)
     const dialog = await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
-    getByRole(dialog, 'button', { name: 'Keep working in this browser instead' }).click()
+    getByRole(dialog, 'button', { name: 'Not now' }).click()
     window.dispatchEvent(new Event('focus'))
     await flushPromises()
     expect(queryByRole(document.body, 'dialog')).toBeNull()
@@ -1172,7 +1172,7 @@ describe('signing in and out', () => {
     expect(document.body.textContent).toContain('If it is in your account')
     // Or does not.
     button('sign in').click()
-    ;(await findByRole(document.body, 'button', { name: /^Keep working in this browser/ })).click()
+    ;(await findByRole(document.body, 'button', { name: 'Not now' })).click()
     await flushPromises()
     expect(address.restart).not.toHaveBeenCalled()
     button('sign in').click()
@@ -1303,7 +1303,7 @@ describe('signing in and out', () => {
     // Which is all that it says, and it goes nowhere.
     expect(document.querySelectorAll('dialog[open]')).toHaveLength(1)
     expect([address.restart.mock.calls, address.leaveFor.mock.calls]).toEqual([[], []])
-    getByRole(dialog, 'button', { name: 'Keep working in this browser instead' }).click()
+    getByRole(dialog, 'button', { name: 'Not now' }).click()
     await vi.waitFor(() => { expect(address.restart.mock.calls).toEqual([[true]]) })
   })
 })

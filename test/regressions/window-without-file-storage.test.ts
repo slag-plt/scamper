@@ -147,7 +147,7 @@ describe('the list of projects', () => {
     findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
 
   async function decline() {
-    getByRole(await signInDialog(), 'button', { name: /^Keep working/ }).click()
+    getByRole(await signInDialog(), 'button', { name: 'Not now' }).click()
     await flushPromises()
   }
 

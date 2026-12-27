@@ -53,6 +53,7 @@ const pages = computed(() => [
       :methods="account.session.methods"
       :busy="account.isBusy"
       :error="account.message"
+      close-label="Not now"
       @password="account.signInWith"
       @close="account.closeDialog"
     />

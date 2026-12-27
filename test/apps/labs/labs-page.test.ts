@@ -168,7 +168,7 @@ describe('the list of labs', () => {
     openPage()
     const dialog = await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
     expect(dialog.textContent).toContain('Sign in to see your labs.')
-    getByRole(dialog, 'button', { name: 'Keep working in this browser instead' }).click()
+    getByRole(dialog, 'button', { name: 'Not now' }).click()
     await says('Sign in to see your labs.')
     // Once is enough.
     window.dispatchEvent(new Event('focus'))

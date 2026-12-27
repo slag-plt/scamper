@@ -13,13 +13,15 @@ import { ref } from 'vue'
 import AppModal from './AppModal.vue'
 import type { SignInMethods } from '../auth-client'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   open: boolean
   methods: SignInMethods
   /** Set while a sign-in is in flight, so the form cannot be submitted twice. */
   busy: boolean
   error: string | null
-}>()
+  /** What the button says that closes this without signing in. */
+  closeLabel?: string
+}>(), { closeLabel: 'Keep working in this browser instead' })
 
 const emit = defineEmits<{
   password: [email: string, password: string]
@@ -71,7 +73,7 @@ function submit() {
 
     <template #footer>
       <button type="button" class="link" @click="emit('close')">
-        Keep working in this browser instead
+        {{ closeLabel }}
       </button>
     </template>
   </AppModal>
