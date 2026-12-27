@@ -21,12 +21,11 @@ import {
   createAccount,
   deleteAccount,
   describeAccount,
-  listAccounts,
-  listInstructors,
   renameAccount,
   resetPassword,
-  setInstructor,
+  setRole,
 } from './accounts'
+import { MariaDbAccounts } from './mariadb-accounts'
 
 const USAGE = `Usage:
   account create <email> <name> [password]   make an account
@@ -35,6 +34,7 @@ const USAGE = `Usage:
   account list                               every account
   account info   <email>                     everything held about one account
   account instructor <email> on|off          whether an account may run labs
+  account administrator <email> on|off       whether it may administer the server
   account delete <email>                     remove an account and its files
 
 \`chpwd\` is accepted for \`reset\`, matching scripts/server/user-chpwd.
@@ -134,6 +134,7 @@ async function main(): Promise<number> {
         console.log(`  name:       ${account.name}`)
         console.log(`  id:         ${account.id}`)
         console.log(`  instructor: ${account.isInstructor ? 'yes' : 'no'}`)
+        console.log(`  admin:      ${account.isAdministrator ? 'yes' : 'no'}`)
         console.log(`  verified:   ${account.emailVerified ? 'yes' : 'no'}`)
         console.log(`  created:    ${account.createdAt.toISOString()}`)
         console.log(`  updated:    ${account.updatedAt.toISOString()}`)
@@ -151,32 +152,34 @@ async function main(): Promise<number> {
       }
 
       case 'list': {
-        const accounts = await listAccounts(auth)
-        const instructors = await listInstructors(db.sql)
+        const accounts = await new MariaDbAccounts(db.sql).list()
         if (accounts.length === 0) {
           console.log('No accounts yet. Make one with `account create`.')
           return 0
         }
         for (const account of accounts) {
           console.log(
-            `${account.email}\t${account.name}\t${account.createdAt.toISOString()}` +
-              (instructors.includes(account.email) ? '\tinstructor' : ''),
+            `${account.email}\t${account.name}\t${account.createdAt}` +
+              (account.isInstructor ? '\tinstructor' : '') +
+              (account.isAdministrator ? '\tadministrator' : ''),
           )
         }
         return 0
       }
 
-      case 'instructor': {
-        const [email, may] = args
-        if (email === undefined || (may !== 'on' && may !== 'off')) {
-          console.error('instructor needs an email address, and then on or off.')
+      case 'instructor':
+      case 'administrator': {
+        const [email, is] = args
+        if (email === undefined || (is !== 'on' && is !== 'off')) {
+          console.error(`${command} needs an email address, and then on or off.`)
           return 1
         }
-        await setInstructor(auth, db.sql, email, may === 'on')
+        await setRole(auth, db.sql, email, command, is === 'on')
+        const what = command === 'instructor' ? 'run labs' : 'administer this server'
         console.log(
-          may === 'on'
-            ? `${email} may run labs.`
-            : `${email} may not run labs any more, and is signed out everywhere.`,
+          is === 'on'
+            ? `${email} may ${what}.`
+            : `${email} may not ${what} any more, and is signed out everywhere.`,
         )
         return 0
       }
@@ -205,6 +208,10 @@ async function main(): Promise<number> {
     console.error(error instanceof Error ? error.message : String(error))
     return 1
   } finally {
+    // BetterAuth checks its tables as soon as it is made, and would complain if the
+    // database closes meanwhile. What it finds, it says by itself.
+    const { checkSchema } = await auth.$context
+    await checkSchema?.()?.catch(() => undefined)
     db.pool.end()
   }
 }

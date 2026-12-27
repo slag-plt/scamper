@@ -247,6 +247,41 @@ CREATE TABLE IF NOT EXISTS lab_projects (
     ON DELETE SET NULL
 );
 
+-- Who may administer this server (#920), which only scripts/server/user-admin says.
+CREATE TABLE IF NOT EXISTS administrators (
+  user_id VARCHAR(36) PRIMARY KEY,
+  CONSTRAINT fk_administrator_user FOREIGN KEY (user_id) REFERENCES user (id)
+    ON DELETE CASCADE
+);
+
+-- What people did (#920), for administrators, and for a year: see event-log.ts. Never what
+-- is in a file, nor a link, which is all that it takes to get in.
+CREATE TABLE IF NOT EXISTS events (
+  id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  at         DATETIME(3)  NOT NULL,
+  -- One of the kinds in event-log.ts.
+  kind       VARCHAR(40)  NOT NULL,
+  -- Who did it, and to whom, if that is about somebody. NULL once that account is gone.
+  actor_id   VARCHAR(36)  NULL,
+  subject_id VARCHAR(36)  NULL,
+  -- Whether nobody did it who is signed in, but one of the scripts in scripts/server.
+  by_script  BOOLEAN      NOT NULL DEFAULT FALSE,
+  -- What the project or lab was called at that moment, or the address of an account that
+  -- was deleted.
+  name       VARCHAR(255) NULL,
+  -- What else there is to say, such as what a project was called before, or whether someone
+  -- joined it to edit or to view.
+  detail     VARCHAR(255) NULL,
+
+  KEY idx_event_time (at),
+  -- For the newest sign-in of each account.
+  KEY idx_event_actor (actor_id, kind, at),
+  CONSTRAINT fk_event_actor FOREIGN KEY (actor_id) REFERENCES user (id)
+    ON DELETE SET NULL,
+  CONSTRAINT fk_event_subject FOREIGN KEY (subject_id) REFERENCES user (id)
+    ON DELETE SET NULL
+);
+
 -- Retention (src/history/policy.ts MAX_SNAPSHOTS_ON_SERVER) is enforced before each
 -- insert rather than by a trigger, so the limit lives beside that of the browser:
 --

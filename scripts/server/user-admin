@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+
+# Says whether an account may administer the server, on the page /admin of the site. This
+# script is the only way to become an administrator. `off` also signs them out everywhere.
+# A page that they have open shows the accounts until it asks the server again, which it does
+# whenever they come back to it.
+#
+#   scripts/server/user-admin ada@example.edu on
+#   scripts/server/user-admin ada@example.edu off
+
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 2 ] || usage "$0 <email> on|off"
+
+admin administrator "$@"

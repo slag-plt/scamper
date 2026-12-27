@@ -10,17 +10,16 @@ import {
 } from 'vue'
 
 import type { LabDetail, LabEntry } from '../../fs/labs'
-import { ServerProjects } from '../../fs/server-projects'
 import PageHeader from '../shared/PageHeader.vue'
 import { useAccount } from '../shared/use-account'
 import { useChanges } from '../shared/use-changes'
 import { useFresh } from '../shared/use-fresh'
 import { useRowMenu } from '../shared/use-row-menu'
+import { useServer } from '../shared/use-server'
 import ModalHost from '../web/components/ModalHost.vue'
 import PopupMenu from '../web/components/PopupMenu.vue'
 import { activeModal } from '../web/composables/use-modals'
 import { labInAddress, LABS_PAGE, leaveFor } from '../web/page-project'
-import { serverProjects, serverSession } from '../web/server-session'
 import { Turns } from '../web/turns'
 import InstructorsDialog from './InstructorsDialog.vue'
 import LabTable from './LabTable.vue'
@@ -46,9 +45,7 @@ const turns = new Turns()
 const account = useAccount(turns)
 
 /** Where the labs are, once somebody is signed in. */
-const projects = shallowRef<ServerProjects | null>(null)
-/** Whether that has been found out. */
-const isKnown = ref(false)
+const { server: projects, isKnown, find } = useServer(account, 'Sign in to see your labs.')
 
 /** Whether one may make labs, and those that there are. */
 const list = shallowRef<{ isInstructor: boolean; labs: LabEntry[] } | null>(null)
@@ -65,26 +62,13 @@ let isLeaving = false
 
 const { isAway, error, refresh } = useFresh(account, async () => {
   if (isLeaving) return
-  if (projects.value === null) await find()
+  await find()
   const labs = projects.value?.labs
   if (labs === undefined) return
   if (id === null) list.value = await labs.list()
   else detail.value = await labs.describe(id)
   now.value = new Date(detail.value?.now ?? Date.now())
 }, (reason) => `Scamper cannot show your labs. (${reason})`)
-
-let hasAskedToSignIn = false
-
-async function find() {
-  const found = await serverProjects()
-  account.session = serverSession()
-  if (found instanceof ServerProjects) projects.value = found
-  else if (account.canSignIn && !hasAskedToSignIn) {
-    hasAskedToSignIn = true
-    account.askToSignIn('Sign in to see your labs.')
-  }
-  isKnown.value = true
-}
 
 /** Asks again what the students do, unless nobody is looking, or a dialog is open. */
 const askAgain = () => {

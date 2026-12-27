@@ -1,3 +1,4 @@
+import type { AccountEntry } from '../../src/fs/admin'
 import type { FileEntry } from '../../src/fs/fs'
 import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import { Documents } from './documents'
@@ -10,6 +11,7 @@ import {
   mayReplace,
   previewOf,
   ProjectGone,
+  type Accounts,
   type DocumentStore,
   type FileStore,
   type NewProject,
@@ -22,14 +24,15 @@ import {
 
 /**
  * @param isLive whether its files can be edited live
- * @param instructors the ids of those who may run labs
+ * @param staff the ids of those who may run labs, and administer the server
  * @returns the storage of a server that keeps everything in memory
  */
-export function memoryStores(isLive = false, instructors: string[] = []) {
+export function memoryStores(isLive = false, staff: string[] = []) {
   const history = new MemoryHistoryStore()
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
-  const projects = new MemoryProjects(files, history, new Set(instructors))
+  const projects = new MemoryProjects(files, history, new Set(staff))
+  const accounts = new MemoryAccounts(projects, files, staff)
   const labStore = new MemoryLabStore(projects, files)
   const documents = new Documents(
     { projects, files, documents: documentStore, history, labs: labStore }, isLive)
@@ -37,7 +40,8 @@ export function memoryStores(isLive = false, instructors: string[] = []) {
   const shares = new Shares(sharingStore, projects, labStore, documents)
   const labs = new Labs(labStore, files, documents)
   return {
-    projects, sharingStore, shares, labStore, labs, files, history, documentStore, documents,
+    accounts, projects, sharingStore, shares, labStore, labs, files, history, documentStore,
+    documents,
   }
 }
 
@@ -211,6 +215,51 @@ export class MemoryProjects implements Projects {
     const isThere = project !== undefined && !project.isScratch
     if (isThere) action(project)
     return Promise.resolve(isThere)
+  }
+}
+
+/** What nothing else here says of an account. */
+type MemoryAccount =
+  Pick<AccountEntry, 'name' | 'email' | 'createdAt' | 'activeAt' | 'isUnused'>
+
+/** Accounts in memory: only those that are put here, since there is no sign-in. */
+export class MemoryAccounts implements Accounts {
+  /** By their ids. */
+  readonly accounts = new Map<string, MemoryAccount>()
+  readonly administrators: Set<string>
+
+  /** @param staff the ids of the accounts to begin with, which administer the server */
+  constructor(
+    private readonly projects: MemoryProjects,
+    private readonly files: MemoryFileStore,
+    staff: string[],
+  ) {
+    this.administrators = new Set(staff)
+    for (const id of staff) this.add(id)
+  }
+
+  /** Makes an account. Its id is also its name and address, unless `account` has others. */
+  add(id: string, account: Partial<MemoryAccount> = {}): void {
+    this.accounts.set(id, {
+      name: id, email: id, createdAt: new Date().toISOString(), activeAt: null, isUnused: false,
+      ...account,
+    })
+  }
+
+  isAdministrator(userId: string): Promise<boolean> {
+    return Promise.resolve(this.administrators.has(userId))
+  }
+
+  list(): Promise<AccountEntry[]> {
+    return Promise.resolve([...this.accounts].map(([id, account]) => ({
+      id,
+      ...account,
+      isInstructor: this.projects.instructors.has(id),
+      isAdministrator: this.administrators.has(id),
+      files: [...this.projects.projects]
+        .filter(([, { ownerId }]) => ownerId === id)
+        .reduce((sum, [projectId]) => sum + this.files.filesOf(projectId).size, 0),
+    })))
   }
 }
 

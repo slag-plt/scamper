@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# Every account: email, name, when it was made, and whether it is an instructor's.
+# Every account: email, name, when it was made, and whether it is an instructor's or an
+# administrator's.
 #
 #   scripts/server/user-list
 

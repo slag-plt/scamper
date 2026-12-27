@@ -20,6 +20,7 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
+import type { AccountEntry } from '../../src/fs/admin'
 import type { Group, Instructor, LabEntry, LabInvitation } from '../../src/fs/labs'
 import type { Access, ProjectEntry, ProjectLab, Role, Sharing } from '../../src/fs/projects'
 import type { Documents } from './documents'
@@ -438,6 +439,14 @@ export interface DocumentStore {
   drop(id: string): Promise<void>
 }
 
+/** The accounts, for those who administer the server (#920). */
+export interface Accounts {
+  isAdministrator(userId: string): Promise<boolean>
+
+  /** @returns every account, the oldest first */
+  list(): Promise<AccountEntry[]>
+}
+
 /** @returns what tells `contents` from any others, computed as MariaDB's SHA2 does */
 export function checksum(contents: Uint8Array): string {
   return createHash('sha256').update(contents).digest('hex')
@@ -445,6 +454,7 @@ export function checksum(contents: Uint8Array): string {
 
 /** The stores a request is dispatched against. */
 export interface Stores {
+  accounts: Accounts
   projects: Projects
   shares: Shares
   labs: Labs

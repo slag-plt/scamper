@@ -25,6 +25,13 @@ if [ -n "$(ask_database "SHOW TABLES LIKE 'lab_projects'")" ]; then
        (SELECT COUNT(*) FROM lab_projects) AS projects_in_labs;"
 fi
 
+# So did these (#920).
+ADMINISTRATION=""
+if [ -n "$(ask_database "SHOW TABLES LIKE 'events'")" ]; then
+  ADMINISTRATION="SELECT (SELECT COUNT(*) FROM administrators) AS administrators,
+       (SELECT COUNT(*) FROM events) AS events;"
+fi
+
 in_database sh -c 'exec mariadb -u root --table "${MARIADB_DATABASE:-scamper}"' <<SQL
 START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
 
@@ -36,6 +43,8 @@ SELECT VERSION() AS mariadb,
        (SELECT COUNT(*) FROM snapshots) AS versions;
 
 ${LABS}
+
+${ADMINISTRATION}
 
 -- By what follows the last dot of the name, which is how Scamper tells what a
 -- file is.

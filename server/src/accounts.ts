@@ -56,6 +56,8 @@ export interface AccountDetail extends AccountSummary {
   id: string
   /** Whether they may run labs (#904). */
   isInstructor: boolean
+  /** Whether they may administer the server (#920). */
+  isAdministrator: boolean
   emailVerified: boolean
   updatedAt: Date
   /** How many sessions are live, i.e. on how many machines they are signed in. */
@@ -172,17 +174,21 @@ export async function renameAccount(
   return { email, name, createdAt: found.user.createdAt }
 }
 
+/** What an account can be, or not: the tables with these names have those that are. */
+export type AccountRole = 'instructor' | 'administrator'
+
 /**
- * Says whether an account may run labs (#904). Whoever may not is signed out everywhere,
- * so that no page goes on showing them their students' work.
+ * Says whether an account may run labs (#904), or administer the server (#920). Whoever may
+ * not is signed out everywhere, so that a page of theirs gets nothing more to show.
  *
  * @throws if there is no account with this address
  */
-export async function setInstructor(
+export async function setRole(
   auth: Auth,
   sql: SqlPool,
   email: string,
-  isInstructor: boolean,
+  role: AccountRole,
+  isOne: boolean,
 ): Promise<void> {
   const ctx = await auth.$context
 
@@ -191,22 +197,15 @@ export async function setInstructor(
     throw new Error(`There is no account for ${email}.`)
   }
 
-  if (isInstructor) {
+  if (isOne) {
     await sql.query(
-      'INSERT INTO instructors (user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id = user_id',
+      `INSERT INTO ${role}s (user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id = user_id`,
       [found.user.id],
     )
   } else {
-    await sql.query('DELETE FROM instructors WHERE user_id = ?', [found.user.id])
+    await sql.query(`DELETE FROM ${role}s WHERE user_id = ?`, [found.user.id])
     await ctx.internalAdapter.deleteUserSessions(found.user.id)
   }
-}
-
-/** @returns the addresses of those who may run labs */
-export async function listInstructors(sql: SqlPool): Promise<string[]> {
-  const [rows] = await sql.query<RowDataPacket[]>(
-    'SELECT email FROM user JOIN instructors ON user_id = id')
-  return rows.map((row) => row.email as string)
 }
 
 /**
@@ -240,8 +239,9 @@ export async function describeAccount(
        (SELECT COUNT(*) FROM projects p JOIN histories h ON h.project_id = p.id
           JOIN snapshots s ON s.history_id = h.id
          WHERE p.owner_id = ?) AS snapshots,
-       EXISTS (SELECT 1 FROM instructors WHERE user_id = ?) AS is_instructor`,
-    [user.id, user.id, user.id, user.id],
+       EXISTS (SELECT 1 FROM instructors WHERE user_id = ?) AS is_instructor,
+       EXISTS (SELECT 1 FROM administrators WHERE user_id = ?) AS is_administrator`,
+    [user.id, user.id, user.id, user.id, user.id],
   )
 
   return {
@@ -252,27 +252,12 @@ export async function describeAccount(
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     isInstructor: Boolean(rows[0].is_instructor),
+    isAdministrator: Boolean(rows[0].is_administrator),
     sessions: sessions.length,
     files: Number(rows[0].files),
     histories: Number(rows[0].histories),
     snapshots: Number(rows[0].snapshots),
   }
-}
-
-/** @returns every account, oldest first */
-export async function listAccounts(auth: Auth): Promise<AccountSummary[]> {
-  const ctx = await auth.$context
-  // Without a limit, BetterAuth stops at 100.
-  const total = await ctx.internalAdapter.countTotalUsers()
-  const users = await ctx.internalAdapter.listUsers(total)
-
-  return users
-    .map((user) => ({
-      email: user.email,
-      name: user.name,
-      createdAt: user.createdAt,
-    }))
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
 }
 
 /**
