@@ -1,13 +1,26 @@
 import type { Backend } from './backend'
 import { projectUrl, serverBackend } from '.'
-import type { Access, ProjectEntry, ProjectFiles, Projects, Sharing } from './projects'
-import { NotSignedInError } from './session'
-import { ANSWER_TIMEOUT_MS, fetchServer } from './unreachable'
+import { accepted, ask } from './ask-server'
+import type {
+  Access,
+  JoinedProject,
+  ProjectEntry,
+  ProjectFiles,
+  Projects,
+  Sharing,
+} from './projects'
+import { ServerLabs } from './server-labs'
+import { ANSWER_TIMEOUT_MS } from './unreachable'
 
 /** The projects of an account, on the server (#903). See `routeProjects` there. */
 export class ServerProjects implements Projects {
+  /** The labs that they are started from (#904). */
+  readonly labs: ServerLabs
+
   /** @param serverUrl the address of the server's API, e.g. `/api/v1` */
-  constructor(private readonly serverUrl: string) {}
+  constructor(private readonly serverUrl: string) {
+    this.labs = new ServerLabs(serverUrl)
+  }
 
   private async request(...asked: Parameters<typeof ask>): Promise<Response> {
     return accepted(await ask(...asked))
@@ -97,52 +110,31 @@ export class ServerProjects implements Projects {
     return (await response.json()) as Sharing
   }
 
+  /**
+   * Takes one's own project out of the lab that it was started from (#904).
+   * @throws Error while the lab's link works
+   */
+  async takeOut(id: string): Promise<void> {
+    await this.request('DELETE', `${this.addressOf(id)}/lab`)
+  }
+
   // ---------- those of others ----------
 
   /**
    * Becomes a member of the project that a link is to.
    * @param link the secret part of it
-   * @returns the project's id, or undefined if the link leads nowhere, as once it has ended
+   * @returns the project, or undefined if the link leads nowhere, as once it has ended
    */
-  async join(link: string): Promise<string | undefined> {
+  async join(link: string): Promise<JoinedProject | undefined> {
     // As for the list.
     const signal = AbortSignal.timeout(ANSWER_TIMEOUT_MS)
     const response = await ask('POST', `${this.root}/join`, { link }, signal)
     if (response.status === 404) return undefined
-    const joined = (await (await accepted(response)).json()) as { id: string }
-    return joined.id
+    return (await (await accepted(response)).json()) as JoinedProject
   }
 
   /** Gives up a project of someone else's, who keeps it. */
   async leave(id: string): Promise<void> {
     await this.request('DELETE', `${this.addressOf(id)}/membership`)
   }
-}
-
-/** Asks the server something, as whoever is signed in. */
-async function ask(
-  method: string,
-  url: string,
-  body?: unknown,
-  signal?: AbortSignal,
-): Promise<Response> {
-  const response = await fetchServer(url, {
-    method,
-    signal,
-    credentials: 'include',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (response.status === 401) throw new NotSignedInError()
-  return response
-}
-
-/** @returns `response`, or else throws what the server says about what it refused */
-async function accepted(response: Response): Promise<Response> {
-  if (response.ok) return response
-  const body = (await response.json().catch(() => ({}))) as { error?: string; taken?: string }
-  throw new Error(
-    body.taken !== undefined
-      ? `There is a file called ${body.taken} already`
-      : body.error ?? `The server answered ${response.status}.`)
 }
