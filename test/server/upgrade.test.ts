@@ -283,7 +283,7 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     const ada = 'ada@example.edu'
     const accounts = () => send('GET', '/v1/admin/accounts')
     const before = Date.now()
-    await start('on')
+    await start()
     await signInAgain()
     expect((await accounts()).status).toBe(403)
     // The list would also do with the session.

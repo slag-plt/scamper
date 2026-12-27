@@ -65,9 +65,9 @@ describe.each([
         for (const id of ['ada', 'hart', 'root']) await insertAccount(id)
         await run('INSERT INTO instructors (user_id) VALUES ("hart")')
         await run('INSERT INTO administrators (user_id) VALUES ("root")')
-        stores = mariaDbStores(sql, true)
+        stores = mariaDbStores(sql)
       } else {
-        const memory = memoryStores(true)
+        const memory = memoryStores()
         for (const id of ['ada', 'hart', 'root']) memory.accounts.add(id, { createdAt: MADE })
         memory.projects.instructors.add('hart')
         memory.accounts.administrators.add('root')
@@ -143,7 +143,7 @@ describe.skipIf(DATABASE_URL === undefined)('the log', () => {
   })
 
   const activityOf = async (id: string): Promise<Pick<AccountEntry, 'activeAt' | 'isUnused'>> => {
-    const account = (await mariaDbStores(sql, true).accounts.list()).find((each) => each.id === id)
+    const account = (await mariaDbStores(sql).accounts.list()).find((each) => each.id === id)
     if (account === undefined) throw new Error(`No account ${id}`)
     return { activeAt: account.activeAt, isUnused: account.isUnused }
   }
@@ -216,7 +216,7 @@ describe.skipIf(DATABASE_URL === undefined)('the log', () => {
     for (const [i, id] of [...ids.entries()].reverse()) {
       await insertAccount(id, new Date(2026, 8, 1, 0, i).toISOString())
     }
-    const listed = await mariaDbStores(sql, true).accounts.list()
+    const listed = await mariaDbStores(sql).accounts.list()
     expect(listed.map(({ id }) => id)).toEqual(['ada', 'ben', ...ids])
   })
 })
