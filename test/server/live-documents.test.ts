@@ -13,6 +13,7 @@ import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from 'y-protoc
 import * as Y from 'yjs'
 
 import type { Access } from '../../src/fs/projects'
+import { MERGE_WINDOW_MS } from '../../src/history/policy'
 import type { Presence } from '../../src/live/person'
 import { TEXT_NAME, textIn } from '../../src/live/text'
 import { MAX_LENGTH } from '../../server/src/documents'
@@ -76,6 +77,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const { provider } of pages) provider.destroy()
   vi.restoreAllMocks()
+  vi.useRealTimers()
   await stop()
 })
 
@@ -659,6 +661,333 @@ describe('a file of a project in a lab', () => {
   })
 })
 
+/** Has `page` say `state` of the client that `client` is, or that it has left. */
+function pretend(page: LivePage, client: number, state: Presence | null) {
+  const forged = new Awareness(new Y.Doc())
+  forged.clientID = client
+  forged.states.set(client, state ?? {})
+  forged.meta.set(client, { clock: 1000, lastUpdated: 0 })
+  if (state === null) forged.states.delete(client)
+  const update = encodeAwarenessUpdate(forged, [client])
+  forged.destroy()
+  if (page.provider.awareness === null) return
+  applyAwarenessUpdate(page.provider.awareness, update, 'this page')
+}
+
+/** Has `page` leave while the database hangs for some time, and then fails. */
+async function leaveWhileItHangs({ provider }: LivePage, ms: number) {
+  const record = vi.spyOn(stores.history, 'record').mockImplementationOnce(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms))
+    throw new Error('away')
+  })
+  provider.destroy()
+  await vi.waitFor(() => { expect(record.mock.settledResults.at(0)?.type).toBe('rejected') })
+}
+
+describe('a page that watches a lab', () => {
+  const PROF = 'user-prof'
+  const SAM = 'user-sam'
+  let lab: string
+  let link: string
+  let project: string
+
+  beforeEach(async () => {
+    for (const id of [PROF, SAM]) stores.projects.instructors.add(id)
+    const made = await stores.labs.create(PROF, 'Lab 3', null)
+    lab = made?.id ?? ''
+    link = made?.link ?? ''
+    await stores.labs.addStaff(lab, SAM)
+    project = (await stores.labs.start(ADA, link))?.id ?? ''
+    await save('one')
+  })
+
+  const save = (contents: string, author?: string) =>
+    stores.documents.write(
+      { projectId: project, name: 'a.scm' }, new TextEncoder().encode(contents), undefined, author)
+
+  /** Asks for a file of a project as a page of `user` that watches a lab. */
+  async function askToWatch(user = PROF, inLab = lab, projectId = project, silenceMs?: number) {
+    const page = connectPage(
+      await idOf('a.scm', projectId), port, { origin: ORIGIN, headers: { cookie: user } },
+      `?lab=${inLab}`, silenceMs)
+    pages.push(page)
+    return page
+  }
+
+  async function watch(...asked: Parameters<typeof askToWatch>) {
+    const page = await askToWatch(...asked)
+    await vi.waitFor(() => { expect(page.provider.synced).toBe(true) })
+    return page
+  }
+
+  const cursorAt = (page: LivePage, index: number) => {
+    const place = Y.createRelativePositionFromTypeIndex(textIn(page.provider.document), index)
+    page.provider.setAwarenessField('cursor', { anchor: place, head: place })
+  }
+
+  const clientOf = ({ provider }: LivePage) => provider.document.clientID
+  const isUnloaded = (page: LivePage) =>
+    vi.waitFor(() => {
+      expect(stores.documents.statusOf(page.provider.configuration.name)).toBeUndefined()
+    })
+
+  test('has the text, what is typed from then on, and who is there', async () => {
+    const ada = await openIn(project, 'a.scm')
+    const prof = await watch()
+    expect(prof.text()).toBe('one')
+    ada.type('two')
+    cursorAt(ada, 1)
+    await allRead('two', prof)
+    await vi.waitFor(() => {
+      const state = prof.provider.awareness?.getStates().get(clientOf(ada)) as Presence | undefined
+      expect([state?.user?.id, state?.cursor === null]).toEqual([ADA, false])
+    })
+  })
+
+  test('leaves no sign on the page of a student, whatever it does', async () => {
+    const ada = await openIn(project, 'a.scm')
+    const full = await openIn(project, 'a.scm', PROF)
+    cursorAt(ada, 1)
+    cursorAt(full, 2)
+    // Which shows that the test can see one.
+    await vi.waitFor(() => { expect([...ada.heardOf]).toContain(clientOf(full)) })
+    full.provider.destroy()
+    await vi.waitFor(() => { expect(ada.provider.awareness?.getStates().size).toBe(1) })
+    ada.heardOf.clear()
+    ada.said.length = 0
+
+    const prof = await watch()
+    prof.provider.setAwarenessField('user', { name: 'Prof' })
+    cursorAt(prof, 1)
+    // As if it were the student, who is still there.
+    pretend(prof, clientOf(ada), { edits: 9 })
+    pretend(prof, clientOf(ada), null)
+    prof.type('mine')
+    prof.send({ is: 'store', n: 1, version: 'forced' })
+    await vi.waitFor(() => {
+      expect(prof.said.filter(({ is }) => is === 'watching').length).toBeGreaterThan(1)
+    })
+    prof.provider.destroy()
+
+    // Anything that was said before this has arrived by then.
+    const other = await openIn(project, 'a.scm')
+    other.type('two')
+    await allRead('two', ada)
+    await toldStored(ada)
+    // Not even of itself, as it would if something else had been said of it.
+    expect([...ada.heardOf]).toEqual([])
+    expect(new Set(ada.said.map(({ is }) => is))).toEqual(new Set(['stored']))
+    expect([ada.closed, prof.said.some(({ is }) => is === 'answer')]).toEqual([[], false])
+  })
+
+  test('may be of an instructor who may edit it too, and still only reads', async () => {
+    const own = (await stores.labs.start(PROF, link))?.id ?? ''
+    await stores.documents.write(
+      { projectId: own, name: 'a.scm' }, new TextEncoder().encode('one'))
+    const [full, watching] = [
+      await openIn(own, 'a.scm', PROF),
+      // Also if its address names the project as well.
+      await watch(PROF, `${lab}&project=${own}`, own),
+    ]
+    watching.type('mine')
+    full.type('two')
+    await toldStored(full)
+    expect([full.text(), await stored('a.scm', own)]).toEqual(['two', 'two'])
+    // Also once who has the project was looked up again.
+    await stores.documents.accessChanged(own)
+    full.type('three')
+    await toldStored(full)
+    expect(watching.closed).toEqual([])
+  })
+
+  test('is not let in to anything else', async () => {
+    const other = await stores.labs.create(PROF, 'Lab 4', null)
+    await stores.projects.create({ id: 'plain', ownerId: PROF, name: 'Plain' })
+    await stores.documents.write(
+      { projectId: 'plain', name: 'a.scm' }, new TextEncoder().encode('one'))
+    stores.projects.instructors.add('user-kim')
+    const refused = [
+      await askToWatch(PROF, other?.id),
+      await askToWatch(PROF, lab, 'plain'),
+      await askToWatch(PROF, 'none'),
+      await askToWatch(PROF, ''),
+      await askToWatch(ADA),
+      await askToWatch('user-kim'),
+    ]
+    await vi.waitFor(() => {
+      expect(refused.map(({ closed }) => closed)).toEqual(refused.map(() => ['replaced']))
+    })
+    expect(refused.map(({ text }) => text())).toEqual(refused.map(() => ''))
+  })
+
+  test.each([
+    ['the lab is deleted', () => stores.labs.remove(lab), ['replaced']],
+    ['they do not run it any more', () => stores.labs.removeStaff(lab, SAM), ['replaced']],
+    ['the project is taken out', async () => {
+      await stores.labs.endLink(lab)
+      await stores.labs.takeOut(project)
+    }, ['replaced']],
+    ['only its name changes', () => stores.labs.rename(lab, 'Lab 4'), []],
+  ])('has its files closed if %s', async (_, change, closed) => {
+    const [ada, sam] = [await openIn(project, 'a.scm'), await watch(SAM)]
+    await change()
+    await vi.waitFor(() => { expect(ada.said.some(({ is }) => is === 'project-changed')).toBe(true) })
+    await vi.waitFor(() => { expect(sam.closed).toEqual(closed) })
+    expect(ada.closed).toEqual([])
+  })
+
+  test('stays connected while nobody types, as long as it says that it is here', async () => {
+    const prof = await watch(PROF, lab, project, 400)
+    const onDisconnect = vi.fn()
+    prof.provider.on('disconnect', onDisconnect)
+    const saying = setInterval(() => { prof.provider.setAwarenessField('at', Date.now()) }, 100)
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    clearInterval(saying)
+    expect(onDisconnect).not.toHaveBeenCalled()
+    // Which it does not otherwise, or this would show nothing.
+    await vi.waitFor(() => { expect(onDisconnect).toHaveBeenCalled() }, { timeout: 5000 })
+  })
+
+  // ---------- the history ----------
+
+  /** @returns the versions of the file with who made them, the newest first */
+  async function versions() {
+    const { snapshots } = await stores.history.index(project, 'a.scm')
+    return Promise.all(snapshots.map(async ({ id, authors }) => ({
+      contents: await stores.history.read(project, 'a.scm', id),
+      by: authors?.map((author) => author.id),
+    })))
+  }
+
+  test('changes nothing in the history of a file, nor when that is written', async () => {
+    const histories = []
+    for (const isWatched of [false, true]) {
+      project = (await stores.labs.start(isWatched ? GRACE : ADA, link))?.id ?? ''
+      const student = isWatched ? GRACE : ADA
+      await save('one')
+      const prof = isWatched ? await watch() : undefined
+      const page = await openIn(project, 'a.scm', student)
+      page.type('two')
+      await toldStored(page)
+      prof?.send({ is: 'store', n: 1, version: 'forced' })
+      page.type('three')
+      await toldStored(page)
+      await save('four', student)
+      await allRead('four', page)
+      page.type('five')
+      await allRead('five', page)
+      page.provider.destroy()
+      await vi.waitFor(async () => { expect((await versions())[0].contents).toBe('five') })
+      const atLeaving = await versions()
+      if (prof !== undefined) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        prof.provider.destroy()
+        await isUnloaded(prof)
+      }
+      expect(await versions()).toEqual(atLeaving)
+      histories.push(atLeaving.map(({ contents, by }) =>
+        [contents, by?.map((id) => id === student ? 'student' : id)]))
+    }
+    expect(histories[1]).toEqual(histories[0])
+    expect(histories[0].length).toBeGreaterThan(1)
+  })
+
+  test.each([
+    ['it leaves', false],
+    ['the server stops', true],
+  ])('adds no version of what is saved whole, now or as %s', async (_, isStopping) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const store = vi.spyOn(stores.documents, 'store')
+    const prof = await watch()
+    await save('two', ADA)
+    await save('three', ADA)
+    await allRead('three', prof)
+    const before = await versions()
+    expect(before[0].contents).toBe('two')
+    // By when it would be time for one, if anybody had it open to edit it.
+    vi.setSystemTime(Date.now() + MERGE_WINDOW_MS)
+    await vi.waitFor(() => { expect(store).toHaveBeenCalled() })
+    expect(await versions()).toEqual(before)
+    if (isStopping) {
+      await stop()
+      await start()
+    } else {
+      prof.provider.destroy()
+      await isUnloaded(prof)
+    }
+    expect(await versions()).toEqual(before)
+    expect(await stored('a.scm', project)).toBe('three')
+  })
+
+  test.each([
+    ['', false],
+    [', also if it has left meanwhile', true],
+  ])('has the version of a student who left added once that works%s', async (_, isLeaving) => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    const [ada, prof] = [await openIn(project, 'a.scm'), await watch()]
+    ada.type('two')
+    await toldStored(ada)
+    ada.type('three')
+    await allRead('three', prof)
+    const record = vi.spyOn(stores.history, 'record').mockRejectedValue(new Error('away'))
+    ada.provider.destroy()
+    await vi.waitFor(() => { expect(record.mock.calls.length).toBeGreaterThan(1) })
+    if (isLeaving) {
+      prof.provider.destroy()
+      const calls = record.mock.calls.length
+      await vi.waitFor(() => { expect(record.mock.calls.length).toBeGreaterThan(calls + 2) })
+    }
+    expect((await versions())[0]?.contents).not.toBe('three')
+    record.mockRestore()
+    await vi.waitFor(async () => {
+      expect((await versions())[0]).toEqual({ contents: 'three', by: [ADA] })
+    })
+    expect(prof.closed).toEqual([])
+  })
+
+  test('has that version added also if the database hung as the student left', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    const [ada, prof] = [await openIn(project, 'a.scm'), await watch()]
+    ada.type('two')
+    await toldStored(ada)
+    ada.type('three')
+    await allRead('three', prof)
+    // Within which the file is stored once more, as is due after an edit.
+    await leaveWhileItHangs(ada, 700)
+    await vi.waitFor(async () => {
+      expect((await versions())[0]).toEqual({ contents: 'three', by: [ADA] })
+    })
+  })
+
+  test('has no other version added as it leaves, once a student who left has theirs', async () => {
+    const [ada, prof] = [await openIn(project, 'a.scm'), await watch()]
+    ada.type('two')
+    await toldStored(ada)
+    const leave = vi.spyOn(stores.documents, 'leave')
+    ada.provider.destroy()
+    await vi.waitFor(() => { expect(leave.mock.settledResults.at(-1)?.type).toBe('fulfilled') })
+    leave.mockClear()
+    await save('three', ADA)
+    prof.provider.destroy()
+    await isUnloaded(prof)
+    expect(leave).not.toHaveBeenCalled()
+  })
+
+  test('has none added while another page of the student has it open', async () => {
+    const [ada, again] = [await openIn(project, 'a.scm'), await openIn(project, 'a.scm')]
+    await watch()
+    const leave = vi.spyOn(stores.documents, 'leave')
+    ada.type('two')
+    await allRead('two', again)
+    ada.provider.destroy()
+    again.type('three')
+    await toldStored(again)
+    expect(leave).not.toHaveBeenCalled()
+    again.provider.destroy()
+    await vi.waitFor(() => { expect(leave).toHaveBeenCalledOnce() })
+  })
+})
+
 describe('the people who have a file open', () => {
   /** @returns what `page` knows of everyone else, by name */
   function others({ provider }: LivePage): Partial<Record<string, Presence>> {
@@ -667,19 +996,6 @@ describe('the people who have a file open', () => {
     return Object.fromEntries([...awareness.getStates() as Map<number, Presence>]
       .filter(([client]) => client !== awareness.clientID)
       .map(([, { user, ...rest }]) => [user?.name ?? '', rest]))
-  }
-
-  /** Has `page` say `state` of the client that `client` is, or that it has left. */
-  function pretend(page: LivePage, client: number, state: Presence | null) {
-    const forged = new Awareness(new Y.Doc())
-    forged.clientID = client
-    forged.states.set(client, state ?? {})
-    forged.meta.set(client, { clock: 1000, lastUpdated: 0 })
-    if (state === null) forged.states.delete(client)
-    const update = encodeAwarenessUpdate(forged, [client])
-    forged.destroy()
-    if (page.provider.awareness === null) return
-    applyAwarenessUpdate(page.provider.awareness, update, 'this page')
   }
 
   const cursorAt = (clock: number) => {
@@ -907,6 +1223,39 @@ describe('while the database is away', () => {
     // Nobody types anything more.
     await toldStored(there)
     expect(await stored('a.scm')).toBe('two')
+  })
+
+  test.each([
+    ['at once', true, 0],
+    ['after the next store was due', false, 700],
+  ])('the version of a page that has left is added later, if it fails %s', async (_, isStored, ms) => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    await put('a.scm', 'one')
+    const page = await open('a.scm')
+    page.type('two')
+    await toldStored(page)
+    const text = async () =>
+      new TextDecoder().decode(await stores.documents.read(file('a.scm')))
+    const newest = async () => {
+      const { snapshots: [{ id }] } = await stores.history.index(SCRATCH, 'a.scm')
+      return stores.history.read(SCRATCH, 'a.scm', id)
+    }
+    page.type('three')
+    await vi.waitFor(async () => { expect(await text()).toBe('three') })
+    if (isStored) await toldStored(page)
+    await leaveWhileItHangs(page, ms)
+    await vi.waitFor(async () => { expect(await newest()).toBe('three') })
+  })
+
+  test('a file that is still open is only stored later, without a version', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    await put('a.scm', 'one')
+    const page = await open('a.scm')
+    const leave = vi.spyOn(stores.documents, 'leave')
+    vi.spyOn(stores.documentStore, 'save').mockRejectedValueOnce(new Error('away'))
+    page.type('two')
+    await vi.waitFor(async () => { expect(await stored('a.scm')).toBe('two') })
+    expect(leave).not.toHaveBeenCalled()
   })
 
   test('the edits of a page that has left are stored later', async () => {

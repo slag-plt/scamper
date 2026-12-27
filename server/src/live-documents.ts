@@ -11,7 +11,6 @@ import {
 import type { WebSocket } from 'ws'
 import * as Y from 'yjs'
 
-import type { Role } from '../../src/fs/projects'
 import type { Closed, PageMessage, ServerMessage } from '../../src/live/messages'
 import type { Presence } from '../../src/live/person'
 import { textIn, TEXT_NAME } from '../../src/live/text'
@@ -39,7 +38,15 @@ interface Context {
   user: User
   /** The id of a project, or undefined for the Scratch project of `user`. */
   projectId: string | undefined
+  /**
+   * The id of a lab (#904), if the page watches the files of its projects instead. Nobody
+   * else is told of it: it only reads, says nothing of itself, and changes no history.
+   */
+  labId: string | undefined
 }
+
+const isWatching = ({ context }: Pick<Connection, 'context'>) =>
+  (context as Context).labId !== undefined
 
 export interface LiveDocuments {
   /** Takes what a page says over `socket`. */
@@ -62,12 +69,14 @@ class Refusal extends Error {
 
 /** @param retryMs overrides {@link RETRY_MS}, for the tests */
 export function createLiveDocuments(
-  { projects, documents }: Pick<Stores, 'projects' | 'documents'>,
+  { projects, labs, documents }: Pick<Stores, 'projects' | 'labs' | 'documents'>,
   retryMs = RETRY_MS,
 ): LiveDocuments {
   let isStopping = false
-  /** Those that could not be stored. */
+  /** Those that could not be stored, or not in full, which is tried again. */
   const failing = new Set<Document>()
+  /** Those that nobody has open to edit any more, and that have no version of that yet. */
+  const unfinished = new WeakSet<Document>()
   /** Whether each page may stay in the file that it has open, by the last check. */
   const checks = new WeakMap<Connection, Promise<boolean>>()
 
@@ -82,8 +91,7 @@ export function createLiveDocuments(
     // Each time that a page opens a file, or comes back to it.
     async onAuthenticate({ documentName: id, context, connectionConfig }) {
       if (!documents.isLive) throw new Refusal('off')
-      const role = await roleIn(id, context).catch(refuse)
-      connectionConfig.readOnly = role === 'view'
+      connectionConfig.readOnly = await isReadOnly(id, context).catch(refuse)
     },
 
     async onLoadDocument({ documentName: id, document }) {
@@ -156,6 +164,13 @@ export function createLiveDocuments(
     // could pass for somebody else, or for a thousand people.
     beforeHandleAwareness({ states, removedClients, document, connection }) {
       if (connection === undefined) return Promise.resolve()
+      if (isWatching(connection)) {
+        states.clear()
+        removedClients.clear()
+        const message: ServerMessage = { is: 'watching' }
+        connection.sendStateless(JSON.stringify(message))
+        return Promise.resolve()
+      }
       const { user } = connection.context
       const here = document.awareness.getStates() as ReadonlyMap<number, Presence>
       let own = ([...document.getClients(connection)] as number[]).at(0)
@@ -177,7 +192,7 @@ export function createLiveDocuments(
 
     async onStateless({ payload, document, connection }) {
       const asked = readMessage(payload)
-      if (asked === undefined) return
+      if (asked === undefined || isWatching(connection)) return
       const { n } = asked
       // Versions are for those who edit.
       const version = connection.readOnly ? 'due' : asked.version
@@ -195,28 +210,57 @@ export function createLiveDocuments(
     },
 
     async onStoreDocument({ document }) {
-      await keepTrying(document, documents.store(document.name))
+      await keepTrying(document, storeAgain(document))
+    },
+
+    // The history gets a version as the last one leaves who may have edited it, and not
+    // only once nobody watches it any more.
+    async onDisconnect({ document, context }) {
+      if (!isWatching({ context }) && isLeft(document)) {
+        await keepTrying(document, finish(document))
+      }
     },
 
     // Once nobody has it open. What this throws keeps it here.
     async beforeUnloadDocument({ document }) {
-      await keepTrying(document, documents.leave(document.name))
+      await keepTrying(document, storeLast(document))
     },
   })
 
+  /** @returns whether nobody has a document open, except to watch it */
+  const isLeft = (document: Document) => document.getConnections().every(isWatching)
+
+  /** Stores a document as the last one leaves who may have edited it, with a version. */
+  async function finish(document: Document) {
+    // Noted first: if the database hangs, others can want to store it before this fails.
+    unfinished.add(document)
+    await documents.leave(document.name)
+    unfinished.delete(document)
+  }
+
+  /** Stores a document for the last time, with the version that is still missing, if any. */
+  const storeLast = (document: Document) =>
+    isLeft(document) && !unfinished.has(document)
+      ? documents.store(document.name, 'none')
+      : finish(document)
+
   /**
-   * @returns what whoever a page is of may do with a document
-   * @throws a {@link DocumentEnded} if nothing, or if it is not in the project shown
+   * @returns whether a page may only read a document
+   * @throws a {@link DocumentEnded} if not even that, or if it is not in the project shown
    */
-  async function roleIn(id: string, { user, projectId }: Context): Promise<Role> {
+  async function isReadOnly(id: string, { user, projectId, labId }: Context): Promise<boolean> {
     const isIn = await documents.projectOf(id)
     if (isIn === undefined) throw new DocumentEnded('replaced')
+    if (labId !== undefined) {
+      if (await labs.mayWatch(user.id, labId, isIn)) return true
+      throw new DocumentEnded('replaced')
+    }
     const role = await projects.roleOf(user.id, isIn)
     if (role === undefined) throw new DocumentEnded('replaced')
     // Or this page would go on with a file that is not in its project any more.
     const shown = projectId ?? (await projects.scratchOf(user.id))
     if (isIn !== shown) throw new DocumentEnded(`moved:${isIn}`)
-    return role
+    return role === 'view'
   }
 
   /**
@@ -251,13 +295,17 @@ export function createLiveDocuments(
    */
   async function reasonToClose({ document, context, readOnly }: Connection) {
     try {
-      const role = await roleIn(document.name, context as Context)
-      return readOnly === (role === 'view') ? undefined : 'replaced'
+      const isSame = readOnly === (await isReadOnly(document.name, context as Context))
+      return isSame ? undefined : 'replaced'
     } catch (error) {
       if (error instanceof DocumentEnded) return error.why
       throw error
     }
   }
+
+  /** Stores a document that may be edited further, unless it is only watched. */
+  const storeAgain = (document: Document) =>
+    isLeft(document) ? storeLast(document) : documents.store(document.name)
 
   /** Waits for `storing`. If that fails, the document is stored again later. */
   async function keepTrying(document: Document, storing: Promise<void>) {
@@ -274,7 +322,7 @@ export function createLiveDocuments(
 
   const retry = setInterval(() => {
     for (const document of failing) {
-      keepTrying(document, documents.store(document.name))
+      keepTrying(document, storeAgain(document))
         // Which it does not do while a page has it open.
         .then(() => hocuspocus.unloadDocument(document))
         .catch((error: unknown) => {
@@ -319,7 +367,7 @@ export function createLiveDocuments(
       clearInterval(retry)
       const open = [...hocuspocus.documents.values()]
       // With a version, or who edited each since the last would be forgotten.
-      const stores = await Promise.allSettled(open.map(({ name }) => documents.leave(name)))
+      const stores = await Promise.allSettled(open.map(storeLast))
       for (const store of stores) {
         if (store.status === 'rejected') {
           console.error('Stopped without storing a document:', store.reason)

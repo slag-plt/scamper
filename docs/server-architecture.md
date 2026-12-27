@@ -127,6 +127,15 @@ A student is its owner, or a member who may edit; what an instructor changes doe
 - An edit that cannot be noted is stored all the same. One that was typed is noted with a later store, if there is one.
 - A student who joins a partner loses the project that they started themselves, but only if it is untouched (`Documents.removeUntouched`): nothing was noted in it, no file is newer than its start, nobody else has it, and no lab starts from it.
 
+**Those who run a lab can watch the files of its projects, and nobody is told** (#904).
+Such a page says so in the address of its socket (`lab=`), instead of naming the project that it shows.
+The server, and not the page, sees to the rest (`live-documents.ts`):
+
+- It may only read, also if whoever watches could edit the file on another page.
+- What it says of itself is dropped, so nobody hears of it. It gets `{ is: 'watching' }` back, or it would take a silent connection for a dead one.
+- It changes no history. A file gets its last version as the last page leaves that does not watch, and none as a watching one does.
+  Only a script that saves whole files without asking for versions gets some while the file is watched, as with any file that is open.
+
 **Whoever has a file open sees who else has, and where they are in it** (#903).
 That is Yjs's awareness, which is passed on and never stored.
 A page says where its own cursor is, and the server adds whose it is (`server/src/people.ts`), or anyone could pass for somebody else.
