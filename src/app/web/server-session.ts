@@ -70,11 +70,12 @@ const RETRY_ONCE_MS = 500
  * before that, unless the address has the browser's Scratch. A request can get lost, as when
  * a laptop changes networks, and someone who is signed in would not find their files.
  *
- * @param sayAway called once if that page has to wait for the server
+ * @param sayAway called once if that page has to wait for the server, with whether this
+ *        browser can have files to show instead
  * @returns whether there is a project to show, or else the one in the address is not here
  */
 export async function initializeBackend(
-  sayAway: () => void = () => undefined,
+  sayAway: (hasStorage: boolean) => void = () => undefined,
 ): Promise<boolean> {
   const onServer = await openOnServer(sayAway)
   filesOnServer = onServer !== undefined
@@ -86,7 +87,7 @@ export async function initializeBackend(
 
 /** @returns the project that the page shows, or undefined if it is not on the server */
 async function openOnServer(
-  sayAway: () => void,
+  sayAway: (hasStorage: boolean) => void,
 ): Promise<FS.Backend | 'missing' | undefined> {
   const asked = projectInAddress()
   let hasFiles = false
@@ -107,7 +108,7 @@ async function openOnServer(
       console.warn('Could not open the project:', e)
       if (!browserWillDo && !hasSaidAway) {
         hasSaidAway = true
-        sayAway()
+        sayAway(await isInBrowser(null))
       }
       const delay = browserWillDo ? RETRY_ONCE_MS : RETRY_MS
       await new Promise((resolve) => setTimeout(resolve, delay))
@@ -161,10 +162,10 @@ async function connect(serverUrl: string): Promise<boolean> {
   return user !== null
 }
 
-/** @returns whether this browser has the project `id`, or would if there is none */
+/** @returns whether this browser has the project `id`, or any if that is null */
 export async function isInBrowser(id: string | null): Promise<boolean> {
-  if (id === null) return true
-  const found = await new BrowserProjects().open(id).catch(() => undefined)
+  // Scratch is there wherever a browser keeps files.
+  const found = await new BrowserProjects().open(id ?? BROWSER_SCRATCH).catch(() => undefined)
   return found !== undefined
 }
 

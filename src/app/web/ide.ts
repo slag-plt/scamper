@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import IdeApp from './components/IdeApp.vue'
 import { initialize } from '../../scamper'
 import { BROWSER_SCRATCH } from '../../fs/browser-projects'
+import { NoStorageError } from '../../fs/opfs'
 import {
   addressWith,
   leaveFor,
@@ -31,11 +32,13 @@ function linkTo(href: string, text: string): HTMLAnchorElement {
   return link
 }
 
-function sayAway() {
+function sayAway(hasStorage: boolean) {
   say(
     'Scamper cannot open your files at the moment, since the server does not answer. ' +
     'It keeps trying. ',
-    linkTo(addressWith(BROWSER_SCRATCH), 'Work with the files in this browser instead'))
+    ...(hasStorage
+      ? [linkTo(addressWith(BROWSER_SCRATCH), 'Work with the files in this browser instead')]
+      : []))
 }
 
 // Before the app mounts, so IdeApp finds a backend already chosen: a page shows the
@@ -45,9 +48,11 @@ try {
   isHere = await initializeBackend(sayAway)
 } catch (e) {
   // Which only the browser's own storage can bring about.
+  const reason = e instanceof Error ? e.message : String(e)
   say(
-    'Scamper cannot keep files in this browser, as in some private windows. Please open ' +
-    `it in an ordinary window or in another browser. (${e instanceof Error ? e.message : String(e)}) `,
+    e instanceof NoStorageError
+      ? `${reason} `
+      : `Scamper cannot open the files in this browser. (${reason}) `,
     ...(serverSession()?.methods.password === true
       ? [linkTo(projectsPageWithout(projectInAddress()), 'Sign in to work with the files in your account')]
       : []))

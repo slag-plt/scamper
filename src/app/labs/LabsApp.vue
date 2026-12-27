@@ -13,7 +13,7 @@ import type { LabDetail, LabEntry } from '../../fs/labs'
 import PageHeader from '../shared/PageHeader.vue'
 import { useAccount } from '../shared/use-account'
 import { useChanges } from '../shared/use-changes'
-import { useFresh } from '../shared/use-fresh'
+import { messageOf, useFresh } from '../shared/use-fresh'
 import { useRowMenu } from '../shared/use-row-menu'
 import { useServer } from '../shared/use-server'
 import ModalHost from '../web/components/ModalHost.vue'
@@ -68,7 +68,7 @@ const { isAway, error, refresh } = useFresh(account, async () => {
   if (id === null) list.value = await labs.list()
   else detail.value = await labs.describe(id)
   now.value = new Date(detail.value?.now ?? Date.now())
-}, (reason) => `Scamper cannot show your labs. (${reason})`)
+}, (e) => `Scamper cannot show your labs. (${messageOf(e)})`)
 
 /** Asks again what the students do, unless nobody is looking, or a dialog is open. */
 const askAgain = () => {

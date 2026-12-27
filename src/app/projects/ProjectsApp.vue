@@ -5,6 +5,7 @@ import type { Projects } from '../../fs'
 import { setAccount } from '../../fs/account'
 import { BrowserProjects } from '../../fs/browser-projects'
 import type { LabInvitation } from '../../fs/labs'
+import { NoStorageError } from '../../fs/opfs'
 import type { JoinedProject, ProjectEntry } from '../../fs/projects'
 import { ServerProjects } from '../../fs/server-projects'
 import { isNotSignedIn } from '../../fs/session'
@@ -84,15 +85,15 @@ const { isAway, error, refresh, attempt } = useFresh(account, async () => {
   void askWhetherInstructor()
   if (await followLink()) return
   await askAboutLab()
-  await list()
+  await list().catch((e: unknown) => {
+    // Those of an account are still within reach.
+    if (e instanceof NoStorageError) askToSignIn('Sign in to work with the projects in your account.')
+    throw e
+  })
   void offerOnce()
-}, (reason) => {
-  // Unless they were listed before.
-  const hasNoStorage = !isOnServer.value && entries.value === null
-  return hasNoStorage
-    ? `Scamper cannot keep projects in this browser, as in some private windows. (${reason})`
-    : `Scamper cannot list your projects. (${reason})`
-})
+}, (e) => e instanceof NoStorageError
+  ? e.message
+  : `Scamper cannot list your projects. (${messageOf(e)})`)
 
 async function find() {
   const onServer = await serverProjects()
@@ -160,7 +161,7 @@ async function askAboutLab() {
   }
 }
 
-/** Asks whoever came by a link to sign in, once. */
+/** Asks whoever cannot get further without it to sign in, once. */
 function askToSignIn(why: string) {
   if (!account.canSignIn || hasAskedToSignIn) return
   hasAskedToSignIn = true
@@ -454,7 +455,7 @@ onUnmounted(() => { window.removeEventListener('beforeunload', onBeforeUnload) }
       </div>
 
       <LabStart v-if="lab !== null" :lab="lab" :is-away="isAway" @start="handleStart" />
-      <p v-else-if="linkToLab !== null && entries !== null" class="banner" role="alert">
+      <p v-else-if="linkToLab !== null && (entries ?? error) !== null" class="banner" role="alert">
         <template v-if="labError !== null">
           Scamper could not open the lab. ({{ labError }}) Load this page again to try once
           more.
@@ -496,7 +497,7 @@ onUnmounted(() => { window.removeEventListener('beforeunload', onBeforeUnload) }
           >Take it out of the lab</button>
         </p>
       </div>
-      <p v-if="link !== null && joined === null && entries !== null" class="banner" role="alert">
+      <p v-if="link !== null && joined === null && (entries ?? error) !== null" class="banner" role="alert">
         <template v-if="isLinkDead">
           This link does not lead to a project any more. Ask whoever sent it for a new one.
         </template>

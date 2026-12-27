@@ -15,6 +15,31 @@ import { opfsWriter } from './opfs-writer'
 const SWAP_SUFFIX = '.crswap'
 
 /**
+ * Raised where the browser gives a page no files of its own (#915): in some private
+ * windows, if a setting forbids it, and on a page that is not secure. Browsers differ in
+ * how they put that, so the message is one for students, and `cause` has theirs.
+ */
+export class NoStorageError extends Error {
+  constructor(cause: unknown) {
+    super(
+      'Scamper cannot keep files in this browser, as in some private windows. Please open ' +
+      'it in an ordinary window or in another browser.',
+      { cause },
+    )
+    this.name = 'NoStorageError'
+  }
+}
+
+/** @returns the directory that has everything, which the browser keeps for this site */
+async function openRoot(): Promise<FileSystemDirectoryHandle> {
+  try {
+    return await navigator.storage.getDirectory()
+  } catch (e) {
+    throw new NoStorageError(e)
+  }
+}
+
+/**
  * A wrapper around the OPFS API that simplifies access to files with a
  * higher-level API.
  */
@@ -30,12 +55,13 @@ export class OPFSFileSystem implements FS {
    * @param options.create whether to make directories that are not there. Otherwise this
    *        fails with a `NotFoundError`.
    * @returns a new file system instance for accessing the OPFS
+   * @throws NoStorageError if this browser has none for us
    */
   static async create(
     path: readonly string[] = [],
     options: { create?: boolean } = {},
   ): Promise<OPFSFileSystem> {
-    let dir = await navigator.storage.getDirectory()
+    let dir = await openRoot()
     for (const name of path) dir = await dir.getDirectoryHandle(name, options)
     return new OPFSFileSystem(dir, path)
   }

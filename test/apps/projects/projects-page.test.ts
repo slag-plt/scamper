@@ -418,8 +418,8 @@ describe('the projects in this browser', () => {
   test('are not there where a browser keeps no files, and one can sign in', async () => {
     uninstallStorage()
     openPage('?missing=gone')
-    await says('Scamper cannot keep projects in this browser')
-    expect(button('Sign in')).toBeDefined()
+    await says('Scamper cannot keep files in this browser')
+    await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
     expect(document.body.textContent).toContain('If it is in your account')
     installStorage()
   })

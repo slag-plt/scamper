@@ -94,7 +94,8 @@ const MISSING_PARAMETER = 'missing'
 
 /** @returns the address of that page, where it says that there is no project `missing` */
 export function projectsPageWithout(missing: string | null): string {
-  if (missing === null) return PROJECTS_PAGE
+  // The browser's Scratch is not one that somebody can miss.
+  if (missing === null || missing === BROWSER_SCRATCH) return PROJECTS_PAGE
   return `${PROJECTS_PAGE}?${new URLSearchParams({ [MISSING_PARAMETER]: missing }).toString()}`
 }
 
