@@ -2,7 +2,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue
 
 import { announceAccountChange, onAccountChange } from '../web/account-change'
 import { changeName, signInWithPassword, signOut } from '../web/auth-client'
-import { leaveFor, PROJECTS_PAGE } from '../web/page-project'
+import { forgetAccount, leaveFor, PROJECTS_PAGE } from '../web/page-project'
 import { restart, type ServerSession } from '../web/server-session'
 import { maySignOut } from '../web/signing-out'
 import type { Turns } from '../web/turns'
@@ -35,6 +35,8 @@ export function useAccount(turns: Turns) {
 
   function closeDialog() {
     isDialogOpen.value = false
+    // Or the page would ask the same again when it is loaded the next time.
+    forgetAccount()
     // Whoever was signed in is not any more, and has what is in this browser now.
     if (user.value !== null) void startAgain()
   }

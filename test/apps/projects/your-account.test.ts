@@ -101,6 +101,15 @@ test('whoever is not signed in is asked to do that, if they came for it', async 
   expect(dialog.textContent).toContain('Sign in to see your account.')
   await findByRole(document.body, 'table')
   expect(section()).toBeNull()
+  // Nobody asks again if they would rather not.
+  getByRole(dialog, 'button', { name: 'Not now' }).click()
+  expect(window.location.hash).toBe('')
+})
+
+test('it is there also if the projects cannot be listed', async () => {
+  vi.spyOn(ServerProjects.prototype, 'list').mockRejectedValue(new Error('No list today.'))
+  openPage()
+  expect((await terms())[0]).toBe('Name')
 })
 
 test.each([
@@ -130,12 +139,12 @@ test('a new name shows at once, without the spaces around it', async () => {
 })
 
 test.each([
-  ['an empty one', '  ', () => undefined, 'A name has to be 1 to 255 characters long.'],
-  ['one that is too long', 'x'.repeat(256), () => undefined,
-    'A name has to be 1 to 255 characters long.'],
+  ['an empty one', '  ', () => undefined, 'A name has to be 1 to 100 characters long.'],
+  ['one that is too long', 'x'.repeat(101), () => undefined,
+    'A name has to be 1 to 100 characters long.'],
   ['one that gets no answer', 'Grace', () => {
     site.isAway = (url) => url.endsWith('/update-user')
-  }, 'Scamper cannot reach the server.'],
+  }, 'Your name may have changed already'],
 ])('the name stays, and it says why, after %s', async (_, typed, prepare, why) => {
   openPage()
   await terms()

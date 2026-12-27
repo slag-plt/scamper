@@ -600,7 +600,7 @@ onUnmounted(() => { window.removeEventListener('beforeunload', onBeforeUnload) }
 
       <!-- Not before the list, which would move it. -->
       <YourAccount
-        v-if="entries !== null && account.user !== null"
+        v-if="(entries ?? error) !== null && account.user !== null"
         :user="account.user"
         :account="account"
         :change="changeList"

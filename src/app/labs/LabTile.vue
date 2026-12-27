@@ -139,7 +139,7 @@ h2 {
 }
 
 .person {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .dot {

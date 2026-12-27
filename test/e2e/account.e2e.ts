@@ -70,6 +70,7 @@ describe.each(BROWSERS)('one\'s own account with %s', (browserName) => {
     await start(here)
     await dismiss(here)
     await openFile(here, 'lab.scm')
+    await shows(here, '; one\n; two\n; three')
     await type(here, 1, '!')
     await goToAccount(here)
     expect(await storedIn(here, 'lab.scm')).toBe('; one!\n; two\n; three')

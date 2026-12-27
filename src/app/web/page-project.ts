@@ -75,6 +75,12 @@ export const YOUR_ACCOUNT = `${PROJECTS_PAGE}#${ACCOUNT_SECTION}`
 /** @returns whether that page was opened for it */
 export const isForAccount = () => window.location.hash === `#${ACCOUNT_SECTION}`
 
+/** Has the page open for the projects from now on. */
+export function forgetAccount(): void {
+  const { pathname, search } = window.location
+  if (isForAccount()) window.history.replaceState(window.history.state, '', pathname + search)
+}
+
 /** The page on which instructors run labs (`src/app/labs/`, #904). */
 export const LABS_PAGE = 'labs.html'
 

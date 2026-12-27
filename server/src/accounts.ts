@@ -85,18 +85,21 @@ export function generatePassword(): string {
   return password
 }
 
-/** The longest name and address, as in the database. */
-const MAX_LENGTH = 255
+/** Names stand in tables, and beside a cursor. */
+const MAX_NAME_LENGTH = 100
 
-/** Why there can be no account with a certain name or address. */
+/**
+ * What no name can have, since people choose their own: line breaks and other control
+ * characters, which could write rows of their own into the list that an administrator
+ * prints, and those that turn around the text beside them.
+ */
+const CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u
+/** What can be in a name, as in Persian or in an emoji, but cannot be seen by itself. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
+
+/** Why nobody can have a certain name. */
 export class AccountProblem extends Error {}
-
-/** @returns why nobody can have that name, or null if somebody can */
-function problemWithName(name: string): string | null {
-  return name === '' || name.length > MAX_LENGTH
-    ? `A name has to be 1 to ${MAX_LENGTH.toString()} characters long.`
-    : null
-}
 
 /**
  * @returns `name` as an account will have it
@@ -104,8 +107,13 @@ function problemWithName(name: string): string | null {
  */
 export function goodName(name: string): string {
   const trimmed = name.trim()
-  const problem = problemWithName(trimmed)
-  if (problem !== null) throw new AccountProblem(problem)
+  if (trimmed === '' || trimmed.length > MAX_NAME_LENGTH) {
+    throw new AccountProblem(
+      `A name has to be 1 to ${MAX_NAME_LENGTH.toString()} characters long.`)
+  }
+  if (CONTROLS.test(trimmed) || !VISIBLE.test(trimmed.replace(INVISIBLE, ''))) {
+    throw new AccountProblem('A name cannot have line breaks or hidden characters in it.')
+  }
   return trimmed
 }
 

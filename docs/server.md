@@ -133,6 +133,8 @@ Your Account… in the IDE's File menu leads there, and so does their name at th
   It ends their sessions on other computers and in other browsers.
   A page that is open there notices at its next request, or within 30 seconds if it has a file open.
 - The name is what others see, in projects, labs and File History.
+  It has up to 100 characters, of which some can be seen, and no line breaks or other control characters.
+  Nothing keeps two people from having the same one: only the address tells them apart, which `user-list` and the administrators' page show.
   A page that is open already shows the old one until it is loaded again.
 
 They cannot change the address that they sign in with, and there is no command for it.

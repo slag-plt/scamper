@@ -30,7 +30,8 @@ describe('one\'s own name (#920)', () => {
     ask('update-user', { method: 'POST', body: JSON.stringify(body) })
 
   const PICTURE = 'https://example.edu/ada.png'
-  const LENGTH = 'A name has to be 1 to 255 characters long.'
+  const LENGTH = 'A name has to be 1 to 100 characters long.'
+const HIDDEN = 'A name cannot have line breaks or hidden characters in it.'
   const ONLY = 'You can only change your name.'
 
   test('changes without the spaces around it, and the session stays', async () => {
@@ -42,15 +43,25 @@ describe('one\'s own name (#920)', () => {
       .toMatchObject({ user: { name: 'Ada Lovelace', email: 'ada@example.edu' } })
   })
 
-  test('can have 255 characters', async () => {
-    expect((await change({ name: ` ${'x'.repeat(255)} ` })).status).toBe(200)
-    expect(tables.user[0].name).toBe('x'.repeat(255))
+  test.each([
+    ['100 characters', 'x'.repeat(100)],
+    ['other letters', 'محمد'],
+    ['a joiner between them', 'علی\u200cرضا'],
+    ['an emoji of several characters', 'Ada 👩🏽\u200d💻'],
+  ])('can have %s', async (_, name) => {
+    expect((await change({ name: ` ${name} ` })).status).toBe(200)
+    expect(tables.user[0].name).toBe(name)
   })
 
   test.each([
     ['an empty one', { name: '' }, LENGTH],
     ['one of spaces', { name: ' \n ' }, LENGTH],
-    ['a longer one', { name: 'x'.repeat(256) }, LENGTH],
+    ['a longer one', { name: 'x'.repeat(101) }, LENGTH],
+    ['one with a line of its own', { name: 'Ben\nadmin: yes' }, HIDDEN],
+    ['one with a cell of its own', { name: 'Ben\troot@example.edu' }, HIDDEN],
+    ['one that talks to a terminal', { name: 'Ben\u001b[1A' }, HIDDEN],
+    ['one that turns what is after it', { name: '\u202eneB' }, HIDDEN],
+    ['one that nobody can see', { name: '\u200b\u3164' }, HIDDEN],
     ['what is no text', { name: 7 }, ONLY],
     ['nothing', {}, ONLY],
     ['a picture', { image: PICTURE }, ONLY],
