@@ -29,6 +29,8 @@ describe.each([
   ['in MariaDB', true],
 ])('the projects of a lab %s', (_, isMariaDb) => {
   describe.skipIf(isMariaDb && DATABASE_URL === undefined)('', () => {
+    // In memory, an id is the address too.
+    const addressOf = (id: string) => isMariaDb ? `${id}@example.edu` : id
     const labStore = (isMariaDb ? MariaDbLabStore : MemoryLabStore).prototype
     let stores: Stores
     let lab: string
@@ -39,7 +41,10 @@ describe.each([
     beforeAll(async () => {
       if (!isMariaDb) return
       sql = await emptyDatabase('lab_edits', [])
-      for (const id of EVERYONE) await sql.query('INSERT INTO user (id, name) VALUES (?, ?)', [id, id])
+      for (const id of EVERYONE) {
+        await sql.query(
+          'INSERT INTO user (id, name, email) VALUES (?, ?, ?)', [id, id, addressOf(id)])
+      }
       await sql.query('INSERT INTO instructors (user_id) VALUES (\'hart\')')
     })
 
@@ -137,12 +142,13 @@ describe.each([
       await join(second, 'cleo')
       await join(project, 'cleo', 'view')
       const nothing = { editedAt: null, file: null, doc: null, place: null }
+      const personOf = (name: string) => ({ id: name, name, email: addressOf(name) })
       const startedAt = expect.stringMatching(/^\d{4}-.*Z$/) as string
       expect(await groups()).toEqual([
-        { ...nothing, id: project, startedAt, people: [{ id: 'ada', name: 'ada' }] },
+        { ...nothing, id: project, startedAt, people: [personOf('ada')] },
         {
           ...nothing, id: second, startedAt,
-          people: ['grace', 'dan', 'cleo'].map((name) => ({ id: name, name })),
+          people: ['grace', 'dan', 'cleo'].map(personOf),
         },
       ])
       const { id: empty } = required(await stores.labs.create('hart', 'Lab 4', null), 'the lab')

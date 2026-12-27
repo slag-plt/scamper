@@ -107,7 +107,7 @@ export class MemoryLabStore implements LabStore {
         return {
           id: projectId,
           people: [ownerId, ...partners.map(([userId]) => userId)]
-            .map((userId) => ({ id: userId, name: userId })),
+            .map((userId) => ({ id: userId, name: userId, email: userId })),
           startedAt: createdAt.toISOString(),
           editedAt: edited?.at.toISOString() ?? null,
           file: file?.[0] ?? null,

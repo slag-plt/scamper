@@ -27,12 +27,19 @@ export interface Instructor {
   name: string
 }
 
+/** Someone in a group. They chose the name, and an administrator the address. */
+export interface Member {
+  id: string
+  name: string
+  email: string
+}
+
 /** A project that was started from a lab, for those who run it. */
 export interface Group {
   /** The project's. */
   id: string
   /** Its owner, and then those who may edit it by a link, the first of them first. */
-  people: { id: string; name: string }[]
+  people: Member[]
   startedAt: string
   /** When one of them last changed something in it, or null if nobody has. */
   editedAt: string | null

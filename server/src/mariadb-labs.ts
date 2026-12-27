@@ -3,7 +3,7 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
-import type { Group, Instructor, LabEntry } from '../../src/fs/labs'
+import type { Group, Instructor, LabEntry, Member } from '../../src/fs/labs'
 import type { ProjectLab } from '../../src/fs/projects'
 import { fromSql, retrying, toSql } from './sql'
 import type {
@@ -142,7 +142,7 @@ export class MariaDbLabStore implements LabStore {
 
   async groupsOf(id: string): Promise<Group[]> {
     const [groups] = await this.sql.query<RowDataPacket[]>(
-      `SELECT lab_projects.project_id AS id, user.id AS ownerId, user.name AS owner,
+      `SELECT lab_projects.project_id AS id, user.id AS ownerId, user.name AS owner, user.email,
               started_at, edited_at, edited_place, files.name AS file, doc_id
          FROM lab_projects
          JOIN projects ON projects.id = lab_projects.project_id
@@ -154,7 +154,7 @@ export class MariaDbLabStore implements LabStore {
       [id],
     )
     const [partners] = await this.sql.query<RowDataPacket[]>(
-      `SELECT lab_projects.project_id, user.id, user.name
+      `SELECT lab_projects.project_id, user.id, user.name, user.email
          FROM lab_projects
          JOIN project_members ON project_members.project_id = lab_projects.project_id
          JOIN user ON user.id = project_members.user_id
@@ -164,10 +164,8 @@ export class MariaDbLabStore implements LabStore {
     return groups.map((row) => ({
       id: row.id as string,
       people: [
-        { id: row.ownerId as string, name: row.owner as string },
-        ...partners
-          .filter(({ project_id }) => project_id === row.id)
-          .map((partner) => ({ id: partner.id as string, name: partner.name as string })),
+        memberIn({ id: row.ownerId, name: row.owner, email: row.email }),
+        ...partners.filter(({ project_id }) => project_id === row.id).map(memberIn),
       ],
       startedAt: fromSql(row.started_at as Date | string),
       editedAt: row.edited_at === null ? null : fromSql(row.edited_at as Date | string),
@@ -331,6 +329,10 @@ export class MariaDbLabStore implements LabStore {
     )
     return result.affectedRows > 0
   }
+}
+
+function memberIn({ id, name, email }: Record<string, unknown>): Member {
+  return { id: id as string, name: name as string, email: email as string }
 }
 
 function starterOf(row: RowDataPacket): LabEntry['starter'] {
