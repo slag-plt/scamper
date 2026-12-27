@@ -35,7 +35,7 @@ const emit = defineEmits<{
           <a :href="ideWith(project.id)">{{ project.name }}</a>
           <span v-if="project.isScratch" class="aside">always here, and only yours</span>
         </td>
-        <td v-if="showsWho" class="aside">{{ whoHas(project) }}</td>
+        <td v-if="showsWho" class="who aside">{{ whoHas(project) }}</td>
         <td class="aside">
           <time :datetime="project.changedAt" :title="new Date(project.changedAt).toLocaleString()">
             {{ howLongAgo(new Date(project.changedAt), now) }}
@@ -63,6 +63,8 @@ const emit = defineEmits<{
 <style scoped>
 .who {
   width: 30%;
+  /* People can choose a long name. */
+  overflow-wrap: anywhere;
 }
 
 /* The names keep half of a narrow window. */

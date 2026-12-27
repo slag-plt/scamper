@@ -1,12 +1,13 @@
 // Signing in, from the browser's side.
 //
 // A thin wrapper over BetterAuth's client rather than the client itself, so the
-// IDE depends on four functions instead of a library surface, and so the two
+// IDE depends on a few functions instead of a library surface, and so the two
 // details that are ours -- where the server is, and which methods it offers --
 // live in one place.
 
 import { createAuthClient } from 'better-auth/client'
 
+import { NotSignedInError } from '../../fs/session'
 import { ANSWER_TIMEOUT_MS } from '../../fs/unreachable'
 
 /**
@@ -116,6 +117,78 @@ export async function signInWithPassword(
     return error ? (error.message ?? 'Could not sign in.') : null
   } catch {
     return 'Scamper cannot reach the server. Check your connection and try again.'
+  }
+}
+
+/**
+ * Changes the name of whoever is signed in.
+ * @throws if that did not work, with what the server has against the name if it refused it
+ */
+export async function changeName(client: AuthClient, name: string): Promise<void> {
+  const answer = await client.updateUser({
+    name,
+    fetchOptions: { timeout: ANSWER_TIMEOUT_MS },
+  }).catch(() => null)
+  if (answer?.error === null) return
+  const { status = 0, message } = answer?.error ?? {}
+  if (status === 401) throw new NotSignedInError()
+  if (status >= 400 && status < 500) {
+    throw new Error(message ?? 'Scamper could not change your name.')
+  }
+  throw new Error('Scamper cannot reach the server. Your name may have changed already: ' +
+    'load this page again to see it.')
+}
+
+/** Why a password was not changed, as far as is known. */
+export interface PasswordProblem {
+  message: string
+  /** Which of the two was wrong, if one was. */
+  field?: 'current' | 'new'
+  /** Whether it may have changed all the same, since the server did not say. */
+  isUnsure?: boolean
+}
+
+/** What to say for the codes that BetterAuth refuses a password with. */
+const PASSWORD_PROBLEMS: Partial<Record<string, PasswordProblem>> = {
+  INVALID_PASSWORD: { field: 'current', message: 'That is not your current password.' },
+  PASSWORD_TOO_SHORT: {
+    field: 'new', message: 'The new password needs at least 8 characters.',
+  },
+  // Either of the two.
+  PASSWORD_TOO_LONG: { message: 'A password can have at most 128 characters.' },
+}
+
+/**
+ * How long to wait for a new password. The server takes a while for each, on purpose, and
+ * a whole class can ask at once.
+ */
+const PASSWORD_TIMEOUT_MS = 15_000
+
+/** Changes the password of whoever is signed in, which ends their other sessions too. */
+export async function changePassword(
+  client: AuthClient,
+  currentPassword: string,
+  newPassword: string,
+): Promise<'changed' | 'signed-out' | PasswordProblem> {
+  const answer = await client.changePassword({
+    currentPassword,
+    newPassword,
+    fetchOptions: { timeout: PASSWORD_TIMEOUT_MS },
+  }).catch(() => null)
+  if (answer?.error === null) return 'changed'
+  const { status = 0, code = '' } = answer?.error ?? {}
+  if (status === 401) return 'signed-out'
+  if (status === 429) {
+    return { message: 'That was too many tries at once. Wait ten seconds and try again.' }
+  }
+  if (status >= 400 && status < 500) {
+    return PASSWORD_PROBLEMS[code] ?? { message: 'Scamper could not change your password.' }
+  }
+  return {
+    isUnsure: true,
+    message:
+      'The server did not answer. Your password may have changed already: try again to ' +
+      'find out, or sign in with the new one next time.',
   }
 }
 

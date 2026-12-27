@@ -1,6 +1,9 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth'
+import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api'
 import { MysqlDialect } from 'kysely'
 import type { Pool } from 'mysql2'
+
+import { AccountProblem, goodName } from './accounts'
 
 /**
  * Authentication, and the `user` table everything else is keyed to.
@@ -18,6 +21,8 @@ import type { Pool } from 'mysql2'
  * and a forgotten password is another visit to the administrator. See
  * `accounts.ts` and `admin.ts`. This is not a stopgap -- a reset link is only
  * as trustworthy as the mailbox it lands in, and there is no mailbox here.
+ * Whoever knows their password can change it themselves, with BetterAuth's own
+ * `/change-password`, and everyone their name, with its `/update-user`.
  *
  * The client and this server share an origin -- `web` serves the front end and
  * proxies `/api` here (see docker-compose.yml) -- so the session cookie needs
@@ -69,8 +74,27 @@ export function authOptions(
       // address when creating the account -- `accounts.ts` marks it verified.
       requireEmailVerification: false,
     },
-    // Others know people by their names (#903), which only an administrator gives.
-    disabledPaths: ['/update-user'],
+    hooks: {
+      // One may change one's name. `/update-user` takes any text for that, and a picture too.
+      before: createAuthMiddleware(({ path, body }) => Promise.resolve(
+        path === '/update-user' ? { context: { body: { name: nameIn(body) } } } : undefined,
+      )),
+      // A new password ends all other sessions, since someone else may know the old one.
+      // BetterAuth's `revokeOtherSessions` would replace this session too, and the live
+      // connections of this browser's tabs go by its cookie: they would end.
+      after: createAuthMiddleware(async ({ path, context }) => {
+        const { returned, session, adapter } = context
+        if (path !== '/change-password' || isAPIError(returned) || session === null) return
+        const { userId, token } = session.session
+        await adapter.deleteMany({
+          model: 'session',
+          where: [
+            { field: 'userId', value: userId },
+            { field: 'token', operator: 'ne', value: token },
+          ],
+        })
+      }),
+    },
     databaseHooks: {
       // The session itself is deleted when it ends, and tells nothing after that.
       session: { create: { after: ({ userId }) => noteSignIn(userId) } },
@@ -82,6 +106,9 @@ export function authOptions(
         // As many as BetterAuth allows of anything else, rather than three. The
         // count starts again after ten seconds without a sign-in.
         '/sign-in/email': { window: 10, max: 100 },
+        // Three here too, by default, and a class may be told to do this together.
+        // It is no help in guessing a password: signing in allows more tries.
+        '/change-password': { window: 10, max: 30 },
         // The IDE asks this on every page load, and takes a refusal for being
         // signed out. The file routes look up the same session, with no limit.
         '/get-session': false,
@@ -91,3 +118,21 @@ export function authOptions(
 }
 
 export type Auth = ReturnType<typeof createAuth>
+
+/**
+ * @param body what someone asks to change about their account
+ * @returns the name that they get
+ * @throws APIError if it is not only a name, or none that one can have
+ */
+function nameIn(body: unknown): string {
+  const { name, ...others } = (body ?? {}) as Record<string, unknown>
+  if (typeof name !== 'string' || Object.keys(others).length > 0) {
+    throw new APIError('BAD_REQUEST', { message: 'You can only change your name.' })
+  }
+  try {
+    return goodName(name)
+  } catch (error) {
+    if (!(error instanceof AccountProblem)) throw error
+    throw new APIError('BAD_REQUEST', { message: error.message })
+  }
+}

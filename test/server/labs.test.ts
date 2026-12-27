@@ -7,7 +7,7 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-import { giveUpProjects } from '../../server/src/mariadb-stores'
+import { giveUpProjects } from '../../server/src/accounts'
 import { DATABASE_URL, emptyDatabase } from './database'
 
 let sql: SqlPool

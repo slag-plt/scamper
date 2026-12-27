@@ -66,6 +66,21 @@ export function leaveFor(address: string, how: 'assign' | 'replace' = 'assign'):
 /** The page that lists the projects (`src/app/projects/`), next to this one. */
 export const PROJECTS_PAGE = 'projects.html'
 
+/** The id of the section of that page with the account of whoever is signed in (#920). */
+export const ACCOUNT_SECTION = 'account'
+
+/** The address of that section. */
+export const YOUR_ACCOUNT = `${PROJECTS_PAGE}#${ACCOUNT_SECTION}`
+
+/** @returns whether that page was opened for it */
+export const isForAccount = () => window.location.hash === `#${ACCOUNT_SECTION}`
+
+/** Has the page open for the projects from now on. */
+export function forgetAccount(): void {
+  const { pathname, search } = window.location
+  if (isForAccount()) window.history.replaceState(window.history.state, '', pathname + search)
+}
+
 /** The page on which instructors run labs (`src/app/labs/`, #904). */
 export const LABS_PAGE = 'labs.html'
 

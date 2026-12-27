@@ -894,7 +894,7 @@ describe('a project of someone else', () => {
     const inFile = await itemsOf(getByRole(document.body, 'menuitem', { name: 'File' }))
     expect(inFile.filter((item) => !item.endsWith('*'))).toEqual([
       'Copy to Project…', 'Download', 'Close File', 'Export All as Zip…', 'All Projects',
-      `Sign Out (${session.user?.email ?? ''})`,
+      'Your Account…', `Sign Out (${session.user?.email ?? ''})`,
     ])
   })
 

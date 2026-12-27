@@ -5,7 +5,7 @@ import type { MenuItem } from '../menu'
 import type { OpenProject } from '../../../fs'
 import { inWords, isPrivate, whoCanSee } from '../in-words'
 import { placesFor, type DrawerItem } from '../folders'
-import { LABS_PAGE, labsPageWith, PROJECTS_PAGE } from '../page-project'
+import { LABS_PAGE, labsPageWith, PROJECTS_PAGE, YOUR_ACCOUNT } from '../page-project'
 import { useScamperSession } from '../composables/use-scamper-session'
 import { useEditor } from '../composables/editor-context'
 import type { CodeMirrorEditorAdapter } from '../composables/codemirror-editor-adapter'
@@ -266,9 +266,12 @@ const fileMenu = computed<MenuItem[]>(() => {
     const who = props.signedInAs ?? null
     items.push({ separator: true })
     items.push(
-      who === null
-        ? { label: 'Sign In…', run: () => props.signIn?.() }
-        : { label: `Sign Out (${who})`, run: () => props.signOut?.() },
+      ...(who === null
+        ? [{ label: 'Sign In…', run: () => props.signIn?.() }]
+        : [
+            { label: 'Your Account…', run: () => props.leaveTo?.(YOUR_ACCOUNT) },
+            { label: `Sign Out (${who})`, run: () => props.signOut?.() },
+          ]),
     )
   }
   return items

@@ -1,14 +1,14 @@
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue'
 
 import { announceAccountChange, onAccountChange } from '../web/account-change'
-import { signInWithPassword, signOut } from '../web/auth-client'
-import { leaveFor, PROJECTS_PAGE } from '../web/page-project'
+import { changeName, signInWithPassword, signOut } from '../web/auth-client'
+import { forgetAccount, leaveFor, PROJECTS_PAGE } from '../web/page-project'
 import { restart, type ServerSession } from '../web/server-session'
 import { maySignOut } from '../web/signing-out'
 import type { Turns } from '../web/turns'
 import { UnsavedEdits } from '../web/unsaved-edits'
 
-/** Who is signed in to a page beside the IDE, and signing in and out there. */
+/** Who is signed in to a page beside the IDE, and what they can do about that there. */
 export type Account = ReturnType<typeof useAccount>
 
 /** @param turns what the page does to the account, which leaving it waits for */
@@ -35,6 +35,8 @@ export function useAccount(turns: Turns) {
 
   function closeDialog() {
     isDialogOpen.value = false
+    // Or the page would ask the same again when it is loaded the next time.
+    forgetAccount()
     // Whoever was signed in is not any more, and has what is in this browser now.
     if (user.value !== null) void startAgain()
   }
@@ -53,6 +55,17 @@ export function useAccount(turns: Turns) {
     if (message.value !== null) return
     announceAccountChange()
     await startAgain()
+  }
+
+  /**
+   * Changes the name of whoever is signed in.
+   * @throws if the server does not do so
+   */
+  async function rename(name: string) {
+    const { value: current } = session
+    if (current?.user == null) return
+    await changeName(current.client, name)
+    session.value = { ...current, user: { ...current.user, name } }
   }
 
   async function handleSignOut() {
@@ -77,6 +90,7 @@ export function useAccount(turns: Turns) {
     askToSignInAgain,
     closeDialog,
     signInWith,
+    rename,
     signOut: handleSignOut,
   })
 }

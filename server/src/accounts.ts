@@ -1,7 +1,8 @@
 // Accounts, made by hand.
 //
 // There is no mail server and no self-service sign-up: an administrator creates
-// each account and passes the password to the person out of band, and a
+// each account and passes the password to the person out of band. They can change
+// it themselves (`YourAccount.vue`), which takes the present one, so a
 // forgotten password is another visit to the administrator. That is a
 // deliberate constraint, not a gap waiting to be filled -- every route that
 // would normally send mail (verification, reset links) needs a mail transport
@@ -20,7 +21,7 @@ import type { RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
 import type { Auth } from './auth'
-import { giveUpProjects } from './mariadb-stores'
+import { transact } from './sql'
 
 /** BetterAuth's name for an email-and-password account. */
 const CREDENTIAL_PROVIDER = 'credential'
@@ -82,6 +83,38 @@ export function generatePassword(): string {
     password += ALPHABET[randomInt(ALPHABET.length)]
   }
   return password
+}
+
+/** Names stand in tables, and beside a cursor. */
+const MAX_NAME_LENGTH = 100
+
+/**
+ * What no name can have, since people choose their own: line breaks and other control
+ * characters, which could write rows of their own into the list that an administrator
+ * prints, and those that turn around the text beside them.
+ */
+const CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u
+/** What can be in a name, as in Persian or in an emoji, but cannot be seen by itself. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
+
+/** Why nobody can have a certain name. */
+export class AccountProblem extends Error {}
+
+/**
+ * @returns `name` as an account will have it
+ * @throws AccountProblem if nobody can have it
+ */
+export function goodName(name: string): string {
+  const trimmed = name.trim()
+  if (trimmed === '' || trimmed.length > MAX_NAME_LENGTH) {
+    throw new AccountProblem(
+      `A name has to be 1 to ${MAX_NAME_LENGTH.toString()} characters long.`)
+  }
+  if (CONTROLS.test(trimmed) || !VISIBLE.test(trimmed.replace(INVISIBLE, ''))) {
+    throw new AccountProblem('A name cannot have line breaks or hidden characters in it.')
+  }
+  return trimmed
 }
 
 /**
@@ -283,4 +316,28 @@ export async function deleteAccount(
   await giveUpProjects(sql, found.user.id)
   await ctx.internalAdapter.deleteUser(found.user.id)
   return true
+}
+
+/**
+ * Leaves `userId` without any project. Each that others may edit goes to whoever of them
+ * joined first, and the rest are deleted.
+ */
+export async function giveUpProjects(sql: SqlPool, userId: string): Promise<void> {
+  await transact(sql, async (connection) => {
+    await connection.query(
+      `UPDATE projects JOIN project_members AS heir ON heir.project_id = id
+          SET owner_id = heir.user_id
+        WHERE owner_id = ? AND access = 'edit' AND NOT EXISTS (
+          SELECT 1 FROM project_members AS earlier
+           WHERE earlier.project_id = id AND earlier.access = 'edit'
+             AND (earlier.joined_at, earlier.user_id) < (heir.joined_at, heir.user_id))`,
+      [userId],
+    )
+    // Nobody is both an owner and a member.
+    await connection.query(
+      `DELETE project_members FROM project_members JOIN projects ON id = project_id
+        WHERE user_id = owner_id`,
+    )
+    await connection.query('DELETE FROM projects WHERE owner_id = ?', [userId])
+  })
 }

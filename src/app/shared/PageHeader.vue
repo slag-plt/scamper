@@ -2,7 +2,7 @@
 /** The top of a page beside the IDE: the way to the others, and who is signed in. */
 import { computed } from 'vue'
 import SignInModal from '../web/components/SignInModal.vue'
-import { LABS_PAGE, PROJECTS_PAGE } from '../web/page-project'
+import { LABS_PAGE, PROJECTS_PAGE, YOUR_ACCOUNT } from '../web/page-project'
 import ThemeToggle from './ThemeToggle.vue'
 import type { Account } from './use-account'
 
@@ -34,7 +34,7 @@ const pages = computed(() => [
     </div>
     <div class="header-right">
       <template v-if="account.user !== null">
-        <span>{{ account.user.name }}</span>
+        <a class="name" :href="YOUR_ACCOUNT" title="Your account">{{ account.user.name }}</a>
         <button type="button" class="link" @click="account.signOut">Sign out</button>
       </template>
       <button
@@ -90,5 +90,17 @@ body,
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+}
+
+.header-right {
+  min-width: 0;
+}
+
+/* People can choose a long one. */
+.name {
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

@@ -310,12 +310,18 @@ describe('the menu bar', () => {
     await vi.waitFor(() => { expect(address.leaveFor.mock.calls).toEqual([['projects.html']]) })
   })
 
-  test('has the open file saved before it leaves', async () => {
+  test.each([
+    ['the projects', follow, 'projects.html'],
+    ['one\'s account (#920)', async () => {
+      getByRole(document.body, 'menuitem', { name: 'File' }).click()
+      ;(await findByRole(document.body, 'menuitem', { name: 'Your Account…' })).click()
+    }, 'projects.html#account'],
+  ])('has the open file saved before it leaves for %s', async (_, leave, where) => {
     await start(lab)
     await open('main.scm', '"main"')
     fireEvent.input(editor(), { target: { value: '"mine"' } })
-    follow()
-    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    await leave()
+    await vi.waitFor(() => { expect(address.leaveFor.mock.calls).toEqual([[where]]) })
     expect(await filesIn(lab)).toEqual({ 'main.scm': '"mine"' })
   })
 

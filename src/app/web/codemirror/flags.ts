@@ -20,6 +20,9 @@ const flagTheme = EditorView.theme({
   '.cm-ySelectionInfo': {
     top: '-1.35em',
     padding: '0 0.35em',
+    maxWidth: '20em',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
     fontFamily: 'var(--font-sans)',
     fontSize: '0.7em',
     lineHeight: '1.4',

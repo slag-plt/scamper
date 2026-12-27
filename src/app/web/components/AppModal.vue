@@ -82,6 +82,11 @@ function onClose() {
   // it open. `close` arrives as a later task, so by now the caller may have
   // closed the dialog itself, or closed and reopened it.
   if (!props.open || dialogRef.value?.open) return
+  if (!props.dismissable) {
+    // After a few times Esc, a browser shuts it without heeding `onCancel`.
+    sync(true)
+    return
+  }
   emit('update:open', false)
   emit('dismiss')
 }

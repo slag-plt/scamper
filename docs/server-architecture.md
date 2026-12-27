@@ -247,3 +247,4 @@ A higher limit would have to be measured with a class of students, and the datab
 - `src/fs/index.ts` exposes `setBackend()`, which is the login/logout seam.
   It takes a file system and a history together, so a server file system can never end up paired with a flat-file history writing `.{filename}.history` blobs into the server's file storage.
   `src/app/web/server-session.ts` chooses which one at startup, and `SignInModal.vue` is the sign-in dialog.
+  Once signed in, one changes one's name and password on the Projects page (`YourAccount.vue`).
