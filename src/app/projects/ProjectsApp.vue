@@ -24,7 +24,7 @@ import { filesToCopy } from '../web/folders'
 import { inWords } from '../web/in-words'
 import { offerLocalProjects } from '../web/local-import'
 import type { MenuItem } from '../web/menu'
-import { ideWith, leaveFor, missingProject } from '../web/page-project'
+import { ideWith, isForAccount, leaveFor, missingProject } from '../web/page-project'
 import { askForProjectName, NEW_PROJECT_PROMPT } from '../web/project-name'
 import { isInBrowser, serverProjects, serverSession } from '../web/server-session'
 import { dropLinkInAddress, labLinkInAddress, linkInAddress } from '../web/share-link'
@@ -32,11 +32,13 @@ import { acquireLock, releaseLock } from '../web/single-instance'
 import { Turns } from '../web/turns'
 import LabStart from './LabStart.vue'
 import ProjectTable from './ProjectTable.vue'
+import YourAccount from './YourAccount.vue'
 import { listed } from './project-list'
 
 /*
  * The list of projects (#903): of an account for whoever is signed in, and otherwise of
- * this browser. The IDE shows one of them at a time, and each name here leads there.
+ * this browser. The IDE shows one of them at a time, and each name here leads there. Below
+ * them is that account itself (#920).
  */
 
 const turns = new Turns()
@@ -93,6 +95,7 @@ const { isAway, error, refresh, attempt } = useFresh(account, async () => {
   void askWhetherInstructor()
   if (await followLink()) return
   await askAboutLab()
+  if (isForAccount()) askToSignIn('Sign in to see your account.')
   await list().catch((e: unknown) => {
     if (hasNoStorage(e)) {
       console.warn(e)
@@ -319,7 +322,7 @@ async function handleArchive({ id, name, isArchived }: ProjectEntry) {
     (all) => all.setArchived(id, !isArchived),
     isArchived
       ? `${name} is in the list again.`
-      : `${name} is archived. It is at the end of this page, under “Show archived”.`,
+      : `${name} is archived. It is at the end of the list, under “Show archived”.`,
   )
 }
 
@@ -594,6 +597,14 @@ onUnmounted(() => { window.removeEventListener('beforeunload', onBeforeUnload) }
         </template>
       </template>
       <p v-else-if="!isAway && error === null" class="aside">Loading…</p>
+
+      <!-- Not before the list, which would move it. -->
+      <YourAccount
+        v-if="entries !== null && account.user !== null"
+        :user="account.user"
+        :account="account"
+        :change="changeList"
+      />
     </main>
 
     <PopupMenu

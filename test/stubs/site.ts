@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 
+import { AccountProblem, goodName } from '../../server/src/accounts'
 import { memoryStores } from '../../server/src/store'
 import { answer, BASE_URL, USER } from './file-server'
 
@@ -12,6 +13,8 @@ export class Site {
   hasAccounts = true
   /** Whose session the browser has. */
   user: string | null = USER
+  /** What they are called. */
+  name = 'Ada'
   /** Whether the server has forgotten that session, which it says at each request. */
   hasForgotten = false
   /** Which requests get no answer, by a part of their address. */
@@ -49,7 +52,10 @@ export class Site {
     if (url.endsWith('/get-session')) {
       const { user } = this
       return Promise.resolve(Response.json(
-        user && { session: { id: 's' }, user: { id: user, name: 'Ada', email: 'ada@example.edu' } }))
+        user && {
+          session: { id: 's' },
+          user: { id: user, name: this.name, email: 'ada@example.edu' },
+        }))
     }
     if (url.endsWith('/sign-in/email')) {
       const { password } = JSON.parse(init?.body as string) as { password: string }
@@ -60,6 +66,16 @@ export class Site {
       return Promise.resolve(Response.json({ user: { id: USER } }))
     }
     if (url.endsWith('/change-password') && !this.hasForgotten) {
+      return Promise.resolve(Response.json({ status: true }))
+    }
+    if (url.endsWith('/update-user') && !this.hasForgotten) {
+      const { name } = JSON.parse(init?.body as string) as { name: string }
+      try {
+        this.name = goodName(name)
+      } catch (error) {
+        if (!(error instanceof AccountProblem)) throw error
+        return Promise.resolve(Response.json({ message: error.message }, { status: 400 }))
+      }
       return Promise.resolve(Response.json({ status: true }))
     }
     if (url.endsWith('/sign-out')) {

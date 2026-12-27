@@ -7,7 +7,8 @@
 
 import { createAuthClient } from 'better-auth/client'
 
-import { ANSWER_TIMEOUT_MS } from '../../fs/unreachable'
+import { NotSignedInError } from '../../fs/session'
+import { ANSWER_TIMEOUT_MS, ServerUnreachableError } from '../../fs/unreachable'
 
 /**
  * Which ways in a server offers, as `/api/v1/auth/methods` reports them.
@@ -117,6 +118,24 @@ export async function signInWithPassword(
   } catch {
     return 'Scamper cannot reach the server. Check your connection and try again.'
   }
+}
+
+/**
+ * Changes the name of whoever is signed in.
+ * @throws if that did not work, with what the server has against the name if it refused it
+ */
+export async function changeName(client: AuthClient, name: string): Promise<void> {
+  const answer = await client.updateUser({
+    name,
+    fetchOptions: { timeout: ANSWER_TIMEOUT_MS },
+  }).catch(() => null)
+  if (answer?.error === null) return
+  const { status = 0, message } = answer?.error ?? {}
+  if (status === 401) throw new NotSignedInError()
+  if (status >= 400 && status < 500) {
+    throw new Error(message ?? 'Scamper could not change your name.')
+  }
+  throw new ServerUnreachableError()
 }
 
 /** Why a password was not changed, as far as is known. */

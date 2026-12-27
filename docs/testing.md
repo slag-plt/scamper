@@ -107,7 +107,7 @@ Both type into one file, also while the server is killed and started again.
 `policy.e2e.ts` has a program that tries to run JavaScript, which the policy in the `Caddyfile` keeps it from.
 `projects.e2e.ts` (#903) has an account with several projects, and `sharing.e2e.ts` two people who have one together.
 `labs.e2e.ts` (#904) has an instructor, and two students who work on their lab.
-`password.e2e.ts` (#920) changes a password while a file is open in two tabs and on another computer, and changes it back.
+`account.e2e.ts` (#920) changes the name and the password of the first account, while a file is open in another tab and on another computer, and changes them back.
 CI's `server-smoke` job runs them in Chromium, Firefox and WebKit.
 To run them here, start the stack, make three accounts with the same password (`scripts/server/user-add`), have one of them run labs (`scripts/server/user-instructor`), and then:
 

@@ -1,4 +1,4 @@
-import { findByRole, fireEvent, getAllByRole, getByLabelText, getByRole } from '@testing-library/dom'
+import { getAllByRole, getByRole } from '@testing-library/dom'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
@@ -56,39 +56,18 @@ async function openFileMenu(session: object | null): Promise<string[]> {
   await flushPromises()
   return getAllByRole(getByRole(document.body, 'menu'), 'menuitem')
     .map((item) => item.textContent)
-    .filter((label) => /sign|password/i.test(label))
+    .filter((label) => /sign|account/i.test(label))
 }
 
 test.each([
   ['without a server', null, []],
   ['on a server without accounts', { methods: { password: false }, user: null }, []],
   ['signed out', { methods: { password: true }, user: null }, ['Sign In…']],
-])('%s there is no password to change', async (_, session, expected) => {
+])('%s there is no account to change', async (_, session, expected) => {
   expect(await openFileMenu(session)).toEqual(expected)
 })
 
-test('signed in, one can change the password (#920)', async () => {
+test('signed in, there is the way to one\'s account (#920)', async () => {
   expect(await openFileMenu({ client: {}, methods: { password: true }, user: ADA }))
-    .toEqual(['Change Password…', 'Sign Out (ada@example.edu)'])
-  getByRole(document.body, 'menuitem', { name: 'Change Password…' }).click()
-  const dialog = await findByRole(document.body, 'dialog', { name: 'Change your password' })
-  expect(dialog.querySelector<HTMLInputElement>('[autocomplete=username]')?.value)
-    .toBe('ada@example.edu')
-  getByRole(dialog, 'button', { name: 'Cancel' }).click()
-  await flushPromises()
-  expect(document.body.textContent).not.toContain('Change your password')
-})
-
-test('if the session has ended by then, one signs in first', async () => {
-  const client = { changePassword: () => Promise.resolve({ error: { status: 401 } }) }
-  await openFileMenu({ client, methods: { password: true }, user: ADA })
-  getByRole(document.body, 'menuitem', { name: 'Change Password…' }).click()
-  const dialog = await findByRole(document.body, 'dialog', { name: 'Change your password' })
-  for (const label of [/^Current password/, /^New password \(/, /^New password again/]) {
-    fireEvent.input(getByLabelText(dialog, label), { target: { value: 'a password' } })
-  }
-  getByRole(dialog, 'button', { name: 'Change Password' }).click()
-  const signIn = await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
-  expect(signIn.textContent).toContain('Your session ended')
-  expect(document.querySelectorAll('dialog[open]')).toHaveLength(1)
+    .toEqual(['Your Account…', 'Sign Out (ada@example.edu)'])
 })

@@ -5,7 +5,7 @@ import type { MenuItem } from '../menu'
 import type { OpenProject } from '../../../fs'
 import { inWords, isPrivate, whoCanSee } from '../in-words'
 import { placesFor, type DrawerItem } from '../folders'
-import { LABS_PAGE, labsPageWith, PROJECTS_PAGE } from '../page-project'
+import { LABS_PAGE, labsPageWith, PROJECTS_PAGE, YOUR_ACCOUNT } from '../page-project'
 import { useScamperSession } from '../composables/use-scamper-session'
 import { useEditor } from '../composables/editor-context'
 import type { CodeMirrorEditorAdapter } from '../composables/codemirror-editor-adapter'
@@ -90,7 +90,6 @@ const props = defineProps<{
   selectFile?: (filename: string) => void
   signIn?: () => void
   signOut?: () => void
-  changePassword?: () => void
   /** One entry per panel that exists, for the View menu's placement section. */
   panelPlacement?: { label: string; floating: boolean; toggle: () => void }[]
   /** Shown at the left end of the bar, e.g. "(3.5.0)". */
@@ -270,7 +269,7 @@ const fileMenu = computed<MenuItem[]>(() => {
       ...(who === null
         ? [{ label: 'Sign In…', run: () => props.signIn?.() }]
         : [
-            { label: 'Change Password…', run: () => props.changePassword?.() },
+            { label: 'Your Account…', run: () => props.leaveTo?.(YOUR_ACCOUNT) },
             { label: `Sign Out (${who})`, run: () => props.signOut?.() },
           ]),
     )

@@ -643,7 +643,7 @@ describe('the link of a lab', () => {
     button('Start').click()
     expect(await answer('Starting Lab 3 did not work', 'OK')).toContain('That link leads nowhere')
     await says('This link does not lead to a lab any more.')
-    expect(queryByRole(document.body, 'region')).toBeNull()
+    expect(queryByRole(document.body, 'region', { name: 'Lab 3' })).toBeNull()
     expect(address.leaveFor).not.toHaveBeenCalled()
   })
 

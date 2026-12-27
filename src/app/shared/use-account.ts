@@ -1,14 +1,14 @@
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue'
 
 import { announceAccountChange, onAccountChange } from '../web/account-change'
-import { signInWithPassword, signOut } from '../web/auth-client'
+import { changeName, signInWithPassword, signOut } from '../web/auth-client'
 import { leaveFor, PROJECTS_PAGE } from '../web/page-project'
 import { restart, type ServerSession } from '../web/server-session'
 import { maySignOut } from '../web/signing-out'
 import type { Turns } from '../web/turns'
 import { UnsavedEdits } from '../web/unsaved-edits'
 
-/** Who is signed in to a page beside the IDE, and signing in and out there. */
+/** Who is signed in to a page beside the IDE, and what they can do about that there. */
 export type Account = ReturnType<typeof useAccount>
 
 /** @param turns what the page does to the account, which leaving it waits for */
@@ -55,6 +55,17 @@ export function useAccount(turns: Turns) {
     await startAgain()
   }
 
+  /**
+   * Changes the name of whoever is signed in.
+   * @throws if the server does not do so
+   */
+  async function rename(name: string) {
+    const { value: current } = session
+    if (current?.user == null) return
+    await changeName(current.client, name)
+    session.value = { ...current, user: { ...current.user, name } }
+  }
+
   async function handleSignOut() {
     if (session.value === null || user.value === null) return
     if (!(await maySignOut(new UnsavedEdits(user.value.id)))) return
@@ -77,6 +88,7 @@ export function useAccount(turns: Turns) {
     askToSignInAgain,
     closeDialog,
     signInWith,
+    rename,
     signOut: handleSignOut,
   })
 }
