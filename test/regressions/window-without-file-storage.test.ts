@@ -105,12 +105,12 @@ describe('the IDE', () => {
     expect(linkOnPage()).toBe(to)
   })
 
-  test('waits for a server that is away, since there is nothing else to open', async () => {
+  test.each(['/', '/?project=scratch'])('waits at %s for a server that is away', async (address) => {
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     refuseStorage()
     site.user = USER
     site.isAway = () => true
-    const loading = load()
+    const loading = load(address)
     // So that a failure is one of this test.
     loading.catch(() => undefined)
     await vi.waitFor(() => { expect(text()).toContain('It keeps trying.') })
@@ -158,9 +158,38 @@ describe('the list of projects', () => {
       .toContain('Sign in to work with the projects in your account.')
     await decline()
     await says(WHY)
+    // The browser's own reason is for whoever looks into it.
     expect(text()).not.toContain('transient')
+    expect(console.warn).toHaveBeenCalledWith(expect.objectContaining({
+      cause: expect.objectContaining({ message: 'an unknown transient reason' }) as unknown,
+    }))
     window.dispatchEvent(new Event('focus'))
     await flushPromises()
+    expect(queryByRole(document.body, 'dialog')).toBeNull()
+  })
+
+  test('waits for a server that is away, and offers nothing instead', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    refuseStorage()
+    site.user = USER
+    site.isAway = () => true
+    openPage()
+    await says('Scamper keeps trying.')
+    await flushPromises()
+    expect(queryByRole(document.body, 'button', { name: /in this browser instead/ })).toBeNull()
+    site.isAway = () => false
+    await vi.advanceTimersByTimeAsync(3000)
+    await findByRole(document.body, 'table')
+  })
+
+  test('only says so if the files are out of reach for a moment', async () => {
+    installStorage()
+    openPage()
+    await findByRole(document.body, 'table')
+    refuseStorage()
+    window.dispatchEvent(new Event('focus'))
+    await says('Scamper cannot list your projects.')
+    await says('an unknown transient reason')
     expect(queryByRole(document.body, 'dialog')).toBeNull()
   })
 

@@ -98,9 +98,10 @@ async function openOnServer(
       hasFiles = projects !== undefined
       return projects && (await openPageProject(projects))
     } catch (e) {
-      const browserWillDo = !hasFiles && (await isInBrowser(asked))
+      const isHere = await isInBrowser(asked)
+      const browserWillDo = isHere && !hasFiles
       // The first is what the page offers while it waits, so it must not wait again.
-      if (asked === BROWSER_SCRATCH || (browserWillDo && tries > 0)) {
+      if ((isHere && asked === BROWSER_SCRATCH) || (browserWillDo && tries > 0)) {
         setAccount(null)
         if (session !== null) session = { ...session, user: null }
         return undefined

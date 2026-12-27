@@ -80,20 +80,33 @@ const isInstructor = ref<boolean | null>(null)
 
 // ---------- the list ----------
 
+/** Whether there can be projects in this browser, once that is known. */
+const canUseBrowser = ref(false)
+void isInBrowser(null).then((can) => { canUseBrowser.value = can })
+
+/** @returns whether `e` is about a browser that keeps no files, and not only for a moment */
+const hasNoStorage = (e: unknown): e is NoStorageError =>
+  e instanceof NoStorageError && entries.value === null
+
 const { isAway, error, refresh, attempt } = useFresh(account, async () => {
   if (projects.value === null) await find()
   void askWhetherInstructor()
   if (await followLink()) return
   await askAboutLab()
   await list().catch((e: unknown) => {
-    // Those of an account are still within reach.
-    if (e instanceof NoStorageError) askToSignIn('Sign in to work with the projects in your account.')
+    if (hasNoStorage(e)) {
+      console.warn(e)
+      // Those of an account are still within reach.
+      askToSignIn('Sign in to work with the projects in your account.')
+    }
     throw e
   })
   void offerOnce()
-}, (e) => e instanceof NoStorageError
-  ? e.message
-  : `Scamper cannot list your projects. (${messageOf(e)})`)
+}, (e) => {
+  if (hasNoStorage(e)) return e.message
+  const reason = messageOf(e instanceof NoStorageError ? e.cause : e)
+  return `Scamper cannot list your projects. (${reason})`
+})
 
 async function find() {
   const onServer = await serverProjects()
@@ -537,7 +550,7 @@ onUnmounted(() => { window.removeEventListener('beforeunload', onBeforeUnload) }
       <p v-if="error !== null" class="banner banner--error" role="alert">{{ error }}</p>
       <p v-if="isAway" class="banner" role="alert">
         The server does not answer at the moment. Scamper keeps trying.
-        <template v-if="entries === null">
+        <template v-if="entries === null && canUseBrowser">
           <button type="button" class="link" @click="useBrowser">
             Show the projects in this browser instead
           </button>
