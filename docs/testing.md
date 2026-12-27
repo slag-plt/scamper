@@ -105,14 +105,38 @@ Operational notes:
 `test/e2e/live.e2e.ts` (#902) has the same student at two computers, each a real browser, against the compose stack.
 Both type into one file, also while the server is killed and started again.
 `projects.e2e.ts` (#903) has an account with several projects, and `sharing.e2e.ts` two people who have one together.
+`labs.e2e.ts` (#904) has an instructor, and two students who work on their lab.
 CI's `server-smoke` job runs them in Chromium, Firefox and WebKit.
-To run them here, start the stack, make two accounts with the same password (`scripts/server/user-add`), and then:
+To run them here, start the stack, make three accounts with the same password (`scripts/server/user-add`), have one of them run labs (`scripts/server/user-instructor`), and then:
 
 ```console
-SCAMPER_URL=http://localhost:8080 SCAMPER_EMAIL=... SCAMPER_PARTNER=... SCAMPER_PASSWORD=... SCAMPER_BROWSERS=chromium npm run test:e2e
+SCAMPER_URL=http://localhost:8080 SCAMPER_EMAIL=... SCAMPER_PARTNER=... SCAMPER_INSTRUCTOR=... SCAMPER_PASSWORD=... SCAMPER_BROWSERS=chromium npm run test:e2e
 ```
 
-They replace the files `lab.scm`, `other.scm`, `moving.scm` and `moved/lab.scm` of the first account, and delete the projects that they make.
+They replace the files `lab.scm`, `other.scm`, `moving.scm` and `moved/lab.scm` of the first account, and delete the projects and labs that they make.
+
+## A class at once
+
+`npm run load:lab` tells how a server does with a whole class (#904).
+Pairs of students start one lab at the same moment and all type, while an instructor watches them.
+It is no test, and CI does not run it: it prints how long things took, for a person to judge.
+
+A server takes at most 100 sign-ins at once from one address, so that is enough for 49 pairs.
+It takes the account `load-0@example.edu` for the instructor, and two for each pair, from `load-1@example.edu` on.
+Thirty pairs, who type two keys a second each for five minutes:
+
+```console
+for i in $(seq 0 60); do scripts/server/user-add "load-$i@example.edu" Load <password>; done
+scripts/server/user-instructor load-0@example.edu on
+SCAMPER_URL=http://localhost:8080 SCAMPER_PASSWORD=<password> npm run load:lab -- 30 2 5
+```
+
++ A key should be in the database within about three seconds, since a file is stored at most every two, and all keys have to arrive.
++ `docker stats` shows meanwhile what the server and the database take.
+  On a desktop computer in December 2026 that was 10% of one core and 115 MB for the server, and 5% and 170 MB for the database.
++ It deletes all labs and projects of these accounts, before and after, but not the accounts.
+  So if it is stopped half way, the next run tidies up.
+  To delete one, `echo load-1@example.edu | scripts/server/user-delete load-1@example.edu`.
 
 ## Style
 

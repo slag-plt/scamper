@@ -9,6 +9,8 @@ import {
   BROWSERS,
   dismiss,
   openBrowser,
+  openFile,
+  PROJECTS_URL,
   putFile,
   saveState,
   SCAMPER_URL,
@@ -19,8 +21,6 @@ import {
   textOf,
   type,
 } from './scamper'
-
-const PROJECTS_URL = `${SCAMPER_URL}/api/v1/projects`
 
 describe.each(BROWSERS)('projects with %s', (name) => {
   let browser: Browser
@@ -58,16 +58,13 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     return id
   }
 
-  const openFile = (filename: string) =>
-    page.getByRole('button', { name: `Open ${filename}` }).click()
-
   const projectShown = () => new URL(page.url()).searchParams.get('project')
 
   test('a page shows the one in its address, and the next one shows it again', async () => {
     const lab = await make({ names: ['lab.scm'] })
     await start(page, `?project=${lab}`)
     await dismiss(page)
-    await openFile('lab.scm')
+    await openFile(page, 'lab.scm')
     await expect.poll(() => textOf(page)).toBe('; in Scratch')
     expect(await page.getByRole('button', { name: 'Open moving.scm' }).count()).toBe(0)
     await type(page, 1, ' no more')
@@ -76,14 +73,14 @@ describe.each(BROWSERS)('projects with %s', (name) => {
 
     await start(page)
     expect(projectShown()).toBe(lab)
-    await openFile('lab.scm')
+    await openFile(page, 'lab.scm')
     await expect.poll(() => textOf(page)).toBe('; in Scratch no more')
   })
 
   test('a page follows a file to the project that it is moved to', async () => {
     await start(page, `?project=${await scratch()}`)
     await dismiss(page)
-    await openFile('moving.scm')
+    await openFile(page, 'moving.scm')
     await expect.poll(() => textOf(page)).toBe('; one')
     await type(page, 1, ' two')
     const lab = await make({ names: [], move: 'moving.scm' })
@@ -91,7 +88,7 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     await page.getByRole('button', { name: 'Open That Project' }).click()
     await expect.poll(projectShown).toBe(lab)
     await page.locator('.loading').waitFor({ state: 'hidden' })
-    await openFile('moving.scm')
+    await openFile(page, 'moving.scm')
     await expect.poll(() => textOf(page)).toBe('; one two')
     expect(await storedIn(page, 'moving.scm')).toBeNull()
   })
@@ -190,7 +187,7 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     const lab = await make({ names: [] })
     await start(page, `?project=${await scratch()}`)
     await dismiss(page)
-    await openFile('lab.scm')
+    await openFile(page, 'lab.scm')
     await expect.poll(() => textOf(page)).toBe('; in Scratch')
     await page.getByRole('button', { name: 'Actions for lab.scm' }).click()
     await page.getByRole('menuitem', { name: 'Copy to Project…' }).click()

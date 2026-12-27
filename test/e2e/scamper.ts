@@ -1,8 +1,17 @@
-// What the tests in real browsers do with Scamper's page. They need the compose stack,
-// and accounts in it: SCAMPER_URL, SCAMPER_EMAIL and SCAMPER_PASSWORD, and for sharing
-// SCAMPER_PARTNER, the address of someone else with the same password.
+// What the tests in real browsers do with Scamper's pages. They need the compose stack,
+// and accounts in it: SCAMPER_URL, SCAMPER_EMAIL and SCAMPER_PASSWORD. For sharing they need
+// SCAMPER_PARTNER, the address of someone else with the same password, and for labs
+// SCAMPER_INSTRUCTOR, that of someone who may run them.
 
-import { chromium, firefox, webkit, type Browser, type Page, type Request } from 'playwright'
+import {
+  chromium,
+  firefox,
+  webkit,
+  type Browser,
+  type Locator,
+  type Page,
+  type Request,
+} from 'playwright'
 import { expect } from 'vitest'
 
 export const setting = (name: string): string => {
@@ -13,6 +22,7 @@ export const setting = (name: string): string => {
 
 export const SCAMPER_URL = setting('SCAMPER_URL')
 export const FILES_URL = `${SCAMPER_URL}/api/v1/fs/files`
+export const PROJECTS_URL = `${SCAMPER_URL}/api/v1/projects`
 
 /** The names of those to run in, for a machine that does not have them all. */
 export const BROWSERS =
@@ -76,15 +86,31 @@ export async function dismiss(page: Page): Promise<void> {
   if (await page.locator('dialog[open]').count() > 0) await page.keyboard.press('Escape')
 }
 
-/** @returns the text that `page` shows in the editor, without the names at the cursors */
-export const textOf = (page: Page) =>
-  page.locator('.cm-content').first().evaluate((content) => {
+export const openFile = (page: Page, name: string) =>
+  page.getByRole('button', { name: `Open ${name}` }).click()
+
+/** @returns the text that the editor in `where` shows, without the names at the cursors */
+export const textOf = (where: Page | Locator) =>
+  where.locator('.cm-content').first().evaluate((content) => {
     const copy = content.cloneNode(true) as HTMLElement
     for (const cursor of copy.querySelectorAll('.cm-ySelectionCaret')) cursor.remove()
     return [...copy.querySelectorAll('.cm-line')].map((line) => line.textContent).join('\n')
   })
 
+/** Waits until the editor in `where` shows `text`. */
+export const shows = (where: Page | Locator, text: string) =>
+  expect.poll(() => textOf(where), { timeout: 30_000 }).toBe(text)
+
 export const saveState = (page: Page) => page.locator('.save-state').innerText()
+
+export const isSaved = (page: Page) =>
+  expect.poll(() => saveState(page), { timeout: 30_000 }).toBe('Saved')
+
+/** @returns what whoever is signed in on `page` is called */
+export async function nameOf(page: Page): Promise<string> {
+  const session = await page.request.get(`${SCAMPER_URL}/api/auth/get-session`)
+  return ((await session.json()) as { user: { name: string } }).user.name
+}
 
 /** Types at the end of the `line`th line, from 1. */
 export async function type(page: Page, line: number, text: string): Promise<void> {

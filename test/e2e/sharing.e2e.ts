@@ -7,21 +7,22 @@ import {
   BROWSERS,
   dismiss,
   FILES_URL,
+  isSaved,
+  nameOf,
   openBrowser,
+  openFile,
+  PROJECTS_URL,
   putFile,
-  saveState,
-  SCAMPER_URL,
   setting,
+  shows,
   signIn,
   signInByHand,
   start,
   storedIn,
-  textOf,
   type,
 } from './scamper'
 
 const PARTNER = setting('SCAMPER_PARTNER')
-const PROJECTS_URL = `${SCAMPER_URL}/api/v1/projects`
 
 describe.each(BROWSERS)('two people with %s', (browserName) => {
   let browser: Browser
@@ -52,11 +53,6 @@ describe.each(BROWSERS)('two people with %s', (browserName) => {
     await start(owner, `?project=${lab}`)
     await dismiss(owner)
   })
-
-  async function nameOf(page: Page): Promise<string> {
-    const session = await page.request.get(`${SCAMPER_URL}/api/auth/get-session`)
-    return ((await session.json()) as { user: { name: string } }).user.name
-  }
 
   /** Deletes the project of the last test, which nobody else may have for that. */
   async function remove() {
@@ -101,18 +97,12 @@ describe.each(BROWSERS)('two people with %s', (browserName) => {
     return url
   }
 
-  const openFile = (page: Page, name: string) =>
-    page.getByRole('button', { name: `Open ${name}` }).click()
-
   async function replaceText(page: Page, text: string) {
     await page.locator('.cm-line').first().click()
     await page.keyboard.press('ControlOrMeta+A')
     await page.keyboard.type(text)
     await shows(page, text)
   }
-
-  const shows = (page: Page, text: string) =>
-    expect.poll(() => textOf(page), { timeout: 30_000 }).toBe(text)
 
   /** @returns what then gives the last text of lab.scm that the editor of `page` had */
   async function watchText(page: Page): Promise<() => Promise<string>> {
@@ -129,9 +119,6 @@ describe.each(BROWSERS)('two people with %s', (browserName) => {
     })
     return () => text.evaluate((last) => last.text)
   }
-
-  const isSaved = (page: Page) =>
-    expect.poll(() => saveState(page), { timeout: 30_000 }).toBe('Saved')
 
   /** Follows a link as the partner, and opens the file. */
   async function follow(link: string) {
