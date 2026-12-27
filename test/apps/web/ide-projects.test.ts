@@ -261,7 +261,7 @@ test('a file that is moved stays open if its last edits can be kept nowhere', as
     project: SCRATCH, folder: '', names: [], move: 'lab.scm',
   })
   await server.start()
-  expect(await answer('lab.scm was moved', 'OK')).toContain('Please copy them from the editor')
+  expect(await answer('Could not save lab.scm', 'OK')).toContain('Please copy them from the editor')
   expect(editor().value).toBe('"mine"')
 
   // There is room again.

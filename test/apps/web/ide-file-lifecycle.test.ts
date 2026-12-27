@@ -226,32 +226,6 @@ describe('IDE file lifecycle', () => {
       )
     }
 
-    const selected = () =>
-      document.querySelector('.file.selected .file-name')?.textContent.trim()
-
-    test('unsaved work moves to a copy, and the student is told', async () => {
-      const wrapper = await mountIde('one.scm')
-      try {
-        await fs.saveFile('one.scm', '(display "theirs")')
-        type('(display "mine")')
-        await pick('File', /^Save(?! As)/)
-
-        const dialog = getByRole(document.body, 'dialog', {
-          name: 'Changed in two places',
-        })
-        expect(dialog.textContent).toContain('yours is now one (from this browser).scm')
-        expect(editorText()).toBe('(display "mine")')
-        expect(selected()).toBe('one (from this browser).scm')
-
-        getByRole(dialog, 'button', { name: 'OK' }).click()
-        await flushPromises()
-        await openFile('one.scm')
-        expect(editorText()).toBe('(display "theirs")')
-      } finally {
-        wrapper.unmount()
-      }
-    })
-
     test('coming back to the window shows the newer version', async () => {
       const wrapper = await mountIde('one.scm')
       try {

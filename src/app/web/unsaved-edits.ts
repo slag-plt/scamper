@@ -6,7 +6,6 @@ import { saveKeepingBoth } from './keep-both'
 import type { LiveDocument } from './live-document'
 import { LiveFiles } from './live-files'
 import { ifFree, locks } from './locks'
-import { Turns } from './turns'
 
 /**
  * Edits that may not have reached the server, kept in this browser until they
@@ -25,7 +24,7 @@ export interface Edits {
   contents: string
   /** Fingerprints of what the file can have in it if nobody else changed it. */
   seen: string[]
-  /** For a file that was edited live, its document and what was not stored of it. */
+  /** The file's document and what was not stored of it, unless the server refused that. */
   live?: { docId: string; update: Uint8Array }
 }
 
@@ -94,11 +93,15 @@ export class UnsavedEdits {
     }
   }
 
-  /** Leaves what this visit has kept so far to {@link forEachEarlier}, as earlier edits. */
-  setAside(): void {
+  /**
+   * Leaves what this visit has kept so far to {@link forEachEarlier}, as earlier edits.
+   * @returns whether all of it is there now, or {@link isKeeping} says that it is not
+   */
+  setAside(): boolean {
+    if (!this.isKeeping) return false
     try {
       const kept = localStorage.getItem(this.key)
-      if (kept === null) return
+      if (kept === null) return true
       // First, as there may be no room for both.
       localStorage.removeItem(this.key)
       try {
@@ -109,7 +112,9 @@ export class UnsavedEdits {
       }
     } catch {
       // Then nothing could be kept either.
+      this.isKeeping = false
     }
+    return this.isKeeping
   }
 
   /** @returns what other visits have kept, oldest first */
@@ -173,7 +178,7 @@ export interface BroughtBack {
   copy: string | null
 }
 
-/** The files of a project, and the same as they are edited live, if they can be. */
+/** The files of a project, and the same as they are edited live. */
 interface Opened {
   backend: FS.Backend
   liveFiles: LiveFiles | null
@@ -232,7 +237,7 @@ export async function bringBackToProject(
 /** @returns a connection to edit the files of another project than the page shows */
 function liveFilesOf(backend: FS.Backend): LiveFiles | null {
   const { serverUrl } = backend
-  return serverUrl === undefined ? null : new LiveFiles(serverUrl, backend, () => undefined)
+  return serverUrl === undefined ? null : new LiveFiles(serverUrl, backend)
 }
 
 /**
@@ -248,10 +253,14 @@ export async function bringBack(
 ): Promise<BroughtBack | Moved | null> {
   const { fs, history } = backend
   if (liveFiles !== null && live !== undefined) {
-    const file = await liveFiles.connect(filename, live.docId, new Turns(), {})
-    if (typeof file !== 'string') return addTo(file, backend, live.update, contents)
-    if (file !== 'off' && file !== 'replaced') return file
-    // Otherwise there is no such document any more, and the text is all there is.
+    const file = await liveFiles.connect(filename, live.docId)
+    if (typeof file !== 'string') {
+      const saved = await addTo(file, backend, live.update, contents)
+      if (saved !== 'ended') return saved
+    } else if (file !== 'cut-off' && file !== 'replaced') {
+      return file
+    }
+    // The document is gone, does not take them, or is out of reach. That leaves the text.
   }
 
   const files = await fs.getFileList()
@@ -264,18 +273,22 @@ export async function bringBack(
   return save(backend, filename, contents, seen)
 }
 
-/** Adds edits to the live document that they were made to, as `bringBack` does. */
+/**
+ * Adds edits to the live document that they were made to, as `bringBack` does.
+ * @returns also 'ended' if the server closed it for that, or just then
+ */
 async function addTo(
   file: LiveDocument,
   backend: FS.Backend,
   update: Uint8Array,
   contents: string,
-): Promise<BroughtBack | null> {
+): Promise<BroughtBack | 'ended' | null> {
   try {
     const outcome = file.addEarlier(update, contents)
     // To a copy even if somebody has emptied the file, which is a change like any other.
     if (outcome === 'changed') return await save(backend, file.name, contents, [], contents)
     if (file.state !== 'saved' && !(await file.pin())) {
+      if (file.hasEnded) return 'ended'
       throw new Error('The server cannot store them at the moment.')
     }
     return outcome === 'there' ? null : { filename: file.name, copy: null }

@@ -29,8 +29,11 @@ export const CLOSED = {
   stopping: 1012,
 } as const
 
-/** Well above what an edit takes. A socket that sends more is closed. */
-const MAX_MESSAGE_BYTES = 5 * 1024 * 1024
+/**
+ * Enough for any text that a file can have, in one paste (`MAX_LENGTH`, of up to 3 bytes
+ * each). A socket that sends more is closed.
+ */
+const MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 
 /**
  * How often to see whether a page is still there, and may be. Proxies commonly close a

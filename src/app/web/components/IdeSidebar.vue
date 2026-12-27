@@ -33,6 +33,8 @@ const props = defineProps<{
   connection?: 'online' | 'offline'
   /** The open file, if it has changes that could not be saved. */
   unsavedFile?: string
+  /** Anything else to know about the connection. */
+  notice?: string
   signIn?: () => void
   signOut?: () => void
   /** Makes a file or a folder, in `folder` if one is named. */
@@ -305,6 +307,7 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
     <p v-if="unsavedFile !== undefined" class="sidebar-problem" role="status">
       {{ unsavedFile }} is not saved. Your changes are only in this browser.
     </p>
+    <p v-if="notice !== undefined" class="sidebar-problem" role="status">{{ notice }}</p>
     <!-- Only the operations that are about the drawer as a whole. Anything
          about one file or folder lives in its own menu, below. -->
     <div class="sidebar-actions">

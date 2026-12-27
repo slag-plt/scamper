@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
+import { LiveFiles } from '../../../src/app/web/live-files'
 import { liveEvaluation } from '../../../src/app/web/run-prefs'
 import * as FS from '../../../src/fs'
 import { initialize } from '../../../src/scamper'
+import { MAX_LENGTH } from '../../../server/src/documents'
 import { SCRATCH } from '../../stubs/file-server'
-import { letNoSocketThrough, LiveServer } from '../../stubs/live-server'
+import { blockSockets, LiveServer, noteCutOff } from '../../stubs/live-server'
 import { mockEditorHandle } from '../../stubs/mock-editor-handle'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
@@ -44,10 +46,11 @@ await initialize()
 let server: LiveServer
 let unmount: () => void
 
-/** Opens the IDE on two files and `others`. */
-async function start(others: Record<string, Uint8Array> = {}) {
+/** Opens the IDE on two files and `others`, once there is a server and `before` is done. */
+async function start(others: Record<string, Uint8Array> = {}, before = () => { /* no */ }) {
   installMemoryStorage()
   server = await LiveServer.start()
+  before()
   for (const [name, bytes] of Object.entries(others)) await server.put(name, bytes)
   await server.put('lab.scm', '(+ 1 2)')
   await server.put('other.scm', '"other"')
@@ -77,8 +80,14 @@ function type(text: string) {
   fireEvent.input(editor(), { target: { value: text } })
 }
 
+// It takes that long if no socket gets through.
 const shows = (text: string) =>
-  vi.waitFor(() => { expect(editor().value).toBe(text) }, { timeout: 5000 })
+  vi.waitFor(() => { expect(editor().value).toBe(text) }, { timeout: 10_000 })
+
+const isReadOnly = () => document.querySelector('.read-only') !== null
+
+const isEditable = () =>
+  vi.waitFor(() => { expect(isReadOnly()).toBe(false) }, { timeout: 10_000 })
 
 const saveState = () => document.querySelector('.save-state')?.textContent.trim()
 
@@ -89,6 +98,13 @@ async function open(filename: string, expected: string) {
   await vi.waitFor(() => {
     expect(document.querySelector(`[data-file="${filename}"] .selected`)).not.toBeNull()
   })
+}
+
+/** @returns whether the browser would ask before it leaves the page */
+function asksToLeave() {
+  const leaving = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(leaving)
+  return leaving.defaultPrevented
 }
 
 async function pick(menu: string, item: RegExp | string) {
@@ -277,6 +293,24 @@ describe('a file that is edited live', () => {
     await isStored({ 'lab.scm': 'other', [copy]: 'mine, too' })
   }, 15_000)
 
+  // What is typed in between would be in no file.
+  test('is read-only from when it is replaced elsewhere until it is open again', async () => {
+    const isReadOnly = () => mockEditorHandle.adapter?.status().readOnly
+    expect(isReadOnly()).toBe(false)
+    let answerRequests: () => void = () => undefined
+    const isAnswering = new Promise<void>((resolve) => { answerRequests = resolve })
+    const real = fetch
+    vi.stubGlobal('fetch', (...args: Parameters<typeof fetch>) =>
+      isAnswering.then(() => real(...args)))
+    await server.stores.documents.remove(fileNamed('lab.scm'), new Date())
+    await server.put('lab.scm', 'other')
+    await vi.waitFor(() => { expect(isReadOnly()).toBe(true) })
+    expect(editor().value).toBe('(+ 1 2)')
+    answerRequests()
+    await shows('other')
+    expect(isReadOnly()).toBe(false)
+  })
+
   test('is not left without asking while it cannot be saved (#886)', async () => {
     await server.stop()
     type('(+ 1 3)')
@@ -289,15 +323,35 @@ describe('a file that is edited live', () => {
     getByRole(document.body, 'button', { name: 'Sign out' }).click()
     await answer('Sign out without saving?', 'Cancel')
     expect(restart).not.toHaveBeenCalled()
-    const closing = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(closing)
-    expect(closing.defaultPrevented).toBe(true)
+    expect(asksToLeave()).toBe(true)
     expect(editor().value).toBe('(+ 1 3)')
 
     await server.start()
     await vi.waitFor(() => { expect(saveState()).toBe('Saved') }, { timeout: 10_000 })
     expect(await server.files()).toMatchObject({ 'lab.scm': '(+ 1 3)' })
   }, 15_000)
+
+  test('does not keep Scamper from closing unless it has edits that are only here', async () => {
+    expect(asksToLeave()).toBe(false)
+    type('(+ 1 3)')
+    expect(asksToLeave()).toBe(false)
+    await vi.waitFor(() => { expect(saveState()).toBe('Saved') })
+    await server.stop()
+    await flushPromises()
+    expect(asksToLeave()).toBe(false)
+    type('(+ 1 4)')
+    await vi.waitFor(() => { expect(saveState()).toBe('Not saved yet') })
+    expect(asksToLeave()).toBe(true)
+  })
+
+  test('asks first if the browser cannot keep edits that do not arrive', async () => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full') })
+    // The connection seems to be there.
+    vi.spyOn(WebSocket.prototype, 'send').mockReturnValue()
+    type('(+ 1 3)')
+    await vi.waitFor(() => { expect(asksToLeave()).toBe(true) }, { timeout: 5000 })
+    expect(saveState()).toBe('Saving…')
+  })
 
   test('is not left without a word if the server does not answer', async () => {
     vi.spyOn(WebSocket.prototype, 'send').mockReturnValue()
@@ -328,17 +382,6 @@ describe('a file that is edited live', () => {
     const dialog = await findByRole(document.body, 'dialog', { name: /Sign in/ })
     expect(dialog.textContent).toContain('Your session ended')
   })
-})
-
-test('the header says that a file saved as a whole is not, once offline', async () => {
-  letNoSocketThrough()
-  await start()
-  type('(+ 1 3)')
-  await flushPromises()
-  expect(saveState()).toBe('Saving…')
-  Connectivity.reportUnreachable()
-  await flushPromises()
-  expect(saveState()).toBe('Not saved yet')
 })
 
 test('a file that cannot be edited is shown, with an offer to download it', async () => {
@@ -388,21 +431,148 @@ test('restoring over a file that is only shown asks first, and makes it editable
     await isStored({ 'odd.txt': stored })
     await shows(stored)
   }
+  await isEditable()
   type('newer')
   await open('other.scm', '"other"')
   await isStored({ 'odd.txt': 'newer' })
 })
 
-test('a version is restored into the open file after that was deleted elsewhere', async () => {
-  // Or its page would hear of that, and close it.
-  letNoSocketThrough()
-  await start()
-  await server.stores.history.record(SCRATCH, 'lab.scm', 'older', new Date(), true)
-  await server.stores.documents.remove(fileNamed('lab.scm'), new Date())
-  const history = await openHistory('lab.scm')
-  getByRole(history, 'button', { name: /this version/ }).click()
-  await shows('older')
-  await isStored({ 'lab.scm': 'older' })
+describe('where no live connection gets through', () => {
+  const CUT_OFF = 'This network lets no live connection through'
+  const notices = () => [...document.querySelectorAll('.sidebar-problem')]
+    .map(({ textContent }) => textContent.trim())
+  const results = () => getByRole(document.body, 'status', { name: 'Results' }).textContent
+
+  test('a file can be read and run, and edited as soon as one does', async () => {
+    let unblock = () => { /* not yet */ }
+    await start({}, () => { unblock = blockSockets() })
+    expect(isReadOnly()).toBe(true)
+    expect(notices()).toEqual([expect.stringContaining(`${CUT_OFF}, so files cannot be edited`)])
+    // Nor is there anything to say of saving, or to download it for.
+    expect(saveState()).toBeUndefined()
+    expect(queryByRole(document.body, 'dialog')).toBeNull()
+    // But if one asks, since the file drawer can be closed.
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    const dialog = await findByRole(
+      document.body, 'dialog', { name: 'lab.scm cannot be edited here' })
+    expect(dialog.textContent).toContain(CUT_OFF)
+    await answer('lab.scm cannot be edited here', 'OK')
+    getByRole(document.body, 'button', { name: 'Run' }).click()
+    await vi.waitFor(() => { expect(results()).toContain('3') })
+
+    unblock()
+    await isEditable()
+    expect(notices()).toEqual([])
+    // What is on screen stays there.
+    expect(results()).toContain('3')
+    type('(+ 1 3)')
+    await isStored({ 'lab.scm': '(+ 1 3)' })
+  }, 25_000)
+
+  test('another file is opened to look at too, and has what was changed since', async () => {
+    await start({}, blockSockets)
+    await open('other.scm', '"other"')
+    expect(isReadOnly()).toBe(true)
+    await server.put('other.scm', '"newer"')
+    window.dispatchEvent(new Event('focus'))
+    await shows('"newer"')
+  }, 25_000)
+
+  test('a version is restored into the open file after that was deleted elsewhere', async () => {
+    await start({}, blockSockets)
+    await server.stores.history.record(SCRATCH, 'lab.scm', 'older', new Date(), true)
+    await server.stores.documents.remove(fileNamed('lab.scm'), new Date())
+    const history = await openHistory('lab.scm')
+    getByRole(history, 'button', { name: /this version/ }).click()
+    await shows('older')
+    await isStored({ 'lab.scm': 'older' })
+  }, 25_000)
+
+  test('any more, one can go on typing, and is told where that is', async () => {
+    const opened = vi.spyOn(LiveFiles.prototype, 'open')
+    await start()
+    await server.stop()
+    type('(+ 1 3)')
+    // Which it finds out after a while.
+    noteCutOff(opened.mock.contexts[0] as LiveFiles)
+    await flushPromises()
+    expect(isReadOnly()).toBe(false)
+    expect(notices()).toEqual([expect.stringContaining('Your changes are kept in this browser')])
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Could not save lab.scm' })
+    expect(dialog.textContent).toContain(CUT_OFF)
+    // Which saves them, and needs no question of the browser's.
+    await answer('Could not save lab.scm', 'Reload')
+    expect(restart).toHaveBeenCalledWith(true)
+    expect(asksToLeave()).toBe(false)
+    type('(+ 1 4)')
+
+    // Without a server, there is nothing to say of that.
+    Connectivity.reportUnreachable()
+    await flushPromises()
+    expect(notices()).toEqual([])
+
+    await server.start()
+    await isStored({ 'lab.scm': '(+ 1 4)' })
+    await vi.waitFor(() => { expect(notices()).toEqual([]) })
+  }, 15_000)
+})
+
+describe('a file that the server closes while it has edits', () => {
+  const isAway = async () => {
+    await server.stop()
+    type('mine')
+    await flushPromises()
+  }
+  const isBack = async () => {
+    await server.start()
+    return findByRole(document.body, 'dialog', {}, { timeout: 10_000 })
+  }
+
+  test('is there again with them if it was deleted', async () => {
+    await start()
+    await isAway()
+    await server.stores.documents.remove(fileNamed('lab.scm'), new Date())
+    expect((await isBack()).textContent).toContain('Scamper saved the changes to lab.scm')
+    await answer('Your changes are saved', 'OK')
+    await vi.waitFor(() => { expect(saveState()).toBe('Saved') })
+    type('mine, too')
+    await isStored({ 'lab.scm': 'mine, too' })
+  }, 25_000)
+
+  test('is left open to copy them if there is no room for them anywhere', async () => {
+    await start()
+    const setItem = vi.spyOn(localStorage, 'setItem')
+      .mockImplementation(() => { throw new Error('full') })
+    await isAway()
+    await server.stores.documents.remove(fileNamed('lab.scm'), new Date())
+    expect((await isBack()).textContent).toContain('Please copy them from the editor')
+    await answer('Could not save lab.scm', 'OK')
+    expect(editor().value).toBe('mine')
+    getByRole(document.body, 'button', { name: 'Open other.scm' }).click()
+    await flushPromises()
+    await answer('Could not save lab.scm', 'OK')
+    // Said once is enough.
+    expect(queryByRole(document.body, 'dialog')).toBeNull()
+    expect(editor().value).toBe('mine')
+
+    // There is room again.
+    setItem.mockRestore()
+    window.dispatchEvent(new Event('focus'))
+    await answer('Your changes are saved', 'OK')
+    await isStored({ 'lab.scm': 'mine' })
+  }, 25_000)
+
+  test('is shown with them, and an offer to download it, if they made it too long', async () => {
+    await start()
+    const long = 'x'.repeat(MAX_LENGTH + 1)
+    type(long)
+    await answer('Your changes are saved', 'OK')
+    await answer('lab.scm cannot be edited here', 'Close')
+    await isStored({ 'lab.scm': long })
+    expect(editor().value).toBe(long)
+    expect(document.body.textContent).toContain('Read-only')
+  }, 25_000)
 })
 
 test('the history says that it cannot be read, also once told of being offline', async () => {

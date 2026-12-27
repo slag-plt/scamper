@@ -43,6 +43,7 @@ vi.mock('../../src/app/web/live-files', () => ({
     open = live.open
     close = () => undefined
   },
+  MissingCodeError: class extends Error {},
 }))
 // Else it offers files that other tests left in this browser, maybe during the next test.
 vi.mock('../../src/app/web/local-import', () => ({
@@ -78,7 +79,7 @@ test('someone who types goes on if the open file cannot be opened again (#954)',
     pin: () => Promise.resolve(true),
     close: () => undefined,
   } as unknown as OpenFile & { name: string }
-  live.open.mockImplementationOnce((_name, _turns, given: LiveOptions) => {
+  live.open.mockImplementationOnce((_name, given: LiveOptions) => {
     options = given
     return Promise.resolve(file)
   })

@@ -69,8 +69,8 @@ export function createCodeMirrorEditorAdapter(
      *        LSP and the formatter, anything else gets a plain editor. Omitted
      *        means a Scamper program.
      * @param opts.awareness where others are in the text, if they can be
-     * @param opts.isAgain that it is the file that is open already, so the cursor
-     *        stays where it is: someone may be typing.
+     * @param opts.isAgain that it is the file that is open already, so the editor
+     *        stays where it is in it: someone may be typing.
      */
     openDocument(
       text: Y.Text,
@@ -82,6 +82,7 @@ export function createCodeMirrorEditorAdapter(
       } = {},
     ) {
       const { anchor, head } = view.state.selection.main
+      const place = view.scrollSnapshot()
       loaded = true
       openText = text
       mode =
@@ -98,7 +99,10 @@ export function createCodeMirrorEditorAdapter(
       // setState doesn't fire update listeners; the cursor resets to the top of
       // the document, so report the top-level status.
       onCursorChange?.(TOP_LEVEL)
-      if (opts.isAgain) this.selectRange(anchor, head)
+      if (opts.isAgain) {
+        this.selectRange(anchor, head)
+        view.dispatch({ effects: place })
+      }
     },
 
     initializeDummyDoc() {

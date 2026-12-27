@@ -387,25 +387,6 @@ describe('a folder', () => {
     expect(await stored()).toEqual(['labs/a.scm', 'labs/c.scm', 'labs/labs/b.scm'])
   })
 
-  test('takes along the copy of an open file that was changed in two places', async () => {
-    await mountLabs()
-    await click('Folder labs')
-    await click('Open labs/lab1.scm')
-    edit('; mine')
-    await fs.saveFile('labs/lab1.scm', '; from another computer')
-    await pick('labs', 'Rename…')
-    await answer('OK', 'old')
-    expect(shown()).toContain('Changed in two places')
-    expect(await stored()).toEqual([
-      'old/.folder', 'old/lab1 (from this browser).scm', 'old/lab1.scm', 'old/lab2.scm',
-      'old/week 1/cat.png', 'z.scm',
-    ])
-    expect(await fs.loadFile('old/lab1.scm')).toBe('; from another computer')
-    expect(await fs.loadFile('old/lab1 (from this browser).scm')).toBe('; mine')
-    expect(editorText()).toBe('; mine')
-    expect(rows()).toContain('Open old/lab1 (from this browser).scm')
-  })
-
   test.each(['Rename…', 'Delete'])('cannot be used until %s is done', async (action) => {
     await mountLabs()
     const drawer = () => document.querySelector('.file-drawer')?.getAttribute('aria-busy')

@@ -24,9 +24,9 @@ const PORT = Number(process.env.PORT ?? 3000)
 
 /**
  * The largest request body accepted, so a stray upload cannot exhaust memory.
- * Scamper files are a few KB; this is generous.
+ * Scamper files are a few KB; this is as much as an edit may have.
  */
-const MAX_BODY_BYTES = 5 * 1024 * 1024
+const MAX_BODY_BYTES = 8 * 1024 * 1024
 
 /** How long a stopping server waits for its requests. Docker allows it 30 s. */
 const STOP_WITHIN_MS = 20_000

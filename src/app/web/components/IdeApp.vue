@@ -64,7 +64,7 @@ import { ScamperError, type Range, type Value } from '../../../lpm'
 import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
 import type { OpenFile } from '../../../live/open-file'
 import type { LiveDocument } from '../live-document'
-import { LiveFiles } from '../live-files'
+import { LiveFiles, MissingCodeError } from '../live-files'
 import * as FS from '../../../fs'
 import { BROWSER_SCRATCH, BrowserProjects } from '../../../fs/browser-projects'
 import { ServerProjects } from '../../../fs/server-projects'
@@ -282,6 +282,8 @@ const saveProblem = ref<{ filename: string; reason: string } | null>(null)
 const fileStatus = ref<Pick<OpenFile, 'access' | 'state' | 'others'> | null>(null)
 // The files of the server, edited live (#902).
 let liveFiles: LiveFiles | null = null
+// Whether this network lets no live connection through, although the server answers.
+const isCutOff = ref(false)
 // Edits that are not on the server yet, kept in this browser too (#363).
 const unsavedEdits = filesOnServer
   ? new UnsavedEdits(fileServer?.user?.id ?? '')
@@ -871,14 +873,28 @@ watch(showHiddenFiles, () => {
 
 /**
  * Whether the open file is shown rather than edited: one Scamper keeps for itself
- * (#178), or one that the server cannot edit as text.
+ * (#178), one that the server cannot edit as text, or any while {@link isCutOff}.
  */
-const isCurrentFileReadOnly = computed(() => fileStatus.value?.access === 'view')
+const isCurrentFileReadOnly = computed(() =>
+  fileStatus.value !== null && fileStatus.value.access !== 'edit')
 
 /** What became of the open file's edits. Only said of those that go to a server. */
 const saveState = computed(() => {
   if (!filesOnServer || fileStatus.value?.access !== 'edit') return null
   return saveProblem.value === null ? fileStatus.value.state : 'kept'
+})
+
+const CUT_OFF = 'This network lets no live connection through'
+
+/** What to say of that, if there is anything. */
+const cutOffNotice = computed(() => {
+  if (!isCutOff.value || connection.value === 'offline') return undefined
+  if (isViewOnly.value) return `${CUT_OFF}, so you do not see what others type until it does.`
+  return fileStatus.value?.access === 'edit'
+    ? `${CUT_OFF} at the moment. Your changes are kept in this browser, and saved once it ` +
+        'does, or once you reload the page.'
+    : `${CUT_OFF}, so files cannot be edited here. You can still read, run and download them. ` +
+        'Another network may let one through.'
 })
 
 // ---------- the project ----------
@@ -1005,8 +1021,7 @@ async function moveToShare(name: string, names: string[]) {
       stopRuns()
       await fileSession?.finishOpenFile()
       if (wasOpen) {
-        // It was changed elsewhere too, so the edits are in another file now, as
-        // `handleKeptBoth` says. Which of the two to share is for the student to decide.
+        // It was given another name just now. Whether to go on is for the student to decide.
         if (filename !== currentFile.value) return
         // Or it would say here that the file was moved in another tab.
         closeOpenFile()
@@ -1376,9 +1391,10 @@ async function takeNewerVersion() {
   if (isLoadingFile) return
   const file = fileSession?.getOpenFile()
   if (file === null || file === undefined) return
-  // It was renamed somewhere else, and could not be opened again then.
-  if (!isEditedAlike(file.name, nameInEditor)) {
-    await switchToFile(file.name, { isAsked: false })
+  // It can be edited now, or was renamed somewhere else and could not be opened again then.
+  const isEditable = file.access === 'cut-off' && !isCutOff.value
+  if (isEditable || !isEditedAlike(file.name, nameInEditor)) {
+    await openAgain(file.name)
     return
   }
   try {
@@ -1402,15 +1418,27 @@ let nameInEditor = ''
 const isEditedAlike = (a: string, b: string) =>
   extensionOf(a) === extensionOf(b) && folderOf(a) === folderOf(b)
 
+/** @param isAgain whether the editor has that text already, so that the cursor stays */
+function showInEditor({ name, text, access, awareness }: OpenFile, isAgain: boolean) {
+  nameInEditor = name
+  editor().openDocument(
+    text, { readOnly: access !== 'edit', filename: name, awareness, isAgain })
+}
+
 /** Shows the open file as it is now, which can have been renamed somewhere else. */
 function showOpenFile() {
+  const wasEdited = fileStatus.value?.access === 'edit'
   showFileStatus()
-  const name = fileSession?.getOpenFile()?.name
+  const file = fileSession?.getOpenFile() ?? null
   const before = currentFile.value
-  if (name === undefined || before === null || name === before) return
+  if (file === null || before === null) return
+  // The server takes no more edits of it.
+  if (wasEdited && file.access !== 'edit') showInEditor(file, true)
+  const { name } = file
+  if (name === before) return
   currentFile.value = name
   if (!isEditedAlike(name, nameInEditor) && !isLoadingFile) {
-    void switchToFile(name, { isAsked: false })
+    void openAgain(name)
     return
   }
   changeConfig({ lastOpenedFilename: name })
@@ -1418,43 +1446,50 @@ function showOpenFile() {
   void refreshFileDrawer()
 }
 
-/** Opens a file again that has another document, or lets go of it if it is gone. */
-async function handleEnded(file: LiveDocument) {
+/** The file that the server was the last to close. */
+let ended: LiveDocument | null = null
+
+/**
+ * Saves what the server did not take of {@link ended}, and opens that again, or the copy
+ * that the edits are in. Lets go of the file if it is gone.
+ */
+const handleEnded = oneAtATime(async () => {
+  const file = ended
+  if (file === null) return
   await refreshProject()
-  if (isProjectOver || fileSession?.getOpenFile() !== file) return
-  // Then it is about to be left anyway. If not, `takeNewerVersion` gets here again.
-  if (isLoadingFile) return
-  if (file.movedTo !== null) {
+  if (isProjectOver) return
+  const isOpen = () => fileSession?.getOpenFile() === file
+  if (isOpen()) {
+    if (!(await file.settled())) {
+      // This comes again with the next look at the file.
+      await announceSaveProblem()
+      return
+    }
+    saveProblem.value = null
+  }
+  if (file.movedTo !== null && isOpen() && !isLoadingFile) {
     await handleMoved(file.name, file.movedTo)
     return
   }
-  if (!file.isDeleted) {
-    await switchToFile(file.name, { isAsked: false })
+  const savedAs = (await bringBackEdits()).get(file.name)
+  if (savedAs === undefined) await refreshFileDrawer()
+  // Then it is about to be left anyway. If not, `takeNewerVersion` gets here again.
+  if (!isOpen() || isLoadingFile) return
+  if (savedAs !== undefined || files.value.some(({ name }) => name === file.name)) {
+    await openAgain(savedAs ?? file.name)
     return
   }
   closeOpenFile()
-  await refreshFileDrawer()
   await modalAlert({
     title: `${file.name} was deleted`,
     message:
       `${file.name} was deleted somewhere else, such as on another computer, so ` +
       'Scamper closed it here too.',
   })
-}
+})
 
 /** Lets go of the open file, which is in the project with the id `project` now. */
 async function handleMoved(filename: string, project: string) {
-  const isMoved = `You moved ${filename} to another project, perhaps in another tab`
-  if (unsavedEdits?.isKeeping === false) {
-    // Then they are only in the editor. This comes again with the next look at the file.
-    await modalAlert({
-      title: `${filename} was moved`,
-      message:
-        `${isMoved}. Your last changes are not in it, and this browser has no room to ` +
-        'keep them. Please copy them from the editor before you close the file here.',
-    })
-    return
-  }
   closeOpenFile()
   await refreshFileDrawer()
   // Those that it got just before it moved.
@@ -1462,20 +1497,12 @@ async function handleMoved(filename: string, project: string) {
   const isWanted = await modalConfirm({
     title: `${filename} was moved`,
     message:
-      `${isMoved}, so Scamper closed it here. Do you want to go there?`,
+      `You moved ${filename} to another project, perhaps in another tab, so Scamper closed ` +
+      'it here. Do you want to go there?',
     confirmLabel: 'Open That Project',
     cancelLabel: 'Stay Here',
   })
   if (isWanted) goToProject(project)
-}
-
-/**
- * Follows the editor's text to `copy`, where it was saved because `filename`
- * was changed somewhere else too (#884), and tells the student.
- */
-async function handleKeptBoth(filename: string, copy: string) {
-  showOpenFile()
-  await announceKeptBoth(filename, copy)
 }
 
 /** @param place where that is if not here, as in " in the project lab 3" */
@@ -1491,11 +1518,13 @@ async function announceKeptBoth(filename: string, copy: string, place = '') {
 
 /**
  * Saves the edits that an earlier visit could not, such as one that was offline
- * when the browser was closed (#363), and tells the student. They stay in this
- * browser until that has worked.
+ * when the browser was closed (#363), or that the server did not take, and tells the
+ * student. They stay in this browser until that has worked.
+ * @returns which file of this project has them now, for each that they were made to
  */
-async function bringBackEdits() {
-  if (!backend || unsavedEdits === null) return
+async function bringBackEdits(): Promise<Map<string, string>> {
+  const places = new Map<string, string>()
+  if (!backend || unsavedEdits === null) return places
   // To the files as they are stored, which is what the edits were made to.
   const here = { backend, liveFiles }
   const hadSome = await unsavedEdits.forEachEarlier(async (edits) => {
@@ -1504,6 +1533,7 @@ async function bringBackEdits() {
       const saved = await bringBackToProject(here, projects, edits)
       unsavedEdits.drop(key)
       if (saved === null) return
+      if (saved.project === undefined) places.set(filename, saved.copy ?? saved.filename)
       const place = saved.project === undefined ? '' : ` in the project ${saved.project.name}`
       if (saved.isRescued) {
         void modalAlert({
@@ -1530,6 +1560,7 @@ async function bringBackEdits() {
     }
   })
   if (hadSome) await refreshFileDrawer()
+  return places
 }
 
 /** Lets go of the open file, and of whatever kept it from being saved. */
@@ -1610,11 +1641,10 @@ function stopRuns() {
  * Opens `filename`, unless the open file cannot be saved or `filename` cannot be
  * loaded. Then everything stays as it is (#886).
  * @param options.find text to go to in the file, once it is open
- * @param options.isAsked whether the student did something just now that opens it
  */
 async function switchToFile(
   filename: string,
-  { find, isAsked = true }: { find?: string; isAsked?: boolean } = {},
+  { find }: { find?: string } = {},
 ): Promise<void> {
   if (!fs || !fileSession) return
   const focused = document.activeElement
@@ -1628,19 +1658,15 @@ async function switchToFile(
       // Forces a save of the outgoing file before loading the new one so a
       // quick edit is never lost on switch (issue #238).
       // It can have been given another name just now.
-      await fileSession.switchTo(filename, ({ name, text, access, awareness }) => {
+      await fileSession.switchTo(filename, (file) => {
         stopRuns()
         releaseBinaryFile()
-        const isAgain = name === currentFile.value
-        currentFile.value = name
-        nameInEditor = name
+        const isAgain = file.name === currentFile.value
+        currentFile.value = file.name
         showFileStatus()
-        editor().openDocument(
-          text, { readOnly: access === 'view', filename: name, awareness, isAgain })
+        showInEditor(file, isAgain)
       })
-      if (isCurrentFileReadOnly.value && !isViewOnly.value && !isHiddenName(filename)) {
-        void offerDownload(filename)
-      }
+      void offerDownload(filename)
       if (find !== undefined) {
         selectText(find)
         // Loading takes a while on a slow connection. Someone who has moved on
@@ -1649,11 +1675,10 @@ async function switchToFile(
       }
     }
   } catch (e) {
-    // `onSaveError` has said why edits are not saved.
-    const isNoted = !isAsked && (e instanceof UnsavedEditsError || noteServerError(e))
-    if (!isNoted) reportError(e, `Could not open ${filename}`)
-    // Whatever wanted to open a file may have just made or renamed it.
-    void refreshFileDrawer()
+    reportError(e, `Could not open ${filename}`)
+    // Whatever wanted to open a file may have just made or renamed it, and the one that
+    // is still open can have changed while the other loaded.
+    void refreshFileDrawer().then(takeNewerVersion)
     return
   } finally {
     isLoadingFile = false
@@ -1676,8 +1701,37 @@ async function switchToFile(
   await live.runNow()
 }
 
-/** Says why nothing can be typed into `filename`, and what to do instead. */
+/**
+ * Opens `filename` in place of the open file, which that has become or which can be edited
+ * by now. Whoever is reading or running it can go on with that.
+ */
+async function openAgain(filename: string): Promise<void> {
+  if (!fileSession) return
+  isLoadingFile = true
+  try {
+    await fileSession.switchTo(filename, (file) => {
+      const before = editor().getDoc()
+      showInEditor(file, true)
+      showOpenFile()
+      if (editor().getDoc() !== before) makeDirty(true)
+    })
+    void offerDownload(filename)
+  } catch (e) {
+    // `onSaveError` has said why edits are not saved.
+    const isNoted = e instanceof UnsavedEditsError || noteServerError(e)
+    if (!isNoted) reportError(e, `Could not open ${filename}`)
+  } finally {
+    isLoadingFile = false
+  }
+}
+
+/**
+ * Says why nothing can be typed into the open file `filename`, and what to do instead. Not
+ * if nobody would expect to, or it is only for want of a connection.
+ */
 async function offerDownload(filename: string): Promise<void> {
+  const isEditable = fileStatus.value?.access !== 'view'
+  if (isEditable || isViewOnly.value || isHiddenName(filename)) return
   const isWanted = await modalConfirm({
     title: `${filename} cannot be edited here`,
     message:
@@ -1736,6 +1790,14 @@ function noteServerError(error: unknown): boolean {
  */
 function reportError(error: unknown, title: string): void {
   if (reportServerError(error)) return
+  if (error instanceof MissingCodeError) {
+    void offerReload(
+      title,
+      'A part of Scamper could not be loaded, since the connection broke or there is a new ' +
+        'version. Reload the page to try again.',
+    )
+    return
+  }
   if (error instanceof UnsavedEditsError) {
     void announceSaveProblem()
     return
@@ -1746,6 +1808,13 @@ function reportError(error: unknown, title: string): void {
   void refreshProject()
 }
 
+/** Offers to load the page again, for the reason that `message` gives. */
+async function offerReload(title: string, message: string): Promise<void> {
+  const isWanted =
+    await modalConfirm({ title, message, confirmLabel: 'Reload', cancelLabel: 'Not Now' })
+  if (isWanted) restartForAccount(true)
+}
+
 // Set while the message below is on screen, so that whatever finds the file not
 // saved can say so, without saying it twice.
 let saveProblemAnnounced = false
@@ -1753,22 +1822,33 @@ let saveProblemAnnounced = false
 /** Says why the open file cannot be saved. */
 async function announceSaveProblem(): Promise<void> {
   if (saveProblemAnnounced || isProjectOver) return
-  if (saveProblem.value === null) {
+  // Then the server has closed it, and this browser has no room for its edits.
+  const isOnlyHere = isCurrentFileReadOnly.value
+  if (saveProblem.value === null && !isOnlyHere) {
     // Those two have a message of their own.
     if (sessionLapsed.value) return
     if (connection.value === 'offline') return announceOffline()
   }
   const { filename, reason } = saveProblem.value ?? {
     filename: currentFile.value ?? 'The open file',
-    reason: 'The server does not answer.',
+    reason: isCutOff.value ? `${CUT_OFF}.` : 'The server does not answer.',
   }
+  const title = `Could not save ${filename}`
   saveProblemAnnounced = true
-  await modalAlert({
-    title: `Could not save ${filename}`,
-    message:
-      `${reason}\n\nYour changes are still in the editor. ` +
-      'Scamper keeps trying to save them, but until that works, keep this tab open.',
-  })
+  if (isCutOff.value && !isOnlyHere && unsavedEdits?.isKeeping) {
+    // Which saves them as a text, and takes no live connection.
+    await offerReload(
+      title, `${reason}\n\nYour changes are kept in this browser. Reload the page to save them.`)
+  } else {
+    await modalAlert({
+      title,
+      message: isOnlyHere
+        ? 'The server does not take your last changes, and this browser has no room to keep ' +
+          'them. Please copy them from the editor, and then reload the page.'
+        : `${reason}\n\nYour changes are still in the editor. ` +
+          'Scamper keeps trying to save them, but until that works, keep this tab open.',
+    })
+  }
   saveProblemAnnounced = false
 }
 
@@ -2020,20 +2100,24 @@ async function handleFileDrop(droppedFiles: readonly File[], folder: string) {
 }
 
 /**
- * Saves the open file now, rather than waiting for the next autosave tick.
+ * Saves the open file now, or says why that does not work.
  *
  * Scamper saves on its own, so this exists because File > Save is where a
- * student will look when they want to be sure -- and because `save` declines
- * silently when there is nowhere to write, which for an action someone
- * deliberately picked should say so instead.
+ * student will look when they want to be sure.
  */
 async function handleSave() {
   if (!fileSession || currentFile.value === null) return
   if (!(await requireServer('Saving a file'))) return
+  if (fileStatus.value?.access === 'cut-off' && cutOffNotice.value !== undefined) {
+    // Which the file drawer says as well, but that can be closed.
+    await modalAlert({
+      title: `${currentFile.value} cannot be edited here`, message: cutOffNotice.value })
+    return
+  }
   const isSaved = (await fileSession.getOpenFile()?.pin()) ?? true
   // Or all is well, but more was typed than could be saved so far.
   if (isSaved || saveState.value === 'saving') return
-  // Said again, since autosave may have said it a while ago.
+  // Said again, as that can have been a while ago.
   await announceSaveProblem()
 }
 
@@ -2888,13 +2972,20 @@ async function handlePageShow(e: PageTransitionEvent) {
   if (!e.persisted) return
   if (!(await claimTab())) {
     displayError(OTHER_INSTANCE_MESSAGE)
+    // Or its old text could go into the history on top of what the other tab saves.
+    if (fileSession?.getOpenFile()?.state === 'saved') discardOpenFile()
+    return
   }
+  // Another tab can have edited the files in this browser meanwhile.
+  void takeNewerVersion()
 }
 
 function handleBeforeUnload(e: BeforeUnloadEvent) {
   // Asked before any await, since the browser only heeds an answer given at once.
-  const isUnsaved =
-    saveProblem.value !== null || fileSession?.getOpenFile()?.state === 'kept'
+  const state = fileSession?.getOpenFile()?.state
+  const isUnsaved = saveProblem.value !== null || state === 'kept' ||
+    // The connection can be dead without anyone having noticed so far.
+    (state === 'saving' && unsavedEdits?.isKeeping === false)
   const isLost = isInMemory.value && files.value.length > 0
   if ((isUnsaved || isLost) && !isRestarting) e.preventDefault()
   // Only this once: the page can stay after all, as with the browser's Stop button.
@@ -2950,10 +3041,10 @@ const pageShowWrapper = (e: PageTransitionEvent) => {
   void handlePageShow(e)
 }
 const focusWrapper = () => {
+  if (isLoading.value || connection.value === 'offline' || sessionLapsed.value) return
   void takeNewerVersion()
+  if (!filesOnServer) return
   // What others did to the files is only told to a page that has one open.
-  const canList = filesOnServer && connection.value === 'online' && !sessionLapsed.value
-  if (!canList || isLoading.value) return
   void refreshProject()
   void refreshFileDrawer()
 }
@@ -2977,9 +3068,15 @@ onMounted(async () => {
   FS.setBackend({ ...backend, fs })
   if (backend.serverUrl !== undefined) {
     projects = new ServerProjects(backend.serverUrl)
-    liveFiles = new LiveFiles(backend.serverUrl, backend, () => {
-      reportServerError(new NotSignedInError())
-    })
+    liveFiles = new LiveFiles(
+      backend.serverUrl,
+      backend,
+      () => { reportServerError(new NotSignedInError()) },
+      (isCutOffNow) => {
+        isCutOff.value = isCutOffNow
+        if (!isCutOffNow) void takeNewerVersion()
+      },
+    )
   }
   fileSession = new FileSession(
     backend,
@@ -3002,28 +3099,21 @@ onMounted(async () => {
         showFileStatus()
       },
       onChange: showOpenFile,
-      onEnded: (file) => { void handleEnded(file) },
+      onEnded: (file) => {
+        ended = file
+        void handleEnded()
+      },
       onProjectChanged: () => {
         void refreshProject()
         void refreshFileDrawer()
       },
       liveFiles,
-      onKeptBoth: (filename, copy) => {
-        void handleKeptBoth(filename, copy)
-        void refreshFileDrawer()
-      },
-      // Offline, autosave declines rather than stopping: the timer keeps
-      // ticking and starts writing again by itself once the server answers.
-      // Once the session has ended, someone else may be the next to sign in, and
-      // the open file must not go to their account.
-      canSave: () =>
-        !filesOnServer || (connection.value === 'online' && !sessionLapsed.value),
       unsavedEdits,
     },
   )
 
-  // A reconnect is the moment the editor's contents and the server's copy
-  // diverge the most, so save at once rather than waiting for the next tick.
+  // Back online, the open file connects at once rather than at the next try, and then
+  // everything is done that needs the server.
   stopWatchingConnection = Connectivity.onConnectionChange((state) => {
     showFileStatus()
     if (state !== 'online') return
@@ -3051,8 +3141,7 @@ onMounted(async () => {
   window.addEventListener('pagehide', pageHideWrapper)
   window.addEventListener('pageshow', pageShowWrapper)
   window.addEventListener('beforeunload', handleBeforeUnload)
-  // How a student who was at another computer usually comes back. If the window
-  // had the focus all along, what they type next goes to a copy instead.
+  // How a student who was at another computer or on another page usually comes back.
   window.addEventListener('focus', focusWrapper)
   window.addEventListener('keydown', handleGlobalKeydown, { capture: true })
 
@@ -3156,6 +3245,7 @@ onUnmounted(() => {
         :signed-in-as="signedInAs"
         :connection="connection"
         :unsaved-file="saveProblem?.filename"
+        :notice="cutOffNotice"
         :sign-in="openSignIn"
         :sign-out="handleSignOut"
         :create="handleCreate"

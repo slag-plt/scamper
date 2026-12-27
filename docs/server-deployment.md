@@ -98,6 +98,7 @@ If it does not, the whole site counts as one address, and BetterAuth refuses fur
 The `ipAddress` column of the `session` table shows which addresses it sees.
 
 The platform also has to pass WebSockets on, and leave them open.
+Without them, nobody can edit any file, only look at it, run it and download it.
 To find out, hold one open through the public address for ten minutes, with any account:
 
 ```console

@@ -188,6 +188,9 @@ describe.each(BROWSERS)('projects with %s', (name) => {
 
   // The only one here that keeps no files in such a context (see `signIn`).
   test.runIf(name === 'webkit')('files that are only in the page are taken along (#915)', async () => {
+    const copied = `${FILES_URL}/${encodeURIComponent('lab (from this browser).scm')}`
+    // The tests of live editing leave one.
+    await page.request.delete(copied)
     const visitor = await (await browser.newContext()).newPage()
     const asked: string[] = []
     visitor.on('dialog', (dialog) => {
@@ -224,7 +227,6 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     await visitor.getByRole('button', { name: 'Open lab (from this browser).scm' }).waitFor()
     expect(new URL(visitor.url()).searchParams.get('project')).toBe(await scratch())
     expect(asked).toEqual(['beforeunload'])
-    const copied = `${FILES_URL}/${encodeURIComponent('lab (from this browser).scm')}`
     expect(await (await visitor.request.get(copied)).text()).toBe('; lab.scm from the page')
     await visitor.request.delete(copied)
     await visitor.context().close()

@@ -4,7 +4,7 @@
 // deploy. Before this, the first file operation after any of those put an error
 // on top of the editor that could not be dismissed. So the IDE keeps a
 // heartbeat instead: it knows it is offline *before* the student clicks
-// anything, says so, and stops autosaving into a void.
+// anything, and says so.
 //
 // What this does *not* do is keep working offline. Every file operation is
 // refused while the server is away. Only the open file can be edited, and its
@@ -59,8 +59,8 @@ const listeners = new Set<(state: Connection) => void>()
 /**
  * Records the connection state, notifying listeners only when it changes.
  *
- * The guard matters: the heartbeat sets this every few seconds, and a watcher
- * that restarted autosave on every beat would defeat the point of pausing it.
+ * The guard matters: the heartbeat sets this every few seconds, and the IDE saves
+ * and lists everything again when the server is back.
  */
 function setState(next: Connection): void {
   if (state.value === next) return

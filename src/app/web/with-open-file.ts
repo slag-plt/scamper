@@ -41,6 +41,9 @@ export function withOpenFile(
       const file = openAs(filename)
       if (file === null) {
         await storage.saveFile(filename, contents, expected)
+        // Or one that is only shown would go on showing what it was.
+        const shown = openFile()
+        if (shown?.name === filename) await shown.refresh().catch(() => undefined)
         return
       }
       if (expected !== undefined && file.text.toString() !== normalise(expected)) {

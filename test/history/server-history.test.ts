@@ -166,53 +166,6 @@ describe('recording', () => {
   })
 })
 
-describe('the cached head keeps autosave off the network', () => {
-  test('an unchanged save makes no request at all', async () => {
-    const history = ServerHistory.create(BASE_URL)
-    const { head } = await record(history, 'hello.scm', 'same', START)
-    seen = []
-
-    const result = await history.record('hello.scm', 'same', at(3_000), {
-      knownHead: head,
-    })
-
-    expect(result.recorded).toBe(false)
-    expect(requestCount()).toBe(0)
-  })
-
-  test('an edit inside the merge window also makes no request', async () => {
-    // Autosave fires every few seconds while a student types; without this the
-    // server would see a request every tick for the whole minute.
-    const history = ServerHistory.create(BASE_URL)
-    const { head } = await record(history, 'hello.scm', 'first', START)
-    seen = []
-
-    const result = await history.record('hello.scm', 'second', at(1_000), {
-      knownHead: head,
-    })
-
-    expect(result.recorded).toBe(false)
-    expect(requestCount()).toBe(0)
-  })
-
-  test('a save the cache cannot rule out does reach the server', async () => {
-    const history = ServerHistory.create(BASE_URL)
-    const { head } = await record(history, 'hello.scm', 'first', START)
-    seen = []
-
-    serverNow = at(MERGE_WINDOW_MS)
-    const result = await history.record(
-      'hello.scm',
-      'second',
-      at(MERGE_WINDOW_MS),
-      { knownHead: head },
-    )
-
-    expect(result.recorded).toBe(true)
-    expect(requestCount()).toBe(1)
-  })
-})
-
 describe('browsing moves no more than it must', () => {
   test('listing carries names and deletion marks, never contents', async () => {
     const history = ServerHistory.create(BASE_URL)

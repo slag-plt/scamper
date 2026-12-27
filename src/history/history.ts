@@ -52,10 +52,9 @@ export interface RecordOptions {
   force?: boolean
   /**
    * The caller's cached head, letting a save that changes nothing skip storage
-   * entirely -- and, on a server-backed history, skip the request as well.
-   * If somebody else has saved the file since, the worst is a version too few. Leave it
-   * out -- rather than passing null -- when the head isn't known; callers must drop
-   * a cached head when the file is deleted or renamed.
+   * entirely. A server does without it. Leave it out -- rather than passing null --
+   * when the head isn't known; callers must drop a cached head when the file is
+   * deleted or renamed.
    */
   knownHead?: Snapshot | null
 }

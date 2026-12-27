@@ -8,11 +8,14 @@ import type { Person } from './person'
  * where the file is stored is the owner's business alone (#902).
  */
 export interface OpenFile {
-  /** The file's name, which changes if it is renamed or its text goes to a copy. */
+  /** The file's name, which changes if it is renamed. */
   readonly name: string
   readonly text: Y.Text
-  /** Whether the file is for editing, or for looking at only. */
-  readonly access: 'edit' | 'view'
+  /**
+   * Whether the file is for editing, or for looking at only. With 'cut-off', that is for
+   * want of a live connection, and it can be opened again once there is one.
+   */
+  readonly access: 'edit' | 'view' | 'cut-off'
   /**
    * What became of the edits made here: stored or discarded, about to be stored,
    * or kept in the browser for as long as there is no way to store them.

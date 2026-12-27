@@ -46,12 +46,13 @@ const REFUSED = 'Another instance of Scamper is open'
 
 let server: LiveServer
 let locks: FakeLocks
+let inBrowser: MockFileSystem
 let unmount: () => void
 
 function start() {
   FS.setBackend(session.isSignedIn
     ? FS.serverBackend(server.url)
-    : FS.localBackend(new MockFileSystem()))
+    : FS.localBackend(inBrowser))
   const ide = mount(IdeApp, { attachTo: document.body })
   unmount = () => { ide.unmount() }
 }
@@ -65,6 +66,7 @@ beforeEach(async () => {
   installMemoryStorage()
   locks = FakeLocks.install()
   session.isSignedIn = true
+  inBrowser = new MockFileSystem()
   server = await LiveServer.start()
   await server.put('lab.scm', '"lab"')
   await server.put('hw.scm', '"hw"')
@@ -91,6 +93,43 @@ test('with files in the browser, only one tab can be open', async () => {
   close()
   start()
   await isReady()
+})
+
+test('a page that comes back shows what another tab did meanwhile', async () => {
+  session.isSignedIn = false
+  await inBrowser.saveFile('lab.scm', '"old"')
+  start()
+  await isReady()
+  getByRole(document.body, 'button', { name: 'Open lab.scm' }).click()
+  const editor = getByRole<HTMLTextAreaElement>(
+    document.body, 'textbox', { name: 'Source code' })
+  await vi.waitFor(() => { expect(editor.value).toBe('"old"') })
+  window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+  await flushPromises()
+  await inBrowser.saveFile('lab.scm', '"new"')
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  await vi.waitFor(() => { expect(editor.value).toBe('"new"') })
+})
+
+test('a page that comes back while another tab is open adds nothing to the history', async () => {
+  session.isSignedIn = false
+  await inBrowser.saveFile('lab.scm', '"old"')
+  start()
+  await isReady()
+  getByRole(document.body, 'button', { name: 'Open lab.scm' }).click()
+  await vi.waitFor(() => { expect(readStoredConfig()?.lastOpenedFilename).toBe('lab.scm') })
+  window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+  await vi.waitFor(() => { expect(locks.names()).not.toContain('scamper-single-instance') })
+  locks.hold('scamper-single-instance')
+  const { history } = FS.getBackend()
+  await history.record('lab.scm', '"new"', new Date(), { force: true })
+  vi.useFakeTimers()
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  await vi.advanceTimersByTimeAsync(10_000)
+  vi.useRealTimers()
+  expect(document.body.textContent).toContain(REFUSED)
+  const { snapshots } = await history.index('lab.scm')
+  expect(await history.read('lab.scm', snapshots[0].id)).toBe('"new"')
 })
 
 test('with files on the server, there can be several', async () => {
