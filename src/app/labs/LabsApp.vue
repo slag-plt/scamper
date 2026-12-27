@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 
 import type { LabDetail, LabEntry } from '../../fs/labs'
 import { ServerProjects } from '../../fs/server-projects'
@@ -14,7 +22,6 @@ import { activeModal } from '../web/composables/use-modals'
 import { labInAddress, LABS_PAGE, leaveFor } from '../web/page-project'
 import { serverProjects, serverSession } from '../web/server-session'
 import { Turns } from '../web/turns'
-import GroupTable from './GroupTable.vue'
 import InstructorsDialog from './InstructorsDialog.vue'
 import LabTable from './LabTable.vue'
 import { useLabActions } from './use-lab-actions'
@@ -24,10 +31,16 @@ import { useLabActions } from './use-lab-actions'
  * started, if the page's address has a lab.
  */
 
+// It has the editor and the live connection, which the list of labs does without.
+const loadDashboard = () => import('./LabDashboard.vue')
+const LabDashboard = defineAsyncComponent(loadDashboard)
+
 /** How often to ask what the students of a lab do. */
 const ASK_EVERY_MS = 3000
 
 const id = labInAddress()
+// Before the first group has started: by then there can be a new release, without it.
+if (id !== null) void loadDashboard().catch(() => undefined)
 
 const turns = new Turns()
 const account = useAccount(turns)
@@ -41,7 +54,7 @@ const isKnown = ref(false)
 const list = shallowRef<{ isInstructor: boolean; labs: LabEntry[] } | null>(null)
 /** The lab in the address, null until it is here, or undefined if there is none. */
 const detail = shallowRef<LabDetail | null | undefined>(null)
-/** When the server was asked for that. */
+/** When the server said that. For a lab by its clock, or a fast one here would call all quiet. */
 const now = ref(new Date())
 
 const lab = computed(() => detail.value?.lab ?? null)
@@ -57,7 +70,7 @@ const { isAway, error, refresh } = useFresh(account, async () => {
   if (labs === undefined) return
   if (id === null) list.value = await labs.list()
   else detail.value = await labs.describe(id)
-  now.value = new Date()
+  now.value = new Date(detail.value?.now ?? Date.now())
 }, (reason) => `Scamper cannot show your labs. (${reason})`)
 
 let hasAskedToSignIn = false
@@ -119,7 +132,7 @@ watch(lab, (now) => {
   <div>
     <PageHeader :page="id === null ? 'Labs' : ''" :has-labs="true" :account="account" />
 
-    <main class="content">
+    <main class="content" :class="{ 'content--wide': id !== null }">
       <div class="title-row">
         <h1>{{ id === null ? 'Labs' : lab?.name ?? 'Lab' }}</h1>
         <button
@@ -206,7 +219,15 @@ watch(lab, (now) => {
             @click="changeStarter(detail.lab)"
           >Change Starter</button>
         </p>
-        <GroupTable v-if="detail.groups.length > 0" :groups="detail.groups" :now="now" />
+        <LabDashboard
+          v-if="detail.groups.length > 0 && projects !== null"
+          :lab-id="detail.lab.id"
+          :groups="detail.groups"
+          :now="now"
+          :server-url="projects.serverUrl"
+          :is-away="isAway"
+          @signed-out="refresh"
+        />
         <p v-else-if="detail.lab.link !== null">
           Nobody has started yet. Copy the link, and send it to your students.
         </p>
@@ -239,6 +260,11 @@ watch(lab, (now) => {
 
 <style scoped src="../shared/page.css"></style>
 <style scoped>
+/* For as many tiles as fit. */
+.content--wide {
+  max-width: 120rem;
+}
+
 .buttons {
   display: flex;
   gap: var(--space-md);

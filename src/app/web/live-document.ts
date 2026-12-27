@@ -1,5 +1,4 @@
-// The only file that uses Hocuspocus's client, so that the IDE can load it once there
-// is a live file to open.
+// This has Hocuspocus's client, so the IDE loads it only once there is a live file to open.
 
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { Awareness } from 'y-protocols/awareness'
@@ -40,7 +39,7 @@ const MAX_MISSES = 3
  * how it knows that its connection works. After {@link SILENCE_MS} without a word it makes
  * another, which is more than the minute that a browser lets a hidden page sleep.
  */
-const SAY_HERE_MS = 15_000
+export const SAY_HERE_MS = 15_000
 const SILENCE_MS = 90_000
 
 /** How long after an edit to keep it in the browser, if it is not stored by then. */
@@ -71,6 +70,23 @@ export function openSocket(url: string, onSignedOut: () => void): LiveSocket {
     },
   })
   return socket
+}
+
+/** @returns who has the file of `document` open, by what the server says */
+export function awarenessOf(document: Y.Doc): Awareness {
+  const awareness = new Awareness(document)
+  // It takes out whoever is silent for half a minute, which a hidden page is. The server
+  // says when someone leaves.
+  clearInterval(awareness._checkInterval as ReturnType<typeof setInterval>)
+  return awareness
+}
+
+/**
+ * To call once the connection is lost, or Yjs would drop what is said of the others when
+ * there is one again.
+ */
+export function forgetOthers({ meta, clientID }: Awareness): void {
+  for (const client of meta.keys()) if (client !== clientID) meta.delete(client)
 }
 
 export interface LiveOptions extends SavingOptions {
@@ -179,10 +195,7 @@ export class LiveDocument implements OpenFile {
       }
     })
 
-    const awareness = this.awareness = new Awareness(document)
-    // It takes out whoever is silent for half a minute, which a hidden page is. The server
-    // says when someone leaves.
-    clearInterval(awareness._checkInterval as ReturnType<typeof setInterval>)
+    const awareness = this.awareness = awarenessOf(document)
     this.provider = new HocuspocusProvider({
       websocketProvider: socket,
       name: docId,
@@ -334,9 +347,7 @@ export class LiveDocument implements OpenFile {
 
   private disconnected() {
     this.isConnected = false
-    // Or Yjs would drop what is said of the others once there is a connection again.
-    const { meta, clientID } = this.awareness
-    for (const client of meta.keys()) if (client !== clientID) meta.delete(client)
+    forgetOthers(this.awareness)
     for (const answer of this.asked.values()) answer(false)
     this.changed()
   }

@@ -9,11 +9,10 @@ import { setLspContext } from '../codemirror/lsp'
 import {
   completionCompartment,
   completionExtension,
-  editorThemeCompartment,
-  editorThemeExtension,
   fontSizeCompartment,
   fontSizeExtension,
 } from '../codemirror/codemirror'
+import { editorThemeCompartment, editorThemeExtension } from '../codemirror/theme'
 import { currentTheme } from '../../../theme'
 import { autoSuggest, editorFontSize } from '../editor-prefs'
 

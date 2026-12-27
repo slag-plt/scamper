@@ -8,6 +8,7 @@ import {
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { setLabView } from '../../../src/app/labs/lab-view'
 import LabsApp from '../../../src/app/labs/LabsApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { labsPageWith } from '../../../src/app/web/page-project'
@@ -502,6 +503,12 @@ describe('the instructors of a lab', () => {
 })
 
 describe('the page of a lab', () => {
+  beforeEach(() => {
+    // The tiles have tests of their own, with a server that they can connect to.
+    setLabView('list')
+    vi.stubGlobal('WebSocket', class { close() { /* It never was open. */ } })
+  })
+
   const title = () => getByRole(document.body, 'heading', { level: 1 }).textContent
 
   /** Has the page ask again now, as it does every few seconds. */
