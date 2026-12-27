@@ -838,21 +838,15 @@ async function populateFileDrawer(): Promise<FileEntry[]> {
 /**
  * Lists the files again after something was done with them, here or somewhere else. That
  * is done whether or not they can be listed, so the list just stays as it was if they
- * cannot. Nor does it take a message then: nobody asked for this, and on a laptop that
- * wakes up it often comes before the network does. The status bar says "offline".
+ * cannot.
  */
 const refreshFileDrawer = oneAtATime(async () => {
   try {
     await populateFileDrawer()
   } catch (e) {
-    noteFailedListing(e)
+    noteServerError(e)
   }
 })
-
-function noteFailedListing(e: unknown) {
-  if (isUnreachable(e)) Connectivity.reportUnreachable()
-  else reportServerError(e)
-}
 
 // Turning it on has to reveal what is already there, rather than waiting for
 // the next thing that happens to repopulate the drawer.
@@ -888,7 +882,7 @@ const refreshProject = oneAtATime(async () => {
   try {
     now = await projects.find(before.id)
   } catch (e) {
-    noteFailedListing(e)
+    noteServerError(e)
     return
   }
   if (now === undefined) {
@@ -1323,12 +1317,19 @@ async function saveCurrentFile() {
  */
 async function takeNewerVersion() {
   if (isLoadingFile) return
+  const file = fileSession?.getOpenFile()
+  if (file === null || file === undefined) return
+  // It was renamed somewhere else, and could not be opened again then.
+  if (!isEditedAlike(file.name, nameInEditor)) {
+    await switchToFile(file.name, { isAsked: false })
+    return
+  }
   try {
-    await fileSession?.getOpenFile()?.refresh()
+    await file.refresh()
   } catch (e) {
     // Nobody asked for this, so a file that is gone or cannot be read is only
     // worth an error once there is something to save.
-    reportServerError(e)
+    noteServerError(e)
   }
 }
 
@@ -1337,6 +1338,13 @@ function showFileStatus() {
   fileStatus.value = file && { access: file.access, state: file.state, others: file.others }
 }
 
+/** What the open file was called when the editor opened it. */
+let nameInEditor = ''
+
+/** @returns whether the editor treats both names alike, which it uses for colours and imports */
+const isEditedAlike = (a: string, b: string) =>
+  extensionOf(a) === extensionOf(b) && folderOf(a) === folderOf(b)
+
 /** Shows the open file as it is now, which can have been renamed somewhere else. */
 function showOpenFile() {
   showFileStatus()
@@ -1344,11 +1352,8 @@ function showOpenFile() {
   const before = currentFile.value
   if (name === undefined || before === null || name === before) return
   currentFile.value = name
-  // The editor goes by these, for colours and imports.
-  const isEditedAlike =
-    extensionOf(name) === extensionOf(before) && folderOf(name) === folderOf(before)
-  if (!isEditedAlike && !isLoadingFile) {
-    void switchToFile(name)
+  if (!isEditedAlike(name, nameInEditor) && !isLoadingFile) {
+    void switchToFile(name, { isAsked: false })
     return
   }
   changeConfig({ lastOpenedFilename: name })
@@ -1367,7 +1372,7 @@ async function handleEnded(file: LiveDocument) {
     return
   }
   if (!file.isDeleted) {
-    await switchToFile(file.name)
+    await switchToFile(file.name, { isAsked: false })
     return
   }
   closeOpenFile()
@@ -1462,6 +1467,8 @@ async function bringBackEdits() {
         })
       }
     } catch (e) {
+      // As Scamper starts, nobody types yet, and the files are without these edits.
+      if (!isLoading.value && noteServerError(e)) return
       reportError(e, `Could not save the changes to ${filename} that are still in this browser`)
     }
   })
@@ -1545,9 +1552,13 @@ function stopRuns() {
 /**
  * Opens `filename`, unless the open file cannot be saved or `filename` cannot be
  * loaded. Then everything stays as it is (#886).
- * @param find text to go to in the file, once it is open
+ * @param options.find text to go to in the file, once it is open
+ * @param options.isAsked whether the student did something just now that opens it
  */
-async function switchToFile(filename: string, find?: string): Promise<void> {
+async function switchToFile(
+  filename: string,
+  { find, isAsked = true }: { find?: string; isAsked?: boolean } = {},
+): Promise<void> {
   if (!fs || !fileSession) return
   const focused = document.activeElement
   isLoadingFile = true
@@ -1565,6 +1576,7 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
         releaseBinaryFile()
         const isAgain = name === currentFile.value
         currentFile.value = name
+        nameInEditor = name
         showFileStatus()
         editor().openDocument(
           text, { readOnly: access === 'view', filename: name, awareness, isAgain })
@@ -1580,7 +1592,9 @@ async function switchToFile(filename: string, find?: string): Promise<void> {
       }
     }
   } catch (e) {
-    reportError(e, `Could not open ${filename}`)
+    // `onSaveError` has said why edits are not saved.
+    const isNoted = !isAsked && (e instanceof UnsavedEditsError || noteServerError(e))
+    if (!isNoted) reportError(e, `Could not open ${filename}`)
     // Whatever wanted to open a file may have just made or renamed it.
     void refreshFileDrawer()
     return
@@ -1648,6 +1662,17 @@ function reportServerError(error: unknown): boolean {
 }
 
 /**
+ * As `reportServerError`, for something that nobody asked for just now, such as listing the
+ * files again. A server that is out of reach takes no message then, which would take the
+ * keyboard from whoever is typing (#954). The file drawer says "Offline".
+ */
+function noteServerError(error: unknown): boolean {
+  if (!isUnreachable(error)) return reportServerError(error)
+  Connectivity.reportUnreachable()
+  return true
+}
+
+/**
  * Reports an error in a message one can close. None is a reason to take the editor
  * away from someone in the middle of writing a program (#890).
  * @param title what could not be done, such as "Could not delete lab.scm"
@@ -1673,7 +1698,8 @@ async function announceSaveProblem(): Promise<void> {
   if (saveProblemAnnounced || isProjectOver) return
   if (saveProblem.value === null) {
     // Those two have a message of their own.
-    if (sessionLapsed.value || connection.value === 'offline') return
+    if (sessionLapsed.value) return
+    if (connection.value === 'offline') return announceOffline()
   }
   const { filename, reason } = saveProblem.value ?? {
     filename: currentFile.value ?? 'The open file',
@@ -1689,9 +1715,8 @@ async function announceSaveProblem(): Promise<void> {
   saveProblemAnnounced = false
 }
 
-// Set while the offline notice is on screen, so a burst of failures -- an
-// autosave and a file listing landing together -- produces one dismissable
-// modal rather than a queue of identical ones.
+// Set once the offline notice was shown, so that a burst of failures produces one
+// dismissable modal rather than a queue of identical ones.
 let offlineAnnounced = false
 
 /**
@@ -2304,10 +2329,11 @@ async function finishOpenFile(action: string): Promise<boolean> {
     return true
   } catch (e) {
     if (!(e instanceof UnsavedEditsError)) throw e
+    const reason = connection.value === 'offline' ? ', since the server cannot be reached' : ''
     return modalConfirm({
       title: `${action} without saving?`,
       message:
-        `${currentFile.value} has changes that could not be saved. ` +
+        `${currentFile.value} has changes that could not be saved${reason}. ` +
         `${action} and lose them?`,
       confirmLabel: `${action} and lose changes`,
       danger: true,
@@ -2754,7 +2780,7 @@ async function handleSelectFile(filename: string, find?: string) {
   // cannot happen -- so the edit sitting in the editor would be dropped on the
   // way to a file that then fails to load. Refuse both halves at once.
   if (!(await requireServer('Opening another file'))) return
-  await switchToFile(filename, find)
+  await switchToFile(filename, { find })
 }
 
 /** Reads a file for the drawer's search, with any edits not saved yet. */
@@ -2891,7 +2917,8 @@ onMounted(async () => {
     backend,
     {
       onSaveError: (error) => {
-        if (reportServerError(error)) return
+        // Whatever the student did that needs the file saved says so itself.
+        if (noteServerError(error)) return
         // Only the first time, since autosave tries again every few seconds.
         const isNew = saveProblem.value === null
         saveProblem.value = { filename: currentFile.value ?? '', reason: error.message }

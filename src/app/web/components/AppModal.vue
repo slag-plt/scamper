@@ -38,13 +38,19 @@ const titleId = useId()
 const bodyId = useId()
 const labelledBy = computed(() => (props.title ? titleId : undefined))
 
+const TYPED_INTO = 'input, textarea, [contenteditable="true"]'
+
 function sync(open: boolean) {
   const el = dialogRef.value
   if (!el) return
   if (open) {
     if (el.open) return
     if (typeof el.showModal === 'function') {
+      const isTyping = document.activeElement?.matches(TYPED_INTO)
       el.showModal()
+      // Whoever is typing does not stop at once, and their next space would press the
+      // button that has the focus, before they could read any of this (#954).
+      if (isTyping) el.focus()
     } else {
       el.setAttribute('open', '')
     }
@@ -133,6 +139,7 @@ function onBackdropClick(e: MouseEvent) {
   color: var(--fg);
   max-width: min(90vw, 32rem);
   box-shadow: var(--shadow-lg);
+  outline: none;
 }
 
 .app-modal--wide {
