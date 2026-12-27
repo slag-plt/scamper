@@ -25,6 +25,8 @@ import {
   type,
 } from './scamper'
 
+// Not SCAMPER_EMAIL, whose session CI goes on with: a new password ends it.
+const WHO = setting('SCAMPER_PARTNER')
 const OLD = setting('SCAMPER_PASSWORD')
 const NEW = 'another password'
 const NEW_NAME = 'Someone Else'
@@ -38,9 +40,9 @@ describe.each(BROWSERS)('one\'s own account with %s', (browserName) => {
 
   beforeAll(async () => {
     browser = await openBrowser(browserName)
-    here = await signIn(browser)
+    here = await signIn(browser, WHO)
     tab = await here.context().newPage()
-    there = await signIn(browser)
+    there = await signIn(browser, WHO)
     oldName = await nameOf(here)
     await putFile(here, 'lab.scm', '; one\n; two\n; three')
   })
@@ -99,7 +101,7 @@ describe.each(BROWSERS)('one\'s own account with %s', (browserName) => {
     const project = `${PROJECTS_URL}/${id}`
     const { links } = await ask(here, 'PUT', `${project}/sharing/links/edit`) as
       { links: { edit: string } }
-    const partner = await signIn(browser, setting('SCAMPER_PARTNER'))
+    const partner = await signIn(browser)
     await ask(partner, 'POST', `${PROJECTS_URL}/join`, { link: links.edit })
     const headers = { 'Content-Type': 'application/octet-stream', 'Scamper-Client': 'e2e' }
     await here.request.put(`${project}/fs/files/lab.scm`, { headers, data: '; one' })
@@ -158,7 +160,7 @@ describe.each(BROWSERS)('one\'s own account with %s', (browserName) => {
     expect(await tab.locator('dialog[open]').count()).toBe(0)
     expect(await storedIn(here, 'lab.scm')).toBe(expected)
 
-    await signInByHand(there, undefined, NEW)
+    await signInByHand(there, WHO, NEW)
     await there.getByRole('button', { name: 'Sign out' }).waitFor()
     await openFile(there, 'lab.scm')
     await shows(there, expected)
