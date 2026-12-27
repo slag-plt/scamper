@@ -97,6 +97,7 @@ export type EventKind =
   | 'looked-at-project' | 'took-files'
   | 'signed-in'
   | 'database-dumped' | 'database-copied'
+  | 'notice-set' | 'notice-removed'
 
 /** Someone in the log, as they are called now. */
 export interface LogPerson extends Person {

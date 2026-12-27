@@ -127,10 +127,18 @@ export async function route(
   // session had ended and offering a sign-in that could not work either.
   // Reporting degraded puts it into the offline state it already handles
   // properly (src/app/web/connectivity.ts).
+  //
+  // Pages that are open ask this again and again, so it also has the notice for everyone
+  // (#920). If that cannot be read, the server is no less alive.
   if (path === `${API_ROOT}/health`) {
-    return ((await stores.reachable?.()) ?? true)
-      ? { status: 200, body: { status: 'ok', api: API_ROOT, version } }
-      : { status: 503, body: { status: 'degraded', api: API_ROOT, version } }
+    if (!((await stores.reachable?.()) ?? true)) {
+      return { status: 503, body: { status: 'degraded', api: API_ROOT, version } }
+    }
+    const notice = await stores.notices.current().catch((error: unknown) => {
+      console.error('Could not read the notice for everyone:', error)
+      return undefined
+    })
+    return { status: 200, body: { status: 'ok', api: API_ROOT, version, notice } }
   }
 
   if (userId === null) {

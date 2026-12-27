@@ -34,6 +34,7 @@ import type { DatabaseCopies } from './database-copies'
 import type { Documents } from './documents'
 import type { Log } from './event-log'
 import type { Labs } from './labs'
+import type { Notices } from './notices'
 import type { Shares } from './shares'
 
 /** How many leading lines of a file the listing carries as its preview. */
@@ -559,6 +560,7 @@ export interface Stores {
   documents: Documents
   /** What people did, for administrators (#920). */
   log: Log
+  notices: Notices
   census: () => Promise<Census>
   /** Absent in memory, where there is no database to copy. */
   copies?: Pick<DatabaseCopies, 'begin'>

@@ -55,6 +55,8 @@ const ROUTES: [string, string, object?][] = [
   ['GET', '/admin/log'],
   ['GET', '/admin/overview'],
   ['POST', '/admin/database/copy', { password: PASSWORD }],
+  ['PUT', '/admin/notice', { text: 'Down on Friday' }],
+  ['DELETE', '/admin/notice'],
 ]
 
 const MADE = '2026-08-01T00:00:00.000Z'
@@ -222,6 +224,7 @@ describe.each([
         ['POST', '/admin/overview', 405],
         ['GET', '/admin/database', 404],
         ['GET', '/admin/database/copy', 405],
+        ['GET', '/admin/notice', 405],
       ] as const) {
         expect((await send(method, path, 'hart')).status, path).toBe(403)
         expect((await send(method, path, 'root')).status, path).toBe(status)

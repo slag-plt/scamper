@@ -54,6 +54,8 @@ const SENTENCES: Record<EventKind, readonly [Group, string]> = {
 
   'database-dumped': ['Administration', 'made a backup of the database'],
   'database-copied': ['Administration', 'took a copy of the database'],
+  'notice-set': ['Administration', 'set the notice {detail}'],
+  'notice-removed': ['Administration', 'removed the notice {detail}'],
 }
 
 /** @returns the kinds that belong to `group` */
