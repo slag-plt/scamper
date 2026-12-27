@@ -270,6 +270,7 @@ describe.each([
         ['GET', '/history/files', undefined, yes, 403],
         ['GET', '/history/files/a.scm', undefined, yes, 403],
         ['POST', '/history/files/a.scm', { contents: 'x', force: true }, yes, 403],
+        ['POST', '/history/files/a.scm/has', { contents: 'x' }, yes, 403],
         ['PUT', '/fs/files/b.scm', new TextEncoder().encode('two'), yes, 403],
         ['POST', '/fs/rename', { from: 'b.scm', to: 'c.scm' }, yes, 403],
         ['DELETE', '/fs/files/c.scm', undefined, yes, 403],

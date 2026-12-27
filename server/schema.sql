@@ -144,9 +144,11 @@ CREATE TABLE IF NOT EXISTS histories (
 --   index   SELECT id, taken_at FROM snapshots WHERE history_id = ?
 --             ORDER BY taken_at DESC, id DESC
 --   read    SELECT contents FROM snapshots WHERE id = ? AND history_id = ?
+--   has     SELECT 1 FROM snapshots WHERE history_id = ? AND SHA2(contents, 256) = ?
 --   record  trim to one less than MAX_SNAPSHOTS_ON_SERVER, then INSERT
 --
--- Only `read` touches `contents`, and only for the one version being shown.
+-- Only `read` and `has` touch `contents`, and only `read` sends any of it, that of the one
+-- version being shown.
 CREATE TABLE IF NOT EXISTS snapshots (
   id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   history_id BIGINT UNSIGNED NOT NULL,

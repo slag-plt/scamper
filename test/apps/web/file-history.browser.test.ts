@@ -17,6 +17,7 @@ const snapshots = Array.from({ length: 40 }, (_, i) => ({
 }))
 
 let selections: () => number
+let show: (versions: typeof snapshots) => Promise<void>
 const list = () => getByRole(document.body, 'listbox')
 const options = () => getAllByRole(list(), 'option')
 const selected = () => options().indexOf(getByRole(list(), 'option', { selected: true }))
@@ -32,6 +33,7 @@ beforeEach(() => {
       selectedContents: null, currentContents: 'now',
     },
   })
+  show = (versions) => dialog.setProps({ snapshots: versions })
   selections = () => dialog.emitted('selectSnapshot')?.length ?? 0
   getByRole(document.body, 'combobox').focus()
 })
@@ -77,8 +79,20 @@ test('no version has the focus under the heading of its day', async () => {
   for (let row = 40; row > 0; row--) {
     expect(focused()).toBe(row)
     const version = options()[row].getBoundingClientRect()
-    const heading = options()[row].parentElement?.querySelector('.day')
-    expect(version.top).toBeGreaterThanOrEqual(heading?.getBoundingClientRect().bottom ?? NaN)
+    const heading = options()[row].parentElement?.querySelector('.day')?.getBoundingClientRect()
+    // They can touch, give or take a rounding error.
+    expect(version.top - (heading?.bottom ?? NaN)).toBeGreaterThan(-0.1)
     await userEvent.keyboard('{ArrowUp}')
   }
+})
+
+test('the versions of another file are shown from the top, and Tab gets to them', async () => {
+  await userEvent.tab()
+  await userEvent.keyboard('{End}')
+  expect(list().scrollTop).toBeGreaterThan(0)
+  await show(snapshots.slice(0, 30).map((each) => ({ ...each, id: `other-${each.id}` })))
+  expect(list().scrollTop).toBe(0)
+  getByRole(document.body, 'combobox').focus()
+  await userEvent.tab()
+  expect(focused()).toBe(1)
 })

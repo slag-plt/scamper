@@ -59,6 +59,11 @@ const isDeleted = computed(
 
 // Which snapshot is selected, by index. -1 is the "current" row.
 const selectedIndex = ref(-1)
+// The version that has the focus, or null if none has. The list is one stop for Tab: that
+// version, and the selected one again once the focus has left.
+const focusedIndex = ref<number | null>(null)
+const tabStop = computed(() => focusedIndex.value ?? selectedIndex.value)
+const list = ref<HTMLElement | null>(null)
 const diffContainer = ref<HTMLDivElement | null>(null)
 let diffView: EditorView | null = null
 
@@ -79,6 +84,9 @@ watch(
   [() => props.open, () => props.filename, () => props.snapshots],
   ([open]) => {
     if (open) selectedIndex.value = props.snapshots.length > 0 ? 0 : -1
+    // Not every browser says that the focus has left if its version is taken away.
+    focusedIndex.value = null
+    if (list.value !== null) list.value.scrollTop = 0
   },
   { immediate: true },
 )
@@ -103,19 +111,15 @@ const days = computed(() => {
   }))
 })
 
-// The version that has the focus, or null if none has. The list is one stop for Tab: that
-// version, and the selected one again once the focus has left.
-const focusedIndex = ref<number | null>(null)
-const tabStop = computed(() => focusedIndex.value ?? selectedIndex.value)
-
 /**
  * Up, Down, Home and End move between versions, as a listbox is expected to. They do not
  * select, which would fetch every version on the way.
  */
 function onListKey(event: KeyboardEvent) {
   if (event.altKey || event.ctrlKey || event.metaKey) return
-  const list = event.currentTarget as HTMLElement
-  const options = [...list.querySelectorAll<HTMLElement>('[role="option"]')]
+  const options = [
+    ...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="option"]'),
+  ]
   const at = options.indexOf(event.target as HTMLElement)
   let to: number
   if (event.key === 'ArrowDown') to = Math.min(at + 1, options.length - 1)
@@ -125,6 +129,8 @@ function onListKey(event: KeyboardEvent) {
   else return
   event.preventDefault()
   options[to].focus()
+  // Firefox leaves a version that is partly in view where it is.
+  options[to].scrollIntoView({ block: 'nearest' })
 }
 
 // Only if someone else has edited the file too: in a project of one's own, it would say
@@ -194,9 +200,12 @@ function restoreSelected() {
       </select>
     </label>
     <div class="history">
+      <!-- By default, whatever scrolls is a stop for Tab in some browsers. -->
       <div
+        ref="list"
         class="timeline"
         role="listbox"
+        tabindex="-1"
         aria-label="Saved versions"
         @keydown="onListKey"
         @focusout="focusedIndex = null"
