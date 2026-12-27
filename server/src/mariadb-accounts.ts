@@ -1,7 +1,13 @@
 import type { RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
-import type { AccountDetail, AccountEntry, Deletion, Person } from '../../src/fs/admin'
+import type {
+  AccountDetail,
+  AccountEntry,
+  Deletion,
+  EventKind,
+  Person,
+} from '../../src/fs/admin'
 import {
   changeAddress,
   createAccount,
@@ -12,9 +18,10 @@ import {
   renameAccount,
   resetPassword,
   setRole,
+  type AccountRole,
 } from './accounts'
 import type { Auth } from './auth'
-import type { EventKind } from './event-log'
+import type { Log } from './event-log'
 import { fromSql } from './sql'
 import type { Accounts } from './stores'
 
@@ -46,6 +53,7 @@ export class MariaDbAccounts implements Accounts {
   constructor(
     private readonly sql: SqlPool,
     private readonly auth: Auth,
+    private readonly log: Log,
     private readonly pages = UNKNOWN_PAGES,
   ) {}
 
@@ -131,47 +139,89 @@ export class MariaDbAccounts implements Accounts {
     })
   }
 
-  // ---------- changes, which take effect on open pages at once ----------
+  // ---------- changes, which take effect on open pages at once, and go into the log ----------
 
   async problemsWith(people: Person[]): Promise<(string | null)[]> {
     const [rows] = await this.sql.query<RowDataPacket[]>('SELECT email FROM user')
     return problemsWith(people, rows.map(({ email }) => email as string))
   }
 
-  async create({ name, email }: Person): Promise<string> {
-    return (await createAccount(this.auth, email, name)).password
-  }
-
-  async rename(id: string, name: string): Promise<void> {
-    await renameAccount(this.auth, id, name)
-  }
-
-  changeAddress(id: string, email: string): Promise<{ email: string; before: string }> {
-    return changeAddress(this.auth, id, email)
-  }
-
-  async resetPassword(id: string): Promise<string> {
-    const password = await resetPassword(this.auth, id)
-    await this.pages.signedOut(id)
+  /** @param chosen the password, or undefined for a new one */
+  async create({ name, email }: Person, by: string | undefined, chosen?: string): Promise<string> {
+    const { id, password } = await createAccount(this.auth, email, name, chosen)
+    await this.log.note({ kind: 'account-made', actorId: by, subjectId: id })
     return password
   }
 
-  async setInstructor(id: string, isOne: boolean): Promise<void> {
-    await setRole(this.auth, this.sql, id, 'instructor', isOne)
-    if (!isOne) await this.pages.signedOut(id)
+  async rename(id: string, name: string, by: string | undefined): Promise<void> {
+    const before = await this.personOf(id)
+    const now = await renameAccount(this.auth, id, name)
+    if (before === undefined || now === before.name) return
+    await this.log.note(
+      { kind: 'account-renamed', actorId: by, subjectId: id, name: now, detail: before.name })
   }
 
-  async signOut(id: string): Promise<void> {
+  async changeAddress(
+    id: string,
+    newOne: string,
+    by: string | undefined,
+  ): Promise<{ email: string; before: string }> {
+    const { email, before } = await changeAddress(this.auth, id, newOne)
+    if (email !== before) {
+      await this.log.note({ kind: 'changed-address', actorId: by, subjectId: id, detail: before })
+    }
+    return { email, before }
+  }
+
+  /** @param chosen the password, or undefined for a new one */
+  async resetPassword(id: string, by: string | undefined, chosen?: string): Promise<string> {
+    const password = await resetPassword(this.auth, id, chosen)
+    await this.pages.signedOut(id)
+    await this.log.note({ kind: 'password-reset', actorId: by, subjectId: id })
+    return password
+  }
+
+  setInstructor(id: string, isOne: boolean, by: string | undefined): Promise<void> {
+    return this.setRole(id, 'instructor', isOne, by)
+  }
+
+  /** Says whether someone may run labs, or administer the server, which only a script does. */
+  async setRole(
+    id: string,
+    role: AccountRole,
+    isOne: boolean,
+    by: string | undefined,
+  ): Promise<void> {
+    const isNew = await setRole(this.auth, this.sql, id, role, isOne)
+    if (!isOne) await this.pages.signedOut(id)
+    if (!isNew) return
+    await this.log.note(
+      { kind: `${role}-${isOne ? 'made' : 'ended'}`, actorId: by, subjectId: id })
+  }
+
+  async signOut(id: string, by: string | undefined): Promise<void> {
+    await this.endSessions(id)
+    await this.log.note({ kind: 'signed-out', actorId: by, subjectId: id })
+  }
+
+  private async endSessions(id: string): Promise<void> {
     await endSessions(this.auth, id)
     await this.pages.signedOut(id)
+  }
+
+  private async personOf(id: string): Promise<Person | undefined> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT name, email FROM user WHERE id = ?', [id])
+    return rows.at(0) as Person | undefined
   }
 
   deletionOf(ids: string[]): Promise<Deletion> {
     return deletionOf(this.sql, ids)
   }
 
-  async remove(id: string): Promise<void> {
-    await this.signOut(id)
+  async remove(id: string, by: string | undefined): Promise<void> {
+    const person = await this.personOf(id)
+    await this.endSessions(id)
     // Asked for first, since nothing leads from an account that is gone to these.
     const [projects] = await this.sql.query<RowDataPacket[]>(
       `SELECT id FROM projects WHERE owner_id = ?
@@ -180,7 +230,31 @@ export class MariaDbAccounts implements Accounts {
                WHERE owner_id = ?`,
       [id, id, id],
     )
-    await deleteAccount(this.sql, id)
+    const [labs] = await this.sql.query<RowDataPacket[]>(
+      'SELECT name FROM labs WHERE owner_id = ? ORDER BY name', [id])
+    const [shared] = await this.sql.query<RowDataPacket[]>(
+      `SELECT id, name FROM projects
+        WHERE owner_id = ? AND (id IN (SELECT project_id FROM project_links)
+          OR id IN (SELECT project_id FROM project_members)
+          OR id IN (SELECT project_id FROM lab_projects)) ORDER BY name`,
+      [id],
+    )
+    const isDeleted = await deleteAccount(this.sql, id)
     await Promise.all(projects.map((project) => this.pages.accessChanged(project.id as string)))
+    // Someone else can have done it at the same moment.
+    if (!isDeleted) return
+    for (const { name } of labs) {
+      await this.log.note({ kind: 'lab-deleted', actorId: by, name: name as string })
+    }
+    for (const project of shared) {
+      const name = project.name as string
+      const [rows] = await this.sql.query<RowDataPacket[]>(
+        'SELECT owner_id FROM projects WHERE id = ?', [project.id])
+      const heir = rows.at(0)?.owner_id as string | undefined
+      await this.log.note(heir === undefined
+        ? { kind: 'project-deleted', actorId: by, name }
+        : { kind: 'project-passed-on', actorId: by, subjectId: heir, name })
+    }
+    await this.log.note({ kind: 'account-deleted', actorId: by, name: person?.email })
   }
 }

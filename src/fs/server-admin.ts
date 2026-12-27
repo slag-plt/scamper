@@ -1,4 +1,12 @@
-import type { AccountDetail, AccountEntry, AccountProject, Deletion, Person } from './admin'
+import type {
+  AccountDetail,
+  AccountEntry,
+  AccountProject,
+  Deletion,
+  LogPart,
+  LogQuery,
+  Person,
+} from './admin'
 import { accepted, ask } from './ask-server'
 import type { FS } from './fs'
 import ServerFileSystem from './server'
@@ -108,6 +116,22 @@ export class ServerAdmin {
   async takeAll(id: string): Promise<AccountProject[]> {
     const response = await this.ask('POST', `${pathOf(id)}/zip`)
     return (await json<{ projects: AccountProject[] }>(response)).projects
+  }
+
+  /** @returns the newest entries of the log that `query` asks for, or undefined as above */
+  async log({ kinds = [], person, since, before }: LogQuery): Promise<LogPart | undefined> {
+    const query = new URLSearchParams([
+      ...kinds.map((kind) => ['kind', kind]),
+      ...(person === undefined ? [] : [['person', person]]),
+      ...(since === undefined ? [] : [['since', since]]),
+      ...(before === undefined
+        ? []
+        : [['before', before.at], ['beforeId', before.id.toString()]]),
+    ])
+    const response = await ask(
+      'GET', `${this.serverUrl}/admin/log?${query.toString()}`, undefined,
+      AbortSignal.timeout(ANSWER_TIMEOUT_MS))
+    return response.status === 403 ? undefined : json(response)
   }
 
   /** Asks something about accounts, but not for ever. */

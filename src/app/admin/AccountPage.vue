@@ -8,6 +8,7 @@ import { howLongAgo } from '../shared/how-long-ago'
 import { YOUR_ACCOUNT } from '../web/page-project'
 import { rolesOf } from './account-list'
 import AccountProjects from './AccountProjects.vue'
+import { logPageWith } from './log-view'
 import { counted } from './run'
 import type { AccountActions } from './use-account-actions'
 import type { Downloads } from './use-downloads'
@@ -100,6 +101,8 @@ defineExpose({ focus: () => { renameButton.value?.focus() } })
       <dd>{{ fact }}</dd>
     </template>
   </dl>
+
+  <p><a :href="logPageWith({ person: account.id })">Their entries in the log</a></p>
 
   <p v-if="isOwn" class="aside">
     You change your own password in <a :href="YOUR_ACCOUNT">Your account</a>.

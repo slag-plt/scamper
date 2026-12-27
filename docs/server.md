@@ -241,14 +241,26 @@ The server keeps in memory when that was, so it notes the next look after a rest
 
 Whatever is in a file, the server never has a browser show it as a page: each is an `application/octet-stream`, to be downloaded, with `nosniff`.
 
-The server notes each sign-in in the table `events`, and keeps that for a year.
-"Last active" is the later of two times: the newest sign-in there, and the last time that any of the account's sessions was prolonged.
+**The log** is the table `events`, which has for a year what people did with sharing, labs and accounts, whose files administrators looked at, and each sign-in.
+What a script does is in it too, as done on the server.
+It never has what is in a file, nor a link, a password, or whether someone tried and failed.
+`EventKind` in `src/fs/admin.ts` has everything that is noted, and `shares.ts`, `labs.ts`, `mariadb-accounts.ts`, `account-projects.ts` and `auth.ts` note it, once it is done, and a change only if it changed something.
+If an entry cannot be written, whatever was done still stands, and the server's output says so.
+
+When an account is deleted, its entries stay without saying whose they were, and without the names and addresses that it had before.
+Only the entry of the deletion itself has its address.
+What goes with the account is noted just before that, as done by whoever deleted it: its labs, and the projects that others could open, which are deleted or pass on to a partner.
+So for a lab or a project that is named there, one can still tell whose it was.
+
+Administrators read it at `/admin?page=log`, the newest first, a hundred entries at a time.
+They can choose what it is about, whom, and since when, and the address has what they chose.
+A name in it is the one that somebody has now, with their address too if anyone else has the same name.
+
+"Last active" is the later of two times: the newest sign-in in the log, and the last time that any of the account's sessions was prolonged.
 A session goes on for as long as someone comes back within a week, but BetterAuth prolongs it at most once a day.
 So the time shown can be up to a day before the last visit.
 It can be further off for someone who has signed out since: that deletes the session, and leaves only the sign-in.
 Without either time, the page says "never" if the account is newer than the log's oldest entry, and "not known" otherwise.
-
-If an entry cannot be written, whatever was done still stands, and the server's output says so.
 
 All of the page's routes are below `/api/v1/admin`, and answer 403 to anyone who is no administrator.
 The one check for that is at the top of `server/src/admin-routes.ts`.
@@ -313,6 +325,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`    | `/api/v1/admin/accounts/{id}/projects` | `{ projects: AccountProject[] }`: those that they own, the last changed first |
 | `GET`    | `/api/v1/admin/accounts/{id}/projects/{project}/fs/files`, `/fs/files/{name}` | as above, only to read, and noted in the log once an hour |
 | `POST`   | `/api/v1/admin/accounts/{id}/zip` | note in the log that one takes all their files, and answer the `{ projects }` that have them |
+| `GET`    | `/api/v1/admin/log`               | `{ entries, hasMore }`: the newest 100 entries of the log. Each of these leaves some out: `?kind=` (which can be there more than once), `?person=<id>`, `?since=<time>`, and both `?before=<time>` and `&beforeId=<id>` of the last entry that one has |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session, changing one's name or password |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.

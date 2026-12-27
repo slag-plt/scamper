@@ -8,12 +8,8 @@ import {
 import { editorThemeCompartment, editorThemeExtension } from '../codemirror/theme'
 import { getAccount } from '../../../fs/account'
 import { currentTheme } from '../../../theme'
-import {
-  formatSnapshotDay,
-  formatSnapshotTime,
-  type HistoryFile,
-  type SnapshotRef,
-} from '../../../history'
+import { formatSnapshotTime, type HistoryFile, type SnapshotRef } from '../../../history'
+import { clockOf, daysOf } from '../days'
 
 // Browses a file's saved history (issue #42). Purely presentational: the host
 // loads the snapshots and performs the restore, so this component never
@@ -96,20 +92,8 @@ function labelFor(snapshot: SnapshotRef): string {
   return formatSnapshotTime(snapshot.time, new Date())
 }
 
-/** @returns the label for a snapshot row, which is under the heading of its day. */
-function clockOf({ time }: SnapshotRef): string {
-  return formatSnapshotTime(time, new Date(time))
-}
-
-/** The days with a snapshot, and the indices of theirs, since there can be hundreds (#953). */
-const days = computed(() => {
-  const now = new Date()
-  const dayOf = props.snapshots.map(({ time }) => formatSnapshotDay(time, now))
-  return [...new Set(dayOf)].map((name) => ({
-    name,
-    indices: [...dayOf.keys()].filter((index) => dayOf[index] === name),
-  }))
-})
+/** The days with a snapshot, since there can be hundreds (#953). */
+const days = computed(() => daysOf(props.snapshots.map(({ time }) => time), new Date()))
 
 /**
  * Up, Down, Home and End move between versions, as a listbox is expected to. They do not
@@ -237,7 +221,7 @@ function restoreSelected() {
             @focus="focusedIndex = index"
             @click="selectedIndex = index"
           >
-            {{ clockOf(props.snapshots[index]) }}
+            {{ clockOf(props.snapshots[index].time) }}
             <span v-if="index === 0" class="tag">newest</span>
             <span v-if="showsAuthors" class="authors">
               {{ authorsOf(props.snapshots[index]) }}

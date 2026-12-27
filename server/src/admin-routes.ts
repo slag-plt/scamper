@@ -1,4 +1,4 @@
-import type { Person } from '../../src/fs/admin'
+import type { LogQuery, Person } from '../../src/fs/admin'
 import type { AccountProjects } from './account-projects'
 import { AccountProblem } from './accounts'
 import { badRequest, field, methodNotAllowed, type ApiResponse } from './replies'
@@ -12,6 +12,7 @@ export interface AdminRequest {
   method: string
   /** What comes after `admin` in its address: nothing, or `/` and the rest. */
   path: string
+  query?: URLSearchParams
   body?: unknown
   /** As in `ApiRequest`. */
   isFromSite?: boolean
@@ -26,7 +27,7 @@ export async function routeAdmin(
   request: AdminRequest,
   stores: Administered,
 ): Promise<ApiResponse> {
-  const { method, path, isFromSite = false, userId } = request
+  const { method, path, query, isFromSite = false, userId } = request
   if (!(await stores.accounts.isAdministrator(userId))) {
     return refused('Only an administrator can do that')
   }
@@ -35,7 +36,31 @@ export async function routeAdmin(
   }
 
   const [part, ...rest] = path.slice(1).split('/').map(decodeURIComponent)
-  return part === 'accounts' ? routeAccounts(request, rest, stores) : NO_ENDPOINT
+  if (part === 'accounts') return routeAccounts(request, rest, stores)
+  if (part !== 'log' || rest.length > 0) return NO_ENDPOINT
+  if (method !== 'GET') return methodNotAllowed(method)
+  const asked = logQueryIn(query ?? new URLSearchParams())
+  return asked === undefined
+    ? badRequest('`since` and `before` have to be times, and `beforeId` a number')
+    : { status: 200, body: await stores.log.list(asked) }
+}
+
+/** @returns what `query` asks of the log, or undefined if that makes no sense */
+function logQueryIn(query: URLSearchParams): LogQuery | undefined {
+  const [kinds, person, since, at, id] = [
+    query.getAll('kind'), query.get('person'), query.get('since'), query.get('before'),
+    query.get('beforeId'),
+  ]
+  const areTimes = [since, at].every((time) => time === null || !Number.isNaN(Date.parse(time)))
+  if (!areTimes || (at === null) !== (id === null) || !Number.isSafeInteger(Number(id))) {
+    return undefined
+  }
+  return {
+    kinds: kinds.length === 0 ? undefined : kinds,
+    person: person ?? undefined,
+    since: since ?? undefined,
+    before: at === null ? undefined : { at, id: Number(id) },
+  }
 }
 
 /**
@@ -47,7 +72,7 @@ async function routeAccounts(
   path: string[],
   stores: Administered,
 ): Promise<ApiResponse> {
-  const { method, body } = request
+  const { method, body, userId } = request
   const { accounts } = stores
 
   switch (path.join('/')) {
@@ -57,7 +82,7 @@ async function routeAccounts(
       const people = peopleIn([body])
       if (people === undefined) return badRequest(NEEDS_PERSON)
       return unlessProblem(async () =>
-        ({ status: 200, body: { password: await accounts.create(people[0]) } }))
+        ({ status: 200, body: { password: await accounts.create(people[0], userId) } }))
     }
 
     // The ids of accounts are longer, so none is called that, nor like the next one.
@@ -96,20 +121,20 @@ async function routeAccount(
   { method, body, userId }: AdminRequest,
   id: string,
   part: string,
-  { accounts, accountProjects, log }: Administered,
+  { accounts, accountProjects }: Administered,
 ): Promise<ApiResponse> {
   switch (part) {
     case '':
       if (method === 'GET') return { status: 200, body: await accounts.describe(id) }
       if (method === 'PATCH') {
         return unlessProblem(async () => {
-          await accounts.rename(id, field(body, 'name') ?? '')
+          await accounts.rename(id, field(body, 'name') ?? '', userId)
           return DONE
         })
       }
       if (method !== 'DELETE') return methodNotAllowed(method)
       if (await accounts.isAdministrator(id)) return ADMINISTRATOR
-      await accounts.remove(id)
+      await accounts.remove(id, userId)
       return DONE
 
     // Whoever does not know their new one cannot sign in either.
@@ -117,28 +142,24 @@ async function routeAccount(
       if (method !== 'PUT') return methodNotAllowed(method)
       if (await accounts.isAdministrator(id)) return ADMINISTRATOR
       return unlessProblem(async () => {
-        const { email, before } = await accounts.changeAddress(id, field(body, 'email') ?? '')
-        if (email !== before) {
-          await log.note(
-            { kind: 'changed-address', actorId: userId, subjectId: id, detail: before })
-        }
+        await accounts.changeAddress(id, field(body, 'email') ?? '', userId)
         return DONE
       })
 
     case 'password':
       if (method !== 'POST') return methodNotAllowed(method)
       if (await accounts.isAdministrator(id)) return ADMINISTRATOR
-      return { status: 200, body: { password: await accounts.resetPassword(id) } }
+      return { status: 200, body: { password: await accounts.resetPassword(id, userId) } }
 
     case 'instructor':
       if (method !== 'PUT' && method !== 'DELETE') return methodNotAllowed(method)
-      await accounts.setInstructor(id, method === 'PUT')
+      await accounts.setInstructor(id, method === 'PUT', userId)
       return DONE
 
     case 'sessions':
       if (method !== 'DELETE') return methodNotAllowed(method)
       if (await accounts.isAdministrator(id)) return ADMINISTRATOR
-      await accounts.signOut(id)
+      await accounts.signOut(id, userId)
       return DONE
 
     // The page makes it, with the files that it then asks for.

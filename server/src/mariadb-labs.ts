@@ -10,6 +10,7 @@ import type {
   LabStore,
   LinkedLab,
   NewLab,
+  Owned,
   ProjectEdit,
   StartedProject,
 } from './stores'
@@ -43,6 +44,12 @@ export class MariaDbLabStore implements LabStore {
 
   async find(userId: string, id: string): Promise<LabEntry | undefined> {
     return (await this.entries(userId, id)).at(0)
+  }
+
+  async infoOf(id: string): Promise<Owned | undefined> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT owner_id AS ownerId, name FROM labs WHERE id = ?', [id])
+    return rows.at(0) as Owned | undefined
   }
 
   /** @returns the labs that `userId` runs, or only the one with the given `id` */
@@ -86,18 +93,31 @@ export class MariaDbLabStore implements LabStore {
     await this.sql.query('UPDATE labs SET name = ? WHERE id = ?', [name, id])
   }
 
-  async setStarter(id: string, starterId: string | null): Promise<boolean> {
+  async setStarter(id: string, starterId: string | null): Promise<boolean | undefined> {
+    const starter = [starterId !== null, starterId]
     const [result] = await this.sql.query<ResultSetHeader>(
       `UPDATE labs SET has_starter = ?, starter_id = ?
-        WHERE id = ? AND (? IS NULL OR EXISTS (
+        WHERE id = ? AND NOT (has_starter = ? AND starter_id <=> ?) AND (? IS NULL OR EXISTS (
           SELECT 1 FROM projects WHERE ${IS_STARTER} AND projects.owner_id = labs.owner_id))`,
-      [starterId !== null, starterId, id, starterId, starterId],
+      [...starter, id, ...starter, starterId, starterId],
     )
-    return result.affectedRows > 0
+    if (result.affectedRows > 0) return true
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT 1 FROM labs WHERE id = ? AND has_starter = ? AND starter_id <=> ?',
+      [id, ...starter])
+    return rows.length > 0 ? false : undefined
   }
 
-  async setLink(id: string, token: string | null): Promise<void> {
-    await this.sql.query('UPDATE labs SET token = ? WHERE id = ?', [token, id])
+  async startingFrom(projectId: string): Promise<Owned[]> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT owner_id AS ownerId, name FROM labs WHERE starter_id = ?', [projectId])
+    return rows as Owned[]
+  }
+
+  async setLink(id: string, token: string | null): Promise<boolean> {
+    const [result] = await this.sql.query<ResultSetHeader>(
+      'UPDATE labs SET token = ? WHERE id = ? AND NOT token <=> ?', [token, id, token])
+    return result.affectedRows > 0
   }
 
   async remove(id: string): Promise<void> {
@@ -128,8 +148,10 @@ export class MariaDbLabStore implements LabStore {
     return result.affectedRows > 0
   }
 
-  async removeStaff(id: string, userId: string): Promise<void> {
-    await this.sql.query('DELETE FROM lab_staff WHERE lab_id = ? AND user_id = ?', [id, userId])
+  async removeStaff(id: string, userId: string): Promise<boolean> {
+    const [result] = await this.sql.query<ResultSetHeader>(
+      'DELETE FROM lab_staff WHERE lab_id = ? AND user_id = ?', [id, userId])
+    return result.affectedRows > 0
   }
 
   async projectsOf(id: string): Promise<string[]> {
@@ -222,7 +244,7 @@ export class MariaDbLabStore implements LabStore {
 
   async linked(userId: string, token: string): Promise<LinkedLab | undefined> {
     const [labs] = await this.sql.query<RowDataPacket[]>(
-      'SELECT id, name, starter_id FROM labs WHERE token = ?',
+      'SELECT id, owner_id, name, starter_id FROM labs WHERE token = ?',
       [token],
     )
     if (labs.length === 0) return undefined
@@ -244,6 +266,7 @@ export class MariaDbLabStore implements LabStore {
     }
     return {
       id,
+      ownerId: lab.owner_id as string,
       starterId: lab.starter_id as string | null,
       invitation: {
         name: lab.name as string,

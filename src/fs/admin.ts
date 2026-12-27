@@ -59,3 +59,60 @@ export interface Deletion {
   /** The projects that others may edit too, and the name of whose each is then. */
   staying: { name: string; heir: string }[]
 }
+
+/**
+ * What the log notes (#920). Another kind also needs its sentence in
+ * src/app/admin/sentences.ts, and a place in `NAMES_PEOPLE` in server/src/event-log.ts if its
+ * entries have what someone is or was called.
+ */
+export type EventKind =
+  | 'link-made' | 'link-ended' | 'joined' | 'left' | 'member-removed' | 'project-deleted'
+  | 'project-passed-on'
+  | 'lab-made' | 'lab-renamed' | 'lab-deleted' | 'lab-link-renewed' | 'lab-link-ended'
+  | 'lab-starter-changed' | 'lab-starter-removed' | 'lab-instructor-added'
+  | 'lab-instructor-removed' | 'lab-left' | 'lab-started' | 'lab-project-taken-out'
+  | 'account-made' | 'account-renamed' | 'changed-address' | 'account-deleted'
+  | 'own-name-changed' | 'password-reset' | 'own-password-changed' | 'signed-out'
+  | 'instructor-made' | 'instructor-ended' | 'administrator-made' | 'administrator-ended'
+  | 'looked-at-project' | 'took-files'
+  | 'signed-in'
+
+/** Someone in the log, as they are called now. */
+export interface LogPerson extends Person {
+  id: string
+}
+
+export interface LogEntry {
+  id: number
+  at: string
+  kind: EventKind
+  /** Who did it, or null if their account is deleted. */
+  actor: LogPerson | 'script' | null
+  /**
+   * Whom it is about. An entry of some kinds has always one, and of others never, so null for
+   * one of the first is someone whose account is deleted.
+   */
+  subject: LogPerson | null
+  /** What the project, the lab or the person is called since then, or an address that is gone. */
+  name: string | null
+  /** What else there is to say, such as what that was called before. */
+  detail: string | null
+}
+
+/** Which entries to show. Whatever is left out makes no difference. */
+export interface LogQuery {
+  kinds?: string[]
+  /** The id of someone who did it, or whom it is about. */
+  person?: string
+  /** The time of the oldest. */
+  since?: string
+  /** One that they all have to be older than. */
+  before?: Pick<LogEntry, 'at' | 'id'>
+}
+
+/** Some of the entries that one asked for, the newest first. */
+export interface LogPart {
+  entries: LogEntry[]
+  /** Whether there are older ones. */
+  hasMore: boolean
+}

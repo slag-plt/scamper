@@ -9,7 +9,7 @@ export type {
   SnapshotRef,
 } from './history'
 
-export { formatSnapshotDay, formatSnapshotTime } from './history'
+export { formatSnapshotTime } from './history'
 export {
   MAX_SNAPSHOTS_IN_BROWSER,
   MAX_SNAPSHOTS_ON_SERVER,

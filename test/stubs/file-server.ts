@@ -34,6 +34,7 @@ export async function answer(
     {
       method: init.method ?? 'GET',
       path: new URL(input.toString()).pathname,
+      query: new URL(input.toString()).searchParams,
       body,
       ifMatch: headers.get('If-Match') ?? undefined,
       client: headers.get(CLIENT_HEADER) ?? undefined,

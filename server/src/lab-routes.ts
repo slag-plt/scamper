@@ -100,7 +100,7 @@ async function changeLab(
     case 'staff': {
       if (which !== undefined) {
         if (method !== 'DELETE') return methodNotAllowed(method)
-        await labs.removeStaff(id, which)
+        await (which === userId ? labs.leave(userId, id) : labs.removeStaff(id, which))
         return { status: 204 }
       }
       if (method !== 'PUT') return methodNotAllowed(method)

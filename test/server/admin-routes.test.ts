@@ -6,21 +6,25 @@
 import { execFileSync } from 'node:child_process'
 import { inspect } from 'node:util'
 
-import { getMigrations } from 'better-auth/db/migration'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { API_ROOT, route, type Stores } from '../../server/src/api'
-import { authOptions, createAuth, type Auth } from '../../server/src/auth'
-import { applySchema, connect } from '../../server/src/db'
+import type { Auth } from '../../server/src/auth'
 import { EventLog } from '../../server/src/event-log'
 import { mariaDbStores } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
-import type { AccountDetail, AccountEntry, AccountProject } from '../../src/fs/admin'
+import type {
+  AccountDetail,
+  AccountEntry,
+  AccountProject,
+  EventKind,
+  LogEntry,
+} from '../../src/fs/admin'
 import type { FileEntry } from '../../src/fs/fs'
-import { DATABASE_URL, makeDatabase } from './database'
-import { ORIGIN } from './memory-auth'
+import { DATABASE_URL, databaseWithAccounts } from './database'
+import { ORIGIN, SECRET } from './memory-auth'
 
 const NEW = { name: 'Cleo Marsh', email: 'cleo@example.edu' }
 
@@ -42,17 +46,19 @@ const ROUTES: [string, string, object?][] = [
   ['GET', '/admin/accounts/ada/projects/essay/fs/files'],
   ['GET', '/admin/accounts/ada/projects/essay/fs/files/a.scm'],
   ['POST', '/admin/accounts/ada/zip'],
+  ['GET', '/admin/log'],
 ]
 
 const MADE = '2026-08-01T00:00:00.000Z'
-
-const SECRET = 'a-secret-that-only-the-tests-use'
 
 let url: string
 let sql: SqlPool
 let auth: Auth
 /** The ids of those whose pages were checked after their sessions had ended. */
 let signedOut: string[]
+
+const idOf = (someone: LogEntry['actor']) =>
+  someone === 'script' ? someone : someone?.id ?? null
 
 const run = async (statement: string, ...values: unknown[]) =>
   (await sql.query<ResultSetHeader>(statement, values))[0]
@@ -67,14 +73,8 @@ const insertSession = (userId: string, updatedAt: string, expiresAt = '2037-01-0
   run(`INSERT INTO session (id, token, userId, updatedAt, expiresAt)
        VALUES (UUID(), UUID(), ?, ?, ?)`, userId, updatedAt, expiresAt)
 
-/** Makes the database as the server's own migrations do, with BetterAuth's tables first. */
 async function openDatabase() {
-  url = await makeDatabase('admin_routes', 'SELECT 1')
-  const database = connect(url)
-  await (await getMigrations(authOptions(database.pool, SECRET, ORIGIN))).runMigrations()
-  await applySchema(url)
-  sql = database.sql
-  auth = createAuth(database.pool, SECRET, ORIGIN)
+  ({ url, sql, auth } = await databaseWithAccounts('admin_routes'))
 }
 
 async function emptyTables() {
@@ -137,14 +137,13 @@ describe.each([
 
     const describeAccount = (id: string) => ask<AccountDetail>('GET', `/admin/accounts/${id}`)
 
-    /** @returns what is in the log, the first first */
-    async function noted(): Promise<object[]> {
-      if (!isMariaDb) return (stores as ReturnType<typeof memoryStores>).log.events
-      const [rows] = await sql.query<RowDataPacket[]>(
-        `SELECT kind, actor_id AS actorId, subject_id AS subjectId, name, detail
-           FROM events ORDER BY id`)
-      return rows.map((row) =>
-        Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null)))
+    /** @returns what the log has of these kinds, the first first, or of all */
+    async function noted(...kinds: EventKind[]): Promise<object[]> {
+      const { entries } = await stores.log.list({ kinds: kinds.length === 0 ? undefined : kinds })
+      return entries.reverse().map(({ kind, actor, subject, name, detail }) => {
+        const said = { kind, actorId: idOf(actor), subjectId: idOf(subject), name, detail }
+        return Object.fromEntries(Object.entries(said).filter(([, value]) => value !== null))
+      })
     }
 
     describe.each(ROUTES)('%s %s', (method, path, body) => {
@@ -155,25 +154,23 @@ describe.each([
       })
 
       test('refuses everyone else, says nothing, and does nothing', async () => {
-        const before = await listed()
+        const before = [await listed(), await noted()]
         const refused = { status: 403, body: { error: 'Only an administrator can do that' } }
         expect(await send(method, path, 'ada', body)).toEqual(refused)
         expect(await send(method, path, 'hart', body)).toEqual(refused)
         expect((await send(method, path, null, body)).status).toBe(401)
-        expect(await listed()).toEqual(before)
+        expect([await listed(), await noted()]).toEqual(before)
         expect(signedOut).toEqual([])
-        expect(await noted()).toEqual([])
       })
 
       // An administrator who visits it sends their cookie along.
       test.skipIf(method === 'GET')('refuses a page of another site', async () => {
-        const before = await listed()
+        const before = [await listed(), await noted()]
         const reply = await send(method, path, 'root', body, false)
         expect(reply).toEqual(
           { status: 403, body: { error: 'Only a page of this server can ask for that' } })
-        expect(await listed()).toEqual(before)
+        expect([await listed(), await noted()]).toEqual(before)
         expect(signedOut).toEqual([])
-        expect(await noted()).toEqual([])
       })
     })
 
@@ -196,6 +193,8 @@ describe.each([
         ['PUT', '/admin/accounts/ada/projects/essay/fs/files/a.scm', 405],
         ['DELETE', '/admin/accounts/ada/projects/essay/fs/files/a.scm', 405],
         ['GET', '/admin/accounts/ada/projects/essay/fs/files/a.scm/more', 404],
+        ['DELETE', '/admin/log', 405],
+        ['GET', '/admin/log/1', 404],
       ] as const) {
         expect((await send(method, path, 'hart')).status, path).toBe(403)
         expect((await send(method, path, 'root')).status, path).toBe(status)
@@ -291,6 +290,15 @@ describe.each([
       expect(replies.find(({ status }) => status === 409)?.body).toEqual(
         { error: 'There is already an account for cleo@example.edu.', existingId })
       expect(await listed()).toHaveLength(5)
+    })
+
+    test.skipIf(!isMariaDb)('an account is made also if others get in the way', async () => {
+      const { internalAdapter } = await auth.$context
+      const create = vi.spyOn(internalAdapter, 'createUser')
+        .mockRejectedValueOnce(Object.assign(new Error('Deadlock found'), { errno: 1213 }))
+      await ask('POST', '/admin/accounts', NEW)
+      expect(create).toHaveBeenCalledTimes(2)
+      create.mockRestore()
     })
 
     test('an account can be renamed, and run labs or not', async () => {
@@ -392,14 +400,14 @@ describe.each([
           { status: 400, body: { error: 'That is not an email address.' } })
       }
       expect((await describeAccount('ada')).email).toBe('ada')
-      expect(await noted()).toEqual([])
+      expect(await noted('changed-address')).toEqual([])
 
       await ask('PUT', '/admin/accounts/ada/email', { email: ' Ada@Example.edu' })
       expect(await describeAccount('ada')).toMatchObject({ name: 'ada', email: 'ada@example.edu' })
       expect(signedOut).toEqual([])
       // Their own is not in their way, and is no news.
       await ask('PUT', '/admin/accounts/ada/email', { email: 'ADA@example.edu' })
-      expect(await noted()).toEqual(
+      expect(await noted('changed-address')).toEqual(
         [{ kind: 'changed-address', actorId: 'root', subjectId: 'ada', detail: 'ada' }])
       // The one from before is free.
       await ask('PUT', '/admin/accounts/ada/email', { email: 'ada.l@example.edu' })
@@ -417,6 +425,7 @@ describe.each([
       const LOOKED = {
         kind: 'looked-at-project', actorId: 'root', subjectId: 'ada', name: 'The essay',
       }
+      const looks = () => noted('looked-at-project', 'took-files')
 
       beforeEach(async () => {
         vi.useFakeTimers({ toFake: ['Date'] })
@@ -447,7 +456,7 @@ describe.each([
         for (const secret of [links.edit, lab?.link]) {
           expect(JSON.stringify(projects)).not.toContain(secret)
         }
-        expect(await noted()).toEqual([])
+        expect(await looks()).toEqual([])
       })
 
       test('are noted once an hour for each that one looks at, and not for each file', async () => {
@@ -463,19 +472,19 @@ describe.each([
         await look()
         wait(59)
         await look()
-        expect(await noted()).toEqual([LOOKED])
+        expect(await looks()).toEqual([LOOKED])
         expect(await read('/poem/fs/files/d.scm')).toBe('\0\0\0')
-        expect(await noted()).toEqual([LOOKED, { ...LOOKED, name: 'The poem' }])
+        expect(await looks()).toEqual([LOOKED, { ...LOOKED, name: 'The poem' }])
         // An hour after the one that is noted, and not after the last.
         wait(1)
         await look()
-        expect(await noted()).toEqual([LOOKED, { ...LOOKED, name: 'The poem' }, LOOKED])
+        expect(await looks()).toEqual([LOOKED, { ...LOOKED, name: 'The poem' }, LOOKED])
       })
 
       test('are noted once for someone who asks for several files at once', async () => {
         await Promise.all(['a.scm', 'old%2F.folder', 'nothing.scm'].map((name) =>
           read(`/essay/fs/files/${name}`)))
-        expect(await noted()).toEqual([LOOKED])
+        expect(await looks()).toEqual([LOOKED])
       })
 
       test('are noted for each administrator who looks', async () => {
@@ -484,7 +493,7 @@ describe.each([
         for (const userId of ['root', 'hart', 'root', 'hart']) {
           expect((await send('GET', `${READ_ONLY}/essay/fs/files`, userId)).status).toBe(200)
         }
-        expect(await noted()).toEqual([LOOKED, { ...LOOKED, actorId: 'hart' }])
+        expect(await looks()).toEqual([LOOKED, { ...LOOKED, actorId: 'hart' }])
       })
 
       test('are noted once for a zip of all, which has the files then', async () => {
@@ -493,7 +502,7 @@ describe.each([
         expect(projects.map(({ id }) => id)).toEqual(['essay'])
         await ask('GET', `${READ_ONLY}/essay/fs/files`)
         await read('/essay/fs/files/a.scm')
-        expect(await noted()).toEqual([{ kind: 'took-files', actorId: 'root', subjectId: 'ada' }])
+        expect(await looks()).toEqual([{ kind: 'took-files', actorId: 'root', subjectId: 'ada' }])
       })
 
       test('are only found below the account that owns them, while it does', async () => {
@@ -505,7 +514,7 @@ describe.each([
         // Ben's, which Ada may edit, and one that nobody has.
         await tryAll('notes')
         await tryAll('nothing')
-        expect(await noted()).toEqual([])
+        expect(await looks()).toEqual([])
         await makeProject('poem', 'ada', ['d.scm'], [])
         expect(await read('/poem/fs/files/nothing.scm')).toBe(404)
         await stores.projects.remove('poem')

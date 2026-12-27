@@ -255,26 +255,30 @@ CREATE TABLE IF NOT EXISTS administrators (
 );
 
 -- What people did (#920), for administrators, and for a year: see event-log.ts. Never what
--- is in a file, nor a link, which is all that it takes to get in.
+-- is in a file, nor a link, which is all that it takes to get in. When an account is deleted,
+-- its entries stay, without `name` and `detail` where those are a name or an address of it.
 CREATE TABLE IF NOT EXISTS events (
   id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   at         DATETIME(3)  NOT NULL,
-  -- One of the kinds in event-log.ts.
+  -- One of the `EventKind`s in src/fs/admin.ts.
   kind       VARCHAR(40)  NOT NULL,
-  -- Who did it, and to whom, if that is about somebody. NULL once that account is gone.
+  -- Who did it, and whom it is about, which each kind has always or never. NULL once that
+  -- account is gone.
   actor_id   VARCHAR(36)  NULL,
   subject_id VARCHAR(36)  NULL,
   -- Whether nobody did it who is signed in, but one of the scripts in scripts/server.
   by_script  BOOLEAN      NOT NULL DEFAULT FALSE,
-  -- What the project or lab was called at that moment, or the address of an account that
-  -- was deleted.
+  -- What the project, the lab or the person was called from that moment on, or the address
+  -- of an account that was deleted.
   name       VARCHAR(255) NULL,
-  -- What else there is to say, such as what a project was called before, or whether someone
-  -- joined it to edit or to view.
+  -- What else there is to say, such as what that was called before, or whether someone joined
+  -- a project to edit or to view.
   detail     VARCHAR(255) NULL,
 
+  -- For the page with the log, which lists the newest first.
   KEY idx_event_time (at),
-  -- For the newest sign-in of each account.
+  -- For the newest sign-in of each account, and what one person did. The key below makes an
+  -- index for what is about them.
   KEY idx_event_actor (actor_id, kind, at),
   CONSTRAINT fk_event_actor FOREIGN KEY (actor_id) REFERENCES user (id)
     ON DELETE SET NULL,

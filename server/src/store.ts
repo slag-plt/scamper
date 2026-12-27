@@ -1,12 +1,21 @@
 import { randomUUID } from 'node:crypto'
 
-import type { AccountDetail, AccountEntry, Deletion, Person } from '../../src/fs/admin'
+import type {
+  AccountDetail,
+  AccountEntry,
+  Deletion,
+  LogEntry,
+  LogPart,
+  LogPerson,
+  LogQuery,
+  Person,
+} from '../../src/fs/admin'
 import type { FileEntry } from '../../src/fs/fs'
 import type { Access, ProjectEntry, Role, Sharing } from '../../src/fs/projects'
 import { AccountProjects } from './account-projects'
 import { AccountProblem, generatePassword, goodName, problemsWith, tidied } from './accounts'
 import { Documents } from './documents'
-import type { Log, LoggedEvent } from './event-log'
+import { NAMES_PEOPLE, PART_LENGTH, partOf, type Log, type LoggedEvent } from './event-log'
 import { MemoryHistoryStore } from './history-store'
 import { MemoryLabStore, type StoredLab } from './lab-store'
 import { Labs } from './labs'
@@ -20,11 +29,13 @@ import {
   type DocumentStore,
   type FileStore,
   type NewProject,
+  type Owned,
   type Projects,
   type Refused,
   type SharingStore,
   type StoredDocument,
   type Transfers,
+  type Unshared,
 } from './stores'
 
 /**
@@ -36,14 +47,15 @@ export function memoryStores(staff: string[] = []) {
   const files = new MemoryFileStore(history)
   const documentStore = new MemoryDocumentStore(files)
   const projects = new MemoryProjects(files, history, new Set(staff))
-  const accounts = new MemoryAccounts(projects, files, history, staff)
+  const people = new Map<string, MemoryAccount>()
+  const log = new MemoryLog(people)
+  const accounts = new MemoryAccounts(people, projects, files, history, log, staff)
   const labStore = new MemoryLabStore(projects, files)
   const documents = new Documents(
     { projects, files, documents: documentStore, history, labs: labStore })
   const sharingStore = new MemorySharingStore(projects)
-  const shares = new Shares(sharingStore, projects, labStore, documents)
-  const labs = new Labs(labStore, files, documents)
-  const log = new MemoryLog()
+  const shares = new Shares(sharingStore, projects, labStore, documents, log)
+  const labs = new Labs(labStore, projects, files, documents, log)
   const accountProjects = new AccountProjects({ projects, shares, labs, files, documents, log })
   return {
     accounts, accountProjects, projects, sharingStore, shares, labStore, labs, files, history,
@@ -51,13 +63,63 @@ export function memoryStores(staff: string[] = []) {
   }
 }
 
-/** Forgets nothing until the server ends, as there is nowhere to look at it. */
+interface StoredEvent extends LoggedEvent {
+  id: number
+  at: string
+  isByScript: boolean
+}
+
+/** The log of a server that has just started, which forgets nothing until it ends. */
 export class MemoryLog implements Log {
-  readonly events: LoggedEvent[] = []
+  readonly events: StoredEvent[] = []
+
+  /** @param people the accounts there are, by their ids */
+  constructor(private readonly people: ReadonlyMap<string, MemoryAccount>) {}
 
   note(event: LoggedEvent): Promise<void> {
-    this.events.push(event)
+    this.events.push({
+      ...event,
+      id: this.events.length + 1,
+      at: new Date().toISOString(),
+      isByScript: event.actorId === undefined,
+    })
     return Promise.resolve()
+  }
+
+  list({ kinds, person, since, before }: LogQuery): Promise<LogPart> {
+    const found = this.events.toReversed().filter(({ id, at, kind, actorId, subjectId }) =>
+      (kinds?.includes(kind) ?? true) &&
+      (person === undefined || actorId === person || subjectId === person) &&
+      (since === undefined || at >= since) &&
+      (before === undefined || id < before.id))
+    return Promise.resolve(partOf(found.slice(0, PART_LENGTH + 1).map((event): LogEntry => ({
+      id: event.id,
+      at: event.at,
+      kind: event.kind,
+      actor: event.isByScript ? 'script' : this.personWith(event.actorId),
+      subject: this.personWith(event.subjectId),
+      name: event.name ?? null,
+      detail: event.detail ?? null,
+    }))))
+  }
+
+  /** Says from now on of nothing that it was that person. */
+  forget(userId: string): void {
+    for (const event of this.events) {
+      if (event.subjectId === userId && NAMES_PEOPLE.includes(event.kind)) {
+        event.name = undefined
+        event.detail = undefined
+      }
+      if (event.actorId === userId) event.actorId = undefined
+      if (event.subjectId === userId) event.subjectId = undefined
+    }
+  }
+
+  private personWith(id: string | undefined): LogPerson | null {
+    const account = this.people.get(id ?? '')
+    return id === undefined || account === undefined
+      ? null
+      : { id, name: account.name, email: account.email }
   }
 }
 
@@ -137,6 +199,11 @@ export class MemoryProjects implements Projects {
       isArchived: archivedBy.has(userId),
       changedAt: this.changedAt(projectId, createdAt).toISOString(),
     }
+  }
+
+  infoOf(projectId: string): Promise<Owned | undefined> {
+    const project = this.projects.get(projectId)
+    return Promise.resolve(project && { ownerId: project.ownerId, name: project.name })
   }
 
   private isListed(userId: string, projectId: string): boolean {
@@ -240,17 +307,20 @@ type MemoryAccount =
 
 /** Accounts in memory: only those that are put here, since there is no sign-in. */
 export class MemoryAccounts implements Accounts {
-  /** By their ids. */
-  readonly accounts = new Map<string, MemoryAccount>()
   readonly administrators: Set<string>
   /** Those that were made or changed here, by the ids of the accounts. */
   readonly passwords = new Map<string, string>()
 
-  /** @param staff the ids of the accounts to begin with, which administer the server */
+  /**
+   * @param accounts by their ids
+   * @param staff the ids of the accounts to begin with, which administer the server
+   */
   constructor(
+    readonly accounts: Map<string, MemoryAccount>,
     private readonly projects: MemoryProjects,
     private readonly files: MemoryFileStore,
     private readonly history: MemoryHistoryStore,
+    private readonly log: MemoryLog,
     staff: string[],
   ) {
     this.administrators = new Set(staff)
@@ -305,47 +375,67 @@ export class MemoryAccounts implements Accounts {
   }
 
   // Which waits for nothing in between, or two could make the same account.
-  async create(newOne: Person): Promise<string> {
+  async create(newOne: Person, by: string | undefined): Promise<string> {
     const person = tidied(newOne)
     this.refuse(person, [...this.accounts])
     // Someone who has another address by now can have had this one before.
     const id = this.accounts.has(person.email) ? randomUUID() : person.email
     this.add(id, { ...person, isUnused: true })
-    return this.resetPassword(id)
+    const password = this.setPassword(id)
+    await this.log.note({ kind: 'account-made', actorId: by, subjectId: id })
+    return password
   }
 
-  // Async, so that a bad name rejects rather than throws.
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async rename(id: string, name: string): Promise<void> {
+  async rename(id: string, name: string, by: string | undefined): Promise<void> {
     const account = this.accounts.get(id)
-    if (account !== undefined) account.name = goodName(name)
+    const [before, now] = [account?.name, goodName(name)]
+    if (account === undefined || now === before) return
+    account.name = now
+    await this.log.note(
+      { kind: 'account-renamed', actorId: by, subjectId: id, name: now, detail: before })
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async changeAddress(id: string, newOne: string): Promise<{ email: string; before: string }> {
+  async changeAddress(
+    id: string,
+    newOne: string,
+    by: string | undefined,
+  ): Promise<{ email: string; before: string }> {
     const account = this.accounts.get(id)
     if (account === undefined) throw new Error('There is no such account')
     const before = account.email
     const person = tidied({ name: account.name, email: newOne })
     this.refuse(person, [...this.accounts].filter(([other]) => other !== id))
-    account.email = person.email
-    return { email: person.email, before }
+    const { email } = person
+    account.email = email
+    if (email !== before) {
+      await this.log.note({ kind: 'changed-address', actorId: by, subjectId: id, detail: before })
+    }
+    return { email, before }
   }
 
-  resetPassword(id: string): Promise<string> {
+  async resetPassword(id: string, by: string | undefined): Promise<string> {
+    const password = this.setPassword(id)
+    await this.log.note({ kind: 'password-reset', actorId: by, subjectId: id })
+    return password
+  }
+
+  private setPassword(id: string): string {
     const password = generatePassword()
     this.passwords.set(id, password)
-    return Promise.resolve(password)
+    return password
   }
 
-  setInstructor(id: string, isOne: boolean): Promise<void> {
-    if (isOne) this.projects.instructors.add(id)
-    else this.projects.instructors.delete(id)
-    return Promise.resolve()
+  async setInstructor(id: string, isOne: boolean, by: string | undefined): Promise<void> {
+    const { instructors } = this.projects
+    if (instructors.has(id) === isOne) return
+    if (isOne) instructors.add(id)
+    else instructors.delete(id)
+    await this.log.note(
+      { kind: isOne ? 'instructor-made' : 'instructor-ended', actorId: by, subjectId: id })
   }
 
-  signOut(): Promise<void> {
-    return Promise.resolve()
+  signOut(id: string, by: string | undefined): Promise<void> {
+    return this.log.note({ kind: 'signed-out', actorId: by, subjectId: id })
   }
 
   deletionOf(ids: string[]): Promise<Deletion> {
@@ -365,9 +455,19 @@ export class MemoryAccounts implements Accounts {
     })
   }
 
-  remove(id: string): Promise<void> {
+  async remove(id: string, by: string | undefined): Promise<void> {
+    const account = this.accounts.get(id)
+    if (account === undefined) return
+    const events: LoggedEvent[] =
+      this.labsOf([id]).map(({ name }) => ({ kind: 'lab-deleted', name }))
     for (const [projectId, project] of this.ownedBy([id])) {
       const heir = heirOf(project, [])
+      const { name, links, members, labId } = project
+      if (links.size > 0 || members.size > 0 || labId !== undefined) {
+        events.push(heir === undefined
+          ? { kind: 'project-deleted', name }
+          : { kind: 'project-passed-on', subjectId: heir, name })
+      }
       if (heir === undefined) {
         this.projects.projects.delete(projectId)
         this.files.projects.delete(projectId)
@@ -380,7 +480,9 @@ export class MemoryAccounts implements Accounts {
     for (const { members } of this.projects.projects.values()) members.delete(id)
     for (const lab of this.labsOf([id])) this.projects.labs.delete(lab.id)
     this.accounts.delete(id)
-    return Promise.resolve()
+    this.log.forget(id)
+    for (const event of events) await this.log.note({ ...event, actorId: by })
+    await this.log.note({ kind: 'account-deleted', actorId: by, name: account.email })
   }
 
   /** @throws AccountProblem if `person` can have no account beside `others` */
@@ -424,37 +526,39 @@ class MemorySharingStore implements SharingStore {
     })
   }
 
-  addLink(projectId: string, access: Access, token: string): Promise<boolean> {
+  addLink(projectId: string, access: Access, token: string): Promise<string | undefined> {
     const project = this.get(projectId)
-    if (project === undefined || project.isScratch) return Promise.resolve(false)
+    if (project === undefined || project.isScratch) return Promise.resolve(undefined)
     if (!project.links.has(access)) project.links.set(access, token)
-    return Promise.resolve(true)
+    return Promise.resolve(project.links.get(access))
   }
 
-  removeLink(projectId: string, access: Access): Promise<void> {
-    this.get(projectId)?.links.delete(access)
-    return Promise.resolve()
+  removeLink(projectId: string, access: Access): Promise<boolean> {
+    return Promise.resolve(this.get(projectId)?.links.delete(access) ?? false)
   }
 
-  remove(projectId: string, userId?: string): Promise<void> {
+  remove(projectId: string, userId?: string): Promise<Unshared> {
     const project = this.get(projectId)
-    project?.links.clear()
-    if (userId === undefined) project?.members.clear()
-    else project?.members.delete(userId)
-    return Promise.resolve()
+    if (project === undefined) return Promise.resolve({ links: [], members: [] })
+    const links = [...project.links.keys()]
+    const members = [...project.members.keys()].filter((id) => id === (userId ?? id))
+    project.links.clear()
+    for (const id of members) project.members.delete(id)
+    return Promise.resolve({ links, members })
   }
 
   linked(token: string): Promise<string | undefined> {
     return Promise.resolve(this.follow(token)?.id)
   }
 
-  join(userId: string, token: string): Promise<void> {
+  join(userId: string, token: string): Promise<Access | undefined> {
     const link = this.follow(token)
     link?.archivedBy.delete(userId)
-    if (link !== undefined && link.ownerId !== userId && link.members.get(userId) !== 'edit') {
-      link.members.set(userId, link.access)
-    }
-    return Promise.resolve()
+    if (link === undefined || link.ownerId === userId) return Promise.resolve(undefined)
+    const before = link.members.get(userId)
+    if (before === 'edit' || before === link.access) return Promise.resolve(undefined)
+    link.members.set(userId, link.access)
+    return Promise.resolve(link.access)
   }
 
   leave(userId: string, projectId: string): Promise<boolean> {

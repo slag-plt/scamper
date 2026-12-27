@@ -2,6 +2,7 @@
 
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { accountOf, createAccount, resetPassword } from '../../server/src/accounts'
+import type { Log } from '../../server/src/event-log'
 import { memoryAuth, ORIGIN } from './memory-auth'
 
 const cookiesIn = (headers: Headers) =>
@@ -89,8 +90,8 @@ const HIDDEN = 'A name cannot have line breaks or hidden characters in it.'
 })
 
 test('a sign-in is noted, but no other request, nor a wrong password', async () => {
-  const noteSignIn = vi.fn(() => Promise.resolve())
-  const { auth, tables } = memoryAuth(noteSignIn)
+  const note = vi.fn(() => Promise.resolve())
+  const { auth, tables } = memoryAuth({ note })
   const ask = await signIn(auth)
   await ask('get-session')
   const { status } = await ask('sign-in/email', {
@@ -98,7 +99,7 @@ test('a sign-in is noted, but no other request, nor a wrong password', async () 
     body: JSON.stringify({ email: 'ada@example.edu', password: 'wrong' }),
   })
   expect(status).toBe(401)
-  expect(noteSignIn.mock.calls).toEqual([[tables.user[0].id]])
+  expect(note.mock.calls).toEqual([[{ kind: 'signed-in', actorId: tables.user[0].id }]])
 })
 
 // BetterAuth would let three through (#920).
@@ -124,6 +125,7 @@ describe('a new password (#920)', () => {
   const NEW = 'the new password'
 
   let auth: ReturnType<typeof memoryAuth>['auth']
+  const note = vi.fn<Log['note']>()
   /** The cookies of three browsers, of which the last is someone else's. */
   let here: string
   let there: string
@@ -145,7 +147,8 @@ describe('a new password (#920)', () => {
     await auth.api.getSession({ headers: new Headers({ cookie }) }) !== null))
 
   beforeEach(async () => {
-    ({ auth } = memoryAuth())
+    note.mockResolvedValue()
+    ;({ auth } = memoryAuth({ note }))
     await createAccount(auth, 'ada@example.edu', 'Ada', OLD)
     await createAccount(auth, 'ben@example.edu', 'Ben', OLD)
     here = await signIn('ada@example.edu')
@@ -157,6 +160,13 @@ describe('a new password (#920)', () => {
     const { status, headers } = await change(OLD)
     expect([status, headers.getSetCookie()]).toEqual([200, []])
     expect(await signedIn()).toEqual([true, false, true])
+  })
+
+  test('does so without waiting for the log', async () => {
+    let atThatMoment: boolean[] = []
+    note.mockImplementationOnce(async () => { atThatMoment = await signedIn() })
+    await change(OLD)
+    expect(atThatMoment).toEqual([true, false, true])
   })
 
   test('ends none if the present one is wrong', async () => {
@@ -186,12 +196,14 @@ describe('a new password (#920)', () => {
       await act()
       return isRight
     })
+    note.mockClear()
     const { status, headers } = await auth.handler(new Request(`${ORIGIN}/api/auth/sign-in/email`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: ORIGIN },
       body: JSON.stringify({ email: 'ada@example.edu', password: OLD }),
     }))
     expect(status).toBe(401)
+    expect(note).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'signed-in' }))
     expect(await auth.api.getSession({ headers: new Headers({ cookie: cookiesIn(headers) }) }))
       .toBeNull()
   })
