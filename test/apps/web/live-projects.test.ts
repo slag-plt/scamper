@@ -14,7 +14,7 @@ import { ServerProjects } from '../../../src/fs/server-projects'
 import { editTo } from '../../../src/live/text'
 import { required } from '../../dom'
 import { SCRATCH, USER } from '../../stubs/file-server'
-import { cutOff, letNoSocketThrough, LiveServer } from '../../stubs/live-server'
+import { LiveServer, noteCutOff } from '../../stubs/live-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
 // Files that are edited live in projects (#903): what a page hears of the files beside
@@ -42,7 +42,6 @@ class Page {
       onSaveError: () => undefined,
       onEnded: ({ movedTo }) => { this.moves.push(movedTo) },
       onProjectChanged: () => { this.timesChanged++ },
-      autosaveIntervalMs: 50,
       unsavedEdits: this.unsaved,
     })
     pages.push(this)
@@ -176,6 +175,7 @@ describe('a file that is moved to another project while it is open', () => {
     page.connect()
     await vi.waitFor(() => { expect(page.moves).toEqual([id]) })
     expect(page.file.state).toBe('kept')
+    expect(await page.file.settled()).toBe(true)
     page.session.discardOpenFile()
 
     expect(await page.bringBack()).toEqual(saved('lab.scm', { project: 'lab' }))
@@ -198,6 +198,7 @@ describe('a file that is moved to another project while it is open', () => {
     await moveOut()
     page.connect()
     await vi.waitFor(() => { expect(page.moves).toHaveLength(1) })
+    expect(await Promise.all([page.file.settled(), page.file.pin()])).toEqual([true, true])
     page.session.discardOpenFile()
     expect(new UnsavedEdits(USER, 'later').earlier()).toHaveLength(1)
   })
@@ -210,10 +211,10 @@ describe('a file that is moved to another project while it is open', () => {
     page.type('one, two')
     page.connect()
     await vi.waitFor(() => { expect(page.moves).toHaveLength(1) })
-    expect(page.unsaved.isKeeping).toBe(false)
+    expect(await page.file.settled()).toBe(false)
     vi.restoreAllMocks()
-    await page.file.refresh()
-    expect(page.unsaved.isKeeping).toBe(true)
+    expect(await page.file.settled()).toBe(true)
+    expect(page.unsaved.earlier()).toMatchObject([{ contents: 'one, two' }])
   })
 
   test('is not saved in Scratch again by closing the page first', async () => {
@@ -279,12 +280,15 @@ describe('a file in a project of someone else', () => {
 
   test('is not written if it can only be looked at, live or not', async () => {
     await allow('view')
-    const page = await Page.of(theirs, 'lab.scm')
-    await cutOff(page.live, page.file)
-    letNoSocketThrough()
+    const cutOff = await Page.of(theirs)
+    noteCutOff(cutOff.live)
+    await cutOff.session.switchTo('lab.scm', () => undefined)
     const put = vi.spyOn(globalThis, 'fetch')
-    for (const each of [page, await Page.of(theirs, 'lab.scm')]) {
-      expect(each.file.access).toBe('view')
+    for (const [each, access] of [
+      [await Page.of(theirs, 'lab.scm'), 'view'],
+      [cutOff, 'cut-off'],
+    ] as const) {
+      expect(each.file.access).toBe(access)
       // Which the editor does not let anyone do.
       each.type('mine')
       await each.file.settled()
@@ -374,23 +378,6 @@ describe('edits from an earlier visit are saved', () => {
     keep({ project: id, filename: 'lab.scm', contents: 'mine' })
     await page.bringBack()
     expect(await filesIn(SCRATCH)).toEqual({ 'lab.scm': 'one', [copy]: 'mine' })
-  })
-
-  test('in their project if they were not made live', async () => {
-    const id = await projects.create('a')
-    letNoSocketThrough()
-    const page = await Page.of(id)
-    await page.backend.fs.saveFile('lab.scm', 'one')
-    await page.session.switchTo('lab.scm', () => undefined)
-    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
-    page.type('two')
-    await page.file.settled()
-    page.close()
-    fetch.mockRestore()
-    expect(new UnsavedEdits(USER).earlier()).toMatchObject([{ project: id, contents: 'two' }])
-    expect(await (await Page.of(SCRATCH)).bringBack()).toEqual(saved('lab.scm', { project: 'a' }))
-    expect([await filesIn(id), await filesIn(SCRATCH)])
-      .toEqual([{ 'lab.scm': 'two' }, { 'lab.scm': 'one' }])
   })
 
   test('not again if they had arrived, though someone else has typed since', async () => {

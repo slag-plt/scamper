@@ -70,18 +70,20 @@ The ESLint rules above are *warnings*, since the repository uses `eslint-plugin-
 One server therefore serves many client versions at once, and already-deployed clients never update.
 Ship a breaking change as `/api/v2` beside `/api/v1`.
 
-**Recording is decided twice.**
-The client settles the common case from its cached head without sending a request.
-When it cannot rule a save out, the server re-applies the same predicate — the same module, `src/history/policy.ts` — against what it holds, and its answer wins.
+**The server decides what goes into the history.**
+It does so by the same rules as the history of files in the browser: both use `src/history/policy.ts`.
 
-**A save only replaces what its client last saw.**
-A student can have a file open on two computers, so the editor's saves say which text they expect to replace, and the server refuses one that would replace anything else (#884).
-The student then keeps both versions, with the editor's under a new name (`src/app/web/whole-file-document.ts`).
-Everything else on the page, programs included, reads and writes the open file as it is in the editor (`src/app/web/with-open-file.ts`).
-Releases from before this send no such header and still replace anything.
-Until a save has worked, the edits are in `localStorage` too, and the next page load or reconnection saves them by the same rule (#363, `src/app/web/unsaved-edits.ts`).
-Of a file that is edited live, what is kept is the edits themselves and the text they made.
-A page that stayed open merges its edits into whatever others have typed since; those of a page that was closed are added only if that gives the text they were made for, and go to a copy otherwise.
+**What someone typed is never lost, nor saved over what someone else did** (#363, #884).
+Until the server says that an edit is stored, the browser keeps it in `localStorage`: the edit itself, and the text that it made (`src/app/web/unsaved-edits.ts`).
+
+- A page that stayed open merges its edits into whatever others have typed since.
+- The edits of a page that was closed are for the next page load or reconnection.
+  They are added only if that gives the text that they were made for, and go to a copy otherwise.
+- If the server closes a file for good, since it was deleted, replaced or moved, or does not take its edits, nobody can type in it any more.
+  The page puts the edits aside, saves them like those of a page that was closed, and opens the file again, or the copy.
+- If the document is gone, has refused the edits, or is out of reach, only their text can be saved.
+  Such a request says which text it expects in the file, and the server refuses it if there is another (`keep-both.ts`).
+
 Each tab holds a lock (`navigator.locks`) with the name of its entry in `localStorage`, which tells the others that it is still open.
 `fingerprint` in `src/fs/fs.ts` may never change, since a released client and the server have to agree on it.
 
@@ -128,8 +130,6 @@ Its owner makes one to edit it, one to view it, or both, and whoever follows one
   A request that is under way as someone is removed can still be answered, or save its file.
 - When an owner's account is deleted, a project goes to the member who may edit it and joined first (`giveUpProjects`), and is deleted if there is none.
   That is done by another process (`user-delete`), so a page of theirs that is open stays until its session is checked, within 30 seconds.
-- On a network that lets no WebSocket through, members save whole files. If two change the same one, both are kept.
-  And if a file of Scratch moves into a project to be shared, another tab that has it open makes it anew in Scratch with its next edit.
 
 **A project of a lab is open to those who run the lab** (#904): its owner, and the instructors that they added, for as long as an administrator lets them be instructors.
 They have the role `instructor` in it, although nobody shared it with them.
@@ -162,7 +162,6 @@ The server, and not the page, sees to the rest (`live-documents.ts`):
 That is Yjs's awareness, which is passed on and never stored.
 A page says where its own cursor is, and the server adds whose it is (`server/src/people.ts`), or anyone could pass for somebody else.
 `PeopleHere.vue` names everyone at the top of the page, and `codemirror/flags.ts` at their cursors.
-A file that is saved as a whole has nobody to show.
 
 **A version in the history names who edited the file since the one before** (#903).
 `Documents` collects them as their edits arrive, by the page that each comes from, and `snapshot_authors` keeps them.
@@ -190,6 +189,16 @@ There can be only one server process for that reason.
 - A document is for good: edits made offline fit only the one that they were made to.
   A file that is deleted or replaced by something that is not text loses its document, and a page with such edits is told so.
 - `server/src/live-documents.ts` passes the edits on and decides when to store, and is the only file that knows of Hocuspocus.
+- Everything else on the page, programs included, reads and writes the open file as it is in the editor (`src/app/web/with-open-file.ts`).
+
+**A file on the server can only be edited live** (#902).
+Some networks let requests through, but no WebSocket.
+There one can read, run and download files and see their history, but not edit them, and the file drawer says why.
+
+- `live-files.ts` finds that out, and goes on trying. Once a socket gets through, the IDE opens the file again to edit it.
+- Whoever is typing as it happens can go on, as they can without any network: the browser keeps the edits until a socket gets through.
+  If the page is loaded again before that, it saves their text, to a copy if somebody has changed the file.
+- What makes or replaces a file sends all of it in a request, and so works there too: New File, uploads, copies, restored versions, and programs that write files.
 
 **The server stamps snapshot times, not the client.**
 A history spans a student's machines, and a laptop running ten minutes fast would otherwise sort its snapshots above ones taken later elsewhere.
@@ -214,7 +223,8 @@ A higher limit would have to be measured with a class of students, and the datab
   `src/history/flat-file.ts` is the OPFS/CLI one.
 - `src/app/web/live-files.ts` opens files to edit them live, over one socket for all of them, and `live-document.ts` is such a file.
   The latter uses Hocuspocus's client, and the browser loads it only if there is a server.
-  `file-session.ts` falls back to whole files where no socket gets through; the server shows what is saved that way to everyone who has the file open live.
+  If that fails, as after a new release, no file can be opened, and the IDE offers to load the page again.
+- `src/app/web/local-document.ts` is an open file that is not edited live: one in the browser's storage, which it saves as a whole every few seconds, or one on the server that is only for looking at.
 - `src/app/web/ide-config.ts` holds the IDE's own settings — which file was open, which patch notes have been seen — and is **not** an `FS` client.
   It is per-machine state about a browsing session and lives in `localStorage`.
   Not to be confused with `src/fs/config.ts`, which reads the deployment's `/config.json`.

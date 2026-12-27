@@ -4,7 +4,6 @@ import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/pro
 import { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
-import type { Backend } from '../../fs'
 import { getAccount } from '../../fs/account'
 import { fingerprint } from '../../fs/fs'
 import {
@@ -16,23 +15,13 @@ import {
 import type { OpenFile } from '../../live/open-file'
 import type { Person, Presence } from '../../live/person'
 import { textIn } from '../../live/text'
-import * as Connectivity from './connectivity'
-import type { Turns } from './turns'
-import { WholeFileDocument, type SavingOptions } from './whole-file-document'
+import type { UnsavedEdits } from './unsaved-edits'
 
 /** How long to wait for the server before taking it to be out of reach. */
 const ANSWER_WITHIN_MS = 5000
 
 /** How long until asking again for a file that the server cannot load. */
 const RETRY_MS = 3000
-
-/**
- * How often to look whether there is a connection, and how many times in a row there
- * may be none, while the server answers requests, before the file is saved as a whole.
- * Some networks let no socket through.
- */
-const LOOK_MS = 5000
-const MAX_MISSES = 3
 
 /**
  * How often to say that this page is here. Everyone is told, this page too, and that is
@@ -50,6 +39,9 @@ const MAX_ROUNDS = 5
 
 /** The code that the server closes a socket with once there is no session. */
 const SIGNED_OUT = 4401
+
+/** The same for a page that has sent too much at once, which is WebSocket's own. */
+const TOO_BIG = 1009
 
 /** The connection to the server, which all open files share. */
 export type LiveSocket = HocuspocusProviderWebsocket
@@ -102,13 +94,18 @@ export function peopleIn(awareness: Awareness): Person[] {
 export const areSame = (some: readonly Person[], others: readonly Person[]) =>
   some.map(({ id }) => id).join() === others.map(({ id }) => id).join()
 
-export interface LiveOptions extends SavingOptions {
-  /** Called when the name or the state may have changed. */
+export interface LiveOptions {
+  /** Where edits are kept until they are stored. */
+  unsavedEdits?: UnsavedEdits | null
+  /** Called when everything is stored. */
+  onSaved?: () => void
+  /** Called when the server cannot store the edits. It goes on trying. */
+  onSaveError?: (error: Error) => void
+  /** Called when anything but the text may have changed, such as the name or the state. */
   onChange?: () => void
   /**
-   * Called when `file` is deleted, or has another document, and its edits are saved, or
-   * when it is in another project. Called again by its `refresh`. It can be opened again
-   * if it has another document.
+   * Called when the server has closed `file` for good, see {@link LiveDocument.hasEnded},
+   * and again by its `refresh`.
    */
   onEnded?: (file: LiveDocument) => void
   /** Called when the project may have other files now, or other people. */
@@ -118,20 +115,17 @@ export interface LiveOptions extends SavingOptions {
 /**
  * An open file that is edited live (#902): each edit goes to the server as it is
  * made, and those that others make come back. The server saves the file, and keeps
- * its history.
- *
- * Once the server has closed it, or cannot be reached this way, the file is saved as
- * a whole until it is opened again.
+ * its history. While there is no connection, one can go on typing.
  */
 export class LiveDocument implements OpenFile {
   readonly text: Y.Text
   readonly awareness: Awareness
   others: readonly Person[] = []
-  private readonly docId: string
+  readonly docId: string
   private filename: string
+  /** The id of the project that has the file. Without one it is the account's Scratch. */
+  private readonly project: string | undefined
   private readonly provider: HocuspocusProvider
-  private readonly backend: Backend
-  private readonly turns: Turns
   private readonly options: LiveOptions
   /** The edits made here that are not in the database yet, as far as is known. */
   private unstored: Uint8Array[] = []
@@ -145,22 +139,13 @@ export class LiveDocument implements OpenFile {
   /** Whether each edit reaches the server as it is made. */
   private isConnected = false
   /** What the server let this page do as it opened the file. */
-  access: OpenFile['access'] = 'edit'
-  /** What saves the file once it is not live any more. */
-  private whole: WholeFileDocument | null = null
-  /** Whether to open the file again to see what is in it, once its edits are saved. */
-  private isOutdated = false
-  /** Whether the file was deleted, and nothing was typed that would bring it back. */
-  isDeleted = false
-  /**
-   * The project that has the file by now, if not this one. What is not stored goes there
-   * once this is closed (see `UnsavedEdits.setAside`).
-   */
+  access: 'edit' | 'view' = 'edit'
+  /** The project that has the file by now, if not this one. */
   movedTo: string | null = null
-  private phase: 'opening' | 'open' | 'closed' = 'opening'
-  private readonly looking: ReturnType<typeof setInterval>
+  /** Whether the server does not take the edits, as when the text gets too long. */
+  private isRefused = false
+  private phase: 'opening' | 'open' | 'ended' | 'closed' = 'opening'
   private readonly sayingHere: ReturnType<typeof setInterval>
-  private misses = 0
   private retry: ReturnType<typeof setTimeout> | undefined
   /** Runs while there are edits to keep in the browser. */
   private keeping: ReturnType<typeof setTimeout> | undefined
@@ -175,21 +160,18 @@ export class LiveDocument implements OpenFile {
 
   /**
    * @param docId what the server calls the document of the file
-   * @param backend where to save the file if it is not live any more
-   * @param turns shared with whatever deletes, renames or replaces files
+   * @param project the id of the project that `socket` is for, if not of Scratch
    */
   constructor(
     name: string,
     docId: string,
+    project: string | undefined,
     socket: LiveSocket,
-    backend: Backend,
-    turns: Turns,
     options: LiveOptions,
   ) {
     this.docId = docId
     this.filename = name
-    this.backend = backend
-    this.turns = turns
+    this.project = project
     this.options = options
     this.ready = new Promise((resolve) => { this.settleReady = resolve })
 
@@ -199,7 +181,6 @@ export class LiveDocument implements OpenFile {
       this.noteText()
       if (origin !== this.provider) {
         this.unstored.push(update)
-        this.isDeleted = false
         this.changed()
       }
       // Also after what others typed, which is part of what is kept.
@@ -240,10 +221,11 @@ export class LiveDocument implements OpenFile {
         this.disconnected()
         // This one was closed, and not the connection.
         if (event.code === 1000 && event.reason !== '') this.closedBy(event.reason as Closed)
+        // Or it would send that again as soon as it is back.
+        if (event.code === TOO_BIG && this.unstored.length > 0) this.closedBy('refused')
       },
     })
     this.provider.attach()
-    this.looking = setInterval(() => void this.look(socket), LOOK_MS)
     this.sayingHere = setInterval(() => { if (this.isConnected) this.sayHere() }, SAY_HERE_MS)
   }
 
@@ -269,24 +251,20 @@ export class LiveDocument implements OpenFile {
     if (this.isConnected) this.prints.add(fingerprint(this.text.toJSON()))
   }
 
-  /** Looks whether only sockets do not get through, rather than nothing at all. */
-  private async look(socket: LiveSocket) {
-    const isCutOff =
-      (socket.status as string) !== 'connected' &&
-      (this.options.canSave?.() ?? true) &&
-      (await Connectivity.checkNow()) === 'online'
-    this.misses = isCutOff ? this.misses + 1 : 0
-    if (this.misses === MAX_MISSES && this.phase === 'open' && this.whole === null) {
-      this.goOnWhole()
-    }
+  get name(): string {
+    return this.filename
   }
 
-  get name(): string {
-    return this.whole?.name ?? this.filename
+  /**
+   * Whether the server has closed the file for good: it was deleted, has another document
+   * or is in another project, or this page may do more or less with it than before. It
+   * can only be looked at then, and edits that were not stored are for `bringBack`.
+   */
+  get hasEnded(): boolean {
+    return this.phase === 'ended'
   }
 
   get state(): OpenFile['state'] {
-    if (this.whole !== null) return this.whole.state
     if (this.unstored.length === 0) return 'saved'
     return this.isConnected ? 'saving' : 'kept'
   }
@@ -299,8 +277,8 @@ export class LiveDocument implements OpenFile {
   private keepEdits() {
     clearTimeout(this.keeping)
     this.keeping = undefined
-    if (this.phase !== 'open' || this.whole !== null) return
-    const { filename, docId, provider, stored, prints, options, backend } = this
+    if (this.phase !== 'open' && !this.hasEnded) return
+    const { filename, docId, provider, stored, prints, options } = this
     const contents = this.text.toJSON()
     const print = fingerprint(contents)
     // Edits that were undone are nothing to keep, unless the database can have them.
@@ -309,8 +287,10 @@ export class LiveDocument implements OpenFile {
       const update = Y.encodeStateAsUpdate(
         provider.document, Y.encodeStateVector(stored.sv))
       options.unsavedEdits?.keep({
-        project: this.movedTo ?? backend.project?.id,
-        filename, contents, seen: [...prints], live: { docId, update },
+        project: this.movedTo ?? this.project,
+        filename, contents, seen: [...prints],
+        // Or they would be refused once more.
+        live: this.isRefused ? undefined : { docId, update },
       })
       this.hasKept = true
     } else if (this.hasKept) {
@@ -365,52 +345,25 @@ export class LiveDocument implements OpenFile {
 
   private closedBy(why: Closed) {
     this.settleReady(why)
-    if (this.phase !== 'open' || this.whole !== null) return
+    if (this.phase !== 'open') return
     if (why === 'unavailable') {
       clearTimeout(this.retry)
       this.retry = setTimeout(() => void this.provider.authenticate(), RETRY_MS)
       return
     }
     this.movedTo = movedTo(why)
-    if (this.movedTo !== null) {
-      this.disconnected()
-      this.release()
-      this.tellMoved()
-      return
-    }
-    this.isDeleted = why === 'gone' && this.unstored.length === 0
-    this.isOutdated = true
-    this.goOnWhole()
-  }
-
-  private tellMoved() {
-    // So that it is known whether this browser has room for them.
+    this.isRefused = why === 'refused'
     this.keepEdits()
-    this.options.onEnded?.(this)
-  }
-
-  /** Saves the file as a whole from now on. */
-  private goOnWhole() {
-    const { filename, backend, turns, options, text, prints } = this
-    const isSaved = this.unstored.length === 0
-    let isSaid = false
-    const onSaved = () => {
-      options.onSaved?.()
-      if (this.isOutdated && !isSaid) options.onEnded?.(this)
-      isSaid = true
-    }
-    this.whole = new WholeFileDocument(
-      filename, isSaved ? text.toJSON() : '', this.access, backend, turns,
-      { ...options, onSaved }, text, isSaved ? undefined : prints)
+    this.phase = 'ended'
+    // What is typed from here on would not be in what is kept.
+    this.access = 'view'
     this.disconnected()
     this.release()
-    if (isSaved) onSaved()
-    else void this.whole.settled()
+    this.options.onEnded?.(this)
   }
 
   /** Lets go of the connection. */
   private release() {
-    clearInterval(this.looking)
     clearInterval(this.sayingHere)
     clearTimeout(this.retry)
     this.provider.destroy()
@@ -433,13 +386,22 @@ export class LiveDocument implements OpenFile {
     // Again if more was typed meanwhile, but not on and on, as a program can change
     // the file for as long as it runs.
     for (let round = 0; round < MAX_ROUNDS; round++) {
-      const { whole } = this
-      if (whole !== null) return version === 'forced' ? whole.pin() : whole.settled()
-      const isStored = await this.ask(version)
-      // Unless it is not live any more, and so not asked for its edits.
-      if (this.whole === null && (!isStored || this.state === 'saved')) break
+      if (!(await this.ask(version)) || this.state === 'saved') break
     }
-    return this.state === 'saved'
+    return this.hasEnded ? this.leaveEdits() : this.state === 'saved'
+  }
+
+  /**
+   * Leaves what is not stored to `bringBack`, for a file that the server does not take
+   * edits of any more.
+   * @returns whether the browser has it, or there is nothing
+   */
+  private leaveEdits(): boolean {
+    this.keepEdits()
+    if (this.hasKept && !(this.options.unsavedEdits?.setAside() ?? false)) return false
+    this.hasKept = false
+    this.unstored = []
+    return true
   }
 
   /** @returns whether the server says that it is done, before long */
@@ -484,36 +446,27 @@ export class LiveDocument implements OpenFile {
   // ---------- the rest ----------
 
   // The server sends what others change as they do.
-  async refresh(): Promise<void> {
-    if (this.movedTo !== null) this.tellMoved()
-    else if (!this.isOutdated) await this.whole?.refresh()
-    else if (this.whole?.state === 'saved') this.options.onEnded?.(this)
+  refresh(): Promise<void> {
+    if (this.hasEnded) this.options.onEnded?.(this)
+    return Promise.resolve()
   }
 
   // Which the server also says, sooner or later than this.
   renamed(name: string): void {
     this.filename = name
-    this.whole?.renamed(name)
   }
 
   close(): void {
-    this.end()
-    this.whole?.close()
-  }
-
-  discard(): void {
-    if (this.movedTo === null) this.unstored = []
-    this.end()
-    this.whole?.discard()
-  }
-
-  private end() {
     if (this.phase === 'closed') return
     this.keepEdits()
     this.phase = 'closed'
     this.settleReady('unavailable')
     this.disconnected()
-    if (this.movedTo !== null) this.options.unsavedEdits?.setAside()
-    else if (this.whole === null) this.release()
+    this.release()
+  }
+
+  discard(): void {
+    this.unstored = []
+    this.close()
   }
 }

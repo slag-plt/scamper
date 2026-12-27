@@ -6,17 +6,17 @@ import * as Connectivity from '../../../src/app/web/connectivity'
 import { FileSession } from '../../../src/app/web/file-session'
 import type { LiveSocket } from '../../../src/app/web/live-document'
 import { LiveFiles } from '../../../src/app/web/live-files'
-import { Turns } from '../../../src/app/web/turns'
 import { bringBack, UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import { serverBackend } from '../../../src/fs'
 import { setAccount } from '../../../src/fs/account'
 import type { OpenProject } from '../../../src/fs/backend'
+import { fingerprint } from '../../../src/fs/fs'
 import { NotSignedInError } from '../../../src/fs/session'
 import { editTo } from '../../../src/live/text'
 import { MAX_LENGTH } from '../../../server/src/documents'
 import { required } from '../../dom'
 import { SCRATCH, USER } from '../../stubs/file-server'
-import { cutOff, letNoSocketThrough, LiveServer } from '../../stubs/live-server'
+import { blockSockets, delaySockets, LiveServer, noteCutOff } from '../../stubs/live-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
 // Files that are edited live (#902): the session and the client that the IDE uses, with
@@ -28,22 +28,22 @@ let pages: Page[]
 /** A page of the IDE, without the IDE. */
 class Page {
   readonly said: string[] = []
-  isSignedOut = false
   readonly live: LiveFiles
   readonly session: FileSession
   readonly unsaved = new UnsavedEdits(USER, `visit ${pages.length}`)
 
   constructor(project?: OpenProject) {
     const backend = serverBackend(server.url, project)
-    this.live = new LiveFiles(server.url, backend, () => this.said.push('signed out'))
+    this.live = new LiveFiles(
+      server.url,
+      backend,
+      () => this.said.push('signed out'),
+      (isCutOff) => this.said.push(isCutOff ? 'cut off' : 'through'),
+    )
     this.session = new FileSession(backend, {
       liveFiles: this.live,
       onSaveError: ({ message }) => this.said.push(message),
-      onKeptBoth: (filename, copy) => this.said.push(`${filename} is now ${copy}`),
-      onEnded: ({ name, isDeleted }) =>
-        this.said.push(`${name} ${isDeleted ? 'is deleted' : 'is not live any more'}`),
-      canSave: () => !this.isSignedOut,
-      autosaveIntervalMs: 50,
+      onEnded: ({ name }) => this.said.push(`${name} has ended`),
       unsavedEdits: this.unsaved,
     })
     pages.push(this)
@@ -75,9 +75,9 @@ class Page {
     return Reflect.get(this.live, 'socket') as LiveSocket
   }
 
-  /** Whether the file is saved as a whole although it was opened live. */
-  get isWhole(): boolean {
-    return Reflect.get(this.file, 'whole') !== null
+  /** Whether the server has closed the file, which can only be looked at then. */
+  get hasEnded(): boolean {
+    return Reflect.get(this.file, 'hasEnded') as boolean
   }
 
   get isConnected(): boolean {
@@ -94,9 +94,10 @@ class Page {
     void this.socket.connect()
   }
 
-  /** Has the file saved as a whole from now on, for want of a connection. */
-  cutOff(): Promise<void> {
-    return cutOff(this.live, this.file)
+  /** Loses the connection for a moment, as it tries again at once. */
+  async loseConnection() {
+    this.socket.webSocket?.close()
+    await vi.waitFor(() => { expect(this.isConnected).toBe(false) })
   }
 
   close() {
@@ -141,18 +142,7 @@ const allSaved = (expected: string, ...opened: Page[]) =>
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** Has saves of whole files take longer to get there, and answers to come back. */
-function slowDown({ saves = 0, answers = 0 }) {
-  const real = fetch
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (init?.method === 'PUT') await sleep(saves)
-    const response = await real(url, init)
-    await sleep(answers)
-    return response
-  })
-}
-
-const NOT_LIVE = 'lab.scm is not live any more'
+const ENDED = 'lab.scm has ended'
 const COPY = 'lab (from this browser).scm'
 
 const versionsOf = async (name: string) => {
@@ -191,12 +181,14 @@ describe('an open file', () => {
     const page = await Page.open('lab.scm')
     expect(page.text).toBe('one')
 
-    // Which it needs, to save the file as a whole without taking it for another.
+    // Which it needs, to save its edits without taking the file for another.
     await page.disconnect()
     page.type('two')
-    await page.cutOff()
-    await allSaved('two', page)
-    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
+    await page.file.settled()
+    expect(page.unsaved.isKeeping).toBe(true)
+    page.close()
+    const [{ seen }] = new Page().unsaved.earlier()
+    expect(seen).toEqual([fingerprint('one')])
   })
 
   test('is as others left it, however soon it is opened again', async () => {
@@ -332,7 +324,12 @@ describe('while there is no connection', () => {
 describe('what this page does itself', () => {
   test('deleting, replacing and renaming end nothing', async () => {
     // So that word from the server comes first.
-    slowDown({ answers: 30 })
+    const real = fetch
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      const response = await real(...args)
+      await sleep(30)
+      return response
+    })
     const page = await Page.open('lab.scm')
     page.type('two')
     await page.session.renameFile('lab.scm', 'hw.scm')
@@ -391,39 +388,41 @@ describe('what happens to a file somewhere else', () => {
   test('it is deleted', async () => {
     const page = await Page.open('lab.scm')
     await remove('lab.scm')
-    await vi.waitFor(() => { expect(page.said).toEqual(['lab.scm is deleted']) })
-    expect(page.file.state).toBe('saved')
+    await vi.waitFor(() => { expect(page.said).toEqual([ENDED]) })
+    expect([page.text, page.file.state, page.file.access]).toEqual(['one', 'saved', 'view'])
+    expect(await page.file.pin()).toBe(true)
+    expect(page.unsaved.earlier()).toEqual([])
 
-    // It is back with the next edit.
-    page.type('two')
-    await allSaved('two', page)
+    // For whoever could not deal with that the first time.
     await page.file.refresh()
-    await vi.waitFor(() => { expect(page.said).toEqual(['lab.scm is deleted', NOT_LIVE]) })
-    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
+    expect(page.said).toEqual([ENDED, ENDED])
   })
 
-  test('it is deleted under edits that are not stored: they are saved as it', async () => {
+  const saved = (filename: string, copy: string | null = null) => [{ filename, copy }]
+
+  test.each([
+    ['while it was away', (page: Page) => page.disconnect()],
+    ['on its way', (page: Page) => {
+      vi.spyOn(page.socket, 'send').mockReturnValue()
+      return Promise.resolve()
+    }],
+  ])('it is deleted under an edit %s: that is saved as it', async (_, loseTouch) => {
     const page = await Page.open('lab.scm')
-    await page.disconnect()
+    await loseTouch(page)
     page.type('two')
     await remove('lab.scm')
     page.connect()
-    await vi.waitFor(() => { expect(page.said).toEqual([NOT_LIVE]) })
-    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
+    await vi.waitFor(() => { expect(page.said).toEqual([ENDED]) })
+    expect([page.file.state, page.file.access]).toEqual(['kept', 'view'])
+    vi.restoreAllMocks()
+
+    expect(await page.file.settled()).toBe(true)
+    expect(page.file.state).toBe('saved')
+    expect(await page.bringBack()).toEqual(saved('lab.scm'))
     await page.open('lab.scm')
-    expect(page.text).toBe('two')
-    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
     page.type('three')
     await allSaved('three', page)
-  })
-
-  test('it is deleted under an edit on its way: that is saved as it', async () => {
-    const page = await Page.open('lab.scm')
-    vi.spyOn(page.socket, 'send').mockReturnValue()
-    page.type('two')
-    await remove('lab.scm')
-    await vi.waitFor(() => { expect(page.said).toEqual([NOT_LIVE]) })
-    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
+    expect(await server.files()).toEqual({ 'lab.scm': 'three' })
   })
 
   // The latter as when a dump of the database is restored.
@@ -439,134 +438,43 @@ describe('what happens to a file somewhere else', () => {
     await remove('lab.scm')
     await server.put('lab.scm', other)
     page.connect()
-    await vi.waitFor(() => {
-      expect(page.said).toEqual([`lab.scm is now ${COPY}`, `${COPY} is not live any more`])
-    })
+    await vi.waitFor(() => { expect(page.said).toEqual([ENDED]) })
+    expect(await page.file.settled()).toBe(true)
+    expect(await page.bringBack()).toEqual(saved('lab.scm', COPY))
     expect(await server.files()).toEqual({ 'lab.scm': other, [COPY]: 'two' })
-    await page.open(page.file.name)
-    page.type('three')
-    await allSaved('three', page)
-    expect(await server.files()).toEqual({ 'lab.scm': other, [COPY]: 'three' })
-  })
-})
-
-describe('a file that is not live any more', () => {
-  /** @returns a page that typed `edit` just before that */
-  async function cutOffWith(edit: string): Promise<Page> {
-    const page = await Page.open('lab.scm')
-    await page.disconnect()
-    page.type(edit)
-    await page.cutOff()
-    return page
-  }
-
-  const isStored = (contents: string) => vi.waitFor(async () => {
-    expect(await server.files()).toEqual({ 'lab.scm': contents })
-  }, { timeout: 5000 })
-
-  test('has everything that was typed while it was being saved', async () => {
-    slowDown({ saves: 30 })
-    const page = await cutOffWith('two')
-    await vi.waitFor(() => { expect(page.file.state).toBe('saving') })
-    page.type('two, three')
-    const [settled, pinned] = [page.file.settled(), page.file.pin()]
-    page.type('two, three, four')
-    expect(await Promise.all([settled, pinned])).toEqual([true, true])
-    await allSaved('two, three, four', page)
-    expect(await server.files()).toEqual({ 'lab.scm': 'two, three, four' })
   })
 
-  test('is saved again and again until that works', async () => {
-    vi.spyOn(console, 'error').mockReturnValue()
-    vi.spyOn(server.stores.documents, 'write')
-      .mockRejectedValueOnce(new Error('away')).mockRejectedValueOnce(new Error('away'))
-    const page = await cutOffWith('two')
-    await allSaved('two', page)
-    expect(page.said).toHaveLength(2)
-    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
-  })
-
-  test('is not saved to the account of whoever signs in next', async () => {
-    const page = await cutOffWith('two')
-    await allSaved('two', page)
-    page.isSignedOut = true
-    page.type('three')
-    await sleep(200)
-    expect(await page.file.settled()).toBe(false)
-    expect(page.file.state).toBe('kept')
-    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
-  })
-
-  // An open file has the line breaks of its text changed.
-  test('is no other file for having had Windows line breaks', async () => {
-    await server.put('lab.scm', 'a\r\nb')
-    const page = await cutOffWith('a\nb\nc')
-    await allSaved('a\nb\nc', page)
-    expect(await server.files()).toEqual({ 'lab.scm': 'a\nb\nc' })
-  })
-
-  test('nor is it if nothing was typed until then', async () => {
-    await server.put('lab.scm', 'a\r\nb')
-    const page = await Page.open('lab.scm')
-    await page.cutOff()
-    page.type('a\nb\nc')
-    await allSaved('a\nb\nc', page)
-    expect(await server.files()).toEqual({ 'lab.scm': 'a\nb\nc' })
-  })
-
-  // The connection can break after an edit is stored, and before the page hears of it.
-  test.each([
-    ['here', (page: Page) => { page.type('one two') }],
-    ['elsewhere', () => server.put('lab.scm', 'one two')],
-    ['here while it was away', async (page: Page) => {
+  test('its edits are gone if it is closed here for good, and stay otherwise', async () => {
+    for (const [close, left] of [['discard', 0], ['close', 1]] as const) {
+      await server.put('lab.scm', 'one')
+      const page = await Page.open('lab.scm')
       await page.disconnect()
-      page.type('one two')
-      page.connect()
-    }],
-    ['here, and before that', async (page: Page, hear: () => void) => {
-      page.type('one')
       page.type('two')
-      await isStored('two')
-      page.type('one two')
-      hear()
-    }],
-  ])('is no other file for having in it what was typed %s last', async (_, change) => {
+      await remove('lab.scm')
+      page.connect()
+      await vi.waitFor(() => { expect(page.hasEnded).toBe(true) })
+      page.file[close]()
+      expect(new Page().unsaved.earlier()).toHaveLength(left)
+    }
+  })
+
+  test('its edits stay in the editor if the browser has no room for them', async () => {
     const page = await Page.open('lab.scm')
-    const file = page.file as unknown as { receive: (message: unknown) => void }
-    const receive = file.receive.bind(file)
-    const unheard: unknown[] = []
-    file.receive = (message) => { unheard.push(message) }
-    await change(page, () => { unheard.forEach(receive) })
-    await isStored('one two')
-    await vi.waitFor(() => { expect(page.text).toBe('one two') })
     await page.disconnect()
-    page.type('one two three')
-    await page.cutOff()
-    await allSaved('one two three', page)
-    expect(await server.files()).toEqual({ 'lab.scm': 'one two three' })
-  })
+    const setItem = vi.spyOn(localStorage, 'setItem')
+      .mockImplementation(() => { throw new Error('full') })
+    page.type('two')
+    await remove('lab.scm')
+    page.connect()
+    await vi.waitFor(() => { expect(page.said).toEqual([ENDED]) })
+    expect(await page.file.settled()).toBe(false)
+    await server.put('other.scm', 'other')
+    await expect(page.open('other.scm')).rejects.toThrow('could not be saved')
+    expect(page.text).toBe('two')
 
-  test('shows what is saved elsewhere once it is looked at again', async () => {
-    const page = await cutOffWith('two')
-    await allSaved('two', page)
-    await server.put('lab.scm', 'three')
-    await page.file.refresh()
-    await allSaved('three', page)
-  })
-
-  test('can be deleted and renamed here', async () => {
-    slowDown({ saves: 50 })
-    const page = await cutOffWith('two')
-    await vi.waitFor(() => { expect(page.file.state).toBe('saving') })
-    page.type('three')
-    await page.session.renameFile('lab.scm', 'hw.scm')
-    expect(page.file.name).toBe('hw.scm')
-    page.type('four')
-    const saving = page.file.settled()
-    await page.session.deleteFile('hw.scm')
-    await saving
-    await sleep(200)
-    expect(await server.files()).toEqual({})
+    setItem.mockRestore()
+    expect(await page.file.settled()).toBe(true)
+    expect(page.unsaved.earlier().map(({ contents }) => contents)).toEqual(['two'])
   })
 })
 
@@ -607,17 +515,6 @@ describe('edits that are not stored', () => {
     expect(kept()).toEqual([])
   })
 
-  test('are kept as a text alone once the file is not live any more', async () => {
-    const page = await Page.open('lab.scm')
-    await page.cutOff()
-    page.isSignedOut = true
-    page.type('two')
-    expect(await page.file.settled()).toBe(false)
-    page.close()
-    const [{ contents, live }] = new Page().unsaved.earlier()
-    expect([contents, live]).toEqual(['two', undefined])
-  })
-
   test('are kept together with what others type meanwhile', async () => {
     await server.put('lab.scm', '1\n2\n')
     vi.spyOn(console, 'error').mockReturnValue()
@@ -650,7 +547,7 @@ describe('edits that are not stored', () => {
     vi.spyOn(server.stores.documentStore, 'save').mockRejectedValue(new Error('away'))
     vi.spyOn(console, 'error').mockReturnValue()
     await server.put('other.scm', 'other')
-    const other = await page.live.open('other.scm', new Turns(), options)
+    const other = await page.live.open('other.scm', options)
     if (typeof other !== 'string') other.close()
     expect(kept()).toEqual(['two'])
   })
@@ -781,12 +678,13 @@ describe('edits of a page that was closed before they were stored', () => {
     ['deleted', async () => {
       await server.stores.documents.remove({ projectId: SCRATCH, name: 'lab.scm' }, new Date())
     }],
-    ['not to be had live', () => {
-      letNoSocketThrough()
+    ['out of reach for sockets', () => {
+      blockSockets()
       return Promise.resolve()
     }],
   ])('are saved as the file if it is %s', async (_, change) => {
     const page = await comeBack('two', change)
+    noteCutOff(page.live)
     expect(await page.bringBack()).toEqual(saved('lab.scm'))
     expect(await server.files()).toEqual({ 'lab.scm': 'two' })
   })
@@ -931,76 +829,154 @@ describe('the people who have a file open', () => {
     await see(here, 'Ada Lovelace')
   })
 
-  test('are not said to be there once the file is not live any more', async () => {
+  test('are not said to be there once the file has ended', async () => {
     const [here] = [await openLab(), await openAs('Ada')]
     await see(here, 'Ada Lovelace')
     const { awareness } = here.file
     await server.stores.documents.remove(lab, new Date())
-    await vi.waitFor(() => { expect(here.isWhole).toBe(true) })
+    await vi.waitFor(() => { expect(here.hasEnded).toBe(true) })
     expect(others(here)).toEqual([])
     expect(awareness?.getStates().size).toBe(0)
   })
 })
 
-describe('a file that cannot be edited live', () => {
-  // One that does not know the question.
-  test('is saved as a whole where the server is an older one', async () => {
-    const real = fetch
-    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => url.endsWith('/documents')
-      ? Promise.resolve(new Response('', { status: 404 })) : real(url, init))
+describe('a file that cannot be edited', () => {
+  test('can be looked at while no socket gets through, and edited after that', async () => {
+    const unblock = blockSockets()
     const page = await Page.open('lab.scm')
-    page.type('two')
-    expect(await page.file.settled()).toBe(true)
-    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
-  })
+    expect([page.text, page.file.access, page.file.state]).toEqual(['one', 'cut-off', 'saved'])
+    expect(page.said).toEqual(['cut off'])
+    // It is as it is on the server.
+    await server.put('lab.scm', 'two')
+    await page.file.refresh()
+    expect(page.text).toBe('two')
 
-  test('is saved as a whole where no socket gets through', async () => {
-    let isBlocked = true
-    vi.stubGlobal('WebSocket', class extends WebSocket {
-      constructor(url: string) {
-        super(isBlocked ? 'ws://127.0.0.1:1' : url)
-      }
-    })
-    const page = await Page.open('lab.scm')
-    page.type('two')
-    expect(await page.file.settled()).toBe(true)
-    expect(await server.files()).toEqual({ 'lab.scm': 'two' })
-
+    // It does not wait each time.
     const start = Date.now()
     await page.open('lab.scm')
+    expect(page.file.access).toBe('cut-off')
     expect(Date.now() - start).toBeLessThan(1000)
 
-    // And live again once one does.
-    isBlocked = false
-    await vi.waitFor(() => { expect(page.socket.status).toBe('connected') },
+    unblock()
+    await vi.waitFor(() => { expect(page.said).toEqual(['cut off', 'through']) },
       { timeout: 10_000 })
     await page.open('lab.scm')
-    expect(page.isConnected).toBe(true)
+    page.type('three')
+    await allSaved('three', page)
+    // Nothing is left of those that did not open.
+    expect(page.socket.configuration.providerMap.size).toBe(1)
 
     // From then on, it waits for a lost connection again.
-    page.socket.webSocket?.close()
-    await vi.waitFor(() => { expect(page.isConnected).toBe(false) })
+    await page.loseConnection()
     await page.open('lab.scm')
-    expect(page.isConnected).toBe(true)
-  }, 15_000)
+    expect([page.file.access, page.isConnected]).toEqual(['edit', true])
+    expect(page.said).toEqual(['cut off', 'through'])
+  }, 20_000)
 
-  test('is saved as a whole once sockets do not get through any more', async () => {
+  // As behind a proxy that only seems to connect.
+  test('can be looked at if a socket opens, but nothing comes through', async () => {
+    delaySockets(() => Infinity)
+    const page = await Page.open('lab.scm')
+    expect([page.file.access, page.live.isCutOff]).toEqual(['cut-off', true])
+  }, 10_000)
+
+  test('can be looked at after a while on such a network, and edited on the next one', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const page = await Page.open('lab.scm')
+    const undo = delaySockets(() => Infinity)
+    await page.loseConnection()
     page.type('two')
+    await vi.waitFor(() => {
+      const { status, lastMessageReceived } = page.socket
+      expect([status, lastMessageReceived]).toEqual(['connected', 0])
+    }, { timeout: 5000 })
+    for (let look = 0; look < 3; look++) {
+      expect(page.said).toEqual([])
+      await vi.advanceTimersByTimeAsync(5000)
+    }
+    await vi.waitFor(() => { expect(page.said).toEqual(['cut off']) })
+    // It does not stay with the one that only seems open.
+    undo()
     await allSaved('two', page)
-    await page.disconnect()
-    page.type('three')
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(page.file.state).toBe('kept')
-    await vi.advanceTimersByTimeAsync(5000)
-    await allSaved('three', page)
-    page.type('four')
-    expect(await page.file.settled()).toBe(true)
-    // Whoever types in it need not know.
+    expect(page.said).toEqual(['cut off', 'through'])
+  }, 15_000)
+
+  test.each([
+    // As a large file does on a slow connection.
+    ['once the server has said something', (count: number) => count === 1 ? 0 : 6000, []],
+    ['until the server says anything', () => 5500, ['cut off', 'through']],
+  ])('is not one that takes long, %s', async (_, delayOf, said) => {
+    delaySockets(delayOf)
+    const asked = vi.spyOn(server.stores.documentStore, 'read')
+    const page = await Page.open('lab.scm')
+    if (said.length > 0) {
+      expect(page.file.access).toBe('cut-off')
+      await vi.waitFor(() => { expect(page.said).toEqual(said) }, { timeout: 5000 })
+      await page.open('lab.scm')
+    }
+    expect([page.file.access, page.text]).toEqual(['edit', 'one'])
+    expect(page.said).toEqual(said)
+    // It was on its way, and does not begin again each time.
+    expect(asked).toHaveBeenCalledOnce()
+    expect(page.socket.configuration.providerMap.size).toBe(1)
+  }, 25_000)
+
+  test('is not said of a connection that is lost while no such file is open', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const page = await Page.open('lab.scm')
+    await page.session.switchToBinary('photo.png')
+    page.socket.webSocket?.close()
+    const looked = vi.spyOn(Connectivity, 'checkNow')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(looked).not.toHaveBeenCalled()
     expect(page.said).toEqual([])
-    expect(await server.files()).toEqual({ 'lab.scm': 'four' })
   })
+
+  test('is not said of a session that has ended', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const page = await Page.open('lab.scm')
+    server.user = 'signedOut'
+    page.socket.webSocket?.close()
+    await vi.waitFor(() => { expect(page.said).toEqual(['signed out']) }, { timeout: 5000 })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(page.said).toEqual(['signed out'])
+  }, 10_000)
+
+  test('is opened to edit if a socket gets through while it is loaded as a whole', async () => {
+    const page = new Page()
+    vi.spyOn(page.live, 'open').mockResolvedValueOnce('cut-off')
+    await page.open('lab.scm')
+    expect(page.file.access).toBe('edit')
+  })
+
+  test('can be typed in once sockets do not get through any more', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const page = await Page.open('lab.scm')
+    const unblock = blockSockets()
+    await page.loseConnection()
+    page.type('two')
+    for (let look = 0; look < 3; look++) {
+      expect(page.said).toEqual([])
+      await vi.advanceTimersByTimeAsync(5000)
+    }
+    await vi.waitFor(() => { expect(page.said).toEqual(['cut off']) })
+    page.type('three')
+    expect([page.file.access, page.file.state]).toEqual(['edit', 'kept'])
+    expect(await server.files()).toEqual({ 'lab.scm': 'one' })
+
+    unblock()
+    await vi.waitFor(() => { expect(page.said).toEqual(['cut off', 'through']) },
+      { timeout: 10_000 })
+    await allSaved('three', page)
+
+    // The next time, it does not go by the looks of before.
+    blockSockets()
+    await page.loseConnection()
+    const looked = vi.spyOn(Connectivity, 'checkNow')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await looked.mock.results[0].value).toBe('online')
+    expect(page.said).toEqual(['cut off', 'through'])
+  }, 15_000)
 
   test('is not one for the server being away, however long', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
@@ -1013,7 +989,7 @@ describe('a file that cannot be edited live', () => {
     vi.useRealTimers()
     await server.start()
     await allSaved('zero one two', page, other)
-    expect([page.isWhole, other.isWhole]).toEqual([false, false])
+    expect([...page.said, ...other.said]).toEqual([])
     expect(await server.files()).toEqual({ 'lab.scm': 'zero one two' })
   }, 15_000)
 
@@ -1026,19 +1002,38 @@ describe('a file that cannot be edited live', () => {
     expect(page.file.access).toBe('view')
   })
 
-  test('that got too long here is saved, to look at', async () => {
+  test.each([
+    ['too long', MAX_LENGTH + 1],
+    ['longer than the server reads at once', 9_000_000],
+  ])('that got %s here is saved, to look at', async (_, length) => {
     const page = await Page.open('lab.scm')
-    const text = 'x'.repeat(MAX_LENGTH + 1)
+    const text = 'x'.repeat(length)
     page.type(text)
-    await vi.waitFor(() => { expect(page.said).toEqual([NOT_LIVE]) })
+    await vi.waitFor(() => { expect(page.said).toEqual([ENDED]) }, { timeout: 5000 })
+    expect(await page.file.settled()).toBe(true)
+    // It is not sent to be refused again.
+    const connect = vi.spyOn(page.live, 'connect')
+    expect(await page.bringBack()).toEqual([{ filename: 'lab.scm', copy: null }])
+    expect(connect).not.toHaveBeenCalled()
     await page.open('lab.scm')
     expect(page.file.access).toBe('view')
     expect(page.text).toBe(text)
+    expect(page.said).toEqual([ENDED])
     expect(await server.files()).toEqual({ 'lab.scm': text })
   })
 
+  // In one paste, and with three bytes for each character.
+  test('is not one for being as long as a file can be', async () => {
+    const page = await Page.open('lab.scm')
+    const text = '字'.repeat(MAX_LENGTH)
+    page.type(text)
+    await vi.waitFor(() => { expect(page.file.state).toBe('saved') }, { timeout: 10_000 })
+    expect([page.file.access, page.said]).toEqual(['edit', []])
+    expect(await server.files()).toEqual({ 'lab.scm': text })
+  }, 15_000)
+
   test('is not there', async () => {
-    await expect(Page.open('none.scm')).rejects.toThrow('404')
+    await expect(Page.open('none.scm')).rejects.toThrow('no such file')
   })
 
   test('is not opened while the server cannot load it', async () => {
@@ -1069,7 +1064,6 @@ test('a page whose session has ended says so once, and keeps its edits', async (
   const page = await Page.open('lab.scm')
   server.user = 'signedOut'
   await vi.waitFor(() => { expect(page.said).toEqual(['signed out']) })
-  page.isSignedOut = true
   page.type('two')
   page.live.reconnect()
   await sleep(300)

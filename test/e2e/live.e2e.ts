@@ -5,7 +5,7 @@
 // this folder.
 
 import { execFileSync } from 'node:child_process'
-import type { Browser, Page } from 'playwright'
+import type { Browser, Page, WebSocketRoute } from 'playwright'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import {
@@ -16,6 +16,7 @@ import {
   putFile,
   saveState,
   SCAMPER_URL,
+  shows,
   signIn,
   start,
   storedIn,
@@ -32,6 +33,9 @@ const isUp = () =>
     { timeout: 60_000 }).toBe(true)
 
 const COPY = 'lab (from this browser).scm'
+
+/** What the file drawer says on a network that lets no WebSocket through. */
+const CUT_OFF = /^This network lets no live connection through/
 
 describe.each(BROWSERS)('two computers with %s', (name) => {
   let browser: Browser
@@ -50,6 +54,37 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
   async function signInAgain(page: Page): Promise<Page> {
     await page.context().close()
     return signIn(browser)
+  }
+
+  /**
+   * Has a new computer here, on a network that can block WebSockets.
+   * @returns a function that says whether it does, from now on
+   */
+  async function moveHere(): Promise<(isBlocked: boolean) => void> {
+    here = await signInAgain(here)
+    const open = new Set<WebSocketRoute>()
+    let isBlocked = false
+    await here.context().routeWebSocket(/\/api\/v1\/live/, (socket) => {
+      if (isBlocked) {
+        void socket.close()
+        return
+      }
+      const server = socket.connectToServer()
+      for (const each of [socket, server]) open.add(each)
+    })
+    return (isNow) => {
+      isBlocked = isNow
+      if (isBlocked) for (const each of open) void each.close()
+      open.clear()
+    }
+  }
+
+  /** Opens Scamper here with the file `lab.scm`. */
+  async function openHere() {
+    await start(here)
+    await dismiss(here)
+    await here.getByRole('button', { name: 'Open lab.scm' }).click()
+    await shows(here, '; one\n; two\n; three')
   }
 
   /** Waits until both computers show `expected`, and say that it is saved. */
@@ -183,5 +218,66 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
     await expect.poll(() => textOf(here)).toBe('')
     await here.getByRole('button', { name: 'Open lab.scm' }).click()
     await bothSaved('; one\n; two quick\n; three')
+  })
+
+  test('without WebSockets a file is only to look at, until they get through', async () => {
+    const block = await moveHere()
+    block(true)
+    await openHere()
+    await here.getByText(CUT_OFF).waitFor()
+    const text = here.locator('.cm-content').first()
+    expect(await text.getAttribute('aria-readonly')).toBe('true')
+    await type(here, 1, ' lost')
+    expect(await textOf(here)).toBe('; one\n; two\n; three')
+    // It shows what others have saved, like any page that one comes back to.
+    await type(there, 3, ' typed there')
+    await expect.poll(() => saveState(there)).toBe('Saved')
+    await here.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+    await shows(here, '; one\n; two\n; three typed there')
+
+    block(false)
+    await here.getByText(CUT_OFF).waitFor({ state: 'hidden' })
+    await expect.poll(() => text.getAttribute('aria-readonly')).toBeNull()
+    await type(here, 1, ' typed here')
+    await bothSaved('; one typed here\n; two\n; three typed there')
+  })
+
+  test('WebSockets are blocked while both type, and nothing is lost', async () => {
+    const block = await moveHere()
+    await openHere()
+    await type(here, 1, ' before')
+    await bothSaved('; one before\n; two\n; three')
+    block(true)
+    await type(here, 1, ' and after')
+    await here.getByText(CUT_OFF).waitFor()
+    expect(await saveState(here)).toBe('Not saved yet')
+    await type(here, 1, ' that')
+    await type(there, 3, ' after')
+    block(false)
+    await bothSaved('; one before and after that\n; two\n; three after')
+  })
+
+  test.each([
+    ['deleted', null, 'Your changes are saved', 'lab.scm'],
+    ['replaced', '; new', 'Changed in two places', COPY],
+  ])('what was typed meanwhile is saved if the file was %s', async (how, by, title, place) => {
+    const block = await moveHere()
+    await openHere()
+    block(true)
+    // If the history had it from an earlier run, there would be nothing to save.
+    const edit = ` at ${Date.now()}, before it was ${how}`
+    await type(here, 1, edit)
+    const mine = `; one${edit}\n; two\n; three`
+    if (by === null) await there.request.delete(`${FILES_URL}/lab.scm`)
+    else await putFile(there, 'lab.scm', by)
+    block(false)
+    await here.getByRole('dialog', { name: title }).waitFor()
+    await dismiss(here)
+    await shows(here, mine)
+    expect(await storedIn(here, place)).toBe(mine)
+    if (by !== null) expect(await storedIn(here, 'lab.scm')).toBe(by)
+    // And one can go on there.
+    await type(here, 3, ' and on')
+    await expect.poll(() => storedIn(here, place)).toBe(`${mine} and on`)
   })
 })

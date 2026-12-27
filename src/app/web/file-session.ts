@@ -3,8 +3,8 @@ import { isHiddenName } from '../../fs/fs'
 import type { OpenFile } from '../../live/open-file'
 import type { LiveOptions } from './live-document'
 import type { LiveFiles } from './live-files'
+import { LocalDocument, type SavingOptions } from './local-document'
 import { Turns } from './turns'
-import { WholeFileDocument } from './whole-file-document'
 
 /**
  * The open file has edits that could not be saved, so it is still open. What
@@ -17,8 +17,8 @@ export class UnsavedEditsError extends Error {
   }
 }
 
-export interface FileSessionOptions extends LiveOptions {
-  /** Opens files that are edited live, if there is a server for that. */
+export interface FileSessionOptions extends LiveOptions, SavingOptions {
+  /** Opens files that are edited live, for those of a server. */
   liveFiles?: LiveFiles | null
 }
 
@@ -106,7 +106,7 @@ export class FileSession {
   /** Opens `filename` in whichever way it can be, beside the file that is open. */
   private async load(filename: string): Promise<OpenFile> {
     const { backend, options, turns } = this
-    const file = await options.liveFiles?.open(filename, turns, {
+    const file = await options.liveFiles?.open(filename, {
       ...options,
       onEnded: (ended) => {
         // Often it was this page that deleted or replaced it.
@@ -118,12 +118,13 @@ export class FileSession {
     if (typeof file === 'object') return file
 
     const contents = await backend.fs.loadFile(filename)
+    // The connection can have got through while that loaded.
+    if (file === 'cut-off' && !options.liveFiles?.isCutOff) return this.load(filename)
     // An internal file is viewable but never written back (#178). These hold
     // Scamper's own state -- a file's saved history above all.
-    const isViewOnly =
-      file === 'not-a-document' || isHiddenName(filename) || backend.project?.role === 'view'
-    return new WholeFileDocument(
-      filename, contents, isViewOnly ? 'view' : 'edit', backend, turns, options)
+    const isViewOnly = file === 'not-a-document' || isHiddenName(filename)
+    const access = file === 'cut-off' ? file : isViewOnly ? 'view' : 'edit'
+    return new LocalDocument(filename, contents, access, backend, turns, options)
   }
 
   /**
@@ -214,8 +215,7 @@ export class FileSession {
     if (this.document?.name === from) await this.finishOpenFile()
     await this.turns.take(async () => {
       await fs.renameFile(from, to)
-      // Asked only now: another file can have been opened meanwhile, and the save
-      // above can have moved the editor's text to a copy.
+      // Asked only now: another file can have been opened meanwhile.
       if (this.document?.name === from) this.document.renamed(to)
       if (this.binaryFile === from) this.binaryFile = to
       try {

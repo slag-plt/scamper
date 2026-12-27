@@ -1,108 +1,92 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import { FileSession } from '../../src/app/web/file-session'
+import { LiveFiles } from '../../src/app/web/live-files'
 import { serverBackend } from '../../src/fs'
 import { editTo } from '../../src/live/text'
-import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
 import { required } from '../dom'
+import { LiveServer } from '../stubs/live-server'
 
 // Regression for issue #884: a file left open on one computer was saved over the
 // newer version from another. Autosave wrote it every few seconds whether or not
 // it had changed, and the server took whatever it was sent.
 
-const stores = memoryStores()
-await stores.projects.scratchOf(USER)
+let server: LiveServer
+let computers: Computer[]
 
 /** A computer with `lab.scm` open. */
 class Computer {
-  online = true
-  /** Each file that changed elsewhere, with the name its text here moved to. */
-  kept: string[][] = []
-  readonly session = new FileSession(serverBackend(BASE_URL), {
-    canSave: () => this.online,
-    onKeptBoth: (filename, copy) => this.kept.push([filename, copy]),
-  })
+  private readonly live = new LiveFiles(server.url, serverBackend(server.url))
+  readonly session = new FileSession(serverBackend(server.url), { liveFiles: this.live })
 
   static async open(): Promise<Computer> {
     const computer = new Computer()
     await computer.session.switchTo('lab.scm', () => undefined)
+    computers.push(computer)
     return computer
   }
 
-  private file() {
+  get file() {
     return required(this.session.getOpenFile(), 'an open file')
   }
 
   type(text: string) {
-    editTo(this.file().text, text)
+    editTo(this.file.text, text)
   }
 
-  async save() {
-    await this.file().settled()
+  async sees(text: string) {
+    await vi.waitFor(() => { expect(this.file.text.toString()).toBe(text) }, { timeout: 5000 })
   }
-}
 
-/** @returns every file on the server, by name. */
-async function onServer(): Promise<Record<string, string>> {
-  const files = await stores.files.list(SCRATCH)
-  return Object.fromEntries(files.map((f) => [f.name, f.preview ?? '']))
+  close() {
+    this.session.discardOpenFile()
+    this.live.close()
+  }
 }
 
 beforeEach(async () => {
-  vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
-    answer(stores, input, init))
-  for (const { name } of await stores.files.list(SCRATCH)) {
-    await stores.files.remove(SCRATCH, name, new Date())
-  }
-  await stores.files.write(SCRATCH, 'lab.scm', new TextEncoder().encode('start'))
+  computers = []
+  server = await LiveServer.start()
+  await server.put('lab.scm', 'start\n')
 })
 
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(async () => {
+  for (const computer of computers) computer.close()
+  await server.stop()
+  vi.unstubAllGlobals()
+})
 
 test('a computer that nobody types on leaves newer work alone', async () => {
-  const lab = await Computer.open()
-  const home = await Computer.open()
-  home.type('start, and an evening of work')
-  await home.save()
+  const [lab, home] = [await Computer.open(), await Computer.open()]
+  home.type('start\nand an evening of work\n')
+  await home.file.settled()
 
-  await lab.save()
   await lab.session.finishOpenFile()
-
-  expect(await onServer()).toEqual({ 'lab.scm': 'start, and an evening of work' })
-  expect(lab.kept).toEqual([])
+  await lab.sees('start\nand an evening of work\n')
+  expect(await server.files()).toEqual({ 'lab.scm': 'start\nand an evening of work\n' })
 })
 
-test('when both computers changed the file, both versions are kept', async () => {
-  const lab = await Computer.open()
-  const home = await Computer.open()
-  home.type('from home')
-  await home.save()
-
-  lab.type('from the lab')
-  await lab.save()
-
-  expect(await onServer()).toEqual({
-    'lab.scm': 'from home',
-    'lab (from this browser).scm': 'from the lab',
-  })
-  expect(lab.kept).toEqual([['lab.scm', 'lab (from this browser).scm']])
+test('when both computers changed the file, it has what both of them typed', async () => {
+  const [lab, home] = [await Computer.open(), await Computer.open()]
+  home.type('start\nfrom home\n')
+  lab.type('from the lab\nstart\n')
+  const both = 'from the lab\nstart\nfrom home\n'
+  await Promise.all([lab.sees(both), home.sees(both)])
+  await lab.file.settled()
+  expect(await server.files()).toEqual({ 'lab.scm': both })
 })
 
 test('coming back online does not overwrite newer work', async () => {
   const lab = await Computer.open()
-  lab.online = false
-  lab.type('written offline')
-  await lab.save()
+  await server.stop()
+  lab.type('written offline\nstart\n')
+  expect(await lab.file.settled()).toBe(false)
+  await server.start()
 
   const home = await Computer.open()
-  home.type('from home')
-  await home.save()
-
-  lab.online = true
-  await lab.save()
-
-  expect(await onServer()).toEqual({
-    'lab.scm': 'from home',
-    'lab (from this browser).scm': 'written offline',
-  })
-})
+  home.type(`${home.file.text.toString()}from home\n`)
+  const both = 'written offline\nstart\nfrom home\n'
+  await Promise.all([lab.sees(both), home.sees(both)])
+  await home.file.settled()
+  expect(await server.files()).toEqual({ 'lab.scm': both })
+}, 15_000)

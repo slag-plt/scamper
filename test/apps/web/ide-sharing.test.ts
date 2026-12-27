@@ -13,6 +13,7 @@ import * as Connectivity from '../../../src/app/web/connectivity'
 import { readStoredConfig, writeStoredConfig } from '../../../src/app/web/ide-config'
 import { ideWith, openPageProject } from '../../../src/app/web/page-project'
 import { allModalsAnswered } from '../../../src/app/web/composables/use-modals'
+import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import * as FS from '../../../src/fs'
 import { setAccount } from '../../../src/fs/account'
 import { BrowserProjects } from '../../../src/fs/browser-projects'
@@ -22,7 +23,7 @@ import { initialize } from '../../../src/scamper'
 import { required } from '../../dom'
 import { connectPage } from '../../server/live-page'
 import { SCRATCH, USER } from '../../stubs/file-server'
-import { letNoSocketThrough, LiveServer } from '../../stubs/live-server'
+import { blockSockets, LiveServer } from '../../stubs/live-server'
 import { FakeLocks } from '../../stubs/locks'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 import { installStorage, uninstallStorage } from '../../stubs/opfs'
@@ -128,10 +129,11 @@ const editor = () =>
 
 async function open(name: string, contents: string) {
   (await findByRole(document.body, 'button', { name: `Open ${name}` })).click()
+  // It takes that long if no socket gets through.
   await vi.waitFor(() => {
     expect(editor().value).toBe(contents)
     expect(document.querySelector(`[data-file="${name}"] .selected`)).not.toBeNull()
-  })
+  }, { timeout: 10_000 })
 }
 
 /** The status bar gets that from the same place as the editor. */
@@ -714,44 +716,28 @@ describe('a file of Scratch', () => {
   })
 })
 
-describe('a file of Scratch that is saved as a whole', () => {
-  const write = (name: string, contents: string) =>
-    server.stores.files.write(SCRATCH, name, new TextEncoder().encode(contents))
-
+describe('a file of Scratch that imports the one that is open', () => {
   beforeEach(async () => {
-    letNoSocketThrough()
-    await write('lab1.scm', '(import "helper.scm")')
-    await write('helper.scm', '"helper"')
-    await start(SCRATCH)
+    await server.put('lab1.scm', '(import "helper.scm")')
+    await server.put('helper.scm', '"helper"')
   })
 
-  async function share() {
-    (await findByRole(document.body, 'button', { name: 'Actions for lab1.scm' })).click()
-    ;(await findByRole(document.body, 'menuitem', { name: 'Share…' })).click()
-    return dialogCalled('Share lab1.scm')
-  }
-
-  test('takes along what was just typed into a file that it imports', async () => {
+  test.each([
+    ['takes along what was just typed into that', '"better"'],
+    ['can be shared where no socket gets through', '"helper"'],
+  ])('%s', async (_, helper) => {
+    if (helper === '"helper"') blockSockets()
+    await start(SCRATCH)
     await open('helper.scm', '"helper"')
-    const dialog = await share()
-    type('"better"')
+    ;(await findByRole(document.body, 'button', { name: 'Actions for lab1.scm' })).click()
+    ;(await findByRole(document.body, 'menuitem', { name: 'Share…' })).click()
+    const dialog = await dialogCalled('Share lab1.scm')
+    type(helper)
     getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
     await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
     const made = (await server.stores.projects.list(USER)).find(({ isScratch }) => !isScratch)
-    expect(await contentsOf(required(made, 'the project').id, 'helper.scm')).toBe('"better"')
-  })
-
-  test('stays if it was changed elsewhere too, for the student to choose', async () => {
-    await open('lab1.scm', '(import "helper.scm")')
-    const dialog = await share()
-    type('"mine"')
-    await write('lab1.scm', '"from another computer"')
-    getByRole(dialog, 'button', { name: 'Move and Share…' }).click()
-    await answer('Changed in two places', 'OK')
-    expect(editor().value).toBe('"mine"')
-    expect(address.leaveFor).not.toHaveBeenCalled()
-    expect(await server.stores.projects.list(USER)).toHaveLength(1)
-  })
+    expect(await contentsOf(required(made, 'the project').id, 'helper.scm')).toBe(helper)
+  }, 15_000)
 })
 
 describe('the page after that', () => {
@@ -898,13 +884,13 @@ describe('a project of someone else', () => {
     ])
   })
 
-  test('is only for looking at also where files are saved as wholes', async () => {
+  test('is only for looking at also where no socket gets through', async () => {
     await join(USER, 'view')
-    letNoSocketThrough()
+    blockSockets()
     await start('lab')
     await open('main.scm', '"main"')
     isReadOnly()
-  })
+  }, 15_000)
 
   test('takes no files that are dropped if it is only for looking at', async () => {
     await join(USER, 'view')
@@ -916,8 +902,7 @@ describe('a project of someone else', () => {
     expect(data.dropEffect).toBe('none')
   })
 
-  const keptEdits = () =>
-    Object.keys(localStorage).filter((key) => key.startsWith('scamper-unsaved:'))
+  const keptEdits = () => new UnsavedEdits(USER).earlier()
 
   test('is left once one is removed from it, at once if a file is open', async () => {
     await join(USER, 'edit')
@@ -1017,11 +1002,12 @@ describe('a project of someone else', () => {
     expect(keptEdits()).toEqual([])
   })
 
-  test('leaves what was typed last in Scratch also where files are saved as wholes', async () => {
+  test('leaves what was typed last in Scratch also if no socket gets through', async () => {
     await join(USER, 'edit')
-    letNoSocketThrough()
     await start('lab')
     await open('main.scm', '"main"')
+    // Requests are answered all the same.
+    await server.stop()
     type('"mine"')
     await remove()
     comeBack()

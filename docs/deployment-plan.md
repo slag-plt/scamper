@@ -32,7 +32,7 @@ Files that students kept only in their browser are not touched, and appear in Sc
 ## 4. Rehearse the first day on the real server
 
 - [ ] Have 30 pairs start a lab at once and type, with `npm run load:lab` and test accounts that are deleted afterwards; see [Testing](testing.md).
-- [ ] Sign in and run a small lab from the campus network and a lab computer. Only this shows whether live editing gets through there.
+- [ ] Sign in and run a small lab from the campus network and a lab computer. Only this shows whether live editing gets through there. If it does not, files on the server cannot be edited there.
 
 ## 5. Settle it for the class
 

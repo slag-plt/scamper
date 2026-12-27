@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import IdeApp from '../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../src/app/web/connectivity'
 import * as FS from '../../src/fs'
-import { ServerUnreachableError } from '../../src/fs/unreachable'
-import { MockFileSystem } from '../stubs/mock-file-system'
-import { installMemoryStorage, uninstallMemoryStorage } from '../stubs/memory-storage'
 import { initialize } from '../../src/scamper'
+import { SCRATCH } from '../stubs/file-server'
+import { LiveServer } from '../stubs/live-server'
+import { installMemoryStorage, uninstallMemoryStorage } from '../stubs/memory-storage'
 
 // Regression for issue #886: Scamper let go of the open file whether or not its
 // last save went through, and the edits that were not saved yet went with it.
@@ -40,32 +40,31 @@ vi.mock('../../src/app/web/server-session', () => ({
 
 await initialize()
 
-let fs: MockFileSystem
+let server: LiveServer
 let unmount: () => void
 
 // Every test starts with an edit in lab.scm that is not saved yet.
 beforeEach(async () => {
   installMemoryStorage()
-  fs = new MockFileSystem()
-  await fs.saveFile('lab.scm', 'lab')
-  await fs.saveFile('other.scm', 'other')
-  await fs.saveBytes('picture.png', new Uint8Array([1]))
-  FS.setBackend(FS.localBackend(fs))
-  await mountIde()
-})
-
-async function mountIde() {
+  server = await LiveServer.start()
+  await server.put('lab.scm', 'lab')
+  await server.put('other.scm', 'other')
+  await server.put('picture.png', new Uint8Array([1]))
+  FS.setBackend(FS.serverBackend(server.url))
   const ide = mount(IdeApp, { attachTo: document.body })
   unmount = () => { ide.unmount() }
   await findByRole(document.body, 'button', { name: 'Create file' })
   await flushPromises()
   await open('lab.scm')
+  await shows('lab')
   type('lab, edited')
-}
+})
 
-afterEach(() => {
+afterEach(async () => {
   unmount()
   Connectivity.stop()
+  await server.stop()
+  restart.mockClear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
@@ -78,6 +77,13 @@ const editor = () =>
 function type(text: string) {
   fireEvent.input(editor(), { target: { value: text } })
 }
+
+const shows = (text: string) =>
+  vi.waitFor(() => { expect(editor().value).toBe(text) }, { timeout: 5000 })
+
+const isStored = (files: Record<string, string>) =>
+  vi.waitFor(async () => { expect(await server.files()).toMatchObject(files) },
+    { timeout: 5000 })
 
 async function open(filename: string) {
   getByRole(document.body, 'button', { name: `Open ${filename}` }).click()
@@ -100,9 +106,11 @@ function upload(filename: string, text: string) {
 
 /** Answers the dialog on screen, which has to be called `title`. */
 async function answer(title: string, button: string) {
-  const dialog = getByRole(document.body, 'dialog', { name: title })
+  const dialog = await findByRole(document.body, 'dialog', { name: title }, { timeout: 7000 })
+  const text = dialog.textContent
   getByRole(dialog, 'button', { name: button }).click()
   await flushPromises()
+  return text
 }
 
 /** Saves as the IDE does when the student switches to another tab. */
@@ -111,26 +119,13 @@ async function hideTab() {
   await flushPromises()
 }
 
-async function reconnect() {
-  vi.stubGlobal('fetch', () => Promise.resolve({ ok: true, status: 200 } as Response))
-  Connectivity.start('https://files.example/api/v1')
-  await Connectivity.checkNow()
-  await flushPromises()
-}
-
-/** Makes each request fail until the returned function is called. */
-function dropConnection(): () => Promise<void> {
-  const fail = () => Promise.reject(new ServerUnreachableError())
-  const requests = [
-    vi.spyOn(fs, 'saveFile').mockImplementation(fail),
-    vi.spyOn(fs, 'loadFile').mockImplementation(fail),
-    vi.spyOn(fs, 'getFileList').mockImplementation(fail),
-    vi.spyOn(fs, 'renameFile').mockImplementation(fail),
-    vi.spyOn(fs, 'deleteFile').mockImplementation(fail),
-  ]
+/** @returns what brings the network back, of which only a heartbeat tells the page */
+async function goOffline() {
+  const plugIn = await server.unplug()
   return async () => {
-    requests.forEach((request) => { request.mockRestore() })
-    await reconnect()
+    await plugIn()
+    Connectivity.start(server.url)
+    expect(await Connectivity.checkNow()).toBe('online')
   }
 }
 
@@ -139,46 +134,55 @@ async function signOut() {
   await flushPromises()
 }
 
-const failOneSave = () =>
-  vi.spyOn(fs, 'saveFile').mockRejectedValueOnce(new ServerUnreachableError())
+/** Has the server not store what is typed, although it can still be reached. */
+function refuseEdits() {
+  vi.spyOn(console, 'error').mockReturnValue()
+  return vi.spyOn(server.stores.documentStore, 'save').mockRejectedValue(new Error('away'))
+}
 
 describe('opening another file', () => {
   test('when the connection has just dropped keeps the open one, and saves it later', async () => {
-    const restore = dropConnection()
+    const goOnline = await goOffline()
     await open('other.scm')
+    await answer('Could not save lab.scm', 'OK')
     expect(editor().value).toBe('lab, edited')
 
-    await restore()
-    expect(await fs.loadFile('lab.scm')).toBe('lab, edited')
+    await goOnline()
+    await isStored({ 'lab.scm': 'lab, edited' })
     type('lab, edited more')
-    await hideTab()
-    expect(await fs.loadFile('lab.scm')).toBe('lab, edited more')
+    await isStored({ 'lab.scm': 'lab, edited more' })
   })
 
   test.each(['other.scm', 'picture.png'])(
     'keeps the open one if just its save fails: %s', async (filename) => {
-      failOneSave()
+      const refusal = refuseEdits()
       await open(filename)
+      await answer('Could not save lab.scm', 'OK')
       expect(editor().value).toBe('lab, edited')
+      refusal.mockRestore()
+      await isStored({ 'lab.scm': 'lab, edited' })
     })
 
   // Something else can have made it a moment before, such as New File.
   test('shows the files as they are now, even if it fails', async () => {
-    await fs.saveFile('made just now.scm', '')
-    failOneSave()
+    refuseEdits()
+    await server.stores.files.write(SCRATCH, 'made just now.scm', new Uint8Array())
     await open('other.scm')
-    expect(queryByRole(document.body, 'button', { name: 'Open made just now.scm' }))
-      .not.toBeNull()
+    await answer('Could not save lab.scm', 'OK')
+    await findByRole(document.body, 'button', { name: 'Open made just now.scm' })
   })
 
   test('keeps the open one if just the other one cannot be loaded', async () => {
-    vi.spyOn(fs, 'loadFile').mockRejectedValueOnce(new ServerUnreachableError())
+    vi.spyOn(console, 'error').mockReturnValue()
+    await vi.waitFor(async () => {
+      expect(await server.files()).toMatchObject({ 'lab.scm': 'lab, edited' })
+    })
+    vi.spyOn(server.stores.documentStore, 'read').mockRejectedValueOnce(new Error('away'))
     await open('other.scm')
+    await answer('Could not open other.scm', 'OK')
     expect(editor().value).toBe('lab, edited')
-
     type('lab, edited more')
-    await reconnect()
-    expect(await fs.loadFile('lab.scm')).toBe('lab, edited more')
+    await isStored({ 'lab.scm': 'lab, edited more' })
   })
 })
 
@@ -186,6 +190,7 @@ describe('File > Close File', () => {
   const question = 'Close without saving?'
 
   test('while offline asks before losing the edits', async () => {
+    const goOnline = await goOffline()
     Connectivity.reportUnreachable()
     await closeFile()
     await answer(question, 'Cancel')
@@ -194,128 +199,118 @@ describe('File > Close File', () => {
     await closeFile()
     await answer(question, 'Close and lose changes')
     expect(editor().value).not.toBe('lab, edited')
-    expect(await fs.loadFile('lab.scm')).toBe('lab')
+    await goOnline()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(await server.files()).toMatchObject({ 'lab.scm': 'lab' })
   })
 
   test('while offline just closes a file that is saved', async () => {
-    type('lab')
+    await isStored({ 'lab.scm': 'lab, edited' })
+    await vi.waitFor(() => {
+      expect(document.querySelector('.save-state')?.textContent.trim()).toBe('Saved')
+    })
+    await goOffline()
     Connectivity.reportUnreachable()
     await closeFile()
     expect(queryByRole(document.body, 'dialog', { name: question })).toBeNull()
-    expect(editor().value).not.toBe('lab')
+    expect(editor().value).not.toBe('lab, edited')
   })
 
   test('saves what was typed while a save was running', async () => {
-    const save = fs.saveFile.bind(fs)
-    let finish = () => { /* replaced below */ }
-    vi.spyOn(fs, 'saveFile').mockImplementationOnce(async (...args) => {
-      await new Promise<void>((resolve) => { finish = resolve })
-      await save(...args)
+    const { documentStore } = server.stores
+    const save = documentStore.save.bind(documentStore)
+    vi.spyOn(documentStore, 'save').mockImplementationOnce(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      return save(...args)
     })
     await hideTab()
     type('lab, edited twice')
     await closeFile()
-    finish()
-    await flushPromises()
-    expect(await fs.loadFile('lab.scm')).toBe('lab, edited twice')
+    await vi.waitFor(() => { expect(editor().value).not.toBe('lab, edited twice') })
+    expect(await server.files()).toMatchObject({ 'lab.scm': 'lab, edited twice' })
   })
 })
 
 describe('other ways to leave a file', () => {
-  test('declining to overwrite a file leaves autosave running', async () => {
-    unmount()
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    try {
-      await mountIde()
-      await open('other.scm')
-      upload('lab.scm', 'new')
-      await flushPromises()
-      await answer('Overwrite file', 'Cancel')
-
-      type('other, edited')
-      vi.advanceTimersByTime(3000)
-      await flushPromises()
-      expect(await fs.loadFile('other.scm')).toBe('other, edited')
-    } finally {
-      vi.useRealTimers()
-    }
+  test('declining to overwrite a file leaves the open one saving', async () => {
+    await open('other.scm')
+    await shows('other')
+    upload('lab.scm', 'new')
+    await answer('Overwrite file', 'Cancel')
+    type('other, edited')
+    await isStored({ 'lab.scm': 'lab, edited', 'other.scm': 'other, edited' })
   })
 
   // The old one was deleted first, so a new one that could not be written left
   // neither. The server takes no more than 5 MB, for one.
   test('an upload that cannot be written leaves the file it was to replace', async () => {
-    await hideTab()
+    await isStored({ 'lab.scm': 'lab, edited' })
     upload('lab.scm', 'new')
-    await flushPromises()
-    vi.spyOn(fs, 'saveFile').mockRejectedValueOnce(new Error('413'))
+    vi.spyOn(console, 'error').mockReturnValue()
+    vi.spyOn(server.stores.documents, 'write').mockRejectedValueOnce(new Error('413'))
     await answer('Overwrite file', 'Overwrite')
-    expect(await fs.loadFile('lab.scm')).toBe('lab, edited')
+    await findByRole(document.body, 'dialog')
+    expect(await server.files()).toMatchObject({ 'lab.scm': 'lab, edited' })
   })
 
   // An upload can take a while, and only one over the open file is in its way.
   test('the open file is still saved while another one uploads', async () => {
-    const save = fs.saveFile.bind(fs)
+    const { documents } = server.stores
+    const write = documents.write.bind(documents)
     let finish = () => { /* replaced below */ }
-    const saves = vi.spyOn(fs, 'saveFile').mockImplementationOnce(async (...args) => {
+    const writes = vi.spyOn(documents, 'write').mockImplementationOnce(async (...args) => {
       await new Promise<void>((resolve) => { finish = resolve })
-      await save(...args)
+      return write(...args)
     })
     upload('new.scm', 'new')
-    await vi.waitFor(() => { expect(saves).toHaveBeenCalled() })
+    await vi.waitFor(() => { expect(writes).toHaveBeenCalled() })
 
-    await hideTab()
-    expect(await fs.loadFile('lab.scm')).toBe('lab, edited')
+    await isStored({ 'lab.scm': 'lab, edited' })
     finish()
-    await vi.waitFor(() => { expect(editor().value).toBe('new') })
+    await shows('new')
   })
 
   test('uploading over the open file shows the new one', async () => {
     upload('lab.scm', 'new')
-    await flushPromises()
     await answer('Overwrite file', 'Overwrite')
-    await vi.waitFor(() => { expect(editor().value).toBe('new') })
-    expect(await fs.loadFile('lab.scm')).toBe('new')
+    await shows('new')
+    expect(await server.files()).toMatchObject({ 'lab.scm': 'new' })
   })
 
   test('signing out asks before losing the edits', async () => {
-    failOneSave()
+    const goOnline = await goOffline()
     await signOut()
-    expect(getByRole(document.body, 'dialog').textContent).toContain('server cannot be reached')
     await answer('Sign out without saving?', 'Cancel')
     expect(editor().value).toBe('lab, edited')
     expect(restart).not.toHaveBeenCalled()
 
-    await reconnect()
+    await goOnline()
+    await isStored({ 'lab.scm': 'lab, edited' })
     await signOut()
-    expect(restart).toHaveBeenCalled()
-    expect(await fs.loadFile('lab.scm')).toBe('lab, edited')
+    await vi.waitFor(() => { expect(restart).toHaveBeenCalled() })
   })
 
-  // Listing the files again is the last step, and must not take autosave with it.
-  test('deleting another file keeps autosave running if the files cannot be listed', async () => {
-    // Once more, for its autosave to be on this clock.
-    unmount()
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    try {
-      await mountIde()
-      getByRole(document.body, 'button', { name: 'Actions for other.scm' }).click()
-      await flushPromises()
-      getByRole(document.body, 'menuitem', { name: 'Delete' }).click()
-      await flushPromises()
-      vi.spyOn(fs, 'getFileList').mockRejectedValueOnce(new Error('no'))
-      await answer('Delete file', 'Delete')
-      vi.advanceTimersByTime(3000)
-      await flushPromises()
-      expect(await fs.loadFile('lab.scm')).toBe('lab, edited')
-    } finally {
-      vi.useRealTimers()
-    }
+  // Listing the files again is the last step, and must not take saving with it.
+  test('deleting another file keeps the open one saving if the files cannot be listed', async () => {
+    getByRole(document.body, 'button', { name: 'Actions for other.scm' }).click()
+    await flushPromises()
+    getByRole(document.body, 'menuitem', { name: 'Delete' }).click()
+    await flushPromises()
+    vi.spyOn(console, 'error').mockReturnValue()
+    vi.spyOn(server.stores.files, 'list').mockRejectedValueOnce(new Error('no'))
+    await answer('Delete file', 'Delete')
+    type('lab, edited more')
+    await vi.waitFor(async () => {
+      expect(await server.files()).toEqual({
+        'lab.scm': 'lab, edited more', 'picture.png': '\u0001',
+      })
+    })
   })
 
   test('uploading another file saves the open one', async () => {
     upload('new.scm', 'new')
-    await vi.waitFor(() => { expect(editor().value).toBe('new') })
-    expect(await fs.loadFile('lab.scm')).toBe('lab, edited')
+    await shows('new')
+    expect(await server.files()).toMatchObject({ 'lab.scm': 'lab, edited' })
   })
 
   async function pickAction(action: string) {
@@ -335,7 +330,7 @@ describe('other ways to leave a file', () => {
     await askToRename()
     await answer('Rename file', 'OK')
     expect(editor().value).toBe('lab, edited')
-    expect(await fs.loadFile('renamed.scm')).toBe('lab, edited')
+    await isStored({ 'renamed.scm': 'lab, edited' })
   })
 
   test.each<[string, () => Promise<void>, string, string]>([
@@ -347,12 +342,11 @@ describe('other ways to leave a file', () => {
     }, 'Overwrite file', 'Overwrite'],
   ])('%s that fails leaves it open, and saves it later', async (_, ask, dialog, button) => {
     await ask()
-    const restore = dropConnection()
+    const goOnline = await goOffline()
     await answer(dialog, button)
     expect(editor().value).toBe('lab, edited')
-    await restore()
+    await goOnline()
     type('lab, edited more')
-    await hideTab()
-    expect(await fs.loadFile('lab.scm')).toBe('lab, edited more')
+    await isStored({ 'lab.scm': 'lab, edited more' })
   })
 })

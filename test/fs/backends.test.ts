@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as Connectivity from '../../src/app/web/connectivity'
 import { LiveFiles } from '../../src/app/web/live-files'
-import { Turns } from '../../src/app/web/turns'
 import { setAccount } from '../../src/fs/account'
 import {
   getBackend,
@@ -103,7 +102,7 @@ describe('a page of somebody who is signed in', () => {
     expect(new Headers(init?.headers).get('Scamper-Account')).toBe('user 1')
 
     const files = new LiveFiles('/api/v1', getBackend(), () => undefined)
-    void files.open('lab.scm', new Turns(), {}).catch(() => undefined)
+    void files.open('lab.scm').catch(() => undefined)
     await vi.waitFor(() => { expect(addresses).toHaveLength(1) }, { timeout: 5000 })
     const { searchParams } = new URL(addresses[0])
     expect([searchParams.get('account'), searchParams.get('project')]).toEqual(['user 1', 'p'])

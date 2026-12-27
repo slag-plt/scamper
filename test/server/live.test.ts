@@ -274,7 +274,7 @@ describe('an open socket', () => {
     vi.spyOn(console, 'error').mockReturnValue()
     const [page, other] = [connect(), connect()]
     await Promise.all([once(page, 'open'), once(other, 'open')])
-    page.send(new Uint8Array(6 * 1024 * 1024))
+    page.send(new Uint8Array(9 * 1024 * 1024))
     expect(await closeCode(page)).toBe(1009)
     await beats(2)
     expect(other.readyState).toBe(WebSocket.OPEN)

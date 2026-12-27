@@ -1,4 +1,3 @@
-import { addsNothing } from './policy'
 import { NotSignedInError } from '../fs/session'
 import { fetchServer } from '../fs/unreachable'
 import type {
@@ -20,17 +19,10 @@ import type {
  * recording is a single insert instead of rewriting every snapshot; drawing
  * the browser's list of times moves no file contents over the network.
  *
- * Two behaviours differ from the flat-file history, deliberately:
- *
- * - **The server stamps the time.** A history is now shared across a student's
- *   machines, and two clocks that disagree would interleave snapshots into an
- *   order that matches neither. The `now` this is handed is used only for the
- *   local skip check below.
- * - **The skip decision is made twice.** The caller's cached head settles the
- *   common case without a request at all -- autosave firing every few seconds
- *   on an unchanged document never reaches the network. When it cannot be
- *   ruled out locally, the server re-applies the same rule against what it
- *   actually holds, and its answer wins.
+ * The server stamps the time, unlike in the flat-file history. A history is shared
+ * across a student's machines, and two clocks that disagree would interleave
+ * snapshots into an order that matches neither. It also decides whether a save adds
+ * anything, by the same rule (`policy.ts`), so there is no need for a known head.
  */
 export class ServerHistory implements History {
   /** The project's address (see `projectUrl`), without a trailing slash. */
@@ -123,16 +115,9 @@ export class ServerHistory implements History {
   async record(
     filename: string,
     contents: string,
-    now: Date,
-    options: RecordOptions = {},
+    _now: Date,
+    { force = false }: RecordOptions = {},
   ): Promise<RecordResult> {
-    const { force = false, knownHead } = options
-
-    // Settled locally, so the steady state of autosave costs no requests.
-    if (knownHead !== undefined && addsNothing(knownHead, contents, now, force)) {
-      return { head: knownHead, recorded: false }
-    }
-
     const response = await this.request('POST', `history/files/${encode(filename)}`, {
       contents,
       force,

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import * as FS from '../../../src/fs'
 import { FileChangedError } from '../../../src/fs/fs'
 import { FileSession, UnsavedEditsError } from '../../../src/app/web/file-session'
@@ -10,7 +10,6 @@ import { MockFileSystem } from '../../stubs/mock-file-system'
 let storage: MockFileSystem
 let session: FileSession
 let fs: FS.t
-let isOffline: boolean
 
 const open = (name: string) => session.switchTo(name, () => undefined)
 const typed = () => session.getOpenFile()?.text.toString()
@@ -21,9 +20,8 @@ function type(contents: string) {
 }
 
 beforeEach(async () => {
-  isOffline = false
   storage = new MockFileSystem()
-  session = new FileSession(FS.localBackend(storage), { canSave: () => !isOffline })
+  session = new FileSession(FS.localBackend(storage))
   fs = withOpenFile(storage, () => session.getOpenFile(), type)
   for (const name of ['open.scm', 'other.scm', '.hidden']) await storage.saveFile(name, 'stored')
   await open('open.scm')
@@ -49,7 +47,7 @@ describe('the open file', () => {
   })
 
   test('says so when it cannot be stored, and keeps what was written', async () => {
-    isOffline = true
+    vi.spyOn(storage, 'saveFile').mockRejectedValueOnce(new Error('no'))
     await expect(fs.saveFile('open.scm', 'written')).rejects.toThrow(UnsavedEditsError)
     expect(typed()).toBe('written')
   })
@@ -96,5 +94,7 @@ describe('any other file', () => {
     await open('.hidden')
     await fs.saveFile('.hidden', 'written')
     expect(await fs.loadFile('.hidden')).toBe('written')
+    // Which one sees at once.
+    expect(typed()).toBe('written')
   })
 })

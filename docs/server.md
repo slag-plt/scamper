@@ -332,6 +332,7 @@ Pages edit a file together (#902).
 A page asks `POST /documents` for the id of the file's document, and opens that over its one socket, the live channel, with [Hocuspocus](https://tiptap.dev/docs/hocuspocus)'s client.
 The address of the socket ends in `?project={id}` if the page shows another project than Scratch.
 From then on it sends edits rather than the file, and gets everyone else's.
+Files cannot be edited where a socket does not get through; see "A file on the server can only be edited live" in `docs/server-architecture.md`.
 `src/live/messages.ts` lists what else the two tell each other, such as that the edits are stored.
 
 A page of this site with a session keeps its socket until the session ends or the server stops, and the close code says which.
