@@ -315,30 +315,6 @@ export class MariaDbProjects implements Projects {
   }
 }
 
-/**
- * Leaves `userId` without any project. Each that others may edit goes to whoever of them
- * joined first, and the rest are deleted.
- */
-export async function giveUpProjects(sql: SqlPool, userId: string): Promise<void> {
-  await transact(sql, async (connection) => {
-    await connection.query(
-      `UPDATE projects JOIN project_members AS heir ON heir.project_id = id
-          SET owner_id = heir.user_id
-        WHERE owner_id = ? AND access = 'edit' AND NOT EXISTS (
-          SELECT 1 FROM project_members AS earlier
-           WHERE earlier.project_id = id AND earlier.access = 'edit'
-             AND (earlier.joined_at, earlier.user_id) < (heir.joined_at, heir.user_id))`,
-      [userId],
-    )
-    // Nobody is both an owner and a member.
-    await connection.query(
-      `DELETE project_members FROM project_members JOIN projects ON id = project_id
-        WHERE user_id = owner_id`,
-    )
-    await connection.query('DELETE FROM projects WHERE owner_id = ?', [userId])
-  })
-}
-
 export class MariaDbSharingStore implements SharingStore {
   constructor(private readonly sql: SqlPool) {}
 
