@@ -23,8 +23,6 @@ export interface LabChannel {
   socket: LiveSocket
   /** The address of the server's API. */
   serverUrl: string
-  /** Called if the server has no files to watch, since none are edited live there. */
-  onOff: () => void
 }
 
 /**
@@ -32,7 +30,7 @@ export interface LabChannel {
  * project. It looks again whenever the page has asked for the groups, so whatever goes
  * wrong is tried again as well.
  */
-export function useWatchedFile(group: () => Group, { socket, serverUrl, onOff }: LabChannel) {
+export function useWatchedFile(group: () => Group, { socket, serverUrl }: LabChannel) {
   /** What is shown, which stays while it is not known what else to show. */
   const file = shallowRef<WatchedFile | null>(null)
   /** Why there is none. */
@@ -52,7 +50,6 @@ export function useWatchedFile(group: () => Group, { socket, serverUrl, onOff }:
       // Or it would never look again if something takes the question and does not answer.
       const found = await within(ANSWER_TIMEOUT_MS, findDocument())
       if (found === undefined) note.value = NOT_NOW
-      else if (found === 'off') onOff()
       else if ('why' in found) show(null, found.why)
       else if (found.docId !== file.value?.docId || file.value.isOver.value) await open(found)
     } catch (e) {
@@ -62,7 +59,7 @@ export function useWatchedFile(group: () => Group, { socket, serverUrl, onOff }:
   })
 
   /** @returns the document to watch, or why there is none */
-  async function findDocument(): Promise<Found | { why: string } | 'off'> {
+  async function findDocument(): Promise<Found | { why: string }> {
     const { id, file: edited, doc } = group()
     if (edited !== null && doc !== null) return { docId: doc, name: edited }
     const shown = file.value
@@ -73,7 +70,6 @@ export function useWatchedFile(group: () => Group, { socket, serverUrl, onOff }:
     const name = isText ? edited : firstOf(await namesIn(id))
     if (name === undefined) return { why: 'No files' }
     const answer = await documentOf(serverUrl, { id }, name)
-    if (answer === 'off') return answer
     // It is no text, or it was deleted just now.
     if (answer === undefined || answer === 'not-a-document') {
       return { why: `${name} cannot be shown.` }
@@ -93,8 +89,7 @@ export function useWatchedFile(group: () => Group, { socket, serverUrl, onOff }:
     if (how === 'ready') show(next)
     else {
       next.close()
-      if (how === 'off') onOff()
-      else note.value = NOT_NOW
+      note.value = NOT_NOW
     }
     next = null
   }

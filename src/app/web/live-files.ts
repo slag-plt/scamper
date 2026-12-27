@@ -81,7 +81,6 @@ export class LiveFiles {
       return file
     }
     file.close()
-    if (how === 'off') return 'off'
     if (how === 'unavailable') throw new Error('The server cannot open it at the moment.')
     if (how === undefined) {
       // The server takes whole files too, and shows them to whoever has them open.
@@ -137,7 +136,7 @@ export async function documentOf(
   serverUrl: string,
   project: { id: string } | undefined,
   name: string,
-): Promise<{ docId: string } | 'off' | 'not-a-document' | undefined> {
+): Promise<{ docId: string } | 'not-a-document' | undefined> {
   const response = await fetchServer(`${projectUrl(serverUrl, project)}/documents`, {
     method: 'POST',
     credentials: 'include',
@@ -146,10 +145,7 @@ export async function documentOf(
   })
   if (response.status === 401) throw new NotSignedInError()
   if (response.status === 404) return undefined
-  if (response.status === 409) {
-    const { reason } = (await response.json()) as { reason: string }
-    return reason === 'not-a-document' ? reason : 'off'
-  }
+  if (response.status === 409) return 'not-a-document'
   if (!response.ok) throw new Error(`The server answered ${response.status}.`)
   return (await response.json()) as { docId: string }
 }

@@ -107,7 +107,7 @@ Its owner makes one to edit it, one to view it, or both, and whoever follows one
   A request that is under way as someone is removed can still be answered, or save its file.
 - When an owner's account is deleted, a project goes to the member who may edit it and joined first (`giveUpProjects`), and is deleted if there is none.
   That is done by another process (`user-delete`), so a page of theirs that is open stays until its session is checked, within 30 seconds.
-- With `SCAMPER_LIVE=off` members save whole files. If two change the same one, both are kept.
+- On a network that lets no WebSocket through, members save whole files. If two change the same one, both are kept.
   And if a file of Scratch moves into a project to be shared, another tab that has it open makes it anew in Scratch with its next edit.
 
 **A project of a lab is open to those who run the lab** (#904): its owner, and the instructors that they added, for as long as an administrator lets them be instructors.
@@ -192,7 +192,7 @@ A higher limit would have to be measured with a class of students, and the datab
   `src/history/flat-file.ts` is the OPFS/CLI one.
 - `src/app/web/live-files.ts` opens files to edit them live, over one socket for all of them, and `live-document.ts` is such a file.
   The latter uses Hocuspocus's client, and the browser loads it only if there is a server.
-  `file-session.ts` falls back to whole files where the server does not offer live editing, or no socket gets through; the server shows what is saved that way to everyone who has the file open live.
+  `file-session.ts` falls back to whole files where no socket gets through; the server shows what is saved that way to everyone who has the file open live.
 - `src/app/web/ide-config.ts` holds the IDE's own settings — which file was open, which patch notes have been seen — and is **not** an `FS` client.
   It is per-machine state about a browsing session and lives in `localStorage`.
   Not to be confused with `src/fs/config.ts`, which reads the deployment's `/config.json`.

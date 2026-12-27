@@ -141,12 +141,14 @@ export class ServerHistory implements History {
     return readRecordResult(body)
   }
 
-  async rename(from: string, to: string): Promise<void> {
-    await this.request('POST', 'history/rename', { from, to })
+  // For these two there is nothing to ask: the server does them along with the file.
+
+  rename(): Promise<void> {
+    return Promise.resolve()
   }
 
-  async markDeleted(filename: string): Promise<void> {
-    await this.request('DELETE', `history/files/${encode(filename)}`)
+  markDeleted(): Promise<void> {
+    return Promise.resolve()
   }
 }
 

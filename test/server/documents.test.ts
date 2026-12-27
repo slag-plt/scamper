@@ -81,7 +81,7 @@ describe.each([
         await projects.create({ id: ADA, ownerId: 'ada', name: 'Test' })
         await projects.create({ id: GRACE, ownerId: 'grace', name: 'Test' })
       }
-      server = new Documents(storage, true)
+      server = new Documents(storage)
     })
 
     afterEach(() => {
@@ -169,7 +169,7 @@ describe.each([
       test('makes one document, however many ask at once', async () => {
         await put('a.scm', 'one')
         // The second server is one that has not quite stopped yet.
-        const other = new Documents(storage, true)
+        const other = new Documents(storage)
         const ids = await Promise.all(
           [server, other, server, other].map((documents) => idOf('a.scm', documents)))
         expect(new Set(ids).size).toBe(1)
@@ -188,18 +188,12 @@ describe.each([
         expect(await server.open({ projectId: GRACE, name: 'a.png' })).toBeUndefined()
       })
 
-      test('is not offered where live editing is off', async () => {
-        await put('a.scm', 'one')
-        const off = new Documents(storage, false)
-        expect(await off.open({ projectId: ADA, name: 'a.scm' })).toBe('off')
-      })
-
       test('a document that has grown past the limit for new ones still opens', async () => {
         await put('a.txt', 'x')
         const file = await open('a.txt')
         file.type('x'.repeat(MAX_NEW_LENGTH + 1))
         await file.store()
-        const later = await open('a.txt', new Documents(storage, true))
+        const later = await open('a.txt', new Documents(storage))
         expect(later.docId).toBe(file.docId)
         expect(later.text()).toHaveLength(MAX_NEW_LENGTH + 1)
       })
@@ -242,7 +236,7 @@ describe.each([
 
         const page = pageOf(file.document)
         page.type('one, two, three')
-        const later = await open('a.scm', new Documents(storage, true))
+        const later = await open('a.scm', new Documents(storage))
         sync(page.document, later.document)
         expect(later.text()).toBe('one, two, three')
         expect(page.text()).toBe('one, two, three')
@@ -347,7 +341,7 @@ describe.each([
         type('\uFEFFone')
         await store()
         document.destroy()
-        expect((await open('a.scm', new Documents(storage, true))).text()).toBe('\uFEFFone')
+        expect((await open('a.scm', new Documents(storage))).text()).toBe('\uFEFFone')
         expect(warned).not.toHaveBeenCalled()
       })
 
@@ -361,7 +355,7 @@ describe.each([
         await put('a.scm', 'AXB')
         // The server ends right after loading, twice, before anyone edits.
         for (let i = 0; i < 2; i++) {
-          const later = await open('a.scm', new Documents(storage, true))
+          const later = await open('a.scm', new Documents(storage))
           sync(page.document, later.document)
           expect(page.text()).toBe('AXB')
         }
@@ -386,7 +380,7 @@ describe.each([
           return save(...args)
         })
         await put('a.scm', 'foreign')
-        await expect(open('a.scm', new Documents(storage, true)))
+        await expect(open('a.scm', new Documents(storage)))
           .rejects.toThrow('changed each time')
       })
 
@@ -1088,18 +1082,6 @@ describe.each([
         await change()
         expect(onFilesChanged, what).toHaveBeenCalledTimes(times)
       }
-    })
-
-    test('without live editing, one file does not wait for another', async () => {
-      const off = new Documents(storage, false)
-      let finish = () => { /* replaced below */ }
-      const removing = vi.spyOn(storage.files, 'remove').mockImplementation(
-        () => new Promise((resolve) => { finish = () => { resolve(true) } }))
-      const removed = off.remove({ projectId: ADA, name: 'a.scm' }, new Date())
-      await vi.waitFor(() => { expect(removing).toHaveBeenCalled() })
-      expect(await off.write({ projectId: ADA, name: 'b.scm' }, bytes('one'))).toBe(true)
-      finish()
-      await removed
     })
 
     test('a document is let go of when it is destroyed', async () => {

@@ -26,13 +26,6 @@ import {
 const compose = (...args: string[]) =>
   execFileSync('docker', ['compose', ...args], { stdio: 'pipe' })
 
-/** Starts the server again with live editing `on` or `off`. */
-const setLive = (live: 'on' | 'off') =>
-  execFileSync('docker', ['compose', 'up', '-d', '--no-build', '--no-deps', 'server'], {
-    stdio: 'pipe',
-    env: { ...process.env, SCAMPER_LIVE: live },
-  })
-
 /** Waits until the server answers, after it was started. */
 const isUp = () =>
   expect.poll(() => fetch(`${SCAMPER_URL}/api/v1/health`).then(({ ok }) => ok, () => false),
@@ -149,27 +142,6 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
     await here.getByRole('dialog', { name: 'Changed in two places' }).waitFor()
     expect(await storedIn(there, COPY)).toBe('; one kept\n; two\n; three')
     expect(await storedIn(there, 'lab.scm')).toBe(others)
-  })
-
-  test('live editing is switched off and on, and one can go on typing', async () => {
-    try {
-      setLive('off')
-      await type(here, 1, ' as a whole')
-      const expected = '; one as a whole\n; two\n; three'
-      await expect.poll(() => storedIn(there, 'lab.scm'), { timeout: 60_000 }).toBe(expected)
-      await expect.poll(() => saveState(here)).toBe('Saved')
-      expect([await textOf(here), await storedIn(there, COPY)]).toEqual([expected, null])
-    } finally {
-      setLive('on')
-    }
-    await isUp()
-    for (const page of [here, there]) {
-      await start(page)
-      await dismiss(page)
-      await page.getByRole('button', { name: 'Open lab.scm' }).click()
-    }
-    await type(here, 2, ' live')
-    await bothSaved('; one as a whole\n; two live\n; three')
   })
 
   test('two tabs of one browser are like two computers, except for who is signed in', async () => {

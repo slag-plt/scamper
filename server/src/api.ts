@@ -467,7 +467,7 @@ async function routeFile(
       const bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
       if (await isFromOldPage(request, file, stores)) {
         await keepVersion(file, bytes, request, stores.history)
-        return { status: 401, body: { error: 'This page is too old to save with' } }
+        return { status: 401, body: { error: 'This page is too old to save with. Reload it.' } }
       }
 
       const expected = ifMatch?.replaceAll('"', '')
@@ -492,9 +492,9 @@ async function routeFile(
  *          without saying over what. Such a page saves its text every 3 seconds,
  *          also when it was left open since last week.
  *
- * Where files are edited live, that would undo what everyone else types. The answer
- * for it is 401: these pages then offer to sign in again, and both doing so and
- * declining reload the page, into a version that knows better.
+ * That would undo what everyone else types. The answer for it is 401, since these pages
+ * show no message of the server's: they then offer to sign in again, and both doing so
+ * and declining reload the page, into a version that knows better.
  */
 async function isFromOldPage(
   { client, ifMatch }: ApiRequest,
@@ -502,7 +502,6 @@ async function isFromOldPage(
   { documents }: Stores,
 ): Promise<boolean> {
   return (
-    documents.isLive &&
     client === undefined &&
     ifMatch === undefined &&
     isDocumentName(file.name) &&
@@ -543,20 +542,6 @@ async function routeHistory(
   projectId: string,
   { history, documents }: Stores,
 ): Promise<ApiResponse> {
-  if (path === `${HISTORY_ROOT}/rename`) {
-    if (method !== 'POST') return methodNotAllowed(method)
-
-    const from = field(body, 'from')
-    const to = field(body, 'to')
-    if (from === undefined || to === undefined) {
-      return badRequest('rename needs string `from` and `to` fields')
-    }
-
-    // Renaming the file has moved its history already. What is under the old name
-    // by now is another file's.
-    return { status: 204 }
-  }
-
   if (path === `${HISTORY_ROOT}/files`) {
     if (method !== 'GET') return methodNotAllowed(method)
     return { status: 200, body: { files: await history.list(projectId) } }
@@ -615,10 +600,6 @@ async function routeHistory(
         body: await documents.record({ projectId, name }, contents, now, force, userId),
       }
     }
-
-    case 'DELETE':
-      // Deleting the file has marked it already, as for a rename.
-      return { status: 204 }
 
     default:
       return methodNotAllowed(method)

@@ -134,6 +134,20 @@ Take a dump first if the change touches storage; see [Backups](#backups).
 MariaDB's version is written out in `docker-compose.yml`, and a pull request raises it.
 MariaDB cannot go back to an older version, so never lower it on a host that has run the newer one.
 
+### If live editing fails
+
+Files are always edited live (#902). There is no switch for that any more, so a line `SCAMPER_LIVE=off` in `.env` does nothing.
+Restoring a dump would lose what was written since, so the way out is the last commit that has the switch.
+It can use the same database, unless a table has changed since: `server-up` then refuses.
+Whatever was merged after it is missing there.
+
+1. On the host, run `git checkout "$(git log -1 --format=%H -S SCAMPER_LIVE -- docker-compose.yml)^"`.
+2. In `.env`, set `SCAMPER_TAG` to what `git rev-parse HEAD` prints, and add `SCAMPER_LIVE=off`.
+3. Run `scripts/server/server-up --pull always --no-build`, or with `--build` instead if there are no images of that commit.
+4. Have everyone reload the page. One that was open before cannot edit any file.
+
+To come back, run `git checkout main`, put the old `SCAMPER_TAG` back, and run `server-up` again.
+
 ## Updating the front end alone
 
 The front end is baked into the `web` image, so a change to it needs a rebuild.
@@ -217,9 +231,7 @@ Its last two counts are signs of damage: compare them with those from before a d
 
 `doc-check` compares each file that is edited live with its document, and tries the others.
 It shows no names either, only the ids of files to look into, and fails if any file is damaged or would change.
-To check every file before any is edited live, put `SCAMPER_LIVE=off` in `.env` before that upgrade and run `doc-check` after it.
-Then take the line out again and run `server-up`.
-Run it now and then after that, too.
+Run it right after the upgrade that brings live editing, since a file only gets its document when a page first opens it, and now and then after that.
 If it finds a damaged file, make a dump with `--keep` first and then report the ids: the next page to open the file takes the file's text for the right one, and what was wrong can no longer be seen.
 
 ## Versions of the database

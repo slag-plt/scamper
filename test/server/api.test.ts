@@ -13,7 +13,7 @@ beforeEach(() => {
   stores = memoryStores()
 })
 
-/** Issues one request against the current stores. */
+/** Issues one request against the current stores, as a page of this version does. */
 function call(
   method: string,
   path: string,
@@ -21,7 +21,7 @@ function call(
   now = new Date('2026-08-07T14:00:00.000Z'),
   userId: string | null = USER,
 ): Promise<ApiResponse> {
-  return route({ method, path, body, now, userId }, stores)
+  return route({ method, path, body, now, userId, client: APP_VERSION }, stores)
 }
 
 /** Issues a request against a path below the file-system root. */
@@ -270,16 +270,16 @@ describe('rename', () => {
 
   })
 
-  // Clients ask for the history separately too. By then, another computer that has
-  // the file open may have saved it under its old name again.
+  // Releases up to 4.11.0 ask for the history separately too, and ignore the answer. By
+  // then, another computer may have saved a file under the old name again.
   test('and a later request to do so leaves every history alone', async () => {
     await fs('PUT', '/files/old.scm', bytes('x'))
     await history('POST', '/files/old.scm', { contents: 'x' })
     await fs('POST', '/rename', { from: 'old.scm', to: 'new.scm' })
     await history('POST', '/files/old.scm', { contents: 'typed there' })
 
-    expect((await history('POST', '/rename', { from: 'old.scm', to: 'new.scm' })).status).toBe(204)
-    expect((await history('DELETE', '/files/new.scm')).status).toBe(204)
+    expect((await history('POST', '/rename', { from: 'old.scm', to: 'new.scm' })).status).toBe(404)
+    expect((await history('DELETE', '/files/new.scm')).status).toBe(405)
     expect((await history('GET', '/files')).body).toEqual({
       files: [{ filename: 'new.scm' }, { filename: 'old.scm' }],
     })
@@ -395,8 +395,6 @@ describe('sessions', () => {
       ['GET', `${API_ROOT}/history/files/hello.scm/1`],
       ['POST', `${API_ROOT}/history/files/hello.scm`],
       ['POST', `${API_ROOT}/history/files/hello.scm/has`],
-      ['DELETE', `${API_ROOT}/history/files/hello.scm`],
-      ['POST', `${API_ROOT}/history/rename`],
     ]
 
     for (const [method, path] of routes) {
@@ -467,7 +465,6 @@ describe('opening a file to edit it live', () => {
     call(method, `${API_ROOT}/documents`, body)
 
   test('gives the id of its document, the same each time', async () => {
-    stores = memoryStores(true)
     await fs('PUT', '/files/a.scm', bytes('one'))
     const opened = await open({ name: 'a.scm' })
     expect(opened).toEqual({ status: 200, body: { docId: expect.any(String) as string } })
@@ -475,17 +472,11 @@ describe('opening a file to edit it live', () => {
   })
 
   test('says why it cannot', async () => {
-    stores = memoryStores(true)
     await fs('PUT', '/files/a.png', bytes('one'))
     expect(await open({ name: 'a.png' }))
       .toEqual({ status: 409, body: { reason: 'not-a-document' } })
     expect((await open({ name: 'none.scm' })).status).toBe(404)
     expect((await open({})).status).toBe(400)
     expect((await open({ name: 'a.png' }, 'GET')).status).toBe(405)
-  })
-
-  test('is off unless the server is told otherwise', async () => {
-    await fs('PUT', '/files/a.scm', bytes('one'))
-    expect(await open({ name: 'a.scm' })).toEqual({ status: 409, body: { reason: 'off' } })
   })
 })

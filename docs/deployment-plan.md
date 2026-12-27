@@ -25,7 +25,7 @@ Files that students kept only in their browser are not touched, and appear in Sc
 
 ## 3. Fix what a new class would run into
 
-- [ ] Decide how many versions a file keeps (#903). It is 50, or about 50 minutes of steady typing; 200 is proposed.
+- [x] Keep 200 versions of a file on the server instead of 50, which are about 50 minutes of steady typing (#953).
 - [x] The offline dialog takes the keyboard from someone who is typing (#954).
 - [x] In Chromium, letters can land in the wrong place on a line wider than the editor (#916).
 
@@ -39,8 +39,3 @@ Files that students kept only in their browser are not touched, and appear in Sc
 - [ ] Make the release and set `SCAMPER_TAG=release`, so that later merges do not reach the class.
 - [ ] Add the nightly dump to the crontab; see [Backups](server-deployment.md#backups).
 - [ ] Make the accounts of the class.
-
-## What waits for the class
-
-Removing the old way of saving (#902, A6) comes after four weeks of class use.
-This is not for the last class's sake: once the next one has work on the server, restoring a dump would lose it, and `SCAMPER_LIVE=off` is the only quick way out if live editing fails.

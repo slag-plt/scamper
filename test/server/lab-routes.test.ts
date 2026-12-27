@@ -49,14 +49,14 @@ describe.each([
     beforeEach(async () => {
       if (isMariaDb) {
         for (const table of ['labs', 'projects', 'instructors']) await sql.query(`DELETE FROM ${table}`)
-        stores = mariaDbStores(sql, true)
+        stores = mariaDbStores(sql)
         setInstructor = (userId, isOne) => sql.query(
           isOne
             ? 'INSERT INTO instructors (user_id) VALUES (?)'
             : 'DELETE FROM instructors WHERE user_id = ?',
           [userId])
       } else {
-        const memory = memoryStores(true)
+        const memory = memoryStores()
         const { instructors } = memory.projects
         stores = memory
         setInstructor = (userId, isOne) =>

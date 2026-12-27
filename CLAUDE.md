@@ -67,7 +67,6 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 + `npm run account -- <command>`: the same account commands, for a database reachable from the host (i.e. no Docker). Against the compose stack its port is deliberately unpublished, so use the scripts above
 + `npm run start:server`: runs the back end without watching, as the container does
 + CI (`.github/workflows/node.js.yml`) builds `scamper-{web,server,migrate}` and pushes them to ghcr.io from every green main, tagged `latest` and by commit; a commit that changes `package.json`'s version is also tagged with it and moves `release`. `SCAMPER_TAG` in `.env` chooses which a host follows — `release` (the default) deploys on version bumps only, `latest` on every merge, a version pins. Compose still builds any service whose tag is missing locally, so development is unaffected
-+ `SCAMPER_LIVE` in `.env`: `off` has pages save whole files again instead of editing them live (#902)
 + `SCAMPER_TRUSTED_ORIGINS` in `.env`: further origins allowed to sign in, comma-separated. Empty in a real deployment; locally it lets `npm run dev -- --mode server` on :5173 sign in to the compose stack without editing `BETTER_AUTH_URL`
 
 ### Validation

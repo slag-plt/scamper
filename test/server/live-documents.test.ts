@@ -68,7 +68,7 @@ async function stop() {
 beforeEach(async () => {
   pages = []
   port = 0
-  stores = memoryStores(true)
+  stores = memoryStores()
   // As every request for a file does.
   await stores.projects.scratchOf(ADA)
   await start()
@@ -286,15 +286,6 @@ describe('a file does not open', () => {
     expect(await refusal(id)).toBe('unavailable')
     expect(logged).toHaveBeenCalled()
     await open('a.scm')
-  })
-
-  test('where files are not edited live', async () => {
-    await put('a.scm', 'one')
-    const id = await idOf('a.scm')
-    await stop()
-    stores = memoryStores(false)
-    await start()
-    expect(await refusal(id)).toBe('off')
   })
 })
 

@@ -90,7 +90,6 @@ export function createLiveDocuments(
 
     // Each time that a page opens a file, or comes back to it.
     async onAuthenticate({ documentName: id, context, connectionConfig }) {
-      if (!documents.isLive) throw new Refusal('off')
       connectionConfig.readOnly = await isReadOnly(id, context).catch(refuse)
     },
 

@@ -56,7 +56,5 @@ export type Closed =
   | Moved
   /** The page sent what a file of text cannot hold. */
   | 'refused'
-  /** Files are not edited live here. */
-  | 'off'
   /** The file cannot be loaded right now. */
   | 'unavailable'
