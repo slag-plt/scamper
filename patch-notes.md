@@ -27,7 +27,6 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
-- Losing the connection no longer interrupts your typing, and a message that opens while you type is not closed by the next space or Enter.
 - A click on a tile, or on the name of a group, now opens a preview of all its files that follows each keystroke without telling the group, and Open to Edit there opens their project to help them in it.
 - The page of a lab now shows a tile for each group that follows what they type, at the place where they type it, and names the groups that have not edited anything for five minutes.
 - Instructors have a new page, Labs, to make a lab from one of their projects, send its link to their students, and see what each of them has started.
@@ -41,6 +40,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - If you are signed in and the server does not answer when you reload Scamper, it now says so and keeps trying, instead of showing the files that are only in your browser.
 - If you are signed in, you can now have Scamper open in several tabs at once, even on the same file.
 - If you are signed in and the connection fails for a moment while Scamper opens, it now tries once more before it shows the files that are only in your browser.
+- Losing the connection no longer interrupts your typing, and a message that opens while you type is not closed by the next space or Enter.
 - Imports must now come before everything else in a file, a file that is imported more than once is loaded only once, and a program whose import fails now shows that error and stops instead of carrying on without it.
 - The file drawer now shows folders: make one with the new button at its top, use the menu of a folder to add files to it, rename it or delete it, and choose Move to in the menu of a file to put it in a folder.
 - The file drawer has a search field that lists the files with your text in their name or contents, and clicking a file found by its contents opens it at the first match.
