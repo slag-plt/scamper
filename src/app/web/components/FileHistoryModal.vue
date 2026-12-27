@@ -103,6 +103,30 @@ const days = computed(() => {
   }))
 })
 
+// The version that has the focus, or null if none has. The list is one stop for Tab: that
+// version, and the selected one again once the focus has left.
+const focusedIndex = ref<number | null>(null)
+const tabStop = computed(() => focusedIndex.value ?? selectedIndex.value)
+
+/**
+ * Up, Down, Home and End move between versions, as a listbox is expected to. They do not
+ * select, which would fetch every version on the way.
+ */
+function onListKey(event: KeyboardEvent) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  const list = event.currentTarget as HTMLElement
+  const options = [...list.querySelectorAll<HTMLElement>('[role="option"]')]
+  const at = options.indexOf(event.target as HTMLElement)
+  let to: number
+  if (event.key === 'ArrowDown') to = Math.min(at + 1, options.length - 1)
+  else if (event.key === 'ArrowUp') to = Math.max(at - 1, 0)
+  else if (event.key === 'Home') to = 0
+  else if (event.key === 'End') to = options.length - 1
+  else return
+  event.preventDefault()
+  options[to].focus()
+}
+
 // Only if someone else has edited the file too: in a project of one's own, it would say
 // the same everywhere.
 const showsAuthors = computed(() =>
@@ -170,7 +194,13 @@ function restoreSelected() {
       </select>
     </label>
     <div class="history">
-      <div class="timeline" role="listbox" aria-label="Saved versions">
+      <div
+        class="timeline"
+        role="listbox"
+        aria-label="Saved versions"
+        @keydown="onListKey"
+        @focusout="focusedIndex = null"
+      >
         <button
           v-if="props.currentContents !== null"
           type="button"
@@ -178,6 +208,8 @@ function restoreSelected() {
           class="entry"
           :class="{ selected: selectedIndex === -1 }"
           :aria-selected="selectedIndex === -1"
+          :tabindex="tabStop === -1 ? 0 : -1"
+          @focus="focusedIndex = -1"
           @click="selectedIndex = -1"
         >
           Current version
@@ -192,6 +224,8 @@ function restoreSelected() {
             class="entry"
             :class="{ selected: selectedIndex === index }"
             :aria-selected="selectedIndex === index"
+            :tabindex="tabStop === index ? 0 : -1"
+            @focus="focusedIndex = index"
             @click="selectedIndex = index"
           >
             {{ clockOf(props.snapshots[index]) }}
@@ -315,6 +349,17 @@ function restoreSelected() {
 .entry.selected {
   background: var(--accent);
   color: var(--accent-fg);
+}
+
+/* Inside the row, or the list and the headings would cut it off. */
+.entry:focus-visible {
+  outline-offset: -2px;
+}
+
+/* With its background on both sides of the line. */
+.entry.selected:focus-visible {
+  outline-color: var(--accent-fg);
+  outline-offset: -4px;
 }
 
 .tag {

@@ -2619,8 +2619,8 @@ let previewRequest = 0
 
 /**
  * Loads the contents of the version the browser just selected. Guarded the same
- * way `showHistoryOf` is: arrowing down the list fires one change per key, and
- * the newest pick has to win rather than whichever read lands last.
+ * way `showHistoryOf` is: the next pick can come before the read is done, and the
+ * newest has to win rather than whichever read lands last.
  */
 async function handleSelectSnapshot(snapshot: SnapshotRef | null) {
   const request = ++previewRequest
