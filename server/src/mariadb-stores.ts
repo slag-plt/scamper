@@ -20,9 +20,10 @@ import type {
   Snapshot,
   SnapshotRef,
 } from '../../src/history/history'
+import type { Auth } from './auth'
 import { Documents } from './documents'
 import { Labs } from './labs'
-import { MariaDbAccounts } from './mariadb-accounts'
+import { MariaDbAccounts, type OpenPages } from './mariadb-accounts'
 import { MariaDbLabStore, RUNS_LAB } from './mariadb-labs'
 import { Shares } from './shares'
 import {
@@ -120,8 +121,16 @@ async function unlessRefused(
   return refused
 }
 
-/** @returns the storage of a server whose files are in the database behind `sql` */
-export function mariaDbStores(sql: SqlPool): Stores {
+/**
+ * @param auth how people sign in, which is also what makes and changes their accounts
+ * @param signedOut closes the pages of someone whose sessions have ended
+ * @returns the storage of a server whose files are in the database behind `sql`
+ */
+export function mariaDbStores(
+  sql: SqlPool,
+  auth: Auth,
+  signedOut: OpenPages['signedOut'] = () => Promise.resolve(),
+): Stores {
   const projects = new MariaDbProjects(sql)
   const files = new MariaDbFileStore(sql)
   const history = new MariaDbHistoryStore(sql)
@@ -129,7 +138,8 @@ export function mariaDbStores(sql: SqlPool): Stores {
   const documents = new Documents(
     { projects, files, history, labs, documents: new MariaDbDocumentStore(sql) })
   return {
-    accounts: new MariaDbAccounts(sql),
+    accounts: new MariaDbAccounts(
+      sql, auth, { signedOut, accessChanged: (id) => documents.accessChanged(id) }),
     projects,
     shares: new Shares(new MariaDbSharingStore(sql), projects, labs, documents),
     labs: new Labs(labs, files, documents),

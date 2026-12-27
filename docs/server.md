@@ -34,7 +34,7 @@ See [Running the two halves together](#running-the-two-halves-together) for how 
 `SCAMPER_TRUSTED_ORIGINS` adds further origins, so one stack can serve both its own origin and Vite's dev origin without edits.
 
 Sign-in needs no configuration beyond the secret.
-Accounts are made by hand via scripts found in the `/scripts` directory, and there is no identity provider or mail transport.
+Accounts are made by an administrator, with a script or on their page, and there is no identity provider or mail transport.
 
 **A server with no `DATABASE_URL` refuses to start.**
 `SCAMPER_STUB=1` requests the in-memory store explicitly; `npm run dev:memory` sets it.
@@ -139,7 +139,8 @@ Your Account… in the IDE's File menu leads there, and so does their name at th
 
 They cannot change the address that they sign in with, and there is no command for it.
 
-Against the compose stack, use the scripts in `scripts/server/`:
+An administrator does all of this at `/admin` ([below](#administrators)), except to the accounts of administrators.
+Against the compose stack, the scripts in `scripts/server/` do the same, also to those:
 
 ```console
 scripts/server/user-add ada@example.edu "Ada Lovelace"   # prints a password
@@ -171,9 +172,10 @@ Switching it off keeps the labs that someone made, and shows them none of their 
 It also ends their sessions, whether or not they were an instructor.
 
 These commands run against the database, not the running server.
-No account can be created over the network.
+So a page that has a file open learns only within 30 seconds that its session has ended, or that its project is gone.
 
-`server/src/accounts.ts` writes through BetterAuth's own internals — its hasher, its adapter — so the rows are exactly the ones a sign-up would have written, and signing in cannot tell the difference.
+`server/src/accounts.ts` has what the scripts and the page of administrators do with accounts.
+It writes through BetterAuth's own internals — its hasher, its adapter — so the rows are exactly the ones a sign-up would have written, and signing in cannot tell the difference.
 
 `/api/v1/auth/methods` reports what the server offers, so the login form can say so rather than assume.
 
@@ -194,6 +196,32 @@ A page that they have open then shows the accounts until it asks the server agai
 Administrators have a page at `/admin`, which nothing in Scamper links to.
 It lists every account: its role, when it was last active, and how many files are in its projects.
 It leaves out their size, since the database would have to read every file for that.
+The page of one account, at `/admin?account=<id>`, has the size, and the rest of what `user-info` prints.
+
+Administrators can add and delete accounts there, rename them, reset passwords, say who may run labs, and sign someone out everywhere.
+Whoever loses their session that way loses it at once, also in the middle of typing: the page asks them to sign in again.
+Someone who is just signing in with the old password while it is reset is refused as well.
+Signing out everywhere keeps the password, so it stops nobody who signs in at that moment, or a moment later.
+
+No administrator's account can be deleted, signed out or given a new password there, by themselves or by another one.
+Only the scripts do that, so that nobody who gets into the page can shut out the others.
+They change their own password like everyone else.
+Whether they run labs can be changed there, and ending that signs them out like anyone else, but they can sign in again.
+
+**Adding a class** takes one line per person, with their address, a comma or a tab, and their name, or the name first.
+Two columns of a spreadsheet can be pasted, or of a CSV file, in which names with a comma are in quotes.
+A line with a third column is refused, or that would be part of the name.
+So the file with the passwords can be pasted again only without that column.
+All lines are checked before there is any account.
+The page then asks for one account after the other, and shows the passwords.
+A password takes about 60 ms of computing, on purpose, so 30 accounts take 3 seconds, and 100 take 9.
+As it is one at a time, nobody else notices.
+
+The passwords are shown once, and the page asks before it is left without them.
+If the server does not answer in between, Try Again goes on with the rest.
+Someone who was added without the page hearing of it gets a new password then.
+If the administrator's own session ends in between, the page hides everything, and says after signing in again how many were added.
+Reset the passwords of those: the list has them, and says "never" for when they were last active.
 
 The server notes each sign-in in the table `events`, and keeps that for a year.
 "Last active" is the later of two times: the newest sign-in there, and the last time that any of the account's sessions was prolonged.
@@ -206,6 +234,8 @@ If an entry cannot be written, whatever was done still stands, and the server's 
 
 All of the page's routes are below `/api/v1/admin`, and answer 403 to anyone who is no administrator.
 The one check for that is at the top of `server/src/admin-routes.ts`.
+Beside it is one for the `Origin` of every request but a `GET`: it has to be that of `BETTER_AUTH_URL`, or one of `SCAMPER_TRUSTED_ORIGINS`.
+Otherwise a page on another host of the same domain could change accounts, since a browser sends the session cookie from there too (`SameSite=Lax`).
 
 ## The API
 
@@ -252,10 +282,19 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `DELETE` | `/api/v1/labs/{id}`               | delete it, and leave the projects of its students |
 | `POST`   | `/api/v1/labs/link`               | `{ link }`: the lab that a student's link leads to (`LabInvitation`), with the project that they have of it |
 | `POST`   | `/api/v1/labs/start`              | `{ link }`: the `{ id }` of their project of that lab, made now or before |
-| `GET`    | `/api/v1/admin/accounts`          | for administrators only: `{ accounts: AccountEntry[] }` (`src/fs/admin.ts`), the oldest first |
+| `GET`    | `/api/v1/admin/accounts`          | `{ accounts: AccountEntry[] }`, the oldest first. Like all below `admin`, for administrators only |
+| `POST`   | `/api/v1/admin/accounts`          | `{ name, email }`: the new account's `{ password }`; or 400 and why not; or 409 and the `{ existingId }` of the one with that address |
+| `POST`   | `/api/v1/admin/accounts/check`    | `{ people }`: `{ problems }`, with why there can be no account for each of them, or `null` |
+| `POST`   | `/api/v1/admin/accounts/deletion` | `{ ids }`: what deleting all of these does (`Deletion`), and does not do it |
+| `GET`, `DELETE` | `/api/v1/admin/accounts/{id}` | its `AccountDetail`; delete it, but no administrator's (409) |
+| `PATCH`  | `/api/v1/admin/accounts/{id}`     | `{ name }`                                  |
+| `POST`   | `/api/v1/admin/accounts/{id}/password` | its new `{ password }`, which ends its sessions; not for an administrator (409) |
+| `PUT`, `DELETE` | `/api/v1/admin/accounts/{id}/instructor` | say that they may run labs; or not, which ends their sessions |
+| `DELETE` | `/api/v1/admin/accounts/{id}/sessions` | sign them out everywhere, but no administrator (409) |
 | *        | `/api/auth/*`                     | BetterAuth: sign-up, sign-in, sign-out, session, changing one's name or password |
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.
+`src/fs/admin.ts` has the types for administrators.
 A project that one has no part in answers 404, as one that does not exist does, and 403 for what one's role in it does not allow.
 A Scratch project answers 403 to being renamed, archived, deleted or shared, and files move out of no other.
 `src/fs/projects.ts` has the types.

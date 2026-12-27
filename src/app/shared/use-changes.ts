@@ -16,7 +16,7 @@ export function useChanges(
   account: Account,
   turns: Turns,
   refresh: () => Promise<void>,
-  stays: () => HTMLElement | null,
+  stays: () => Pick<HTMLElement, 'focus'> | null,
 ) {
   /** What was done last, which a screen reader reads out. */
   const notice = ref('')
@@ -54,5 +54,5 @@ export function useChanges(
     if (document.activeElement === document.body) stays()?.focus()
   }
 
-  return { notice, change, reportChange }
+  return { notice, change, reportChange, keepFocus }
 }

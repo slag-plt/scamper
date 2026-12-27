@@ -31,6 +31,8 @@ export interface ModalRequest {
   cancelLabel?: string
   /** Styles the confirm button as a destructive action. */
   danger: boolean
+  /** confirm only: see ConfirmOptions. */
+  startsAtCancel?: boolean
   /** prompt only: initial input value and placeholder. */
   defaultValue?: string
   placeholder?: string
@@ -110,6 +112,8 @@ export interface ConfirmOptions {
   confirmLabel?: string
   cancelLabel?: string
   danger?: boolean
+  /** Puts the focus on Cancel, so that pressing Enter twice does not confirm it unread. */
+  startsAtCancel?: boolean
 }
 
 /** Shows a confirm/cancel modal. Resolves true on confirm, false otherwise. */
@@ -122,6 +126,7 @@ export function modalConfirm(opts: ConfirmOptions): Promise<boolean> {
       confirmLabel: opts.confirmLabel ?? 'OK',
       cancelLabel: opts.cancelLabel ?? 'Cancel',
       danger: opts.danger ?? false,
+      startsAtCancel: opts.startsAtCancel,
       resolve: (value) => {
         resolve(value === true)
       },

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { describe, formatSize, formatWhen } from './entries'
+import { formatSize } from '../shared/format-size'
+import { describe, formatWhen } from './entries'
 import type { StorageEntry } from './opfs-direct'
 
 /** The files of one project on the rescue page, with what one can do with each. */

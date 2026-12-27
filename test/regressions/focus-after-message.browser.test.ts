@@ -70,6 +70,26 @@ test('the next of two messages stays, and then the focus goes back', async () =>
   expect(focused()).toBe('opener')
 })
 
+// Of the administrators' page, where that would sign someone out (#920).
+test.each([[true, false], [undefined, true]])(
+  'pressing Enter twice confirms a question, unless it starts at Cancel (%s)',
+  async (startsAtCancel, isConfirmed) => {
+    const opener = document.createElement('button')
+    let answered: Promise<boolean> | undefined
+    opener.addEventListener('click', () => {
+      answered ??= modalConfirm({ message: 'Sign out Ada?', startsAtCancel })
+    })
+    document.body.append(opener)
+    opener.focus()
+    const wrapper = mount(ModalHost, { attachTo: document.body })
+    unmount = () => { wrapper.unmount() }
+    await userEvent.keyboard('{Enter}')
+    await waitFor(dialog)
+    await userEvent.keyboard('{Enter}')
+    expect(await answered).toBe(isConfirmed)
+  },
+)
+
 /** Fails after the drawer has lost the focus, since it cannot be used meanwhile. */
 async function failingSlowly(error: Error): Promise<void> {
   await waitFor(() => { expect(document.activeElement).toBe(document.body) })

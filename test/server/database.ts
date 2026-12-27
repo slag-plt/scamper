@@ -2,6 +2,9 @@ import { createConnection } from 'mysql2/promise'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
 import { applySchema, connect } from '../../server/src/db'
+import { mariaDbStores } from '../../server/src/mariadb-stores'
+import type { Stores } from '../../server/src/stores'
+import { memoryAuth } from './memory-auth'
 
 /** The MariaDB for tests, or undefined to skip those: see mariadb-stores.test.ts. */
 export const DATABASE_URL = process.env.SCAMPER_TEST_DATABASE_URL
@@ -44,3 +47,6 @@ export async function emptyDatabase(name: string, projects: string[]): Promise<S
   }
   return sql
 }
+
+/** @returns the server's stores in that database, except for changing accounts */
+export const storesIn = (sql: SqlPool): Stores => mariaDbStores(sql, memoryAuth().auth)

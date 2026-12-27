@@ -96,6 +96,23 @@ export function labInAddress(): string | null {
   return new URLSearchParams(window.location.search).get(LAB_PARAMETER)
 }
 
+const ACCOUNT_PARAMETER = 'account'
+
+/** @returns the address of the page of administrators (#920) for the account `id`, or of the list */
+export function adminPageWith(id: string | null): string {
+  // Which is /admin on a server, and admin.html where there is none.
+  const { pathname } = window.location
+  return id === null
+    ? pathname
+    : `${pathname}?${new URLSearchParams({ [ACCOUNT_PARAMETER]: id }).toString()}`
+}
+
+/** @returns the account that that page was opened for, or null for the list of them */
+export function accountInAddress(): string | null {
+  const id = new URLSearchParams(window.location.search).get(ACCOUNT_PARAMETER)
+  return id === '' ? null : id
+}
+
 /**
  * @param file one to open there, if any
  * @returns the address of the IDE for the project `id`, as those pages link to it

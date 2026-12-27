@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
-import { createAccount } from '../../server/src/accounts'
+import { accountOf, createAccount, resetPassword } from '../../server/src/accounts'
 import { memoryAuth, ORIGIN } from './memory-auth'
 
 const cookiesIn = (headers: Headers) =>
@@ -171,5 +171,28 @@ describe('a new password (#920)', () => {
     expect(await signedIn()).toEqual([true, true, true])
     // The password has changed by then.
     expect((await change(OLD)).status).toBe(400)
+  })
+
+  test.each([
+    ['resets it', async () => {
+      await resetPassword(auth, await accountOf(auth, 'ada@example.edu'), NEW)
+    }],
+    ['changes it', async () => { expect((await change(OLD)).status).toBe(200) }],
+  ])('also lets nobody in who began to sign in before someone %s', async (_, act) => {
+    const { password } = await auth.$context
+    const { verify } = password
+    vi.spyOn(password, 'verify').mockImplementationOnce(async (typed) => {
+      const isRight = await verify(typed)
+      await act()
+      return isRight
+    })
+    const { status, headers } = await auth.handler(new Request(`${ORIGIN}/api/auth/sign-in/email`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({ email: 'ada@example.edu', password: OLD }),
+    }))
+    expect(status).toBe(401)
+    expect(await auth.api.getSession({ headers: new Headers({ cookie: cookiesIn(headers) }) }))
+      .toBeNull()
   })
 })

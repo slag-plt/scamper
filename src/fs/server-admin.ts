@@ -1,6 +1,12 @@
-import type { AccountEntry } from './admin'
+import type { AccountDetail, AccountEntry, Deletion, Person } from './admin'
 import { accepted, ask } from './ask-server'
 import { ANSWER_TIMEOUT_MS } from './unreachable'
+
+/** How long a change may take, such as a new password while the server has much to do. */
+const CHANGE_TIMEOUT_MS = 30_000
+
+/** Raised for what the server does not do, such as adding someone who has an account. */
+export class RefusedError extends Error {}
 
 /** What administrators do on the server (#920). See `admin-routes.ts` there. */
 export class ServerAdmin {
@@ -10,9 +16,84 @@ export class ServerAdmin {
   /** @returns every account, or undefined if whoever is signed in is no administrator */
   async accounts(): Promise<AccountEntry[] | undefined> {
     // A page waits for this before it shows anything.
-    const signal = AbortSignal.timeout(ANSWER_TIMEOUT_MS)
-    const response = await ask('GET', `${this.serverUrl}/admin/accounts`, undefined, signal)
+    const response = await this.ask('GET', '', undefined, ANSWER_TIMEOUT_MS)
     if (response.status === 403) return undefined
-    return ((await (await accepted(response)).json()) as { accounts: AccountEntry[] }).accounts
+    return (await json<{ accounts: AccountEntry[] }>(response)).accounts
+  }
+
+  /** @returns an account, null if there is none, or undefined for the same reason */
+  async account(id: string): Promise<AccountDetail | null | undefined> {
+    const response = await this.ask('GET', pathOf(id), undefined, ANSWER_TIMEOUT_MS)
+    if (response.status === 403) return undefined
+    return response.status === 404 ? null : json(response)
+  }
+
+  /** @returns why there can be no account for each of `people`, or null where there can */
+  async problemsWith(people: Person[]): Promise<(string | null)[]> {
+    const response = await this.ask('POST', '/check', { people })
+    return (await json<{ problems: (string | null)[] }>(response)).problems
+  }
+
+  /**
+   * Adds someone.
+   * @param isAgain whether an earlier try had no answer, and may have added them already.
+   *        Then they get another password, since nobody has seen the first one.
+   * @returns their password
+   */
+  async add(person: Person, isAgain: boolean): Promise<string> {
+    const response = await this.ask('POST', '', person)
+    if (response.status === 409 && isAgain) {
+      return this.resetPassword(((await response.json()) as { existingId: string }).existingId)
+    }
+    return (await json<{ password: string }>(response)).password
+  }
+
+  async rename(id: string, name: string): Promise<void> {
+    await done(await this.ask('PATCH', pathOf(id), { name }))
+  }
+
+  /** @returns the new password, which ends the sessions that there were */
+  async resetPassword(id: string): Promise<string> {
+    const response = await this.ask('POST', `${pathOf(id)}/password`)
+    return (await json<{ password: string }>(response)).password
+  }
+
+  /** Says whether someone may run labs, and signs them out if not. */
+  async setInstructor(id: string, isOne: boolean): Promise<void> {
+    await done(await this.ask(isOne ? 'PUT' : 'DELETE', `${pathOf(id)}/instructor`))
+  }
+
+  async signOut(id: string): Promise<void> {
+    await done(await this.ask('DELETE', `${pathOf(id)}/sessions`))
+  }
+
+  /** @returns what deleting all of these accounts does */
+  async deletionOf(ids: string[]): Promise<Deletion> {
+    return json(await this.ask('POST', '/deletion', { ids }))
+  }
+
+  /** Deletes an account, unless it is gone already. */
+  async remove(id: string): Promise<void> {
+    const response = await this.ask('DELETE', pathOf(id))
+    if (response.status !== 404) await done(response)
+  }
+
+  /** Asks something about accounts, but not for ever. */
+  private ask(method: string, path: string, body?: unknown, timeoutMs = CHANGE_TIMEOUT_MS) {
+    return ask(
+      method, `${this.serverUrl}/admin/accounts${path}`, body, AbortSignal.timeout(timeoutMs))
   }
 }
+
+const pathOf = (id: string) => `/${encodeURIComponent(id)}`
+
+/** The statuses that say no for one account, and not for whoever asks. */
+const REFUSALS = new Set([400, 404, 409])
+
+/** Throws what the server says if it did not do that. */
+async function done(response: Response): Promise<Response> {
+  if (!REFUSALS.has(response.status)) return accepted(response)
+  throw new RefusedError(((await response.json()) as { error: string }).error)
+}
+
+const json = async <T>(response: Response) => (await (await done(response)).json()) as T

@@ -9,6 +9,9 @@
 // this deployment does not have, and a reset link is only as trustworthy as the
 // mailbox it lands in.
 //
+// The administrators' page (#920, `admin-routes.ts`) and the scripts (`admin.ts`)
+// both change accounts with what is here.
+//
 // These use BetterAuth's own internals rather than its HTTP routes, because the
 // public sign-up route is turned off (`disableSignUp`). Going through
 // `internalAdapter` and `password.hash` means the rows written here are exactly
@@ -20,8 +23,9 @@ import { randomInt } from 'node:crypto'
 import type { RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
+import type { Deletion, Person } from '../../src/fs/admin'
 import type { Auth } from './auth'
-import { transact } from './sql'
+import { DUPLICATE_KEY, isSqlError, transact } from './sql'
 
 /** BetterAuth's name for an email-and-password account. */
 const CREDENTIAL_PROVIDER = 'credential'
@@ -37,37 +41,6 @@ const ALPHABET = 'abcdefghijkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXYZ2346799'
 
 /** How many characters a generated password gets. */
 const PASSWORD_LENGTH = 16
-
-/** What an administrator sees about an account. */
-export interface AccountSummary {
-  email: string
-  name: string
-  createdAt: Date
-}
-
-/**
- * Everything an administrator can learn about one account.
- *
- * Everything *except* the password, which is not stored and so cannot be shown:
- * `account` holds a hash, and a hash is not reversible by design. The honest
- * answer to "what is their password" is to set a new one and hand it over --
- * `resetPassword`, which is what the `chpwd` script does.
- */
-export interface AccountDetail extends AccountSummary {
-  id: string
-  /** Whether they may run labs (#904). */
-  isInstructor: boolean
-  /** Whether they may administer the server (#920). */
-  isAdministrator: boolean
-  emailVerified: boolean
-  updatedAt: Date
-  /** How many sessions are live, i.e. on how many machines they are signed in. */
-  sessions: number
-  files: number
-  /** Files with a recorded history, including deleted ones still recoverable. */
-  histories: number
-  snapshots: number
-}
 
 /**
  * @returns a password suitable for handing to someone
@@ -85,6 +58,15 @@ export function generatePassword(): string {
   return password
 }
 
+// ---------- names and addresses ----------
+
+/** What BetterAuth takes for an address when someone signs in with it. */
+const ADDRESS =
+  /^(?:[a-z0-9_'+-]+\.)*[a-z0-9_'+-]*[a-z0-9_+-]@(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/i
+
+/** As in the database. */
+const MAX_ADDRESS_LENGTH = 255
+
 /** Names stand in tables, and beside a cursor. */
 const MAX_NAME_LENGTH = 100
 
@@ -98,8 +80,27 @@ const CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
 
-/** Why nobody can have a certain name. */
-export class AccountProblem extends Error {}
+/** Why there can be no account with a certain name or address. */
+export class AccountProblem extends Error {
+  /** @param existingId the account that has that address already, if that is why */
+  constructor(message: string, readonly existingId?: string) {
+    super(message)
+  }
+}
+
+/** @returns `person` as their account will have them */
+export const tidied = ({ name, email }: Person): Person =>
+  ({ name: name.trim(), email: email.trim().toLowerCase() })
+
+/** @returns why nobody can have that name, or null if somebody can */
+function problemWithName(name: string): string | null {
+  if (name === '' || name.length > MAX_NAME_LENGTH) {
+    return `A name has to be 1 to ${MAX_NAME_LENGTH.toString()} characters long.`
+  }
+  return CONTROLS.test(name) || !VISIBLE.test(name.replace(INVISIBLE, ''))
+    ? 'A name cannot have line breaks or hidden characters in it.'
+    : null
+}
 
 /**
  * @returns `name` as an account will have it
@@ -107,15 +108,37 @@ export class AccountProblem extends Error {}
  */
 export function goodName(name: string): string {
   const trimmed = name.trim()
-  if (trimmed === '' || trimmed.length > MAX_NAME_LENGTH) {
-    throw new AccountProblem(
-      `A name has to be 1 to ${MAX_NAME_LENGTH.toString()} characters long.`)
-  }
-  if (CONTROLS.test(trimmed) || !VISIBLE.test(trimmed.replace(INVISIBLE, ''))) {
-    throw new AccountProblem('A name cannot have line breaks or hidden characters in it.')
-  }
+  const problem = problemWithName(trimmed)
+  if (problem !== null) throw new AccountProblem(problem)
   return trimmed
 }
+
+function problemWith({ name, email }: Person): string | null {
+  return email.length <= MAX_ADDRESS_LENGTH && ADDRESS.test(email)
+    ? problemWithName(name)
+    : 'That is not an email address.'
+}
+
+const alreadyThere = (email: string) => `There is already an account for ${email}.`
+
+/**
+ * @param taken the addresses that have an account, of those of `people` at least
+ * @returns why there can be no account for each of `people`, or null where there can
+ */
+export function problemsWith(people: Person[], taken: string[]): (string | null)[] {
+  const seen = new Set<string>()
+  return people.map(tidied).map((person) => {
+    const { email } = person
+    const problem = problemWith(person)
+      ?? (taken.includes(email) ? alreadyThere(email) : null)
+      ?? (seen.has(email) ? `${email} is there twice.` : null)
+    // Not one that is wrong, or nobody would be left without those that have a problem.
+    if (problem === null) seen.add(email)
+    return problem
+  })
+}
+
+// ---------- changes, by the administrators' page and by the scripts ----------
 
 /**
  * Creates an account and returns the password to give its owner.
@@ -125,7 +148,7 @@ export function goodName(name: string): string {
  * unverified would only mean a flag nothing ever clears.
  *
  * @param password the password to set, or a generated one if omitted
- * @throws if an account with this address already exists
+ * @throws AccountProblem if there can be no such account, as when there is one already
  */
 export async function createAccount(
   auth: Auth,
@@ -134,24 +157,70 @@ export async function createAccount(
   password = generatePassword(),
 ): Promise<{ email: string; password: string }> {
   const ctx = await auth.$context
+  const person = tidied({ name, email })
+  const problem = problemWith(person)
+  if (problem !== null) throw new AccountProblem(problem)
 
-  const existing = await ctx.internalAdapter.findUserByEmail(email)
-  if (existing !== null) {
-    throw new Error(`There is already an account for ${email}.`)
+  const refuseTaken = async () => {
+    const existing = await ctx.internalAdapter.findUserByEmail(person.email)
+    if (existing !== null) throw new AccountProblem(alreadyThere(person.email), existing.user.id)
   }
+  await refuseTaken()
 
+  // Which takes the longest, so that nothing is there yet if it fails.
+  const hash = await ctx.password.hash(password)
   const user = await ctx.internalAdapter.createUser(
-    { email, name, emailVerified: true },
+    { ...person, emailVerified: true },
     { method: 'admin' },
-  )
-  await ctx.internalAdapter.createAccount({
-    userId: user.id,
-    providerId: CREDENTIAL_PROVIDER,
-    accountId: user.id,
-    password: await ctx.password.hash(password),
+  ).catch(async (error: unknown) => {
+    // Someone else can have made it meanwhile.
+    if (isSqlError(error, DUPLICATE_KEY)) await refuseTaken()
+    throw error
   })
+  try {
+    await setHash(auth, user.id, hash)
+  } catch (error) {
+    // Or the address would be taken by an account that nobody can sign in to.
+    await ctx.internalAdapter.deleteUser(user.id).catch(() => undefined)
+    throw error
+  }
+  return { email: person.email, password }
+}
 
-  return { email, password }
+/** Sets what a password is compared with, also for an account that never had one. */
+async function setHash(auth: Auth, userId: string, password: string): Promise<void> {
+  const { internalAdapter } = await auth.$context
+  try {
+    if ((await internalAdapter.findCredentialAccount(userId)) !== null) {
+      await internalAdapter.updatePassword(userId, password)
+    } else {
+      await internalAdapter.createAccount({
+        userId, providerId: CREDENTIAL_PROVIDER, accountId: userId, password,
+      })
+    }
+  } catch (error) {
+    // Only its message: the error of the database also has the query, with the hash, and
+    // is written to the server's log.
+    // eslint-disable-next-line preserve-caught-error
+    throw new Error(`Could not set a password: ${error instanceof Error ? error.message : ''}`)
+  }
+}
+
+/**
+ * @returns the id of the account with this address, which the functions below take
+ * @throws if there is none
+ */
+export async function accountOf(auth: Auth, email: string): Promise<string> {
+  const { internalAdapter } = await auth.$context
+  const found = await internalAdapter.findUserByEmail(email)
+  if (found === null) throw new Error(`There is no account for ${email}.`)
+  return found.user.id
+}
+
+/** Ends every session of an account. */
+export async function endSessions(auth: Auth, id: string): Promise<void> {
+  const { internalAdapter } = await auth.$context
+  await internalAdapter.deleteUserSessions(id)
 }
 
 /**
@@ -162,49 +231,31 @@ export async function createAccount(
  * keep whoever it was signed in.
  *
  * @param password the password to set, or a generated one if omitted
- * @throws if there is no account with this address
+ * @returns that password
  */
 export async function resetPassword(
   auth: Auth,
-  email: string,
+  id: string,
   password = generatePassword(),
-): Promise<{ email: string; password: string }> {
+): Promise<string> {
   const ctx = await auth.$context
-
-  const found = await ctx.internalAdapter.findUserByEmail(email)
-  if (found === null) {
-    throw new Error(`There is no account for ${email}.`)
-  }
-
-  await ctx.internalAdapter.updatePassword(
-    found.user.id,
-    await ctx.password.hash(password),
-  )
-  await ctx.internalAdapter.deleteUserSessions(found.user.id)
-
-  return { email, password }
+  await setHash(auth, id, await ctx.password.hash(password))
+  await endSessions(auth, id)
+  return password
 }
 
 /**
  * Changes the name shown for an account. The address is the identifier and is
  * left alone: it is what they sign in with.
  *
- * @throws if there is no account with this address
+ * @returns the name that they have now
+ * @throws AccountProblem if nobody can have that name
  */
-export async function renameAccount(
-  auth: Auth,
-  email: string,
-  name: string,
-): Promise<AccountSummary> {
-  const ctx = await auth.$context
-
-  const found = await ctx.internalAdapter.findUserByEmail(email)
-  if (found === null) {
-    throw new Error(`There is no account for ${email}.`)
-  }
-
-  await ctx.internalAdapter.updateUser(found.user.id, { name })
-  return { email, name, createdAt: found.user.createdAt }
+export async function renameAccount(auth: Auth, id: string, name: string): Promise<string> {
+  const { internalAdapter } = await auth.$context
+  const kept = goodName(name)
+  await internalAdapter.updateUser(id, { name: kept })
+  return kept
 }
 
 /** What an account can be, or not: the tables with these names have those that are. */
@@ -213,116 +264,36 @@ export type AccountRole = 'instructor' | 'administrator'
 /**
  * Says whether an account may run labs (#904), or administer the server (#920). Whoever may
  * not is signed out everywhere, so that a page of theirs gets nothing more to show.
- *
- * @throws if there is no account with this address
  */
 export async function setRole(
   auth: Auth,
   sql: SqlPool,
-  email: string,
+  id: string,
   role: AccountRole,
   isOne: boolean,
 ): Promise<void> {
-  const ctx = await auth.$context
-
-  const found = await ctx.internalAdapter.findUserByEmail(email)
-  if (found === null) {
-    throw new Error(`There is no account for ${email}.`)
-  }
-
   if (isOne) {
     await sql.query(
       `INSERT INTO ${role}s (user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id = user_id`,
-      [found.user.id],
+      [id],
     )
   } else {
-    await sql.query(`DELETE FROM ${role}s WHERE user_id = ?`, [found.user.id])
-    await ctx.internalAdapter.deleteUserSessions(found.user.id)
+    await sql.query(`DELETE FROM ${role}s WHERE user_id = ?`, [id])
+    await endSessions(auth, id)
   }
 }
 
-/**
- * Everything held about one account, for an administrator answering "what is
- * going on with this student".
- *
- * The counts come from our own tables rather than BetterAuth's, which is why
- * this needs the pool as well: how many files someone has is usually the
- * question behind the question.
- *
- * @returns the account, or null if there is none with this address
- */
-export async function describeAccount(
-  auth: Auth,
-  sql: SqlPool,
-  email: string,
-): Promise<AccountDetail | null> {
-  const ctx = await auth.$context
-
-  const found = await ctx.internalAdapter.findUserByEmail(email)
-  if (found === null) return null
-  const { user } = found
-
-  const sessions = await ctx.internalAdapter.listSessions(user.id)
-  const [rows] = await sql.query<RowDataPacket[]>(
-    `SELECT
-       (SELECT COUNT(*) FROM projects p JOIN files f ON f.project_id = p.id
-         WHERE p.owner_id = ?) AS files,
-       (SELECT COUNT(*) FROM projects p JOIN histories h ON h.project_id = p.id
-         WHERE p.owner_id = ?) AS histories,
-       (SELECT COUNT(*) FROM projects p JOIN histories h ON h.project_id = p.id
-          JOIN snapshots s ON s.history_id = h.id
-         WHERE p.owner_id = ?) AS snapshots,
-       EXISTS (SELECT 1 FROM instructors WHERE user_id = ?) AS is_instructor,
-       EXISTS (SELECT 1 FROM administrators WHERE user_id = ?) AS is_administrator`,
-    [user.id, user.id, user.id, user.id, user.id],
-  )
-
-  return {
-    id: user.id,
-    email: user.email,
-    name: user.name,
-    emailVerified: user.emailVerified,
-    createdAt: user.createdAt,
-    updatedAt: user.updatedAt,
-    isInstructor: Boolean(rows[0].is_instructor),
-    isAdministrator: Boolean(rows[0].is_administrator),
-    sessions: sessions.length,
-    files: Number(rows[0].files),
-    histories: Number(rows[0].histories),
-    snapshots: Number(rows[0].snapshots),
-  }
-}
+// ---------- deleting ----------
 
 /**
- * Removes an account, and with it the person's projects, whose files and histories go
- * with them (see schema.sql). Only a project that others may edit stays, and is then that
- * of the first of them. This is not recoverable. If it fails, it can be tried again.
+ * Deletes an account for good, with all that goes with it (see schema.sql), or nothing of
+ * that if it fails. Each of its projects that others may edit goes to whoever of them joined
+ * first, and the rest are deleted.
  *
- * @returns true iff there was an account to remove
+ * Its sessions should have ended before. A page that is open could be given a new Scratch
+ * project otherwise, which the account cannot be deleted with.
  */
-export async function deleteAccount(
-  auth: Auth,
-  sql: SqlPool,
-  email: string,
-): Promise<boolean> {
-  const ctx = await auth.$context
-
-  const found = await ctx.internalAdapter.findUserByEmail(email)
-  if (found === null) return false
-
-  // The projects before the account, which cannot go while it has any. The sessions
-  // before those, or a page that is open would be given a new Scratch project.
-  await ctx.internalAdapter.deleteUserSessions(found.user.id)
-  await giveUpProjects(sql, found.user.id)
-  await ctx.internalAdapter.deleteUser(found.user.id)
-  return true
-}
-
-/**
- * Leaves `userId` without any project. Each that others may edit goes to whoever of them
- * joined first, and the rest are deleted.
- */
-export async function giveUpProjects(sql: SqlPool, userId: string): Promise<void> {
+export async function deleteAccount(sql: SqlPool, userId: string): Promise<void> {
   await transact(sql, async (connection) => {
     await connection.query(
       `UPDATE projects JOIN project_members AS heir ON heir.project_id = id
@@ -339,5 +310,42 @@ export async function giveUpProjects(sql: SqlPool, userId: string): Promise<void
         WHERE user_id = owner_id`,
     )
     await connection.query('DELETE FROM projects WHERE owner_id = ?', [userId])
+    // With its sessions and its password, which are BetterAuth's.
+    await connection.query('DELETE FROM user WHERE id = ?', [userId])
   })
+}
+
+/**
+ * @param ids at least one
+ * @returns what deleting all of these accounts does. A project goes on to the next who may
+ *          edit it if the one before is deleted as well.
+ */
+export async function deletionOf(sql: SqlPool, ids: string[]): Promise<Deletion> {
+  const [projects] = await sql.query<RowDataPacket[]>(
+    `SELECT name, (SELECT COUNT(*) FROM files WHERE project_id = projects.id) AS files,
+            (SELECT user.name FROM project_members JOIN user ON user.id = user_id
+              WHERE project_id = projects.id AND access = 'edit' AND user_id NOT IN (?)
+              ORDER BY joined_at, user_id LIMIT 1) AS heir
+       FROM projects WHERE owner_id IN (?) ORDER BY name, id`,
+    [ids, ids],
+  )
+  const [[{ labs }]] = await sql.query<RowDataPacket[]>(
+    'SELECT COUNT(*) AS labs FROM labs WHERE owner_id IN (?)', [ids])
+  const [staff] = await sql.query<RowDataPacket[]>(
+    `SELECT DISTINCT user.id, user.name
+       FROM labs JOIN lab_staff ON lab_id = labs.id
+       JOIN instructors ON instructors.user_id = lab_staff.user_id
+       JOIN user ON user.id = lab_staff.user_id
+      WHERE owner_id IN (?) AND user.id NOT IN (?) ORDER BY user.name, user.id`,
+    [ids, ids],
+  )
+  const going = projects.filter(({ heir }) => heir === null)
+  return {
+    projects: going.length,
+    files: going.reduce((sum, { files }) => sum + Number(files), 0),
+    labs: Number(labs),
+    labStaff: staff.map(({ name }) => name as string),
+    staying: projects.filter(({ heir }) => heir !== null)
+      .map(({ name, heir }) => ({ name: name as string, heir: heir as string })),
+  }
 }

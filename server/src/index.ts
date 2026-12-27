@@ -13,6 +13,7 @@ import { authBaseUrl, authSecret, extraTrustedOrigins } from './env'
 import { EventLog } from './event-log'
 import { createLiveChannel, LIVE_SERVER_OPTIONS, type LiveUser } from './live'
 import { createLiveDocuments } from './live-documents'
+import type { OpenPages } from './mariadb-accounts'
 import { mariaDbStores } from './mariadb-stores'
 import { memoryStores } from './store'
 import { sessionUser } from './session-user'
@@ -52,8 +53,12 @@ const STUB_USER_ID = 'stub-user'
  * ruinous if it ever happened in production by accident. So it is not a silent
  * fallback: a server with no database refuses to start unless `SCAMPER_STUB=1`
  * says that is what was wanted.
+ *
+ * @param signedOut as for `mariaDbStores`
  */
-async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
+async function configure(
+  signedOut: OpenPages['signedOut'],
+): Promise<{ stores: Stores; auth: Auth | null }> {
   const url = process.env.DATABASE_URL
 
   if (url === undefined || url === '') {
@@ -74,19 +79,17 @@ async function configure(): Promise<{ stores: Stores; auth: Auth | null }> {
   const db = connect(url)
   const log = new EventLog(db.sql)
   log.keepTrimmed()
-  return {
-    stores: mariaDbStores(db.sql),
-    auth: createAuth(
-      db.pool,
-      authSecret(),
-      authBaseUrl(),
-      extraTrustedOrigins(),
-      (userId) => log.note('signed-in', userId),
-    ),
-  }
+  const auth = createAuth(
+    db.pool,
+    authSecret(),
+    authBaseUrl(),
+    extraTrustedOrigins(),
+    (userId) => log.note('signed-in', userId),
+  )
+  return { stores: mariaDbStores(db.sql, auth, signedOut), auth }
 }
 
-const { stores, auth } = await configure()
+const { stores, auth } = await configure((userId) => live.checkPagesOf(userId))
 const authHandler = auth === null ? null : toNodeHandler(auth)
 
 /**
@@ -142,6 +145,17 @@ async function userOf(req: IncomingMessage): Promise<string | null> {
     console.error('Could not read the session:', error)
   })
   return user?.id ?? null
+}
+
+/**
+ * @returns whether a page of this site sends these `headers`, as for signing in. A server
+ *          without accounts believes only the pages that it is asked for with: otherwise any
+ *          website could reach one on the computer of whoever visits it.
+ */
+async function isFromSite({ origin = '', host }: IncomingHttpHeaders): Promise<boolean> {
+  return auth === null
+    ? URL.canParse(origin) && new URL(origin).host === host
+    : (await auth.$context).isTrustedOrigin(origin)
 }
 
 /** @returns whose session `headers` carry, for a live socket */
@@ -240,6 +254,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const userId =
       url.pathname === `${API_ROOT}/health` ? null : await userOf(req)
 
+    // Some of it is only for whoever is signed in now, such as a new password.
+    res.setHeader('Cache-Control', 'no-store')
     const { status, body: reply, bytes } = await route(
       {
         method,
@@ -247,6 +263,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         body,
         ifMatch: req.headers['if-match'],
         client: req.headers['scamper-client']?.toString(),
+        isFromSite: await isFromSite(req.headers),
         now: new Date(),
         userId,
       },
@@ -271,12 +288,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 }
 
 const live = createLiveChannel(server, {
-  // As for signing in. Without that, only a page of the site that is asked, or any
-  // website could reach a server on the computer of whoever visits it.
-  isTrusted: async ({ origin = '', host }) =>
-    auth === null
-      ? URL.canParse(origin) && new URL(origin).host === host
-      : (await auth.$context).isTrustedOrigin(origin),
+  isTrusted: isFromSite,
   userOf: liveUserOf,
   documents: createLiveDocuments(stores),
 })

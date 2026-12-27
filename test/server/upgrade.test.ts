@@ -60,18 +60,20 @@ const send = (method: string, path: string, body?: string, type = 'application/j
     },
   })
 
-const signIn = () => {
+const signIn = (email = 'ada@example.edu', password = 'rehearsal-password') => {
   cookie = ''
-  return send('POST', '/auth/sign-in/email',
-    JSON.stringify({ email: 'ada@example.edu', password: 'rehearsal-password' }))
+  return send('POST', '/auth/sign-in/email', JSON.stringify({ email, password }))
 }
 
 /** Signs in, which has to work, for the requests from then on. */
-async function signInAgain() {
-  const signedIn = await signIn()
+async function signInAs(email?: string, password?: string) {
+  const signedIn = await signIn(email, password)
   expect(signedIn.status).toBe(200)
   cookie = signedIn.headers.getSetCookie().map((each) => each.split(';')[0]).join('; ')
 }
+
+/** Signs in as whose files these are. */
+const signInAgain = () => signInAs()
 
 /** Runs a command as in the container. */
 const run = (command: string, ...args: string[]) =>
@@ -311,9 +313,48 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     await stop('SIGTERM')
   }, 60_000)
 
-  test('says what an account has, and deletes all of it or can be asked again', async () => {
-    expect(admin('info', 'ada@example.edu')).toMatch(/files: +11\n +history: +\d+ version\(s\) across 5 file/)
+  test('has an administrator change accounts, from its own pages only', async () => {
+    const [ada, cleo] = ['ada@example.edu', 'cleo@example.edu']
+    admin('administrator', ada, 'on')
+    await start()
+    await signInAgain()
+    const make = (headers: Record<string, string>) =>
+      fetch(`http://127.0.0.1:${port}/api/v1/admin/accounts`, {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Cleo', email: cleo }),
+        // Without a content type, as another site can send it too.
+        headers: { cookie, connection: 'close', ...headers },
+      })
+    const others: Record<string, string>[] = [{}, { origin: 'null' }, { origin: `http://localhost:${port + 1}` },
+      { origin: `http://localhost.example.edu:${port}` }]
+    for (const headers of others) expect((await make(headers)).status).toBe(403)
+    const made = await make({ origin: origin() })
+    expect(made.status).toBe(200)
+    // It has the password.
+    expect(made.headers.get('cache-control')).toBe('no-store')
 
+    // Someone with a file open is signed out at once, and not at the next beat.
+    const { password } = (await made.json()) as { password: string }
+    const adas = cookie
+    await signInAs(cleo, password)
+    expect((await save('lab.scm', '(+ 1 1)')).status).toBe(204)
+    const page = await open('lab.scm')
+    const closed = vi.fn()
+    page.provider.on('close', ({ event }: { event: CloseEvent }) => { closed(event.code) })
+    cookie = adas
+    const { accounts } = (await (await send('GET', '/v1/admin/accounts')).json()) as
+      { accounts: AccountEntry[] }
+    const id = accounts.find(({ email }) => email === cleo)?.id ?? ''
+    expect((await send('DELETE', `/v1/admin/accounts/${id}/sessions`)).status).toBe(204)
+    await vi.waitFor(() => { expect(closed).toHaveBeenCalledWith(4401) }, { timeout: 2000 })
+    page.provider.destroy()
+
+    expect((await send('DELETE', `/v1/admin/accounts/${id}`)).status).toBe(204)
+    admin('administrator', ada, 'off')
+    await stop('SIGTERM')
+  }, 60_000)
+
+  test('says what an account has, and deletes all of it or can be asked again', async () => {
     // Something that keeps its project from being deleted.
     await sql.query(
       `CREATE TABLE keeping (
@@ -321,6 +362,12 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
          FOREIGN KEY (project_id) REFERENCES projects (id))
        AS SELECT id AS project_id FROM projects`)
     await start()
+    const { size } = (await sql.query<RowDataPacket[]>(
+      'SELECT SUM(LENGTH(contents)) AS size FROM files'))[0][0]
+    expect(admin('info', 'ada@example.edu')).toMatch(new RegExp(
+      `projects: +1\\n +files: +11\\n +size: +${size as string} bytes\\n` +
+      ' +history: +\\d+ version\\(s\\) across 5 file'))
+    expect(admin('rename', 'ada@example.edu', ' Ada L. ')).toContain('now shown as "Ada L.".')
     expect(() => admin('delete', 'ada@example.edu')).toThrow('foreign key')
     expect((await signIn()).status).toBe(200)
 

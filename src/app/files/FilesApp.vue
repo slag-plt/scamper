@@ -6,7 +6,8 @@ import { baseName, folderOf, nameIn } from '../../fs/fs'
 import { PROJECTS_DIRECTORY } from '../../fs/opfs-names'
 import { archiveFilename } from '../web/archive'
 import { problemWithName } from '../web/file-names'
-import { formatSize, sortEntries, totalSize } from './entries'
+import { formatSize } from '../shared/format-size'
+import { sortEntries, totalSize } from './entries'
 import {
   list,
   listProjects,

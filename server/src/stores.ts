@@ -20,7 +20,7 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
-import type { AccountEntry } from '../../src/fs/admin'
+import type { AccountDetail, AccountEntry, Deletion, Person } from '../../src/fs/admin'
 import type { Group, Instructor, LabEntry, LabInvitation } from '../../src/fs/labs'
 import type { Access, ProjectEntry, ProjectLab, Role, Sharing } from '../../src/fs/projects'
 import type { Documents } from './documents'
@@ -439,12 +439,51 @@ export interface DocumentStore {
   drop(id: string): Promise<void>
 }
 
-/** The accounts, for those who administer the server (#920). */
+/**
+ * The accounts, for those who administer the server (#920). Whoever is signed out or
+ * deleted here also loses the files that their pages have open, at once.
+ */
 export interface Accounts {
   isAdministrator(userId: string): Promise<boolean>
 
   /** @returns every account, the oldest first */
   list(): Promise<AccountEntry[]>
+
+  /**
+   * @returns the id that an account has, or undefined if there is none. The database would
+   *          take one with other capitals for the same.
+   */
+  idOf(id: string): Promise<string | undefined>
+
+  /** @returns an account with all that it has, or undefined if there is none */
+  describe(id: string): Promise<AccountDetail | undefined>
+
+  /** @returns why there can be no account for each of `people`, or null where there can */
+  problemsWith(people: Person[]): Promise<(string | null)[]>
+
+  /**
+   * Makes an account.
+   * @returns its password, which nobody can find out later
+   * @throws AccountProblem if there can be none
+   */
+  create(person: Person): Promise<string>
+
+  /** @throws AccountProblem if nobody can have that name */
+  rename(id: string, name: string): Promise<void>
+
+  /** Gives someone a new password, and signs them out everywhere. @returns that */
+  resetPassword(id: string): Promise<string>
+
+  /** Says whether someone may run labs. Whoever may not is signed out everywhere. */
+  setInstructor(id: string, isOne: boolean): Promise<void>
+
+  signOut(id: string): Promise<void>
+
+  /** @returns what deleting all of these accounts does */
+  deletionOf(ids: string[]): Promise<Deletion>
+
+  /** Deletes an account, for good. */
+  remove(id: string): Promise<void>
 }
 
 /** @returns what tells `contents` from any others, computed as MariaDB's SHA2 does */

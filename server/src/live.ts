@@ -54,6 +54,11 @@ interface LiveOptions {
 export type LiveUser = User | 'signedOut' | 'unavailable'
 
 export interface LiveChannel {
+  /**
+   * Closes the sockets of `userId` whose session has ended, which would otherwise take until
+   * the next beat. It does not fail: what goes wrong is left to that.
+   */
+  checkPagesOf: (userId: string) => Promise<void>
   /** Stores every open file, then closes every socket. `server.close` waits for them. */
   close: () => Promise<void>
 }
@@ -84,8 +89,8 @@ export function createLiveChannel(
     noServer: true,
     maxPayload: MAX_MESSAGE_BYTES,
   })
-  /** What each page sent along to connect, which its session goes by. */
-  const sessions = new Map<WebSocket, IncomingHttpHeaders>()
+  /** What each page sent along to connect, which its session goes by, and whose it is. */
+  const sessions = new Map<WebSocket, { headers: IncomingHttpHeaders; userId: string }>()
 
   async function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     // A browser sends the cookie along from any page on a host beside this one,
@@ -118,7 +123,7 @@ export function createLiveChannel(
           labId: asked(request, 'lab'),
         })
         watch(ws)
-        sessions.set(ws, headers)
+        sessions.set(ws, { headers, userId: user.id })
       }
     })
   }
@@ -144,12 +149,13 @@ export function createLiveChannel(
   }
 
   /**
-   * Closes every socket whose session has ended, and every file that a page may not have
-   * open any more. It asks about one after the other: all at once, they would hold up
-   * everything else while the database hangs.
+   * Closes every socket whose session has ended: those of `of`, or everyone's. It asks about
+   * one after the other: all at once, they would hold up everything else while the database
+   * hangs.
    */
-  async function checkPages() {
-    for (const [ws, headers] of sessions) {
+  async function checkSessions(of?: string) {
+    for (const [ws, { headers, userId }] of sessions) {
+      if (of !== undefined && of !== userId) continue
       try {
         // While the database does not answer, whoever is here may stay.
         if ((await userOf(headers)) === 'signedOut') {
@@ -159,6 +165,11 @@ export function createLiveChannel(
         console.error('Could not check a live socket:', error)
       }
     }
+  }
+
+  /** Does that, and closes every file that a page may not have open any more. */
+  async function checkPages() {
+    await checkSessions()
     await documents.checkAccess()
   }
 
@@ -184,6 +195,8 @@ export function createLiveChannel(
   })
 
   return {
+    checkPagesOf: checkSessions,
+
     async close() {
       clearInterval(checking)
       await documents.stop()

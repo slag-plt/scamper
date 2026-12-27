@@ -1,12 +1,12 @@
 import { describe as suite, expect, test } from 'vitest'
 import {
   describe,
-  formatSize,
   formatWhen,
   sortEntries,
   totalSize,
 } from '../../../src/app/files/entries'
 import type { StorageEntry } from '../../../src/app/files/opfs-direct'
+import { formatSize } from '../../../src/app/shared/format-size'
 
 // The rescue page's presentation layer (issue #130). It is split out from the
 // component precisely so it can be tested like this: values in, strings out,

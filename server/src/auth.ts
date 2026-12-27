@@ -5,6 +5,9 @@ import type { Pool } from 'mysql2'
 
 import { AccountProblem, goodName } from './accounts'
 
+/** Longer than a sign-in can take. */
+const SIGN_IN_MS = 60_000
+
 /**
  * Authentication, and the `user` table everything else is keyed to.
  *
@@ -79,20 +82,35 @@ export function authOptions(
       before: createAuthMiddleware(({ path, body }) => Promise.resolve(
         path === '/update-user' ? { context: { body: { name: nameIn(body) } } } : undefined,
       )),
-      // A new password ends all other sessions, since someone else may know the old one.
-      // BetterAuth's `revokeOtherSessions` would replace this session too, and the live
-      // connections of this browser's tabs go by its cookie: they would end.
-      after: createAuthMiddleware(async ({ path, context }) => {
-        const { returned, session, adapter } = context
-        if (path !== '/change-password' || isAPIError(returned) || session === null) return
-        const { userId, token } = session.session
-        await adapter.deleteMany({
-          model: 'session',
-          where: [
-            { field: 'userId', value: userId },
-            { field: 'token', operator: 'ne', value: token },
-          ],
-        })
+      after: createAuthMiddleware(async ({ path, body, context }) => {
+        const { returned, session, newSession, adapter, internalAdapter, password } = context
+        if (isAPIError(returned)) return
+
+        // A new password ends all other sessions, since someone else may know the old one.
+        // BetterAuth's `revokeOtherSessions` would replace this session too, and the live
+        // connections of this browser's tabs go by its cookie: they would end.
+        if (path === '/change-password' && session !== null) {
+          const { userId, token } = session.session
+          await adapter.deleteMany({
+            model: 'session',
+            where: [
+              { field: 'userId', value: userId },
+              { field: 'token', operator: 'ne', value: token },
+            ],
+          })
+        }
+
+        // Neither that nor a reset ends a session that begins only now, with a password that
+        // was right a moment ago. So one that changed lately is checked again.
+        if (path === '/sign-in/email' && newSession !== null) {
+          const { userId, token } = newSession.session
+          const credential = await internalAdapter.findCredentialAccount(userId)
+          if (credential == null || Date.now() - credential.updatedAt.getTime() > SIGN_IN_MS) return
+          const { password: typed } = body as { password: string }
+          if (await password.verify({ hash: credential.password ?? '', password: typed })) return
+          await internalAdapter.deleteSession(token)
+          throw new APIError('UNAUTHORIZED', { message: 'Invalid email or password' })
+        }
       }),
     },
     databaseHooks: {

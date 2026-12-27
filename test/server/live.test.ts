@@ -220,6 +220,26 @@ describe('an open socket', () => {
     expect(await closeCode(page)).toBe(CLOSED.signedOut)
   })
 
+  test('is closed at once when the server ends its session', async () => {
+    void live.close()
+    server.close()
+    await start(NO_BEAT)
+    userOf = ({ cookie = '' }) => Promise.resolve({ id: cookie, name: cookie })
+    const [ada, ben] = ['ada', 'ben'].map((cookie) => connect({ headers: { cookie } }))
+    await Promise.all([once(ada, 'open'), once(ben, 'open')])
+    // Hers has not ended, as when an administrator has made her an instructor.
+    await live.checkPagesOf('ada')
+    expect(ada.readyState).toBe(WebSocket.OPEN)
+
+    const asked = vi.fn(() => Promise.resolve('signedOut' as const))
+    userOf = asked
+    const closed = closeCode(ada)
+    await live.checkPagesOf('ada')
+    expect(await closed).toBe(CLOSED.signedOut)
+    expect(asked).toHaveBeenCalledOnce()
+    expect(ben.readyState).toBe(WebSocket.OPEN)
+  })
+
   test('stays while the database is away', async () => {
     const page = connect()
     await once(page, 'open')
