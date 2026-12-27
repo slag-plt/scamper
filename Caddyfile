@@ -23,6 +23,18 @@
 :80 {
 	encode gzip
 
+	# Programs run on these pages, also those that someone else wrote, and `tag` makes any
+	# HTML. Without this they could run JavaScript, which can do whatever the person who
+	# opened the program can. So scripts come only from these files and from the sounds that
+	# WebAudioFont loads, never from the page itself. An older Safari saves files with a
+	# worker out of a blob. No form sends anything, since a button in one could look harmless.
+	#
+	# A student's file is no script either, whatever is in it: hence `nosniff`.
+	header {
+		Content-Security-Policy "script-src 'self' https://surikov.github.io/webaudiofontdata/; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+		X-Content-Type-Options nosniff
+	}
+
 	# Which file server this deployment uses, read at startup by
 	# src/fs/config.ts. Answered here rather than shipped as a file because in
 	# this deployment it is a constant: one origin, so the API is a relative

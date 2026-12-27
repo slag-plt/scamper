@@ -23,6 +23,20 @@ Two subdomains of one registrable domain are same-site and avoid this; only a ge
 The WebSocket at `/api/v1/live` does check `Origin`.
 A page on another host of the same site does send the cookie, and unlike with a request, it could read what comes back.
 
+## Programs of other people
+
+A program runs in the page of whoever opens it, a student's in that of an instructor for instance, and `tag` in the `html` library makes any HTML.
+A script in there could do all that this person can, such as reading their files or changing accounts.
+So the `Caddyfile` sends a `Content-Security-Policy` with every page.
+
+- Scripts come only from our own files, and from the sounds of WebAudioFont.
+  A page can have none within it, which is why `public/js/` has files of a few lines.
+- `nosniff` keeps the files of users from being scripts, whatever is in them.
+- Forms cannot send anything.
+
+`test/e2e/policy.e2e.ts` tries what a program could do, and opens every page to see that nothing of ours is refused.
+The development servers and GitHub Pages do not send the policy, so only that test notices if something new needs an exception.
+
 ## The client/server boundary
 
 `server/` is an npm workspace of this repository, so npm hoists its dependencies into the root `node_modules` and nothing physically stops a Vue component from importing a server-only package.

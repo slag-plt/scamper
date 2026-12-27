@@ -9,7 +9,7 @@ export { isDarkMode } from './dark-mode'
  * The source of truth for CSS is the `data-theme` attribute on <html> plus the
  * `light-dark()` tokens in public/css/theme.css. This module keeps a reactive
  * mirror for Vue components and resolves tokens for non-CSS surfaces (canvas,
- * Chart.js). A no-flash inline <head> script applies the persisted choice
+ * Chart.js). `public/js/theme-first.js` in the <head> applies the persisted choice
  * before first paint; this module takes over once the app boots.
  *
  * N.B., this module is transitively imported by JS renderers that also load in

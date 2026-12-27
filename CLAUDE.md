@@ -113,7 +113,7 @@ request has to decide which release it belongs to.
 ### Source Tree Layout
 
 + `scripts/` — Standalone Node/bash scripts for parser generation, deployment, and build validation that live outside the Vite pipeline.
-+ `public/` — Static assets (CSS, fonts, images) copied as-is into every build output.
++ `public/` — Static assets (CSS, fonts, images, and the few scripts that a page runs before it is painted, since the policy in the `Caddyfile` allows none within a page) copied as-is into every build output.
 + `src/` — All application and language-implementation source code.
   - `src/app/` — The end-user apps, one folder each:
     - `src/app/admin/` — The page of administrators (#920), at `admin.html`, which a server has at `/admin`: every account with its role, when it was last active, and how many files it has. Reachable by URL only.

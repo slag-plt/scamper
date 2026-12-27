@@ -43,6 +43,11 @@ vi.mock('../../src/app/web/live-files', () => ({
     close = () => undefined
   },
 }))
+// Else it offers files that other tests left in this browser, maybe during the next test.
+vi.mock('../../src/app/web/local-import', () => ({
+  offerAgain: vi.fn(),
+  offerLocalProjects: () => Promise.resolve(false),
+}))
 
 await initialize()
 

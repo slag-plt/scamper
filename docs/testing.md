@@ -106,6 +106,7 @@ Operational notes:
 Both type into one file, also while the server is killed and started again.
 `projects.e2e.ts` (#903) has an account with several projects, and `sharing.e2e.ts` two people who have one together.
 `labs.e2e.ts` (#904) has an instructor, and two students who work on their lab.
+`policy.e2e.ts` has a program that tries to run JavaScript, which the policy in the `Caddyfile` keeps it from.
 CI's `server-smoke` job runs them in Chromium, Firefox and WebKit.
 To run them here, start the stack, make three accounts with the same password (`scripts/server/user-add`), have one of them run labs (`scripts/server/user-instructor`), and then:
 
