@@ -281,10 +281,14 @@ A very slow download of a large database, of 50 KB/s or so, always breaks off: M
 A copy that has begun goes on for someone who is no administrator any more, or whose session has ended, until their page asks the server again.
 The page then ends it, and says so after signing in again.
 
-**The notice for everyone** is one line of text, which `/api/v1/health` answers with, also to who is not signed in.
-Administrators set and remove it, and can have it end by itself at some time within a year.
+**The notice for everyone** is one line of text on top of the IDE, Projects, Labs, `/admin` and the documentation, also for people who are not signed in.
+Administrators set and remove it at the end of the overview, and can have it end by itself at some time within a year.
 It is in the table `notice`, and the log has who set it and who removed it.
+It comes with the answers of `/api/v1/health`, which open pages ask for every 20 seconds anyway (`src/app/web/connectivity.ts`), so it takes no request of its own and shows without a reload.
+Only the documentation asks for nothing but this.
 If it cannot be read, `health` still says `ok`, and the server's output says why.
+Pages that are open keep it while the server is away.
+Whoever hides it (`NoticeBar.vue`) does not see it again in that browser, but does see the next one, also if that says the same.
 
 All of the page's routes are below `/api/v1/admin`, and answer 403 to anyone who is no administrator.
 The one check for that is at the top of `server/src/admin-routes.ts`.

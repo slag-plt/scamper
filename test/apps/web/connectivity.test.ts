@@ -150,3 +150,44 @@ describe('recovering', () => {
     expect(calls.length).toBe(asked)
   })
 })
+
+describe('the notice for everyone (#920)', () => {
+  const DOWN = { text: 'Down on Friday', at: '2026-12-27T14:00:00.000Z', endsAt: null }
+
+  /** Answers every probe with `body`, as the server does. */
+  const say = (body: object | string, status = 200) => {
+    vi.stubGlobal('fetch', () => Promise.resolve(
+      typeof body === 'string' ? new Response(body) : Response.json(body, { status })))
+  }
+
+  beforeEach(async () => {
+    say({ status: 'ok', notice: DOWN })
+    Connectivity.start(SERVER_URL)
+    await Connectivity.checkNow()
+  })
+
+  test('comes with the heartbeat, and goes with it', async () => {
+    expect(Connectivity.notice.value).toEqual(DOWN)
+    say({ status: 'ok' })
+    await vi.advanceTimersByTimeAsync(21_000)
+    expect(Connectivity.notice.value).toBeNull()
+    say({ status: 'ok', notice: { ...DOWN, text: 'Up again' } })
+    await vi.advanceTimersByTimeAsync(21_000)
+    expect(Connectivity.notice.value?.text).toBe('Up again')
+  })
+
+  test.each([
+    ['does not answer', () => { respondUnreachable() }],
+    ['has no database', () => { say({ status: 'degraded' }, 503) }],
+    ['is behind a page that asks one to sign in', () => { say('<!DOCTYPE html>') }],
+  ])('stays while the server %s', async (_, change) => {
+    change()
+    await Connectivity.checkNow()
+    expect(Connectivity.notice.value).toEqual(DOWN)
+  })
+
+  test('is not there any more once nobody asks', () => {
+    Connectivity.stop()
+    expect(Connectivity.notice.value).toBeNull()
+  })
+})

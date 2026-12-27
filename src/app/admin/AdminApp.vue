@@ -199,9 +199,11 @@ watch([detail, project], ([account, project]) => {
         theirs.
       </p>
       <OverviewPage
-        v-else-if="page === 'overview' && overview !== null"
+        v-else-if="page === 'overview' && admin !== null && overview !== null"
         :overview="overview"
         :now="now"
+        :admin="admin"
+        :changes="changes"
       />
       <DatabasePage
         v-else-if="admin !== null && overview !== null"

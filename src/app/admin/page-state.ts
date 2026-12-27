@@ -6,6 +6,8 @@ interface PageState {
   accountList?: ListView
   /** What was done before one was signed out in the middle of it. */
   cutOff?: string
+  /** The notice for everyone that one was writing then. */
+  notice?: { text: string; end: string }
 }
 
 export const pageState = (): PageState => (window.history.state as PageState | null) ?? {}
