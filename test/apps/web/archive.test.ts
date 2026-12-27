@@ -1,6 +1,11 @@
 import { describe, expect, test, vi } from 'vitest'
 import JSZip from 'jszip'
-import { archiveFilename, buildArchive } from '../../../src/app/web/archive'
+import {
+  archiveFilename,
+  buildArchive,
+  buildArchiveOf,
+  folderFor,
+} from '../../../src/app/web/archive'
 import { MockFileSystem } from '../../stubs/mock-file-system'
 
 /** @returns the archive's entries as a name -> contents map. */
@@ -63,14 +68,77 @@ describe('buildArchive', () => {
     expect(await zip.files['hw.scm'].async('string')).toBe('(display 1)')
   })
 
+  test('keeps a text as it is that is not in UTF-8', async () => {
+    const latin1 = new Uint8Array([0x5a, 0x6f, 0xeb])
+    const fs = new MockFileSystem()
+    await fs.saveBytes('names.csv', latin1)
+    const zip = await JSZip.loadAsync(await (await buildArchive(fs)).arrayBuffer())
+    expect(await zip.files['names.csv'].async('uint8array')).toEqual(latin1)
+  })
+
+  // Which Scamper lets nobody type, but the server takes it.
+  test('has no name that leads out of the folder where it is unpacked', async () => {
+    const fs = new MockFileSystem()
+    const given = ['../../a.sh', '--/--/a.sh', 'b/../../c.sh', 'd\\..\\d.sh', 'e..f/g..scm']
+    for (const name of given) await fs.saveFile(name, '1')
+    const zip = await buildArchiveOf([{ name: 'Lab', files: fs }], () => undefined)
+    // JSZip itself takes them out as it reads one, and keeps what was there.
+    const { files } = await JSZip.loadAsync(await zip.arrayBuffer())
+    const names = Object.values(files).map((file) => file.unsafeOriginalName ?? file.name)
+    expect(names.filter((name) => !name.endsWith('/'))).toEqual(
+      ['Lab/--/--/a.sh', 'Lab/---/--/a.sh', 'Lab/b/--/--/c.sh', 'Lab/d\\--\\d.sh',
+        'Lab/e..f/g..scm'])
+    expect(names.join()).not.toMatch(/\.\.[\\/]/)
+  })
+
   test('names the unreadable file when a read fails', async () => {
     const fs = new MockFileSystem()
     await fs.saveFile('gone.scm', '(display 1)')
     // The file is listed, but is gone by the time it is read.
-    vi.spyOn(fs, 'loadFile').mockRejectedValue(new Error('NotFoundError'))
+    vi.spyOn(fs, 'loadBytes').mockRejectedValue(new Error('NotFoundError'))
 
     await expect(buildArchive(fs)).rejects.toThrow(/gone\.scm/)
   })
+})
+
+// Of all projects of an account (#920).
+test('buildArchiveOf has a folder for each project, also for those of the same name', async () => {
+  const [first, second, empty] = [1, 2, 3].map(() => new MockFileSystem())
+  await first.saveFile('main.scm', 'one')
+  await first.saveFile('sub/cat.csv', 'a,b')
+  await first.saveFile('old/.folder', '')
+  await first.saveFile('.main.scm.history', '{}')
+  await second.saveFile('main.scm', 'two')
+  const onFile = vi.fn()
+  const projects = [first, second, empty].map((files, i) =>
+    ({ name: ['Lab 3', 'lab 3', 'Empty'][i], files }))
+  expect(await unzip(await buildArchiveOf(projects, onFile))).toEqual({
+    'Lab 3/': '',
+    'Lab 3/main.scm': 'one',
+    'Lab 3/sub/': '',
+    'Lab 3/sub/cat.csv': 'a,b',
+    'Lab 3/old/': '',
+    'lab 3 (2)/': '',
+    'lab 3 (2)/main.scm': 'two',
+    'Empty/': '',
+  })
+  expect(onFile).toHaveBeenCalledTimes(3)
+
+  vi.spyOn(second, 'loadBytes').mockRejectedValue(new Error('NotFoundError'))
+  await expect(buildArchiveOf(projects, onFile)).rejects.toThrow('main.scm')
+})
+
+test('folderFor has names that every system takes, and takes for different ones', () => {
+  const taken = new Set<string>()
+  const folders = [
+    'Übung', 'übung', 'U\u0308bung', 'a/b', 'a:b', '..', '.hidden', 'Lab 3.', 'Lab 3 ', ' ',
+    'CON', 'con.scm', 'Console', 'COM1', 'x'.repeat(100), '𝄞'.repeat(100),
+  ].map((name) => folderFor(name, taken))
+  expect(folders).toEqual([
+    'Übung', 'übung (2)', 'U\u0308bung (3)', 'a-b', 'a-b (2)', '-', '-hidden', 'Lab 3-',
+    'Lab 3- (2)', '- (2)', 'CON-', 'con-.scm', 'Console', 'COM1-', 'x'.repeat(60),
+    '𝄞'.repeat(60),
+  ])
 })
 
 describe('archiveFilename', () => {

@@ -1,11 +1,11 @@
 import { onUnmounted, ref, shallowRef, watch } from 'vue'
 
 import { projectUrl } from '../../fs'
-import { fileKindOf } from '../../fs/fs'
 import type { Group } from '../../fs/labs'
 import ServerFileSystem from '../../fs/server'
 import { ANSWER_TIMEOUT_MS, isUnreachable } from '../../fs/unreachable'
 import { isDocumentName } from '../../live/text'
+import { answered, firstOf } from '../shared/use-previewed-file'
 import type { LiveSocket } from '../web/live-document'
 import { documentOf, OPEN_WITHIN_MS, within } from '../web/live-files'
 import { oneAtATime } from '../web/turns'
@@ -104,8 +104,26 @@ export function useWatchedFile(group: () => Group, { socket, serverUrl }: LabCha
   return { file, note }
 }
 
-/** @returns the first program among `names`, or else the first file of text, if any */
-export function firstOf(names: readonly string[]): string | undefined {
-  const texts = names.filter(isDocumentName).sort((a, b) => a.localeCompare(b))
-  return texts.find((name) => fileKindOf(name) === 'scamper') ?? texts.at(0)
+/**
+ * Opens the file `name` of the project `id` to watch it.
+ * @param signal says that nobody wants it any more
+ * @returns undefined if that cannot be, or not at the moment
+ */
+export async function watchFile(
+  { socket, serverUrl }: LabChannel,
+  id: string,
+  name: string,
+  signal: AbortSignal,
+): Promise<WatchedFile | undefined> {
+  const found = await answered(documentOf(serverUrl, { id }, name))
+  if (signal.aborted || typeof found !== 'object') return undefined
+  const file = new WatchedFile(found.docId, name, socket)
+  // At once, and not only when it is open.
+  const giveUp = () => { file.close() }
+  signal.addEventListener('abort', giveUp)
+  const isOpen = await within(OPEN_WITHIN_MS, file.ready) === 'ready'
+  signal.removeEventListener('abort', giveUp)
+  if (isOpen) return file
+  file.close()
+  return undefined
 }

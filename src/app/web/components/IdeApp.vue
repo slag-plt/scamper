@@ -95,6 +95,7 @@ import {
   refuseNameClash,
   type Bytes,
 } from '../../../fs/fs'
+import { download } from '../../shared/download'
 import { findText } from '../file-search'
 import { FileSession, UnsavedEditsError } from '../file-session'
 import { withOpenFile } from '../with-open-file'
@@ -2604,28 +2605,6 @@ async function handleCopyToProject(filename: string) {
   }
 }
 
-// How long a generated object URL is kept alive after its download starts.
-// Generous on purpose: the cost of holding a zip a few seconds too long is a
-// little memory, while releasing it too early loses the download.
-const DOWNLOAD_URL_LIFETIME_MS = 10_000
-
-/** Hands `href` to the browser as a download named `filename`, less its folder. */
-function startDownload(filename: string, href: string) {
-  const a = document.createElement('a')
-  a.href = href
-  a.target = '_blank'
-  a.download = baseName(filename)
-  a.click()
-}
-
-/** Hands `contents` to the browser as a download named `filename`. */
-function startTextDownload(filename: string, contents: string) {
-  startDownload(
-    filename,
-    'data:attachment/text;charset=utf-8,' + encodeURIComponent(contents),
-  )
-}
-
 /**
  * Downloads `target`: the open file as it appears in the editor, any other file
  * as it is stored.
@@ -2641,30 +2620,16 @@ function startTextDownload(filename: string, contents: string) {
  * the server.
  */
 async function handleDownload(target: string) {
-  // A binary file is never in the editor, so it always comes from storage --
-  // and as bytes, since encoding one into a text data: URL would hand over a
-  // broken file (#385). So would the editor, if not all of a file is text.
-  const isOnlyShown = target === currentFile.value && isCurrentFileReadOnly.value
-  if (isBinaryName(target) || isOnlyShown) {
+  // A binary file is never in the editor, which would also hand over a broken
+  // file if not all of it is text.
+  const isInEditor = target === currentFile.value && isEditorLoaded() &&
+    !isBinaryName(target) && !isCurrentFileReadOnly.value
+  if (!isInEditor) {
     if (!fs) return
     if (!(await requireServer('Downloading a file'))) return
     try {
-      const url = URL.createObjectURL(new Blob([await fs.loadBytes(target)]))
-      startDownload(target, url)
-      // Freed on the next turn of the loop: revoking it before the synthetic
-      // click has been serviced would cancel the download it names.
-      setTimeout(() => { URL.revokeObjectURL(url) }, 0)
-    } catch (e) {
-      reportError(e, `Could not download ${target}`)
-    }
-    return
-  }
-
-  if (target !== currentFile.value || !isEditorLoaded()) {
-    if (!fs) return
-    if (!(await requireServer('Downloading a file'))) return
-    try {
-      startTextDownload(target, await fs.loadFile(target))
+      // As bytes, since a file need not be text (#385).
+      download(target, new Blob([await fs.loadBytes(target)]))
     } catch (e) {
       reportError(e, `Could not download ${target}`)
     }
@@ -2673,7 +2638,7 @@ async function handleDownload(target: string) {
   // Best effort, so the copy kept on the server matches the copy taken away.
   // It declines by itself while offline -- which is the case this exists for.
   await saveCurrentFile()
-  startTextDownload(target, editor().getDoc())
+  download(target, new Blob([editor().getDoc()]))
 }
 
 // An archive can take a moment to build, and the button stays clickable while
@@ -2694,14 +2659,7 @@ async function handleArchive() {
   try {
     // Autosave writes no other file that is read here.
     await saveCurrentFile()
-    const url = URL.createObjectURL(await buildArchive(fs))
-    startDownload(archiveFilename(project.value?.name), url)
-    // The browser takes its own reference to the blob shortly after the click,
-    // not during it, so revoking immediately can cancel the download. Hold the
-    // URL well past that point, then let the blob go.
-    window.setTimeout(() => {
-      URL.revokeObjectURL(url)
-    }, DOWNLOAD_URL_LIFETIME_MS)
+    download(archiveFilename(project.value?.name), await buildArchive(fs))
   } catch (e) {
     await modalAlert({
       title: 'Export failed',

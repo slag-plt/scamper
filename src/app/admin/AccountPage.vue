@@ -2,21 +2,25 @@
 /** One account with all that it has (#920), and what an administrator can do with it. */
 import { computed, ref } from 'vue'
 
-import type { AccountDetail } from '../../fs/admin'
+import type { AccountDetail, AccountProject } from '../../fs/admin'
 import { formatSize } from '../shared/format-size'
 import { howLongAgo } from '../shared/how-long-ago'
 import { YOUR_ACCOUNT } from '../web/page-project'
 import { rolesOf } from './account-list'
+import AccountProjects from './AccountProjects.vue'
 import { counted } from './run'
 import type { AccountActions } from './use-account-actions'
+import type { Downloads } from './use-downloads'
 
 const props = defineProps<{
   account: AccountDetail
+  projects: AccountProject[]
   /** When it was asked for. */
   now: Date
   /** Whether it is that of whoever looks at it. */
   isOwn: boolean
   actions: AccountActions
+  downloads: Downloads
 }>()
 
 const timeOf = (at: string) => new Date(at).toLocaleString()
@@ -52,6 +56,14 @@ defineExpose({ focus: () => { renameButton.value?.focus() } })
   <div class="row actions">
     <button ref="renameButton" type="button" class="modal-button" @click="actions.rename(account)">
       Rename…
+    </button>
+    <button
+      v-if="!account.isAdministrator"
+      type="button"
+      class="modal-button"
+      @click="actions.changeAddress(account)"
+    >
+      Change Address…
     </button>
     <button
       v-if="!account.isAdministrator"
@@ -95,13 +107,16 @@ defineExpose({ focus: () => { renameButton.value?.focus() } })
   <p v-if="account.isAdministrator" class="aside">
     An administrator gets a new password, which also signs them out everywhere, only on the
     server's command line, with <code>scripts/server/user-chpwd {{ account.email }}</code>. To
-    delete the account, use <code>user-delete</code> there.
+    change their address or delete the account, use <code>user-chemail</code> or
+    <code>user-delete</code> there.
   </p>
   <p class="aside">
     Who administers this server is only changed on its command line, with
     <code>scripts/server/user-admin {{ account.email }}
       {{ account.isAdministrator ? 'off' : 'on' }}</code>.
   </p>
+
+  <AccountProjects :account="account" :projects="projects" :now="now" :downloads="downloads" />
 </template>
 
 <style scoped src="../shared/dialog.css"></style>

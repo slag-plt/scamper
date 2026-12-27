@@ -137,7 +137,7 @@ Your Account… in the IDE's File menu leads there, and so does their name at th
   Nothing keeps two people from having the same one: only the address tells them apart, which `user-list` and the administrators' page show.
   A page that is open already shows the old one until it is loaded again.
 
-They cannot change the address that they sign in with: an administrator does, with `user-chemail`.
+They cannot change the address that they sign in with: an administrator does, with `user-chemail` or on their page.
 They sign in with the new one from then on, with the same password, and stay signed in where they are.
 Scamper sends no mail, so someone has to tell them.
 
@@ -201,7 +201,7 @@ It lists every account: its role, when it was last active, and how many files ar
 It leaves out their size, since the database would have to read every file for that.
 The page of one account, at `/admin?account=<id>`, has the size, and the rest of what `user-info` prints.
 
-Administrators can add and delete accounts there, rename them, reset passwords, say who may run labs, and sign someone out everywhere.
+Administrators can add and delete accounts there, rename them, change addresses, reset passwords, say who may run labs, and sign someone out everywhere.
 Whoever loses their session that way loses it at once, also in the middle of typing: the page asks them to sign in again.
 Someone who is just signing in with the old password while it is reset is refused as well.
 Signing out everywhere keeps the password, so it stops nobody who signs in at that moment, or a moment later.
@@ -227,8 +227,13 @@ If the administrator's own session ends in between, the page hides everything, a
 Reset the passwords of those: the list has them, and says "never" for when they were last active.
 
 **Someone's files** can be looked at, for a student who asks for help, and taken all at once, for one who leaves.
+The page of an account lists its projects, and each has a page of its own (`/admin?account=<id>&project=<id>`), with the files as they were when it was opened, or when one last came back to it.
+Download All as Zip has a folder for each project, with the names of the files as they are.
+Two projects of the same name get different folders, and what no system takes in a folder's name is replaced.
+Nothing else on the page waits for a download, so if one never ends, it only takes loading the page again to start another.
 Administrators only read files, and only those in projects that the account owns.
 What others share with someone is on the pages of their owners.
+The page says that they are not told.
 They get no part in a project anywhere else: `roleOf` in `server/src/stores.ts` knows nothing of administrators.
 `server/src/account-projects.ts` notes in the log when one of them looks at a project, or takes all files, which are then looked at too.
 Whoever goes on looking at the same project is noted once an hour, and not for each file.

@@ -8,8 +8,8 @@ import * as Y from 'yjs'
 
 import { setLabView } from '../../../src/app/labs/lab-view'
 import LabsApp from '../../../src/app/labs/LabsApp.vue'
-import { firstOf } from '../../../src/app/labs/use-watched-file'
 import { WatchedFile } from '../../../src/app/labs/watched-file'
+import { firstOf } from '../../../src/app/shared/use-previewed-file'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { SAY_HERE_MS } from '../../../src/app/web/live-document'
 import { OPEN_WITHIN_MS } from '../../../src/app/web/live-files'
@@ -924,8 +924,9 @@ describe('the preview', () => {
       }
       return respond(input, init)
     })
-    pick(await preview('ben'), 'Close')
+    const another = await preview('ben')
     await vi.waitFor(() => { expect(answerNow).toBeDefined() })
+    pick(another, 'Close')
     answerNow?.()
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(attach).toHaveBeenCalledOnce()

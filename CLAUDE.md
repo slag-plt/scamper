@@ -116,14 +116,14 @@ request has to decide which release it belongs to.
 + `public/` — Static assets (CSS, fonts, images, and the few scripts that a page runs before it is painted, since the policy in the `Caddyfile` allows none within a page) copied as-is into every build output.
 + `src/` — All application and language-implementation source code.
   - `src/app/` — The end-user apps, one folder each:
-    - `src/app/admin/` — The page of administrators (#920), at `admin.html`, which a server has at `/admin`: the accounts of a server, to add, change and delete them. Reachable by URL only.
+    - `src/app/admin/` — The page of administrators (#920), at `admin.html`, which a server has at `/admin`: the accounts of a server, to add, change and delete them, and to look at someone's files or take them all. Reachable by URL only.
     - `src/app/cli/` — Node-based command-line entry point for running Scamper programs outside the browser.
     - `src/app/docs/` — Vue app rendering the searchable API/library documentation site (`docs.html`).
     - `src/app/files/` — The browser-storage rescue page (#130), at `files.html`: it lists everything in OPFS, downloads it, and deletes it, so a student wedged by an oversized file need not clear the site's data. Reachable **by URL only** — nothing in the IDE links to it, deliberately. See `docs/browser-files.md`.
     - `src/app/labs/` — The page on which instructors run labs (#904), at `labs.html`: a table of theirs, and with `?lab=<id>` one of them with a live tile for each project that its students have started, which opens a preview of it. Students start from the lab's link, at `projects.html`.
     - `src/app/projects/` — The page with the list of a user's projects (#903), at `projects.html`: making, renaming, copying, archiving and deleting them. Below them, at `projects.html#account`, one changes one's name and password (#920). The IDE shows one project at a time, and links here. It borrows the dialogs, menus and sign-in of `src/app/web/`, and loads nothing of the language.
     - `src/app/search/` — Only `search.html`, a redirect. Search was its own app until #403 folded it into the docs page; the URL stays so older links keep working.
-    - `src/app/shared/` — What the pages beside the IDE have in common: the header with who is signed in, keeping what they show up to date, and doing things to a row of a table.
+    - `src/app/shared/` — What the pages beside the IDE have in common: the header with who is signed in, keeping what they show up to date, doing things to a row of a table, and looking at files without editing them.
     - `src/app/web/` — Browser-facing UI: the IDE and its Vue components.
       - `src/app/web/embed/` — The transcript widget a reading embeds (#375): a `.scamper-transcript` block becomes its code interleaved with its output. See `docs/embedding.md`.
       - The file drawer's folders (#570) are only parts of the files' names: `folders.ts` finds them there, and `FolderContents.vue` draws them. See `docs/server-architecture.md`.

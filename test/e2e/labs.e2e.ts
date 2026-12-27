@@ -134,7 +134,12 @@ describe.each(BROWSERS)('a lab with %s', (browserName) => {
   /** Clicks a tile. @returns the dialog */
   async function preview(tile: Locator): Promise<Locator> {
     await tile.click()
-    return instructor.getByRole('dialog', { name: `${names.ann} and ${names.ben} · Lab 3` })
+    const dialog =
+      instructor.getByRole('dialog', { name: `${names.ann} and ${names.ben} · Lab 3` })
+    // Or pressing Enter twice would open the project, where they see the instructor.
+    const link = dialog.getByRole('link', { name: 'Open to Edit' })
+    expect(await link.evaluate((it) => it === document.activeElement)).toBe(false)
+    return dialog
   }
 
   /** @returns whom `where` shows: as having the file open, and at a cursor in it */

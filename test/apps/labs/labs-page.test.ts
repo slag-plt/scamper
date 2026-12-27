@@ -632,6 +632,7 @@ describe('the page of a lab', () => {
     await site.stores.projects.remove('starter')
     await start(id)
     await says('The starter is gone, so new students start empty.')
+    button('Change Starter').focus()
     button('Change Starter').click()
     await choose('other', 'Change Starter')
     await says('New students start with a copy of other.')

@@ -212,7 +212,7 @@ describe('IDE zip export', () => {
     const wrapper = await mountIde()
     try {
       // The file is listed in the drawer, but is gone by the time it is read.
-      vi.spyOn(fs, 'loadFile').mockRejectedValue(new Error('NotFoundError'))
+      vi.spyOn(fs, 'loadBytes').mockRejectedValue(new Error('NotFoundError'))
 
       await exportFiles()
 

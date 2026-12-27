@@ -1,5 +1,7 @@
-import type { AccountDetail, AccountEntry, Deletion, Person } from './admin'
+import type { AccountDetail, AccountEntry, AccountProject, Deletion, Person } from './admin'
 import { accepted, ask } from './ask-server'
+import type { FS } from './fs'
+import ServerFileSystem from './server'
 import { ANSWER_TIMEOUT_MS } from './unreachable'
 
 /** How long a change may take, such as a new password while the server has much to do. */
@@ -52,6 +54,11 @@ export class ServerAdmin {
     await done(await this.ask('PATCH', pathOf(id), { name }))
   }
 
+  /** Changes the address that someone signs in with. */
+  async changeAddress(id: string, email: string): Promise<void> {
+    await done(await this.ask('PUT', `${pathOf(id)}/email`, { email }))
+  }
+
   /** @returns the new password, which ends the sessions that there were */
   async resetPassword(id: string): Promise<string> {
     const response = await this.ask('POST', `${pathOf(id)}/password`)
@@ -76,6 +83,31 @@ export class ServerAdmin {
   async remove(id: string): Promise<void> {
     const response = await this.ask('DELETE', pathOf(id))
     if (response.status !== 404) await done(response)
+  }
+
+  /** @returns the projects that someone owns, the last changed first */
+  async projects(id: string): Promise<AccountProject[]> {
+    const response =
+      await this.ask('GET', `${pathOf(id)}/projects`, undefined, ANSWER_TIMEOUT_MS)
+    return (await json<{ projects: AccountProject[] }>(response)).projects
+  }
+
+  /**
+   * The server's log says that one looks at them.
+   * @returns the files of a project of someone, which nobody can change this way
+   */
+  filesOf(id: string, project: string): Pick<FS, 'getFileList' | 'loadFile' | 'loadBytes'> {
+    return ServerFileSystem.create(
+      `${this.serverUrl}/admin/accounts${pathOf(id)}/projects${pathOf(project)}`)
+  }
+
+  /**
+   * Has the server's log say that one takes all files of someone.
+   * @returns the projects that have them
+   */
+  async takeAll(id: string): Promise<AccountProject[]> {
+    const response = await this.ask('POST', `${pathOf(id)}/zip`)
+    return (await json<{ projects: AccountProject[] }>(response)).projects
   }
 
   /** Asks something about accounts, but not for ever. */

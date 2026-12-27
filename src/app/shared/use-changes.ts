@@ -22,22 +22,26 @@ export function useChanges(
   const notice = ref('')
 
   /**
+   * Changes something, and then shows what it is like now.
    * @param doing what `action` does, as in "Deleting lab 3"
    * @param done what to say afterwards
    */
   async function change(doing: string, action: () => Promise<void>, done = '') {
-    await turns.take(async () => {
-      notice.value = `${doing}…`
-      try {
-        await action()
-        notice.value = done
-      } catch (e) {
-        notice.value = ''
-        reportChange(doing, e)
-      }
-    })
-    await refresh()
-    await keepFocus()
+    await update(await turns.take(() => announce(doing, action, done)))
+  }
+
+  /** Does `action`, and says how it goes. @returns what had the focus by the end of it */
+  async function announce(doing: string, action: () => Promise<void>, done: string) {
+    notice.value = `${doing}…`
+    try {
+      await action()
+      notice.value = done
+    } catch (e) {
+      notice.value = ''
+      reportChange(doing, e)
+    }
+    // The message that says so has it only a moment later.
+    return document.activeElement
   }
 
   /** Says why `doing` something did not work. */
@@ -46,13 +50,19 @@ export function useChanges(
     else void modalAlert({ title: `${doing} did not work`, message: messageOf(e) })
   }
 
-  /** Puts the focus on a button that stays, if it was in a row that has gone (#898). */
-  async function keepFocus() {
+  /**
+   * Asks for the list again, and puts the focus on a button that stays, if it was in a row
+   * that is gone then (#898). Someone who has clicked on the page meanwhile stays there.
+   * @param focused what had it
+   */
+  async function update(focused = document.activeElement) {
+    await refresh()
     // A message gives it back when it closes, but not to a row that is gone.
     await allModalsAnswered()
     await nextTick()
-    if (document.activeElement === document.body) stays()?.focus()
+    const isGone = focused?.isConnected === false
+    if (isGone && document.activeElement === document.body) stays()?.focus()
   }
 
-  return { notice, change, reportChange, keepFocus }
+  return { notice, change, announce, reportChange, update }
 }

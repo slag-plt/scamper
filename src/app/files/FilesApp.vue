@@ -6,6 +6,7 @@ import { baseName, folderOf, nameIn } from '../../fs/fs'
 import { PROJECTS_DIRECTORY } from '../../fs/opfs-names'
 import { archiveFilename } from '../web/archive'
 import { problemWithName } from '../web/file-names'
+import { download } from '../shared/download'
 import { formatSize } from '../shared/format-size'
 import { sortEntries, totalSize } from './entries'
 import {
@@ -53,11 +54,6 @@ const SETTINGS_PREFIX = 'scamper.'
 
 /** What has to be typed to delete everything. */
 const DELETE_ALL_PHRASE = 'delete everything'
-
-// How long a generated object URL is kept alive after its download starts.
-// Generous on purpose: the cost of holding a blob a few seconds too long is a
-// little memory, while releasing it too early loses the download.
-const DOWNLOAD_URL_LIFETIME_MS = 10_000
 
 interface ShownProject extends ProjectDirectory {
   entries: StorageEntry[]
@@ -155,21 +151,6 @@ async function checkForOpenIde() {
   }
 }
 
-/** Hands `blob` to the browser as a download named `filename`. */
-function startDownload(filename: string, blob: Blob) {
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = baseName(filename)
-  anchor.click()
-  // The browser takes its own reference to the blob shortly after the click,
-  // not during it, so revoking immediately can cancel the download. Hold the
-  // URL well past that point, then let the blob go.
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url)
-  }, DOWNLOAD_URL_LIFETIME_MS)
-}
-
 /** @returns what to add to a file's name so that it is clear which one is meant */
 function placeOf(project: ShownProject): string {
   return shown.value.length > 1 ? ` in ${project.name}` : ''
@@ -177,13 +158,13 @@ function placeOf(project: ShownProject): string {
 
 function handleDownload({ dir }: ShownProject, entry: StorageEntry) {
   void attempt(`Downloading ${entry.name}`, async () => {
-    startDownload(entry.name, await readBlob(dir, entry.name))
+    download(entry.name, await readBlob(dir, entry.name))
   })
 }
 
 function handleDownloadAll() {
   void attempt('Building the zip archive', async () => {
-    startDownload(archiveFilename(), await zipAll(need()))
+    download(archiveFilename(), await zipAll(need()))
   })
 }
 
