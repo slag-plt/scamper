@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
-import type { AccountDetail, AccountEntry, AccountProject } from '../../fs/admin'
+import type { AccountDetail, AccountEntry, AccountProject, LogQuery } from '../../fs/admin'
 import { ServerAdmin } from '../../fs/server-admin'
 import { isNotSignedIn } from '../../fs/session'
 import PageHeader from '../shared/PageHeader.vue'
@@ -20,6 +20,8 @@ import {
 import { Turns } from '../web/turns'
 import AccountList from './AccountList.vue'
 import AccountPage from './AccountPage.vue'
+import { isLogInAddress, logPageWith } from './log-view'
+import LogPage from './LogPage.vue'
 import { keepInPage, pageState } from './page-state'
 import ProjectFiles from './ProjectFiles.vue'
 import RunDialog from './RunDialog.vue'
@@ -27,12 +29,14 @@ import { useAccountActions } from './use-account-actions'
 import { useDownloads } from './use-downloads'
 
 /*
- * The accounts of this server, for its administrators (#920), or one of them, or a project of
- * one, if the page's address has that. Nothing leads to this page, which is at /admin.
+ * The accounts of this server, for its administrators (#920), or if the page's address says
+ * so, one of them, a project of one, or the log. Nothing leads to this page, which is at
+ * /admin.
  */
 
 const id = accountInAddress()
 const projectId = projectInAddress()
+const isLog = isLogInAddress()
 
 const turns = new Turns()
 const account = useAccount(turns)
@@ -41,7 +45,7 @@ const admin = computed(() => server.value && new ServerAdmin(server.value.server
 
 /** Whether whoever is here administers the server, or null while that is not known. */
 const isAdministrator = ref<boolean | null>(null)
-/** All accounts, for the list. */
+/** All accounts, for the list, and to find someone in the log. */
 const accounts = shallowRef<AccountEntry[] | null>(null)
 /** The one in the address, or null if there is none. */
 const detail = shallowRef<AccountDetail | null>(null)
@@ -56,24 +60,37 @@ let isLeaving = false
 /** The part of the page that is shown, which can have more to ask for. */
 const shownPart = ref<{ focus: () => void; look?: () => Promise<void> } | null>(null)
 
-const { isAway, error, refresh } = useFresh(account, async () => {
+const { isAway, error, refresh, attempt } = useFresh(account, () => whileSignedIn(async () => {
   if (isLeaving) return
   await find()
   if (admin.value === null) return
+  const found = await (id === null ? admin.value.accounts() : admin.value.account(id))
+  if (id !== null && found) projects.value = await admin.value.projects(id)
+  isAdministrator.value = found !== undefined
+  if (Array.isArray(found)) accounts.value = found
+  else detail.value = found ?? null
+  now.value = new Date()
+  await nextTick()
+  await shownPart.value?.look?.()
+}), (e) => `Scamper cannot show this page. (${messageOf(e)})`)
+
+/** @returns the entries that `query` asks for, or undefined for someone who may not see them */
+const askLog = (query: LogQuery) => whileSignedIn(async () => {
+  if (admin.value === null) return undefined
+  const found = await admin.value.log(query)
+  isAdministrator.value = found !== undefined
+  return found
+})
+
+/** Does `action`, and hides everything if one is not signed in any more. */
+async function whileSignedIn<T>(action: () => Promise<T>): Promise<T> {
   try {
-    const found = await (id === null ? admin.value.accounts() : admin.value.account(id))
-    if (id !== null && found) projects.value = await admin.value.projects(id)
-    isAdministrator.value = found !== undefined
-    if (Array.isArray(found)) accounts.value = found
-    else detail.value = found ?? null
-    now.value = new Date()
-    await nextTick()
-    await shownPart.value?.look?.()
+    return await action()
   } catch (e) {
     if (isNotSignedIn(e)) isAdministrator.value = null
     throw e
   }
-}, (e) => `Scamper cannot show this page. (${messageOf(e)})`)
+}
 
 const changes = useChanges(account, turns, refresh, () => shownPart.value)
 const { notice, update } = changes
@@ -109,6 +126,7 @@ watch(isAdministrator, (isOne) => {
   while (activeModal.value !== null) dismissModal()
 })
 
+if (isLog) document.title = 'Log · Scamper'
 const { title } = document
 watch([detail, project], ([account, project]) => {
   const shown = [project?.name, account?.name].filter((name) => name !== undefined)
@@ -121,14 +139,18 @@ watch([detail, project], ([account, project]) => {
     <PageHeader page="" :has-labs="false" :account="account" />
 
     <main class="content">
-      <p v-if="id !== null" class="path">
-        <a :href="adminPageWith(null)">All accounts</a>
-        <template v-if="projectId !== null && detail !== null">
-          <span aria-hidden="true"> › </span>
-          <a :href="adminPageWith(id)">{{ detail.name }}</a>
-        </template>
+      <nav aria-label="Administration">
+        <a :href="adminPageWith(null)" :aria-current="id === null && !isLog ? 'page' : undefined">
+          Accounts
+        </a>
+        <a :href="logPageWith({})" :aria-current="isLog ? 'page' : undefined">Log</a>
+      </nav>
+      <div v-if="isAdministrator !== true" class="title-row">
+        <h1>{{ isLog ? 'Log' : 'Accounts' }}</h1>
+      </div>
+      <p v-if="projectId !== null && detail !== null" class="path">
+        <a :href="adminPageWith(id)">{{ detail.name }}</a><span aria-hidden="true"> ›</span>
       </p>
-      <div v-if="isAdministrator !== true" class="title-row"><h1>Accounts</h1></div>
 
       <p v-if="error !== null" class="banner banner--error" role="alert">{{ error }}</p>
       <p v-if="isAway" class="banner" role="alert">
@@ -141,7 +163,7 @@ watch([detail, project], ([account, project]) => {
       <p v-if="isKnown && server === null" class="banner">
         <template v-if="account.canSignIn">
           <button type="button" class="link" @click="account.askToSignIn()">Sign in</button>
-          as an administrator to see the accounts.
+          as an administrator to see {{ isLog ? 'the log' : 'the accounts' }}.
         </template>
         <template v-else>
           This page needs a server with accounts, and this copy of Scamper has none.
@@ -151,6 +173,13 @@ watch([detail, project], ([account, project]) => {
         This page is only for the administrators of this server, and your account is not one of
         theirs.
       </p>
+      <LogPage
+        v-else-if="isLog && accounts !== null"
+        :accounts="accounts"
+        :now="now"
+        :attempt="attempt"
+        :ask="askLog"
+      />
       <AccountList
         v-else-if="accounts !== null"
         ref="shownPart"
@@ -206,5 +235,18 @@ watch([detail, project], ([account, project]) => {
 <style scoped>
 .path {
   overflow-wrap: anywhere;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xl);
+  margin-bottom: var(--space-xl);
+}
+
+[aria-current] {
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
 }
 </style>

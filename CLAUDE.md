@@ -116,7 +116,7 @@ request has to decide which release it belongs to.
 + `public/` — Static assets (CSS, fonts, images, and the few scripts that a page runs before it is painted, since the policy in the `Caddyfile` allows none within a page) copied as-is into every build output.
 + `src/` — All application and language-implementation source code.
   - `src/app/` — The end-user apps, one folder each:
-    - `src/app/admin/` — The page of administrators (#920), at `admin.html`, which a server has at `/admin`: the accounts of a server, to add, change and delete them, and to look at someone's files or take them all. Reachable by URL only.
+    - `src/app/admin/` — The page of administrators (#920), at `admin.html`, which a server has at `/admin`: the accounts of a server, to add, change and delete them, and to look at someone's files or take them all, and the log of what people did. Reachable by URL only.
     - `src/app/cli/` — Node-based command-line entry point for running Scamper programs outside the browser.
     - `src/app/docs/` — Vue app rendering the searchable API/library documentation site (`docs.html`).
     - `src/app/files/` — The browser-storage rescue page (#130), at `files.html`: it lists everything in OPFS, downloads it, and deletes it, so a student wedged by an oversized file need not clear the site's data. Reachable **by URL only** — nothing in the IDE links to it, deliberately. See `docs/browser-files.md`.
@@ -175,7 +175,7 @@ Scamper programs as a collection of fibers of execution. See `docs/language.md`.
 + `src/app/cli`: the command-line driver for console-based execution of Scamper programs
 + `src/app/projects`: the list of a user's projects, and their account, at `projects.html`
 + `src/app/labs`: the labs of an instructor, at `labs.html`
-+ `src/app/admin`: the accounts of a server, for its administrators, at `/admin`
++ `src/app/admin`: the accounts and the log of a server, for its administrators, at `/admin`
 + `src/app/docs`: the standard library documentation pages 
 + `src/app/search`: a redirect to the docs page, which absorbed search in #403
 + `src/app/files`: the browser-storage rescue page, at `files.html` (e.g. `http://localhost:5173/files.html`). Not linked from anywhere in the UI — the URL is the only way in

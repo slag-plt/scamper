@@ -251,6 +251,8 @@ A higher limit would have to be measured with a class of students, and the datab
   Its preview of someone's files (`ProjectFiles.vue`) is the one that a lab has, `src/app/shared/PreviewedFiles.vue`, without the live part, which `LabPreview.vue` adds.
   The zip of all files is made in the browser, by what the IDE exports one project with (`src/app/web/archive.ts`).
   The server, one process on which everybody types, only answers one file after the other, and `server/` needs no library for zips.
+  Its log says what each kind of entry means in one table, in `sentences.ts`.
+  Another kind needs a line there and one in `EventKind` (`src/fs/admin.ts`), and a call of `log.note` where it is done.
 - `src/app/web/local-import.ts` offers whoever signs in to copy what is in the browser into their account, once for each project; the browser keeps its own.
   The browser's `.project` file remembers the copy from its start, so a try that broke off goes on with the same one.
   It is offered until it is complete, and only to the account that has the part.

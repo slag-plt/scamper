@@ -252,6 +252,10 @@ Only the entry of the deletion itself has its address.
 What goes with the account is noted just before that, as done by whoever deleted it: its labs, and the projects that others could open, which are deleted or pass on to a partner.
 So for a lab or a project that is named there, one can still tell whose it was.
 
+Administrators read it at `/admin?page=log`, the newest first, a hundred entries at a time.
+They can choose what it is about, whom, and since when, and the address has what they chose.
+A name in it is the one that somebody has now, with their address too if anyone else has the same name.
+
 "Last active" is the later of two times: the newest sign-in in the log, and the last time that any of the account's sessions was prolonged.
 A session goes on for as long as someone comes back within a week, but BetterAuth prolongs it at most once a day.
 So the time shown can be up to a day before the last visit.
