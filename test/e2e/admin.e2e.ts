@@ -171,7 +171,8 @@ describe.each(BROWSERS)('an administrator with %s', (name) => {
     const downloading = admin.waitForEvent('download')
     await admin.getByRole('button', { name: 'Download All as Zip' }).click()
     const download = await downloading
-    expect(download.suggestedFilename()).toMatch(/^scamper-Marsh, Cleo-.*\.zip$/)
+    // Some builds of WebKit have a _ for the space.
+    expect(download.suggestedFilename()).toMatch(/^scamper-Marsh,[ _]Cleo-.*\.zip$/)
     const { files } = await JSZip.loadAsync(await buffer(await download.createReadStream()))
     expect(await files['Scratch/lab.scm'].async('string')).toBe('; one two')
   })
