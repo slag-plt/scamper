@@ -21,9 +21,11 @@ const props = withDefaults(defineProps<{
   error: string | null
   /** What else to know first, about the files that are here. */
   note?: string
+  /** What a sign-in is doing that can take a while, or '' for nothing. */
+  progress?: string
   /** What the button says that closes this without signing in. */
   closeLabel?: string
-}>(), { note: undefined, closeLabel: 'Keep working in this browser instead' })
+}>(), { note: undefined, progress: undefined, closeLabel: 'Keep working in this browser instead' })
 
 const emit = defineEmits<{
   password: [email: string, password: string]
@@ -63,6 +65,9 @@ function submit() {
       </label>
 
       <p v-if="error !== null" class="error" role="alert">{{ error }}</p>
+
+      <!-- Also while it is empty, so that a screen reader reads out what appears in it. -->
+      <p v-if="progress !== undefined" class="explain" role="status">{{ progress }}</p>
 
       <button type="submit" :disabled="busy">Sign in</button>
     </form>

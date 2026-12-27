@@ -9,7 +9,7 @@
 
 import type { Backend } from '../../fs/backend'
 import { BrowserProjects, type Offer } from '../../fs/browser-projects'
-import type { FS } from '../../fs/fs'
+import { fingerprint, folderOf, type FS } from '../../fs/fs'
 import type { ProjectEntry, Projects } from '../../fs/projects'
 import { isNotSignedIn } from '../../fs/session'
 import { isUnreachable } from '../../fs/unreachable'
@@ -48,6 +48,12 @@ interface Copied extends CopiedFiles {
   /** Whether there is no more to do for it, so that it is not offered again. */
   isOver: boolean
 }
+
+/**
+ * What was copied to an account, by its project and the file here: the name that it got
+ * there, and the fingerprint of its text.
+ */
+export type CopiedBefore = Map<string, { name: string; ours: ReadonlySet<string> }>
 
 /** What the page that makes the offer does with it. */
 interface Page {
@@ -190,7 +196,7 @@ async function copyProject(
     // Someone can have deleted it since the question.
     if ((await local.open(id)) === undefined) return copied
     const copy = await openCopy(target, account, project)
-    await copyFiles(names, fs, copy.fs, copied, isScratch ? '' : `${name}/`)
+    await copyFiles(names, fs, copy, copied, { place: isScratch ? '' : `${name}/` })
     if (isArchived && copy.project) await target.setArchived(copy.project.id, true)
     copied.isOver = true
   } catch (e) {
@@ -203,24 +209,31 @@ async function copyProject(
 
 /**
  * Copies the files `names`, and notes in `copied` what became of them.
- * @param place what is in front of their names there
+ * @param options.place what is in front of their names there
+ * @param options.before what was copied before, which a newer version may replace
  */
 async function copyFiles(
   names: string[],
   from: FS,
-  to: FS,
+  to: Backend,
   copied: CopiedFiles,
-  place = '',
+  { place = '', before }: { place?: string; before?: CopiedBefore } = {},
 ): Promise<void> {
   // It has to know them, not to make a file that is called like a folder there.
-  await to.getFileList()
+  await to.fs.getFileList()
   for (const file of names) {
     try {
       // As bytes, whatever the file is: a picture is not text (#889).
-      const name = await saveKeepingBoth(to, file, await from.loadBytes(file))
+      const bytes = await from.loadBytes(file)
+      // Someone else can have signed in since, and has files of their own.
+      const key = `${to.project?.id ?? ''}/${file}`
+      const last = before?.get(key)
+      const name = await saveKeepingBoth(to.fs, last?.name ?? file, bytes, last?.ours)
+      before?.set(key, { name, ours: new Set([fingerprint(new TextDecoder().decode(bytes))]) })
       if (name !== file) copied.renamed.push({ from: place + file, to: place + name })
     } catch (e) {
-      noteFailure(copied, place + file, e)
+      // A student does not know the file that keeps an empty folder.
+      noteFailure(copied, place + (isFolderFile(file) ? folderOf(file) : file), e)
     }
   }
 }
@@ -257,16 +270,19 @@ async function openCopy(
 
 // ---------- files that are only in this page ----------
 
+/** What became of files that are gone once this page is (#915), and where they went. */
+interface TakenAlong extends CopiedFiles {
+  /** The id of the account's Scratch, or null if the copying broke off. */
+  scratch: string | null
+  /** Why it did. */
+  problem: string
+}
+
 /**
- * Copies files that are gone once this page is (#915) into the Scratch of whoever has just
- * signed in, and says what became of them.
- * @param onCopied called before that, and returns whether there still is a wish to go there
- * @returns the id of that Scratch, or null if the page has to stay, with the files as they are
+ * Copies the files of `fs` into the Scratch of whoever has just signed in.
+ * @param before what earlier tries have copied, and then this one too
  */
-export async function takeFilesAlong(
-  fs: FS,
-  onCopied: () => boolean,
-): Promise<string | null> {
+export async function takeFilesAlong(fs: FS, before: CopiedBefore): Promise<TakenAlong> {
   const copied: CopiedFiles = { renamed: [], failed: [] }
   let scratch: string | null = null
   let problem = ''
@@ -276,23 +292,30 @@ export async function takeFilesAlong(
       throw new Error('This browser does not keep you signed in. It may be set to block cookies.')
     }
     const there = await projects.openScratch()
-    await copyFiles(filesToCopy(await fs.getFileList()), fs, there.fs, copied)
+    await copyFiles(filesToCopy(await fs.getFileList()), fs, there, copied, { before })
     scratch = there.project?.id ?? null
   } catch (e) {
     problem = messageOf(e)
   }
+  return { ...copied, scratch, problem }
+}
 
-  if (!onCopied()) return null
+/**
+ * Says what became of those files, if that is not just what the student expects.
+ * @returns the id of the project to go to, or null if the page has to stay
+ */
+export async function sayWhatWasTaken(
+  { scratch, problem, renamed, failed }: TakenAlong,
+): Promise<string | null> {
   if (scratch === null) {
     await modalAlert({
       title: 'Could not copy your files into your account',
       message:
-        `${problem}\n\nAll of them are still in this page, and gone once you close or reload ` +
+        `${problem}\n\nThey are all still in this page, but are gone once you close or reload ` +
         'it. Sign in again to try once more, or download them.',
     })
     return null
   }
-  const { renamed, failed } = copied
   if (failed.length > 0) {
     const isLeaving = await modalConfirm({
       title: SOME_FAILED,

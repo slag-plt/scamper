@@ -137,7 +137,9 @@ import { filesToShare, type FilesToShare } from '../files-to-share'
 import {
   offerAgain,
   offerLocalProjects,
+  sayWhatWasTaken,
   takeFilesAlong,
+  type CopiedBefore,
   type ProjectId,
 } from '../local-import'
 import { bringBackToProject, UnsavedEdits } from '../unsaved-edits'
@@ -266,6 +268,8 @@ const signInNote = computed(() =>
     ? 'Scamper copies the files of this page into your account, without their earlier versions.'
     : undefined)
 const signInBusy = ref(false)
+// Set while the files that are only in this page are copied into the account.
+const isCopying = ref(false)
 const signInError = ref<string | null>(null)
 // Set when a session ended mid-edit rather than the user asking to sign in.
 // Dismissing then has to restart, because the file system this tab is holding
@@ -1159,7 +1163,6 @@ function openSignIn() {
  */
 function closeSignIn() {
   showSignIn.value = false
-  isSignInWanted = false
   if (sessionLapsed.value) restartForAccount(false)
 }
 
@@ -1167,8 +1170,6 @@ function closeSignIn() {
 // edits that are not saved, if they are kept (#363). Nor about files that are only in this
 // page, once they are in the account (#915).
 let isRestarting = false
-// Cleared once the sign-in dialog is closed.
-let isSignInWanted = false
 
 /** @param keepsProject whether whoever is signed in then may well have this project */
 function restartForAccount(keepsProject = fileServer?.user != null) {
@@ -1179,7 +1180,6 @@ function restartForAccount(keepsProject = fileServer?.user != null) {
 async function handleSignInPassword(email: string, password: string) {
   if (fileServer === null) return
   signInBusy.value = true
-  isSignInWanted = true
   signInError.value = await signInWithPassword(
     fileServer.client,
     email,
@@ -1198,27 +1198,40 @@ async function handleSignInPassword(email: string, password: string) {
   restartForAccount()
 }
 
+// What was copied into an account before the page stayed after all, for the next try (#915).
+const copiedBefore: CopiedBefore = new Map()
+
 /**
  * Goes to the account that has just been signed in to, once the files that are only in this
  * page are there (#915). The page stays if not all of them are, and the student wants that,
- * or if they close the dialog meanwhile, since they go on working here then.
+ * or if they have closed the dialog, since they go on working here then.
  */
 async function moveToAccount(client: AuthClient) {
-  if (!fs) return
-  stopRuns()
-  // Which reads the open file from the editor.
-  const scratch = await takeFilesAlong(fs, () => {
-    showSignIn.value = false
-    return isSignInWanted
-  })
+  const scratch = showSignIn.value ? await copyToAccount() : null
   if (scratch === null) {
     // As the file drawer says. Signing in again tries once more.
     await signOut(client)
     return
   }
+  // Nothing typed from here on would get there.
+  await saveCurrentFile()
+  closeOpenFile()
   isRestarting = true
   announceAccountChange()
   goToProject(scratch)
+}
+
+/** @returns the id of the project that has the files now, or null if the page has to stay */
+async function copyToAccount(): Promise<string | null> {
+  if (!fs) return null
+  stopRuns()
+  isCopying.value = files.value.length > 0
+  // Which reads the open file from the editor.
+  const taken = await takeFilesAlong(fs, copiedBefore)
+  isCopying.value = false
+  if (!showSignIn.value) return null
+  showSignIn.value = false
+  return sayWhatWasTaken(taken)
 }
 
 /** Leaves this page for `address`, once the open file is saved. */
@@ -2873,7 +2886,6 @@ async function handlePageShow(e: PageTransitionEvent) {
   isPageHidden = false
   // Only a bfcache restore needs this; a fresh load acquires in onMounted.
   if (!e.persisted) return
-  isRestarting = false
   if (!(await claimTab())) {
     displayError(OTHER_INSTANCE_MESSAGE)
   }
@@ -2885,6 +2897,8 @@ function handleBeforeUnload(e: BeforeUnloadEvent) {
     saveProblem.value !== null || fileSession?.getOpenFile()?.state === 'kept'
   const isLost = isInMemory.value && files.value.length > 0
   if ((isUnsaved || isLost) && !isRestarting) e.preventDefault()
+  // Only this once: the page can stay after all, as with the browser's Stop button.
+  isRestarting = false
   void saveCurrentFile()
 }
 
@@ -3367,6 +3381,7 @@ onUnmounted(() => {
     :busy="signInBusy"
     :error="signInError"
     :note="signInNote"
+    :progress="isCopying ? 'Copying your files into your account…' : ''"
     @password="handleSignInPassword"
     @close="closeSignIn"
   />

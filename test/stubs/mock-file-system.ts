@@ -16,10 +16,10 @@ export class MockFileSystem extends MemoryFileSystem {
     this.directories.add(name)
   }
 
-  override getFileList() {
+  override async getFileList() {
     const directories = [...this.directories]
       .map((name) => ({ name, preview: null, isDirectory: true }))
-    return Promise.resolve([...this.entries(), ...directories])
+    return [...await super.getFileList(), ...directories]
   }
 
   /** Checks `expected` as the server does, for tests of what happens then. */

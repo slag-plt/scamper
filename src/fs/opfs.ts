@@ -2,6 +2,7 @@ import { fileOfHistory } from '../history/flat-file'
 import {
   isBinaryName,
   isHiddenName,
+  previewOf,
   refuseBinary,
   refuseNameClash,
   type Bytes,
@@ -140,8 +141,7 @@ export class OPFSFileSystem implements FS {
   private async getFilePreview(fileHandle: FileSystemFileHandle): Promise<string> {
     try {
       const file = await fileHandle.getFile()
-      const text = await file.text()
-      return text.split('\n').slice(0, 5).join('\n')
+      return previewOf(await file.text())
     } catch (e) {
       throw new Error('Failed to get file preview', { cause: e })
     }

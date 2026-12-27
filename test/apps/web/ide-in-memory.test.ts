@@ -1,4 +1,5 @@
 import {
+  findByRole,
   fireEvent,
   getAllByRole,
   getByLabelText,
@@ -18,9 +19,10 @@ import { MemoryFileSystem } from '../../../src/fs/memory'
 import { ServerProjects } from '../../../src/fs/server-projects'
 import { initialize } from '../../../src/scamper'
 import { answer, button, says } from '../page'
-import { BASE_URL, SCRATCH } from '../../stubs/file-server'
+import { BASE_URL, SCRATCH, USER } from '../../stubs/file-server'
 import { FakeLocks } from '../../stubs/locks'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
+import { mockEditorHandle } from '../../stubs/mock-editor-handle'
 import { PASSWORD, Site } from '../../stubs/site'
 
 // The IDE in a window whose browser keeps no files (#915): they are only in the page. How it
@@ -123,6 +125,21 @@ async function inAccount(): Promise<Record<string, string>> {
     names.map(async (name) => [name, await fs.loadFile(name)] as const)))
 }
 
+/** Holds up the reading of files here. @returns that, and what lets it go on */
+function holdReading() {
+  let finish: () => void = () => undefined
+  const load = files.loadBytes.bind(files)
+  const reading = vi.spyOn(files, 'loadBytes').mockImplementation(async (name) => {
+    await new Promise<void>((resolve) => { finish = resolve })
+    return load(name)
+  })
+  return { reading, finish: () => { finish() } }
+}
+
+const closeDialog = (dialog: HTMLElement) => {
+  getByRole(dialog, 'button', { name: 'Keep working in this browser instead' }).click()
+}
+
 /** Checks that the page has stayed as it was, with nobody signed in. */
 async function hasStayed(...names: string[]) {
   await vi.waitFor(() => { expect(site.user).toBeNull() })
@@ -186,7 +203,7 @@ describe('while someone works', () => {
 
 describe('signing in', () => {
   test('takes the files along to the Scratch of the account, and asks nothing', async () => {
-    await start({ 'a.scm': '1', 'labs/b.scm': '2' })
+    await start({ 'a.scm': '1', 'labs/b.scm': '2', '.old.scm.history': '{}' })
     await isListed('a.scm')
     button('Open a.scm').click()
     const editor = getByRole<HTMLTextAreaElement>(document.body, 'textbox', { name: 'Source code' })
@@ -195,8 +212,15 @@ describe('signing in', () => {
     const dialog = await signIn()
     expect(dialog.textContent).toContain('copies the files of this page into your account')
     await vi.waitFor(() => { expect(goToProject.mock.calls).toEqual([[SCRATCH]]) })
+    // Without the histories, as the dialog says.
     expect(await inAccount()).toEqual({ 'a.scm': 'typed just now', 'labs/b.scm': '2' })
-    expect(asksOnLeaving()).toBe(false)
+    // Which has the other tabs start over.
+    expect(localStorage.getItem('scamper-account-changed')).not.toBeNull()
+    // What is typed until the next page is there would be lost, so the file is closed.
+    expect(mockEditorHandle.adapter?.isLoaded()).toBe(false)
+    expect(await files.loadFile('a.scm')).toBe('typed just now')
+    // The second time is after the browser's Stop button, which keeps this page.
+    expect([asksOnLeaving(), asksOnLeaving()]).toEqual([false, true])
   })
 
   test('has nothing to say about files if there are none', async () => {
@@ -219,6 +243,7 @@ describe('signing in', () => {
 
   describe('if a file cannot be copied', () => {
     beforeEach(async () => {
+      await (await account()).fs.saveFile('a.scm', 'theirs')
       await start({ 'a.scm': '1', 'b.scm': '2' })
       await isListed('b.scm')
       const load = files.loadBytes.bind(files)
@@ -228,16 +253,20 @@ describe('signing in', () => {
     })
 
     test('says which, and stays', async () => {
+      const dialog = await findByRole(document.body, 'dialog', { name: 'Some files were not copied' })
+      // Where Enter does no harm.
+      expect(getByRole(dialog, 'button', { name: 'Stay Here' }).hasAttribute('autofocus')).toBe(true)
       const said = await answer('Some files were not copied', 'Stay Here')
       expect(said).toContain('b.scm: It is broken.')
-      expect(said).not.toContain('a.scm')
+      expect(said).not.toContain('a.scm: ')
+      expect(said).toContain('a.scm -> a (from this browser).scm')
       await hasStayed('a.scm', 'b.scm')
     })
 
     test('goes without it only if the student wants that', async () => {
       await answer('Some files were not copied', 'Go Without Them')
       await vi.waitFor(() => { expect(goToProject.mock.calls).toEqual([[SCRATCH]]) })
-      expect(await inAccount()).toEqual({ 'a.scm': '1' })
+      expect(await inAccount()).toEqual({ 'a.scm': 'theirs', 'a (from this browser).scm': '1' })
       expect(asksOnLeaving()).toBe(false)
     })
   })
@@ -248,7 +277,7 @@ describe('signing in', () => {
     site.isAway = (url) => url.endsWith('b.scm')
     await signIn()
     expect(await answer('Could not copy your files into your account', 'OK'))
-      .toContain('All of them are still in this page')
+      .toContain('They are all still in this page')
     await hasStayed('a.scm', 'b.scm')
 
     site.isAway = () => false
@@ -256,6 +285,46 @@ describe('signing in', () => {
     await vi.waitFor(() => { expect(goToProject).toHaveBeenCalledOnce() })
     // What the first try copied is not there twice.
     expect(await inAccount()).toEqual({ 'a.scm': '1', 'b.scm': '2' })
+  })
+
+  describe('once more, after some files were copied and then changed here', () => {
+    beforeEach(async () => {
+      // Theirs has the text of another file that is copied.
+      await (await account()).fs.saveFile('b.scm', 'first a')
+      await start({ 'a.scm': 'first a', 'b.scm': 'first b', 'z.scm': 'z' })
+      await isListed('z.scm')
+      site.isAway = (url) => url.endsWith('z.scm')
+      await signIn()
+      await answer('Could not copy your files into your account', 'OK')
+      await hasStayed('a.scm')
+      site.isAway = () => false
+      await files.saveFile('a.scm', 'second a')
+      await files.saveFile('b.scm', 'second b')
+    })
+
+    test('replaces those copies, and nothing else', async () => {
+      await signIn()
+      expect(await answer('Some copies were renamed', 'OK')).not.toContain('a.scm -> ')
+      await vi.waitFor(() => { expect(goToProject).toHaveBeenCalledOnce() })
+      expect(await inAccount()).toEqual({
+        'a.scm': 'second a', 'b.scm': 'first a', 'b (from this browser).scm': 'second b', 'z.scm': 'z',
+      })
+    })
+
+    test('replaces nothing of someone else who signs in then', async () => {
+      const projects = new ServerProjects(BASE_URL)
+      const id = await projects.create('Scratch of someone else')
+      const theirs = await projects.open(id)
+      await theirs?.fs.saveFile('a.scm', 'first a')
+      vi.spyOn(ServerProjects.prototype, 'openScratch')
+        .mockImplementation(async () => (await projects.open(id)) ?? FS.getBackend())
+      await signIn()
+      await answer('Some copies were renamed', 'OK')
+      await vi.waitFor(() => { expect(goToProject.mock.calls).toEqual([[id]]) })
+      expect(await inAccount()).toEqual({
+        'a.scm': 'first a', 'a (from this browser).scm': 'second a', 'b.scm': 'second b', 'z.scm': 'z',
+      })
+    })
   })
 
   test('stays if the browser forgets at once who has signed in', async () => {
@@ -269,20 +338,47 @@ describe('signing in', () => {
     await hasStayed('a.scm')
   })
 
+  test('says that it copies, which stops a program that would go on writing', async () => {
+    await start({ 'a.scm': '(define f (lambda () (f)))\n(f)', 'b.scm': '2' })
+    await isListed('a.scm')
+    button('Open a.scm').click()
+    await vi.waitFor(() => { expect(mockEditorHandle.adapter?.isLoaded()).toBe(true) })
+    button(/^(Autorun|Run)$/).click()
+    await vi.waitFor(() => { button('Stop') })
+
+    const { reading, finish } = holdReading()
+    const dialog = await signIn()
+    await vi.waitFor(() => { expect(reading).toHaveBeenCalled() })
+    expect(getByRole(dialog, 'status').textContent)
+      .toBe('Copying your files into your account…')
+    expect(queryByRole(document.body, 'button', { name: 'Stop', hidden: true })).toBeNull()
+    finish()
+    await vi.waitFor(() => { expect(goToProject).toHaveBeenCalledOnce() })
+  })
+
   test('stays if the dialog is closed before all of it is done', async () => {
     await start({ 'a.scm': '1' })
     await isListed('a.scm')
-    let finish: () => void = () => undefined
-    const load = files.loadBytes.bind(files)
-    const copying = vi.spyOn(files, 'loadBytes').mockImplementation(async (name) => {
-      await new Promise<void>((resolve) => { finish = resolve })
-      return load(name)
-    })
+    const { reading, finish } = holdReading()
     const dialog = await signIn()
-    await vi.waitFor(() => { expect(copying).toHaveBeenCalled() })
-    getByRole(dialog, 'button', { name: 'Keep working in this browser instead' }).click()
+    await vi.waitFor(() => { expect(reading).toHaveBeenCalled() })
+    closeDialog(dialog)
     finish()
     await hasStayed('a.scm')
+  })
+
+  test('copies nothing if the dialog is closed while the password is checked', async () => {
+    await start({ 'a.scm': '1' })
+    await isListed('a.scm')
+    const users: (string | null)[] = []
+    Object.defineProperty(site, 'user', {
+      get: () => users.at(-1) ?? null,
+      set: (user: string | null) => users.push(user),
+    })
+    closeDialog(await signIn())
+    await vi.waitFor(() => { expect(users).toEqual([USER, null]) })
+    await hasStayed('a.scm')
+    expect(await inAccount()).toEqual({})
   })
 
   test('with a wrong password changes nothing', async () => {

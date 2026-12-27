@@ -2,6 +2,7 @@ import { fileOfHistory } from '../history/flat-file'
 import {
   isBinaryName,
   isHiddenName,
+  previewOf,
   refuseBinary,
   refuseNameClash,
   type Bytes,
@@ -17,16 +18,14 @@ export class MemoryFileSystem implements FS {
   private readonly files = new Map<string, Bytes>()
 
   getFileList(): Promise<FileEntry[]> {
-    return Promise.resolve(this.entries().sort((a, b) => a.name.localeCompare(b.name)))
-  }
-
-  /** @returns the files in the order in which they were made */
-  protected entries(): FileEntry[] {
-    return [...this.files].map(([name, bytes]) => ({
+    const entries = [...this.files].map(([name, bytes]) => ({
       name,
-      preview: isHiddenName(name) || isBinaryName(name) ? null : previewOf(bytes),
+      preview: isHiddenName(name) || isBinaryName(name)
+        ? null
+        : previewOf(new TextDecoder().decode(bytes)),
       isDirectory: false,
     }))
+    return Promise.resolve(entries.sort((a, b) => a.name.localeCompare(b.name)))
   }
 
   fileExists(filename: string): Promise<boolean> {
@@ -69,9 +68,4 @@ export class MemoryFileSystem implements FS {
     await this.saveBytes(to, await this.loadBytes(from))
     this.files.delete(from)
   }
-}
-
-/** @returns the first lines of a text */
-function previewOf(bytes: Bytes): string {
-  return new TextDecoder().decode(bytes).split('\n').slice(0, 5).join('\n')
 }

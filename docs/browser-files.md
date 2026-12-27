@@ -63,10 +63,14 @@ In the second case the files are in a `MemoryFileSystem` (`src/fs/memory.ts`), s
 once the page is.
 The IDE says so above the list of files, asks before the page is left, and leaves out the other
 projects and sharing.
+We expect that Safari on an iPhone or iPad does not ask, since it does not tell a page that it is
+about to be left, but nobody has tried that.
 Whoever signs in from there gets the files copied into the Scratch of their account before the
 page goes to it (`takeFilesAlong` in `src/app/web/local-import.ts`).
 If some cannot be copied, the page says which, and stays if the student wants that.
 Then they are signed out again, since the page still shows the files that are only in it.
+That goes for other tabs of the window too, which ask to sign in again.
+The next try replaces what an earlier one has copied.
 `files.html` has nothing to show in such a window.
 
 ## How it is built

@@ -160,7 +160,7 @@ describe('what the drawer shows', () => {
     setFoldersOpen(['labs', 'old'], true)
     await flushPromises()
     expect(rows()).toEqual([
-      'Folder labs', 'Open labs/lab1.scm', 'Open labs/.folder',
+      'Folder labs', 'Open labs/.folder', 'Open labs/lab1.scm',
       'Folder old', 'Open old/.gone.scm.history',
     ])
     await pick('old', 'Delete')

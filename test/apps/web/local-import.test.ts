@@ -192,8 +192,9 @@ describe('what is in this browser', () => {
   })
 
   test('is no file that has the name of a folder there', async () => {
-    await write(there, SCRATCH, { lab: 'a file' })
-    await write(here, BROWSER_SCRATCH, { 'b.scm': '2' })
+    await write(there, SCRATCH, { lab: 'a file', notes: 'another' })
+    // The folder notes is empty.
+    await write(here, BROWSER_SCRATCH, { 'b.scm': '2', 'notes/.folder': '' })
     // Of an older release, or the check for that would have refused it here too.
     const { fs } = await here.openScratch()
     await fs.saveFile('lab/a.scm', '1')
@@ -203,7 +204,9 @@ describe('what is in this browser', () => {
     await made
     expect(title).toBe('Some files were not copied')
     expect(message).toContain('lab/a.scm: ')
-    expect(await inAccount()).toEqual({ Scratch: { 'lab': 'a file', 'b.scm': '2' } })
+    expect(message).toContain('notes: notes is a file, not a folder')
+    expect(await inAccount())
+      .toEqual({ Scratch: { 'lab': 'a file', 'notes': 'another', 'b.scm': '2' } })
   })
 
   test('is offered by one tab only', async () => {
