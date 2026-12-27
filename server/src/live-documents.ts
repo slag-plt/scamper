@@ -44,6 +44,11 @@ interface Context {
 export interface LiveDocuments {
   /** Takes what a page says over `socket`. */
   connect: (socket: WebSocket, page: Context) => void
+  /**
+   * Closes each file for the pages that may not have it open any more. Something other than
+   * this server can have changed that, as when an administrator deletes an account.
+   */
+  checkAccess: () => Promise<void>
   /** Takes no more edits, and stores those that it has taken. */
   stop: () => Promise<void>
 }
@@ -106,7 +111,7 @@ export function createLiveDocuments(
           onAccessChanged: async (userId) => {
             const affected = document.getConnections().filter(({ context }) =>
               userId === undefined || (context as Context).user.id === userId)
-            await Promise.all(affected.map(checkAccess))
+            await Promise.all(affected.map(checkAgain))
             tell(document, { is: 'project-changed' })
           },
           onEnded: (reason) => {
@@ -220,10 +225,10 @@ export function createLiveDocuments(
    *          the project changes.
    */
   function mayStay(connection: Connection): Promise<boolean> {
-    return checks.get(connection) ?? checkAccess(connection)
+    return checks.get(connection) ?? checkAgain(connection)
   }
 
-  function checkAccess(connection: Connection): Promise<boolean> {
+  function checkAgain(connection: Connection): Promise<boolean> {
     const check = closeUnlessAllowed(connection)
     checks.set(connection, check)
     return check
@@ -235,15 +240,23 @@ export function createLiveDocuments(
    * @returns whether the file stays open
    */
   async function closeUnlessAllowed(connection: Connection): Promise<boolean> {
-    let reason: Closed = 'replaced'
+    const reason = await reasonToClose(connection).catch(reasonFor)
+    if (reason !== undefined) connection.close({ code: 4404, reason })
+    return reason === undefined
+  }
+
+  /**
+   * @returns why a page may not go on with its file as it does, if so
+   * @throws if it cannot be told
+   */
+  async function reasonToClose({ document, context, readOnly }: Connection) {
     try {
-      const role = await roleIn(connection.document.name, connection.context as Context)
-      if (connection.readOnly === (role === 'view')) return true
+      const role = await roleIn(document.name, context as Context)
+      return readOnly === (role === 'view') ? undefined : 'replaced'
     } catch (error) {
-      reason = reasonFor(error)
+      if (error instanceof DocumentEnded) return error.why
+      throw error
     }
-    connection.close({ code: 4404, reason })
-    return false
   }
 
   /** Waits for `storing`. If that fails, the document is stored again later. */
@@ -283,6 +296,22 @@ export function createLiveDocuments(
       socket.on('close', (code, reason) => {
         client.handleClose({ code, reason: reason.toString() })
       })
+    },
+
+    // One after the other: all at once, they would hold up everything else while the
+    // database hangs.
+    async checkAccess() {
+      for (const document of hocuspocus.documents.values()) {
+        for (const connection of document.getConnections()) {
+          try {
+            const reason = await reasonToClose(connection)
+            if (reason !== undefined) connection.close({ code: 4404, reason })
+          } catch (error) {
+            // While the database does not answer, whoever is here may stay.
+            console.error('Could not check who has a document open:', error)
+          }
+        }
+      }
     },
 
     async stop() {

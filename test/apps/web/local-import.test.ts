@@ -24,7 +24,7 @@ let locks: FakeLocks
 let here: BrowserProjects
 let there: ServerProjects
 
-beforeEach(() => {
+beforeEach(async () => {
   installMemoryStorage()
   installStorage()
   locks = FakeLocks.install()
@@ -32,6 +32,8 @@ beforeEach(() => {
   setAccount(USER)
   here = new BrowserProjects()
   there = new ServerProjects(BASE_URL)
+  // Which makes it, as the page does before anyone can ask for it by its id.
+  await there.openScratch()
 })
 
 afterEach(() => {

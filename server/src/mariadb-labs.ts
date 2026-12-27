@@ -12,7 +12,7 @@ import type { LabStore, LinkedLab, NewLab } from './stores'
  * That someone runs one of `labs`: as its owner or as an assistant, and only while they are
  * an instructor. This alone says who does. Takes their id three times.
  */
-const RUNS_LAB = `(
+export const RUNS_LAB = `(
   EXISTS (SELECT 1 FROM instructors WHERE instructors.user_id = ?)
   AND (labs.owner_id = ? OR EXISTS (
     SELECT 1 FROM lab_staff WHERE lab_staff.lab_id = labs.id AND lab_staff.user_id = ?)))`
@@ -124,6 +124,14 @@ export class MariaDbLabStore implements LabStore {
 
   async removeStaff(id: string, userId: string): Promise<void> {
     await this.sql.query('DELETE FROM lab_staff WHERE lab_id = ? AND user_id = ?', [id, userId])
+  }
+
+  async projectsOf(id: string): Promise<string[]> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT project_id FROM lab_projects WHERE lab_id = ?',
+      [id],
+    )
+    return rows.map((row) => row.project_id as string)
   }
 
   // ---------- for students ----------

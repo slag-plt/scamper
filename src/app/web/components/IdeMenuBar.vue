@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import PopupMenu from './PopupMenu.vue'
 import type { MenuItem } from '../menu'
 import type { OpenProject } from '../../../fs'
-import { whoHas } from '../in-words'
+import { isPrivate, whoCanSee } from '../in-words'
 import { placesFor, type DrawerItem } from '../folders'
 import { PROJECTS_PAGE } from '../page-project'
 import { useScamperSession } from '../composables/use-scamper-session'
@@ -167,10 +167,6 @@ function refreshEditorStatus() {
 }
 
 const isRunning = computed(() => session.currentRun.value !== null)
-
-/** Whether nobody but whoever is here has the project. */
-const isPrivate = computed(() =>
-  props.project?.role === 'owner' && props.project.others.length === 0)
 
 /** @returns `item`, which changes the project, and is not for those who only look at it */
 function changing(item: MenuItem): MenuItem {
@@ -702,9 +698,11 @@ onUnmounted(() => {
       <span aria-hidden="true">/</span>
       <span class="project-name" :title="project.name">{{ project.name }}</span>
       <!-- Always in sight, since they can read whatever is typed here. -->
-      <span v-if="!isPrivate" class="project-people" :title="project.others.join(', ')">{{
-        whoHas(project)
-      }}</span>
+      <span
+        v-if="!isPrivate(project)"
+        class="project-people"
+        :title="[...project.others, ...(project.lab?.instructors ?? [])].join(', ')"
+      >{{ whoCanSee(project) }}</span>
       <button v-if="canShare" type="button" class="share" @click="share?.()">Share…</button>
     </nav>
   </div>

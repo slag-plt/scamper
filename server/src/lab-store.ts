@@ -15,17 +15,12 @@ export interface StoredLab extends Omit<NewLab, 'token'> {
  * and their address.
  */
 export class MemoryLabStore implements LabStore {
-  /** The ids of those who may run labs. */
-  readonly instructors: Set<string>
-
   private readonly labs: Map<string, StoredLab>
+  private readonly instructors: Set<string>
 
-  constructor(
-    private readonly projects: MemoryProjects,
-    instructors: Iterable<string>,
-  ) {
-    this.instructors = new Set(instructors)
+  constructor(private readonly projects: MemoryProjects) {
     this.labs = projects.labs
+    this.instructors = projects.instructors
   }
 
   isInstructor(userId: string): Promise<boolean> {
@@ -35,7 +30,7 @@ export class MemoryLabStore implements LabStore {
   list(userId: string): Promise<LabEntry[]> {
     return Promise.resolve(
       [...this.labs.values()]
-        .filter((lab) => this.runs(userId, lab))
+        .filter((lab) => this.projects.runsLab(userId, lab))
         .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
         .map((lab) => this.entryOf(lab, userId)))
   }
@@ -43,7 +38,7 @@ export class MemoryLabStore implements LabStore {
   find(userId: string, id: string): Promise<LabEntry | undefined> {
     const lab = this.labs.get(id)
     return Promise.resolve(
-      lab !== undefined && this.runs(userId, lab) ? this.entryOf(lab, userId) : undefined)
+      lab !== undefined && this.projects.runsLab(userId, lab) ? this.entryOf(lab, userId) : undefined)
   }
 
   create(lab: NewLab): Promise<boolean> {
@@ -87,6 +82,10 @@ export class MemoryLabStore implements LabStore {
 
   removeStaff(id: string, userId: string): Promise<void> {
     return this.change(id, (lab) => { lab.staff.delete(userId) })
+  }
+
+  projectsOf(id: string): Promise<string[]> {
+    return Promise.resolve(this.projects.inLab(id).map(([projectId]) => projectId))
   }
 
   // ---------- for students ----------
@@ -135,10 +134,6 @@ export class MemoryLabStore implements LabStore {
 
   private instructorsOf({ ownerId, staff }: StoredLab): string[] {
     return [ownerId, ...staff].filter((userId) => this.instructors.has(userId))
-  }
-
-  private runs(userId: string, { ownerId, staff }: StoredLab): boolean {
-    return this.instructors.has(userId) && (ownerId === userId || staff.has(userId))
   }
 
   private canStartFrom({ ownerId }: { ownerId: string }, starterId: string | null): boolean {

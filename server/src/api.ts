@@ -211,6 +211,11 @@ async function routeProjects(
 
   switch (rest.join('/')) {
     case '': {
+      if (method === 'GET') {
+        const found = await projects.find(userId, id)
+        if (found === undefined) return noProject(id)
+        return { status: 200, body: (await labs.addTo([found]))[0] }
+      }
       if (method !== 'PATCH' && method !== 'DELETE') return methodNotAllowed(method)
       if (role !== 'owner') return notAllowed(role)
       if (method === 'DELETE') {
@@ -226,10 +231,13 @@ async function routeProjects(
         : changed(await projects.rename(id, name))
     }
 
-    case 'archived':
-      return method === 'PUT' || method === 'DELETE'
-        ? changed(await projects.setArchived(userId, id, method === 'PUT'))
-        : methodNotAllowed(method)
+    case 'archived': {
+      if (method !== 'PUT' && method !== 'DELETE') return methodNotAllowed(method)
+      const isDone = await projects.setArchived(userId, id, method === 'PUT')
+      return isDone || role !== 'instructor'
+        ? changed(isDone)
+        : { status: 403, body: { error: 'This project is not in your list' } }
+    }
 
     case 'membership':
       if (method !== 'DELETE') return methodNotAllowed(method)

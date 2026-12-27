@@ -169,7 +169,7 @@ describe('while the server is away', () => {
     ['at all', () => true],
     ['whether there is one', (url: string) => url.endsWith('/config.json')],
     ['about the session', (url: string) => url.endsWith('/get-session')],
-    ['about the projects', (url: string) => url.endsWith('/projects')],
+    ['about the projects', (url: string) => url.includes('/projects')],
   ])('a page for a project of an account waits if it does not answer %s', async (_, isAway) => {
     const project = await inAccount('lab')
     expect(await loadLate(`/?project=${project}`, isAway))
@@ -244,7 +244,7 @@ describe('while the server is away', () => {
     'the browser\'s Scratch opens if there is no answer from %s', async (part) => {
       // As someone who is signed in has it from an earlier try.
       setAccount(USER)
-      site.isAway = (url) => url.endsWith(part)
+      site.isAway = (url) => url.includes(part)
       expect(await load('/?project=scratch')).toBe('scratch')
       expect(sayAway).not.toHaveBeenCalled()
       expect([usesServerFiles(), serverSession()?.user ?? null, getAccount()])
@@ -266,7 +266,7 @@ describe('while the server is away', () => {
     test.each(['/config.json', '/auth/methods', '/get-session', '/projects'])(
       'a page says so before long, at %s', async (part) => {
         const project = await inAccount('lab')
-        site.isAway = (url) => url.endsWith(part)
+        site.isAway = (url) => url.includes(part)
         const loading = load(`/?project=${project}`)
         await vi.advanceTimersByTimeAsync(4000)
         expect(sayAway).not.toHaveBeenCalled()

@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
-import { readStoredConfig } from '../../../src/app/web/ide-config'
+import { readStoredConfig, writeStoredConfig } from '../../../src/app/web/ide-config'
+import { openPageProject } from '../../../src/app/web/page-project'
 import { allModalsAnswered } from '../../../src/app/web/composables/use-modals'
 import * as FS from '../../../src/fs'
 import { setAccount } from '../../../src/fs/account'
@@ -160,10 +161,155 @@ async function press(dialog: HTMLElement, name: string) {
 /** Has someone come back to the page, which then looks for what is new. */
 const comeBack = () => window.dispatchEvent(new Event('focus'))
 
+/** Leaves no room in the browser for edits that are not saved. */
+function fillBrowser() {
+  const setItem = localStorage.setItem.bind(localStorage)
+  vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+    if (key.includes('unsaved')) throw new Error('No room')
+    setItem(key, value)
+  })
+}
+
 const isLeft = () =>
   vi.waitFor(() => {
     expect(address.leaveFor.mock.calls).toEqual([['projects.html', 'replace']])
   }, { timeout: 5000 })
+
+/** Makes a lab of Hart's, and has `owner` start "lab 3" from it. @returns their ids */
+async function startLab(owner: string, instructors = ['hart', 'sam']) {
+  const { labs, projects: { instructors: all } } = server.stores
+  for (const name of instructors) all.add(name)
+  const made = required(await labs.create('hart', 'lab 3', null), 'the lab')
+  const { id } = required(await labs.start(owner, made.link ?? ''), 'the project')
+  await server.stores.files.write(id, 'main.scm', new TextEncoder().encode('"main"'))
+  return { lab: made.id, project: id }
+}
+
+describe('a project in a lab', () => {
+  test('says at the top which instructors can see it now', async () => {
+    const { lab, project } = await startLab(USER)
+    await start(project)
+    await open('main.scm', '"main"')
+    await barSays('Projects/lab 3hart can see thisShare…')
+    const { labs, shares } = server.stores
+    await labs.addStaff(lab, 'sam')
+    await barSays('Projects/lab 3hart and sam can see thisShare…')
+    await shares.addLink(project, 'view')
+    await shares.follow('Ben', (await shares.sharingOf(project)).links.view ?? '')
+    await barSays('Projects/lab 3with Ben · hart and sam can see thisShare…')
+    expect(bar().querySelector('.project-people')?.getAttribute('title')).toBe('Ben, hart, sam')
+    await labs.removeStaff(lab, 'sam')
+    await barSays('Projects/lab 3with Ben · hart can see thisShare…')
+    await labs.remove(lab)
+    await barSays('Projects/lab 3with BenShare…')
+  })
+
+  test('says in the dialog to share it that they need no link', async () => {
+    const names = ['cleo', 'dan', 'eve', 'fay']
+    const { lab, project } = await startLab(USER, ['hart', ...names])
+    await start(project)
+    getByRole(bar(), 'button', { name: 'Share…' }).click()
+    const dialog = await dialogCalled('Share lab 3')
+    const who = getByRole(dialog, 'group', { name: 'Who has it' })
+    const says = (text: string) => vi.waitFor(() => {
+      expect(who.textContent.replace(/\s+/g, ' ')).toContain(text)
+    })
+    await says('part of lab 3. Its instructors can see and edit it without a link: hart.')
+    for (const name of names) await server.stores.labs.addStaff(lab, name)
+    comeBack()
+    // Each by name, which the bar has no room for.
+    await says('without a link: hart, cleo, dan, eve, and fay.')
+    server.stores.projects.instructors.clear()
+    comeBack()
+    await says('This project is part of lab 3. No instructor can see it now.')
+    await barSays('Projects/lab 3lab 3 · no instructor can see this nowShare…')
+    await server.stores.labs.remove(lab)
+    comeBack()
+    await vi.waitFor(() => { expect(who.textContent).not.toContain('part of') })
+  })
+
+  test('says so where a file is copied to it, before that is done', async () => {
+    const { project } = await startLab(USER)
+    await server.put('main.scm', '"main"')
+    await start(SCRATCH)
+    getByRole(document.body, 'button', { name: 'Actions for main.scm' }).click()
+    ;(await findByRole(document.body, 'menuitem', { name: 'Copy to Project…' })).click()
+    const dialog = await dialogCalled('Copy to a project')
+    const { options } = getByRole<HTMLSelectElement>(dialog, 'combobox')
+    expect([...options].find(({ value }) => value === project)?.label)
+      .toBe('lab 3 (lab 3, seen by hart)')
+  })
+
+  describe('for its instructor', () => {
+    let lab: string
+    let project: string
+
+    beforeEach(async () => {
+      server.stores.projects.instructors.add(USER)
+      ;({ lab, project } = await startLab('Ben', ['hart']))
+      await server.stores.labs.addStaff(lab, USER)
+    })
+
+    test('opens to be edited, although it is not in the list', async () => {
+      expect((await new ServerProjects(server.url).list()).map(({ id }) => id)).toEqual([SCRATCH])
+      await start(project)
+      await barSays(`Projects/lab 3from Ben · hart and ${USER} can see this`)
+      await open('main.scm', '"main"')
+      type('"ours"')
+      await vi.waitFor(async () => {
+        expect(await contentsOf(project, 'main.scm')).toBe('"ours"')
+      })
+      comeBack()
+      await flushPromises()
+      expect(queryByRole(document.body, 'dialog')).toBeNull()
+    })
+
+    test('is not the one that they come back to', async () => {
+      await start(SCRATCH)
+      unmount?.()
+      await start(project)
+      expect(readStoredConfig()?.lastProject).toEqual({ [USER]: SCRATCH })
+    })
+
+    test('is not either if they used it last before they ran the lab', async () => {
+      await start(SCRATCH)
+      unmount?.()
+      const config = required(readStoredConfig(), 'what the browser remembers')
+      writeStoredConfig({ ...config, lastProject: { [USER]: project } })
+      const opened = await openPageProject(new ServerProjects(server.url))
+      expect(opened !== 'missing' && opened.project?.id).toBe(SCRATCH)
+    })
+
+    test('is left once it is not in the lab, and what was typed last is in Scratch', async () => {
+      await start(project)
+      await open('main.scm', '"main"')
+      vi.spyOn(server.stores.documentStore, 'save').mockRejectedValue(new Error('Too slow'))
+      vi.spyOn(console, 'error').mockReturnValue()
+      type('"mine"')
+      await server.stores.labs.removeStaff(lab, USER)
+      expect(await answer('You do not have lab 3 any more', 'OK'))
+        .toContain('It is not in your lab any more, or was deleted.')
+      await answer('Your changes are in Scratch', 'OK')
+      await isLeft()
+      expect(await contentsOf(SCRATCH, 'main.scm')).toBe('"mine"')
+    })
+
+    test('is only for looking at after that for one who has a link to view as well', async () => {
+      const { shares, labs } = server.stores
+      await shares.addLink(project, 'view')
+      await shares.follow(USER, (await shares.sharingOf(project)).links.view ?? '')
+      await start(project)
+      await open('main.scm', '"main"')
+      fillBrowser()
+      vi.spyOn(server.stores.documentStore, 'save').mockRejectedValue(new Error('Too slow'))
+      vi.spyOn(console, 'error').mockReturnValue()
+      type('"mine"')
+      await labs.remove(lab)
+      expect(await answer('You can only look at lab 3 now', 'OK'))
+        .toContain('It is not in your lab any more.')
+    })
+  })
+})
 
 describe('one\'s own project', () => {
   beforeEach(async () => { await make(USER) })
@@ -239,11 +385,12 @@ describe('one\'s own project', () => {
     await barSays('Projects/lab 3with Ben, Cleo, and DanShare…')
     const dialog = await share()
     await press(dialog, 'Remove Ben')
-    await vi.waitFor(() => { expect(dialog.textContent).toContain('Ben does not have it any more.') })
+    await vi.waitFor(() => { expect(dialog.textContent).toContain('Ben does not have it by a link any more.') })
     expect(queryByRole(dialog, 'textbox', { name: 'Link to view' })).toBeNull()
     await barSays('Projects/lab 3with Cleo and DanShare…')
     await press(dialog, 'Stop sharing')
     await vi.waitFor(() => { expect(dialog.textContent).toContain('Nobody but you yet.') })
+    expect(dialog.textContent).toContain('Nobody has it by a link any more.')
     await barSays('Projects/lab 3Share…')
     expect(await server.stores.shares.sharingOf('lab')).toEqual({ links: {}, members: [] })
   })
@@ -759,11 +906,12 @@ describe('a project of someone else', () => {
   })
 
   test('is left once one is removed from it, and comes back to the page', async () => {
-    await join(USER, 'edit')
+    await join(USER, 'view')
     await start('lab')
     await server.stores.shares.remove('lab')
     comeBack()
-    await answer('You do not have lab 3 any more', 'OK')
+    expect(await answer('You do not have lab 3 any more', 'OK'))
+      .toContain('Ben does not share it with you any more')
     await isLeft()
   })
 
@@ -804,21 +952,12 @@ describe('a project of someone else', () => {
     expect(await contentsOf(SCRATCH, 'main.scm')).toBe('"another"')
   })
 
-  /** Leaves no room in the browser for edits that are not saved. */
-  function fillBrowser() {
-    const setItem = localStorage.setItem.bind(localStorage)
-    vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
-      if (key.includes('unsaved')) throw new Error('No room')
-      setItem(key, value)
-    })
-  }
-
   /** Has `change` close the open file, and types something before the page knows why. */
   async function typeAfter(change: () => Promise<unknown>, contents: string) {
     const respond = globalThis.fetch
     const held: (() => void)[] = []
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-      if (input.endsWith('/projects')) {
+      if (input.endsWith('/projects/lab')) {
         await new Promise<void>((resolve) => { held.push(resolve) })
       }
       return respond(input, init)

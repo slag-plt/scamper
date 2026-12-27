@@ -119,8 +119,14 @@ export interface Projects {
   /** @returns what `userId` may do in a project, or undefined if they have no part in it */
   roleOf(userId: string, projectId: string): Promise<Role | undefined>
 
-  /** @returns every project that `userId` has a part in, the last changed first */
+  /** @returns every project that `userId` has, the last changed first */
   list(userId: string): Promise<ProjectEntry[]>
+
+  /**
+   * @returns a project as `userId` sees it, or undefined if they have no part in it. Those
+   *          who run its lab have one, though it is not in their list.
+   */
+  find(userId: string, projectId: string): Promise<ProjectEntry | undefined>
 
   /**
    * Makes a project, with `files` in it if there are any. All of that or nothing.
@@ -141,7 +147,10 @@ export interface Projects {
 
   rename(projectId: string, name: string): Promise<boolean>
 
-  /** Puts a project out of the way in the list of `userId`, or back. */
+  /**
+   * Puts a project out of the way in the list of `userId`, or back.
+   * @returns false also if it is not in their list
+   */
   setArchived(userId: string, projectId: string, isArchived: boolean): Promise<boolean>
 
   /** Deletes a project for good, with its files and histories, but not one that others have. */
@@ -227,6 +236,9 @@ export interface LabStore {
   addStaff(id: string, email: string): Promise<boolean>
 
   removeStaff(id: string, userId: string): Promise<void>
+
+  /** @returns the ids of the projects in a lab */
+  projectsOf(id: string): Promise<string[]>
 
   // ---------- for students ----------
 

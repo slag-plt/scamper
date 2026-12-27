@@ -3,12 +3,13 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { Access, ProjectEntry, Sharing } from '../../../fs/projects'
 import type { ServerProjects } from '../../../fs/server-projects'
+import { allInWords } from '../in-words'
 import { shareLink } from '../share-link'
 import AppModal from './AppModal.vue'
 
 // Not events, which Vue drops once the dialog is closed: a request can still fail then.
 const props = defineProps<{
-  project: Pick<ProjectEntry, 'id' | 'name'>
+  project: Pick<ProjectEntry, 'id' | 'name' | 'lab'>
   projects: ServerProjects
   /** Called when who has it may be different. */
   onChange: () => void
@@ -153,7 +154,7 @@ function selectAll(event: FocusEvent) {
               :aria-label="`Remove ${name}`"
               :disabled="isBusy"
               @click="
-                apply(projects.removeMember(project.id, id), `${name} does not have it any more.`)
+                apply(projects.removeMember(project.id, id), `${name} does not have it by a link any more.`)
               "
             >
               Remove
@@ -165,6 +166,14 @@ function selectAll(event: FocusEvent) {
           project.
         </p>
       </template>
+      <p v-if="project.lab" class="note lab">
+        This project is part of {{ project.lab.name }}.
+        <template v-if="project.lab.instructors.length > 0">
+          Its instructors can see and edit it without a link:
+          {{ allInWords(project.lab.instructors) }}.
+        </template>
+        <template v-else>No instructor can see it now.</template>
+      </p>
     </div>
 
     <p class="status" role="status">{{ status }}</p>
@@ -174,7 +183,7 @@ function selectAll(event: FocusEvent) {
         type="button"
         class="modal-button modal-button--danger"
         :disabled="isBusy || !isShared"
-        @click="apply(projects.stopSharing(project.id), 'Nobody else has it any more.')"
+        @click="apply(projects.stopSharing(project.id), 'Nobody has it by a link any more.')"
       >
         Stop sharing
       </button>
@@ -200,6 +209,10 @@ function selectAll(event: FocusEvent) {
 
 .note {
   opacity: 0.8;
+}
+
+.lab {
+  margin-top: 0.4rem;
 }
 
 /* Its place is kept, so that the buttons do not move as it says something. */

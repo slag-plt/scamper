@@ -21,11 +21,19 @@ export class ServerProjects implements Projects {
     return projectUrl(this.serverUrl, { id })
   }
 
+  // A page waits for these two before it shows anything.
+
   async list(): Promise<ProjectEntry[]> {
-    // A page waits for this before it shows anything.
     const signal = AbortSignal.timeout(ANSWER_TIMEOUT_MS)
     const response = await this.request('GET', this.root, undefined, signal)
     return ((await response.json()) as { projects: ProjectEntry[] }).projects
+  }
+
+  async find(id: string): Promise<ProjectEntry | undefined> {
+    const signal = AbortSignal.timeout(ANSWER_TIMEOUT_MS)
+    const response = await ask('GET', this.addressOf(id), undefined, signal)
+    if (response.status === 404) return undefined
+    return (await (await accepted(response)).json()) as ProjectEntry
   }
 
   async create(name: string, files?: ProjectFiles): Promise<string> {
@@ -50,7 +58,7 @@ export class ServerProjects implements Projects {
   }
 
   async open(id: string): Promise<Backend | undefined> {
-    const project = (await this.list()).find((entry) => entry.id === id)
+    const project = await this.find(id)
     return project && serverBackend(this.serverUrl, project)
   }
 

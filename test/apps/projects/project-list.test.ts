@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import { howLongAgo, listed } from '../../../src/app/projects/project-list'
-import { inWords, whoHas } from '../../../src/app/web/in-words'
+import { inWords, whoCanSee, whoHas } from '../../../src/app/web/in-words'
 import { MAX_NAME_LENGTH, problemWithProjectName } from '../../../src/app/web/project-name'
 import type { ProjectEntry } from '../../../src/fs/projects'
 import { ServerProjects } from '../../../src/fs/server-projects'
@@ -44,6 +44,27 @@ test.each<[string, Partial<ProjectEntry>]>([
   ['from Cleo, view only', { role: 'view', owner: 'Cleo', others: ['Cleo'] }],
 ])('a project says who has it: %s', (expected, changes) => {
   expect(whoHas(entry(changes))).toBe(expected)
+})
+
+test.each<[string, string, Partial<ProjectEntry>]>([
+  ['Lab 3, seen by Hart', 'Hart can see this', {}],
+  ['with Ben · Lab 3, seen by Hart', 'with Ben · Hart can see this', { others: ['Ben'] }],
+  [
+    'from Cleo, view only · Lab 3, seen by Hart', 'from Cleo, view only · Hart can see this',
+    { role: 'view', owner: 'Cleo', others: ['Cleo'] },
+  ],
+  [
+    'from Cleo, with Ben · Lab 3, seen by Hart', 'from Cleo, with Ben · Hart can see this',
+    { role: 'edit', owner: 'Cleo', others: ['Cleo', 'Ben'] },
+  ],
+])('one in a lab says who sees it: %s', (inList, atTop, changes) => {
+  const lab = { name: 'Lab 3', instructors: ['Hart'], hasLink: true }
+  const project = entry({ lab, ...changes })
+  expect([whoHas(project), whoCanSee(project)]).toEqual([inList, atTop])
+  const unseen = { ...project, lab: { ...lab, instructors: [] } }
+  expect(whoHas(unseen)).toBe(inList.replace(', seen by Hart', ' · no instructor can see this now'))
+  expect(whoCanSee(unseen)).toBe(whoHas(unseen))
+  expect(whoCanSee(entry(changes))).toBe(whoHas(entry(changes)))
 })
 
 test('of many people, only the first are named', () => {

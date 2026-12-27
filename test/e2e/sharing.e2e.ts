@@ -287,7 +287,7 @@ describe.each(BROWSERS)('two people with %s', (browserName) => {
 
     const dialog = await openSharing()
     await dialog.getByRole('button', { name: 'Stop sharing' }).click()
-    await dialog.getByText('Nobody else has it any more.').waitFor()
+    await dialog.getByText('Nobody has it by a link any more.').waitFor()
     await partner.goto(link)
     await partner.getByRole('alert').getByText(/link/).waitFor()
     expect(await partner.getByRole('link', { name: 'Lab 3', exact: true }).count()).toBe(0)

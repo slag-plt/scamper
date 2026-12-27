@@ -146,11 +146,12 @@ async function followLink(): Promise<boolean> {
 async function list() {
   const from = projects.value
   const all = await from?.list() ?? null
+  const isFound = missing !== null && (await from?.find(missing)) !== undefined
   // As in `find`.
   if (projects.value !== from) return
   if (missing !== null) {
     // Whoever has signed in meanwhile can have it.
-    if (all?.some(({ id }) => id === missing)) {
+    if (isFound) {
       leaveFor(ideWith(missing), 'replace')
       return
     }
@@ -319,12 +320,13 @@ const sharingId = ref<string | null>(null)
 const sharing = computed(() =>
   entries.value?.find(({ id }) => id === sharingId.value) ?? null)
 
-async function handleLeave({ id, name, owner }: ProjectEntry) {
+async function handleLeave({ id, name, owner, role }: ProjectEntry) {
   const isWanted = await modalConfirm({
     title: `Leave ${name}?`,
-    message:
-      `It goes from your list, and ${owner} keeps it. To have it again, you need a link ` +
-      'from them. If you want to keep the files, make a copy first.',
+    message: role === 'instructor'
+      ? `It goes from your list, and ${owner} keeps it. You still see it in your lab.`
+      : `It goes from your list, and ${owner} keeps it. To have it again, you need a link ` +
+        'from them. If you want to keep the files, make a copy first.',
     confirmLabel: 'Leave',
     danger: true,
   })

@@ -59,6 +59,18 @@ export function testProjects(start: () => Projects) {
     expect(await versionsOf(lab, 'labs/lab.scm')).toEqual([])
   })
 
+  test('one is found by its id, as it is in the list', async () => {
+    // An empty Scratch says that it was changed just now, which is not the same twice.
+    await scratch.fs.saveFile('main.scm', '1')
+    const id = await projects.create('lab 3')
+    await projects.setArchived(id, true)
+    for (const each of [id, scratch.project?.id ?? '']) {
+      expect(await projects.find(each)).toEqual(await find(each))
+    }
+    await projects.remove(id)
+    expect(await projects.find(id)).toBeUndefined()
+  })
+
   test('two can have the same name', async () => {
     const ids = [await projects.create('lab'), await projects.create('lab')]
     expect(new Set(ids).size).toBe(2)

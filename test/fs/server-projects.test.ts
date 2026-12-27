@@ -83,7 +83,11 @@ describe('who else has a project', () => {
 test.each([
   ['a session that has ended', 401, NotSignedInError],
   ['a server that is away', 502, ServerUnreachableError],
+  ['a server that fails', 500, 'The server answered 500.'],
 ])('%s is told apart from other failures', async (_, status, kind) => {
   vi.stubGlobal('fetch', () => Promise.resolve(new Response('{}', { status })))
-  await expect(new ServerProjects(BASE_URL).list()).rejects.toThrow(kind)
+  const projects = new ServerProjects(BASE_URL)
+  await expect(projects.list()).rejects.toThrow(kind)
+  // Which does not mean that there is none.
+  await expect(projects.find('lab')).rejects.toThrow(kind)
 })

@@ -39,6 +39,10 @@ export class BrowserProjects implements Projects {
       .sort((a, b) => b.changedAt.localeCompare(a.changedAt))
   }
 
+  async find(id: string): Promise<ProjectEntry | undefined> {
+    return (await this.isThere(id)) ? this.entryOf(id) : undefined
+  }
+
   private async entryOf(id: string): Promise<ProjectEntry> {
     const { fs, about } = await this.load(id)
     const { createdAt, isArchived } = about
@@ -69,7 +73,7 @@ export class BrowserProjects implements Projects {
   }
 
   async copyFiles(id: string, files: Omit<ProjectFiles, 'move'>): Promise<void> {
-    await this.transfer((await this.find(id)).fs, files)
+    await this.transfer((await this.known(id)).fs, files)
   }
 
   rename(id: string, name: string): Promise<void> {
@@ -82,7 +86,7 @@ export class BrowserProjects implements Projects {
 
   /** @returns what became of the offer to copy the project `id`, if it was made */
   async offerOf(id: string): Promise<Offer | undefined> {
-    return (await this.find(id)).about.offer
+    return (await this.known(id)).about.offer
   }
 
   setOffer(id: string, offer: Offer): Promise<void> {
@@ -91,14 +95,12 @@ export class BrowserProjects implements Projects {
 
   async remove(id: string): Promise<void> {
     refuseScratch(id)
-    await this.find(id)
+    await this.known(id)
     await (await OPFSFileSystem.create([PROJECTS_DIRECTORY])).deleteDirectory(id)
   }
 
   async open(id: string): Promise<Backend | undefined> {
-    if (id === BROWSER_SCRATCH) return this.openScratch()
-    if (!(await this.ids()).includes(id)) return undefined
-    return this.backendOf(id)
+    return (await this.isThere(id)) ? this.backendOf(id) : undefined
   }
 
   openScratch(): Promise<Backend> {
@@ -117,6 +119,10 @@ export class BrowserProjects implements Projects {
     return isThere ? (await OPFSFileSystem.create([PROJECTS_DIRECTORY])).getDirectories() : []
   }
 
+  private async isThere(id: string): Promise<boolean> {
+    return id === BROWSER_SCRATCH || (await this.ids()).includes(id)
+  }
+
   private async load(id: string): Promise<{ fs: OPFSFileSystem; about: About }> {
     if (id === BROWSER_SCRATCH) {
       return { fs: await OPFSFileSystem.create(), about: { name: 'Scratch', isArchived: false } }
@@ -126,14 +132,14 @@ export class BrowserProjects implements Projects {
   }
 
   /** As `load`, for an id that may be wrong. */
-  private async find(id: string) {
-    if (id === BROWSER_SCRATCH || (await this.ids()).includes(id)) return this.load(id)
+  private async known(id: string) {
+    if (await this.isThere(id)) return this.load(id)
     throw new Error(`No such project: ${id}`)
   }
 
   private async change(id: string, changes: Partial<About>): Promise<void> {
     refuseScratch(id)
-    const { fs, about } = await this.find(id)
+    const { fs, about } = await this.known(id)
     await writeAbout(fs, { ...about, ...changes })
   }
 
@@ -142,7 +148,7 @@ export class BrowserProjects implements Projects {
     target: FS,
     { project, folder, names, move }: ProjectFiles,
   ): Promise<void> {
-    const { fs: source } = await this.find(project)
+    const { fs: source } = await this.known(project)
     const prefix = folder === '' ? '' : `${folder}/`
     const nameThere = (name: string) =>
       name.startsWith(prefix) ? name.slice(prefix.length) : name
