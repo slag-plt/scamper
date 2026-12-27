@@ -6,11 +6,14 @@ import { ICE, ScamperError } from './error.js'
 
 ///// Runtime values ///////////////////////////////////////////////////////////
 
-/** The field name of Scamper objects denoting that object's runtime tag. */
-export const scamperTag = '##scamperTag##'
+/**
+ * The field name of Scamper objects denoting that object's runtime tag. A symbol, so that
+ * no map can have it: a program chooses the names of a map's keys, but only as strings.
+ */
+export const scamperTag: unique symbol = Symbol('scamperTag')
 
 /** The field name of Scamper objects that are structs denoting that struct's kind. */
-export const structKind = '##structKind##'
+export const structKind: unique symbol = Symbol('structKind')
 
 /** Identifiers name entities maintained at runtime. */
 export type Id = string

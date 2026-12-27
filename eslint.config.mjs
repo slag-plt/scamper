@@ -87,6 +87,8 @@ export default defineConfig(
   [
     globalIgnores([
       'dist/*',
+      // A few lines that pages load as they are, and no tsconfig.json covers.
+      'public/js/*',
       'types/*',
       'coverage/*',
       // Agent worktrees (git worktrees created under .claude/) are separate

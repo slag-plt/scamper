@@ -14,7 +14,7 @@ export const isArray = (v: L.Value): v is L.Value[] => Array.isArray(v)
 /**
  * Whether `v` carries a runtime tag. Tested with `in` rather than a call to
  * `hasOwnProperty`, which measured slower (#793). No value inherits its tag, so
- * the two agree -- even on a map a student gave the tag's name as a key.
+ * the two agree.
  */
 export const isTaggedObject = (v: L.Value): v is L.TaggedObject =>
   v !== null &&
@@ -124,7 +124,7 @@ export const mkStruct = (
 ): L.Struct => {
   const ret: L.Struct = { [L.scamperTag]: 'struct', [L.structKind]: kind }
   for (let i = 0; i < fields.length; i++) {
-    ret[fields[i]] = values[i]
+    setKey(ret, fields[i], values[i])
   }
   return ret
 }
@@ -820,9 +820,11 @@ export function eqv(v: L.Value, u: L.Value): boolean {
 
 /**
  * Sets key `k` of map `m` to `v`, in place. Use this rather than `m[k] = v`
- * wherever a program chooses the key: assigning to `__proto__` runs
- * Object.prototype's setter instead of adding a key, which loses the key or,
- * given an object, leaves something that `hash?` says no to (#823).
+ * wherever a program chooses the key, or the field of a struct: assigning to
+ * `__proto__` runs Object.prototype's setter instead of adding a key, which
+ * loses the key or, given an object, has `m` inherit all that this one has. A
+ * program could look into a library's functions that way, and `hash?` says no
+ * to such a map (#823).
  */
 export function setKey(m: Record<string, L.Value>, k: string, v: L.Value): void {
   if (k === '__proto__') {

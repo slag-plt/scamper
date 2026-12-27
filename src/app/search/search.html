@@ -9,9 +9,7 @@
     Search is part of the docs page now (#403). This stays as a redirect because
     search.html is linked from older builds, course materials and bookmarks.
   -->
-  <script>
-    location.replace('docs.html' + (location.search || '?search='))
-  </script>
+  <script src="/js/search-to-docs.js"></script>
 </head>
 <body>
   <p>Redirecting to the <a href="docs.html?search=">documentation search</a>.</p>

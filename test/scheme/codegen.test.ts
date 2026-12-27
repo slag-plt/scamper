@@ -961,12 +961,6 @@ describe('Construct semantics (comprehensiveness audit)', () => {
     })
   })
 
-  describe('js-var', () => {
-    test('a js-var resolves to its JS internal, callable as a function', async () => {
-      await checkMachineOutput('((js-var "prelude_numberQ") 5)', [true])
-    })
-  })
-
   describe('define', () => {
     test('a later top-level define shadows the earlier binding', async () => {
       await checkMachineOutput('(define x 1) (define x 2) x', [2])

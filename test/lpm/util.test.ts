@@ -39,13 +39,6 @@ describe('tag tests', () => {
       Object.getPrototypeOf(v) === Object.prototype)
   })
 
-  test('a map holding the tag as a key counts as tagged, whatever its value', () => {
-    // `{"##scamperTag##" void}` is a map a student can write. hasOwnProperty
-    // called it tagged, so a test of the field's value would change its answer.
-    const v = { [scamperTag]: undefined, a: 1 } as unknown as Value
-    expect(U.isTaggedObject(v)).toBe(true)
-    expect(U.isObj(v)).toBe(false)
-  })
 })
 
 describe('listNth', () => {

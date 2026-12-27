@@ -64,11 +64,11 @@ describe('list-ref rejects a negative index (#678)', () => {
     ])
   })
 
-  // `js-var` is exported to user programs, so the native is reachable with no
-  // contract at all. The check lives in the native, so it answers there too.
+  // Library code calls the native with no contract at all. The check lives in the
+  // native, so it answers there too.
   test('js-var reaches the same bounds check', async () => {
     expect(stripRange(await runProgram(
-      '((js-var "prelude_listRef") (list 1 2 3) -1)',
+      '((js-var "prelude_listRef") (list 1 2 3) -1)', { isLibrary: true },
     ))).toEqual([
       'Runtime error [..]: (prelude_listRef) list-ref: index -1 out of bounds of list',
     ])
