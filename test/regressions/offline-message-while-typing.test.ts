@@ -11,6 +11,7 @@ import { initialize } from '../../src/scamper'
 import { SCRATCH, USER } from '../stubs/file-server'
 import { LiveServer } from '../stubs/live-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../stubs/memory-storage'
+import { mockEditorHandle } from '../stubs/mock-editor-handle'
 
 // #954: a request that nobody asked for failed while someone was typing, and the message
 // "Scamper is offline" took the keyboard from them. What that does to the keyboard is in
@@ -93,7 +94,7 @@ afterEach(async () => {
 
 describe('without the network, the open file takes no message', () => {
   test('when it is given another name somewhere else', async () => {
-    cutOff()
+    const plugIn = cutOff()
     await server.stores.documents.rename(lab, 'lab.txt')
     await vi.waitFor(() => { expect(isOffline()).toBe(true) })
     await flushPromises()
@@ -103,6 +104,12 @@ describe('without the network, the open file takes no message', () => {
     await vi.waitFor(async () => {
       expect(await server.files()).toMatchObject({ 'lab.txt': 'one, two' })
     })
+
+    // Which has yet to open it again, since a text is not coloured as a program.
+    const isScamper = () => mockEditorHandle.adapter?.status().isScamper
+    expect(isScamper()).toBe(true)
+    plugIn()
+    await vi.waitFor(() => { expect(isScamper()).toBe(false) })
   })
 
   test('when it is replaced somewhere else, and it is opened again afterwards', async () => {

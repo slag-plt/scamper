@@ -27,7 +27,7 @@ Files that students kept only in their browser are not touched, and appear in Sc
 
 - [ ] Decide how many versions a file keeps (#903). It is 50, or about 50 minutes of steady typing; 200 is proposed.
 - [x] The offline dialog takes the keyboard from someone who is typing (#954).
-- [ ] In Chromium, letters can land in the wrong place on a line wider than the editor (#916).
+- [x] In Chromium, letters can land in the wrong place on a line wider than the editor (#916).
 
 ## 4. Rehearse the first day on the real server
 

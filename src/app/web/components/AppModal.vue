@@ -33,7 +33,6 @@ const emit = defineEmits<{
 }>()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
-const panelRef = ref<HTMLElement | null>(null)
 
 const titleId = useId()
 const bodyId = useId()
@@ -51,7 +50,7 @@ function sync(open: boolean) {
       el.showModal()
       // Whoever is typing does not stop at once, and their next space would press the
       // button that has the focus, before they could read any of this (#954).
-      if (isTyping) panelRef.value?.focus()
+      if (isTyping) el.focus()
     } else {
       el.setAttribute('open', '')
     }
@@ -119,7 +118,7 @@ function onBackdropClick(e: MouseEvent) {
     @mousedown="pressedOn = $event.target"
     @click="onBackdropClick"
   >
-    <div ref="panelRef" class="app-modal__panel" tabindex="-1">
+    <div class="app-modal__panel">
       <h2 v-if="title" :id="titleId" class="app-modal__title">{{ title }}</h2>
       <div :id="bodyId" class="app-modal__body">
         <slot />
@@ -140,6 +139,7 @@ function onBackdropClick(e: MouseEvent) {
   color: var(--fg);
   max-width: min(90vw, 32rem);
   box-shadow: var(--shadow-lg);
+  outline: none;
 }
 
 .app-modal--wide {
@@ -156,7 +156,6 @@ function onBackdropClick(e: MouseEvent) {
   gap: 1rem;
   padding: 1.25rem;
   min-width: 18rem;
-  outline: none;
 }
 
 .app-modal__title {

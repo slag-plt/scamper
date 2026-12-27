@@ -1,11 +1,12 @@
 import { mount } from '@vue/test-utils'
-import { findByRole, getByRole, queryByRole, waitFor } from '@testing-library/dom'
+import { findByRole, getByLabelText, getByRole, queryByRole, waitFor } from '@testing-library/dom'
 import { userEvent } from 'vitest/browser'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
 
 import IdeApp from '../../src/app/web/components/IdeApp.vue'
 import ModalHost from '../../src/app/web/components/ModalHost.vue'
+import SignInModal from '../../src/app/web/components/SignInModal.vue'
 import * as Connectivity from '../../src/app/web/connectivity'
 import type { LiveOptions } from '../../src/app/web/live-document'
 import {
@@ -133,4 +134,15 @@ describe('a message', () => {
     expect(await answer).toBe(true)
     await waitFor(() => { expect(document.activeElement).toBe(button) })
   })
+})
+
+test('signing in begins with the address, for whoever pressed a button for it', async () => {
+  document.body.innerHTML = '<button>Sign in</button>'
+  const props = { open: false, methods: { password: true }, busy: false, error: null }
+  const signIn = mount(SignInModal, { attachTo: document.body, props })
+  unmount = () => { signIn.unmount() }
+  getByRole(document.body, 'button', { name: 'Sign in' }).focus()
+  await signIn.setProps({ open: true })
+  await userEvent.keyboard('ada@example.edu')
+  expect(getByLabelText<HTMLInputElement>(document.body, 'Email').value).toBe('ada@example.edu')
 })

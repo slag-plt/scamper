@@ -1317,8 +1317,15 @@ async function saveCurrentFile() {
  */
 async function takeNewerVersion() {
   if (isLoadingFile) return
+  const file = fileSession?.getOpenFile()
+  if (file === null || file === undefined) return
+  // It was renamed somewhere else, and could not be opened again then.
+  if (!isEditedAlike(file.name, nameInEditor)) {
+    await switchToFile(file.name, { isAsked: false })
+    return
+  }
   try {
-    await fileSession?.getOpenFile()?.refresh()
+    await file.refresh()
   } catch (e) {
     // Nobody asked for this, so a file that is gone or cannot be read is only
     // worth an error once there is something to save.
@@ -1331,6 +1338,13 @@ function showFileStatus() {
   fileStatus.value = file && { access: file.access, state: file.state, others: file.others }
 }
 
+/** What the open file was called when the editor opened it. */
+let nameInEditor = ''
+
+/** @returns whether the editor treats both names alike, which it uses for colours and imports */
+const isEditedAlike = (a: string, b: string) =>
+  extensionOf(a) === extensionOf(b) && folderOf(a) === folderOf(b)
+
 /** Shows the open file as it is now, which can have been renamed somewhere else. */
 function showOpenFile() {
   showFileStatus()
@@ -1338,10 +1352,7 @@ function showOpenFile() {
   const before = currentFile.value
   if (name === undefined || before === null || name === before) return
   currentFile.value = name
-  // The editor goes by these, for colours and imports.
-  const isEditedAlike =
-    extensionOf(name) === extensionOf(before) && folderOf(name) === folderOf(before)
-  if (!isEditedAlike && !isLoadingFile) {
+  if (!isEditedAlike(name, nameInEditor) && !isLoadingFile) {
     void switchToFile(name, { isAsked: false })
     return
   }
@@ -1565,6 +1576,7 @@ async function switchToFile(
         releaseBinaryFile()
         const isAgain = name === currentFile.value
         currentFile.value = name
+        nameInEditor = name
         showFileStatus()
         editor().openDocument(
           text, { readOnly: access === 'view', filename: name, awareness, isAgain })
@@ -2317,10 +2329,11 @@ async function finishOpenFile(action: string): Promise<boolean> {
     return true
   } catch (e) {
     if (!(e instanceof UnsavedEditsError)) throw e
+    const reason = connection.value === 'offline' ? ', since the server cannot be reached' : ''
     return modalConfirm({
       title: `${action} without saving?`,
       message:
-        `${currentFile.value} has changes that could not be saved. ` +
+        `${currentFile.value} has changes that could not be saved${reason}. ` +
         `${action} and lose them?`,
       confirmLabel: `${action} and lose changes`,
       danger: true,
