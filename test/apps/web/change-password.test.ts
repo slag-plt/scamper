@@ -1,4 +1,4 @@
-import { findByRole, fireEvent, getByLabelText, getByRole } from '@testing-library/dom'
+import { findByRole, fireEvent, getByLabelText, getByRole, queryByRole } from '@testing-library/dom'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -7,6 +7,7 @@ import { createClient } from '../../../src/app/web/auth-client'
 import ChangePasswordModal from '../../../src/app/web/components/ChangePasswordModal.vue'
 import ModalHost from '../../../src/app/web/components/ModalHost.vue'
 import { activeModal, dismissModal } from '../../../src/app/web/composables/use-modals'
+import { required } from '../../dom'
 import { memoryAuth, ORIGIN } from '../../server/memory-auth'
 
 // Changing one's own password (#920), with the server's own sign-in at the other end.
@@ -19,8 +20,16 @@ let auth: ReturnType<typeof memoryAuth>['auth']
 /** The cookies of the browser that the page is in, and of another one. */
 let here: string
 let there: string
-/** What answers a request of the page instead of the server, by a part of its address. */
-let instead: Partial<Record<string, () => Promise<Response>>>
+/**
+ * What answers a request of the page instead of the server, by a part of its address. It
+ * gets a function that asks the server after all.
+ */
+let instead: Partial<Record<
+  string,
+  (request: () => Promise<Response>, signal?: AbortSignal | null) => Promise<Response>
+>>
+/** Whether the dialog has said that the session has ended. */
+let isSignedOut: boolean
 let unmount: () => void
 
 const ask = (path: string, cookie: string, init?: RequestInit) =>
@@ -45,9 +54,11 @@ beforeEach(async () => {
   here = await newSession()
   there = await newSession()
   instead = {}
+  isSignedOut = false
   vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
     const path = String(input).split('/api/auth/')[1]
-    const response = await (instead[path]?.() ?? ask(path, here, init))
+    const request = () => ask(path, here, init)
+    const response = await (instead[path]?.(request, init?.signal) ?? request())
     // As the browser takes them.
     for (const each of response.headers.getSetCookie()) here = each.split(';')[0]
     return response
@@ -55,8 +66,15 @@ beforeEach(async () => {
   const page = mount({
     components: { ChangePasswordModal, ModalHost },
     data: () => ({ isOpen: true, client: createClient(`${ORIGIN}/api/v1`), email: EMAIL }),
+    methods: { signedOut: () => { isSignedOut = true } },
     template: `
-      <ChangePasswordModal v-if="isOpen" :client="client" :email="email" @close="isOpen = false" />
+      <ChangePasswordModal
+        v-if="isOpen"
+        :client="client"
+        :email="email"
+        @close="isOpen = false"
+        @signed-out="signedOut"
+      />
       <ModalHost />`,
   }, { attachTo: document.body })
   unmount = () => { page.unmount() }
@@ -115,24 +133,19 @@ describe('nothing changes, and it says why,', () => {
     await isRefused('The two new passwords are not the same.', /^New password again/)
   })
 
+  test('if the new one is too short', async () => {
+    submit(OLD, 'seven77')
+    await isRefused('The new password needs at least 8 characters.', /^New password \(/)
+  })
+
+  // The server does not say which.
   test.each([
-    ['short', 'seven77', 'The new password needs at least 8 characters.'],
-    ['long', 'x'.repeat(129), 'The new password can have at most 128 characters.'],
-  ])('if the new one is too %s', async (_, chosen, message) => {
-    submit(OLD, chosen)
-    await isRefused(message, /^New password \(/)
-  })
-
-  test('if the server does not answer', async () => {
-    instead['change-password'] = () => Promise.reject(new TypeError('Failed to fetch'))
-    submit(OLD, NEW)
-    await isRefused('Scamper cannot reach the server. Check your connection and try again.')
-  })
-
-  test('if the proxy says that there is no server', async () => {
-    instead['change-password'] = () => Promise.resolve(new Response('', { status: 502 }))
-    submit(OLD, NEW)
-    await isRefused('Scamper could not change your password. Try again in a moment.')
+    ['new', OLD, 'x'.repeat(129)],
+    ['present', 'x'.repeat(129), NEW],
+  ])('if the %s one is too long', async (_, current, chosen) => {
+    submit(current, chosen)
+    await isRefused('A password can have at most 128 characters.')
+    expect(dialog().querySelector('[aria-invalid=true]')).toBeNull()
   })
 
   test('if there were too many tries', async () => {
@@ -141,34 +154,119 @@ describe('nothing changes, and it says why,', () => {
     submit(OLD, NEW)
     await isRefused('That was too many tries at once. Wait ten seconds and try again.')
   })
+})
 
-  test('if the session has ended', async () => {
-    here = ''
+describe('without an answer, it says that the password may have changed,', () => {
+  const MAYBE =
+    'The server did not answer. Your password may have changed already: try again to ' +
+    'find out, or sign in with the new one next time.'
+
+  const message = async () => (await findByRole(dialog(), 'alert')).textContent
+
+  /** The server does as asked, and its answer gets lost. */
+  const loseAnswer = async (request: () => Promise<Response>) => {
+    await request()
+    throw new TypeError('Failed to fetch')
+  }
+
+  test('and what it means if the present one is wrong at the next try', async () => {
+    instead['change-password'] = loseAnswer
     submit(OLD, NEW)
-    await isRefused('Your session ended. Close this and sign in again.')
+    expect(await message()).toBe(MAYBE)
+    expect(await isSignedIn(there)).toBe(false)
+    instead = {}
+    submit(OLD, NEW)
+    await vi.waitFor(async () => {
+      expect(await message()).toBe(
+        'That is not your current password. If it was before, it has changed, and the new ' +
+        'one counts now.',
+      )
+    })
+    expect((await signIn(NEW)).status).toBe(200)
+  })
+
+  test('and the next try changes it if it has not', async () => {
+    instead['change-password'] = () => Promise.resolve(new Response('', { status: 502 }))
+    submit(OLD, NEW)
+    expect(await message()).toBe(MAYBE)
+    instead = {}
+    submit(OLD, NEW)
+    await findByRole(document.body, 'dialog', { name: 'Your password is changed' })
+  })
+
+  test('and it does not wait for one forever', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      instead['change-password'] = (_, signal) => new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => { reject(new Error('Aborted')) })
+      })
+      submit(OLD, NEW)
+      await vi.advanceTimersByTimeAsync(14_000)
+      expect(queryByRole(dialog(), 'alert')).toBeNull()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(getByRole(dialog(), 'alert').textContent).toBe(MAYBE)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
-test('it says so if the other sessions could not be ended', async () => {
-  instead['revoke-other-sessions'] = () => Promise.reject(new TypeError('Failed to fetch'))
-  submit(OLD, NEW)
-  const done = await findByRole(document.body, 'dialog', { name: 'Your password is changed' })
-  expect(done.textContent).toContain('could not sign you out on other computers')
-  expect((await signIn(NEW)).status).toBe(200)
+describe('while the server is at it,', () => {
+  let requests: number
+  let goOn: () => void
+
+  beforeEach(() => {
+    requests = 0
+    const waiting = new Promise<void>((resolve) => { goOn = resolve })
+    instead['change-password'] = async (request) => {
+      requests++
+      await waiting
+      return request()
+    }
+  })
+
+  test('submitting again asks only once', async () => {
+    submit(OLD, NEW)
+    const form = required(dialog().querySelector('form'), 'the form')
+    fireEvent.submit(form)
+    await flushPromises()
+    fireEvent.submit(form)
+    await flushPromises()
+    expect(requests).toBe(1)
+    goOn()
+    await findByRole(document.body, 'dialog', { name: 'Your password is changed' })
+    expect(requests).toBe(1)
+  })
+
+  test('one cannot close the dialog', async () => {
+    submit(OLD, NEW)
+    await flushPromises()
+    const cancel = getByRole<HTMLButtonElement>(dialog(), 'button', { name: 'Cancel' })
+    const escape = () => fireEvent(dialog(), new Event('cancel', { cancelable: true }))
+    // `fireEvent` says whether nothing prevented it.
+    expect([cancel.disabled, escape()]).toEqual([true, false])
+    goOn()
+    await findByRole(document.body, 'dialog', { name: 'Your password is changed' })
+  })
 })
 
-test('closing it meanwhile does not hide that the password is changed', async () => {
-  let goOn: () => void = () => undefined
-  const waiting = new Promise<void>((resolve) => { goOn = resolve })
-  const change = JSON.stringify({ currentPassword: OLD, newPassword: NEW })
-  instead['change-password'] = () =>
-    waiting.then(() => ask('change-password', here, { method: 'POST', body: change }))
-  submit(OLD, NEW)
-  getByRole(dialog(), 'button', { name: 'Cancel' }).click()
+// A screen reader reads out an alert that comes, and not one that stays as it is.
+test('a second try takes the message away before it says the same', async () => {
+  submit(OLD, NEW, 'another')
+  const first = await findByRole(dialog(), 'alert')
+  submit(OLD, NEW, 'another')
   await flushPromises()
-  expect(document.body.textContent).not.toContain('Change your password')
-  goOn()
-  await findByRole(document.body, 'dialog', { name: 'Your password is changed' })
+  const second = await findByRole(dialog(), 'alert')
+  expect(second.textContent).toBe(first.textContent)
+  expect([first.isConnected, second.isConnected]).toEqual([false, true])
+})
+
+test('if the session has ended, it has one sign in again', async () => {
+  here = ''
+  submit(OLD, NEW)
+  await vi.waitFor(() => { expect(isSignedOut).toBe(true) })
+  expect(activeModal.value).toBeNull()
+  expect((await signIn(OLD)).status).toBe(200)
 })
 
 test('a password manager can tell whose password it is, and which is new', () => {

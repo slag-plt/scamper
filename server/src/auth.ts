@@ -1,4 +1,5 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth'
+import { createAuthMiddleware, isAPIError } from 'better-auth/api'
 import { MysqlDialect } from 'kysely'
 import type { Pool } from 'mysql2'
 
@@ -73,6 +74,23 @@ export function authOptions(
     },
     // Others know people by their names (#903), which only an administrator gives.
     disabledPaths: ['/update-user'],
+    hooks: {
+      // A new password ends all other sessions, since someone else may know the old one.
+      // BetterAuth's `revokeOtherSessions` would replace this session too, and the live
+      // connections of this browser's tabs go by its cookie: they would end.
+      after: createAuthMiddleware(async ({ path, context }) => {
+        const { returned, session, adapter } = context
+        if (path !== '/change-password' || isAPIError(returned) || session === null) return
+        const { userId, token } = session.session
+        await adapter.deleteMany({
+          model: 'session',
+          where: [
+            { field: 'userId', value: userId },
+            { field: 'token', operator: 'ne', value: token },
+          ],
+        })
+      }),
+    },
     databaseHooks: {
       // The session itself is deleted when it ends, and tells nothing after that.
       session: { create: { after: ({ userId }) => noteSignIn(userId) } },

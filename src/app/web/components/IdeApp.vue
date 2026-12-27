@@ -1143,6 +1143,12 @@ function openSignIn() {
   showSignIn.value = true
 }
 
+/** For when the session turns out to have ended as one changes the password. */
+function signInAgain() {
+  isChangingPassword.value = false
+  reportServerError(new NotSignedInError())
+}
+
 /**
  * Closes the sign-in dialog. After a lapsed session that means restarting: this
  * tab holds a file system that answers 401 to everything, and starting over
@@ -3322,6 +3328,7 @@ onUnmounted(() => {
     :client="fileServer.client"
     :email="signedInAs"
     @close="isChangingPassword = false"
+    @signed-out="signInAgain"
   />
   <ShareDialog
     v-if="sharing !== null && project !== null"

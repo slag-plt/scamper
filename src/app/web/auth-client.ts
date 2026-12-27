@@ -99,8 +99,6 @@ export async function signInMethods(
   }
 }
 
-const NO_ANSWER = 'Scamper cannot reach the server. Check your connection and try again.'
-
 /**
  * @returns an error message, or null if the sign-in succeeded
  *
@@ -117,14 +115,17 @@ export async function signInWithPassword(
     const { error } = await client.signIn.email({ email, password })
     return error ? (error.message ?? 'Could not sign in.') : null
   } catch {
-    return NO_ANSWER
+    return 'Scamper cannot reach the server. Check your connection and try again.'
   }
 }
 
-/** Why a password was not changed, and which of the two was wrong, if one was. */
+/** Why a password was not changed, as far as is known. */
 export interface PasswordProblem {
-  field?: 'current' | 'new'
   message: string
+  /** Which of the two was wrong, if one was. */
+  field?: 'current' | 'new'
+  /** Whether it may have changed all the same, since the server did not say. */
+  isUnsure?: boolean
 }
 
 /** What to say for the codes that BetterAuth refuses a password with. */
@@ -133,48 +134,41 @@ const PASSWORD_PROBLEMS: Partial<Record<string, PasswordProblem>> = {
   PASSWORD_TOO_SHORT: {
     field: 'new', message: 'The new password needs at least 8 characters.',
   },
-  PASSWORD_TOO_LONG: {
-    field: 'new', message: 'The new password can have at most 128 characters.',
-  },
-  UNAUTHORIZED: { message: 'Your session ended. Close this and sign in again.' },
+  // Either of the two.
+  PASSWORD_TOO_LONG: { message: 'A password can have at most 128 characters.' },
 }
 
-const TOO_MANY_REQUESTS = 429
+/**
+ * How long to wait for a new password. The server takes a while for each, on purpose, and
+ * a whole class can ask at once.
+ */
+const PASSWORD_TIMEOUT_MS = 15_000
 
-/** @returns why the password is not changed, or null if it is */
+/** Changes the password of whoever is signed in, which ends their other sessions too. */
 export async function changePassword(
   client: AuthClient,
   currentPassword: string,
   newPassword: string,
-): Promise<PasswordProblem | null> {
-  try {
-    const { error } = await client.changePassword({ currentPassword, newPassword })
-    if (error === null) return null
-    if (error.status === TOO_MANY_REQUESTS) {
-      return { message: 'That was too many tries at once. Wait ten seconds and try again.' }
-    }
-    return PASSWORD_PROBLEMS[error.code ?? ''] ??
-      { message: 'Scamper could not change your password. Try again in a moment.' }
-  } catch {
-    return { message: NO_ANSWER }
+): Promise<'changed' | 'signed-out' | PasswordProblem> {
+  const answer = await client.changePassword({
+    currentPassword,
+    newPassword,
+    fetchOptions: { timeout: PASSWORD_TIMEOUT_MS },
+  }).catch(() => null)
+  if (answer?.error === null) return 'changed'
+  const { status = 0, code = '' } = answer?.error ?? {}
+  if (status === 401) return 'signed-out'
+  if (status === 429) {
+    return { message: 'That was too many tries at once. Wait ten seconds and try again.' }
   }
-}
-
-/**
- * Ends all sessions of whoever is signed in but this one, for after changing the password:
- * someone else may know the old one.
- *
- * BetterAuth can do both at once (`revokeOtherSessions`), but then replaces this session
- * too. The live connections of all tabs of this browser go by it, and would end.
- *
- * @returns whether the server has ended them
- */
-export async function signOutElsewhere(client: AuthClient): Promise<boolean> {
-  try {
-    const { error } = await client.revokeOtherSessions()
-    return error === null
-  } catch {
-    return false
+  if (status >= 400 && status < 500) {
+    return PASSWORD_PROBLEMS[code] ?? { message: 'Scamper could not change your password.' }
+  }
+  return {
+    isUnsure: true,
+    message:
+      'The server did not answer. Your password may have changed already: try again to ' +
+      'find out, or sign in with the new one next time.',
   }
 }
 

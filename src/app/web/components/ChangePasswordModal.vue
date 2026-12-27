@@ -4,7 +4,7 @@
  * someone who has forgotten it, since there is no mail server.
  */
 import { nextTick, onMounted, reactive, ref, useId } from 'vue'
-import { changePassword, signOutElsewhere, type AuthClient } from '../auth-client'
+import { changePassword, type AuthClient, type PasswordProblem } from '../auth-client'
 import { modalAlert } from '../composables/use-modals'
 import AppModal from './AppModal.vue'
 
@@ -14,7 +14,11 @@ const props = defineProps<{
   email: string
 }>()
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{
+  close: []
+  /** The session has ended, so one has to sign in before anything else. */
+  signedOut: []
+}>()
 
 const FIELDS = [
   { name: 'current', label: 'Current password', autocomplete: 'current-password' },
@@ -23,12 +27,13 @@ const FIELDS = [
 ] as const
 
 type Field = (typeof FIELDS)[number]['name']
+type Problem = Omit<PasswordProblem, 'field'> & { field?: Field }
 
 const formId = useId()
 const form = ref<HTMLFormElement | null>(null)
 const typed = reactive<Record<Field, string>>({ current: '', new: '', again: '' })
 const isBusy = ref(false)
-const problem = ref<{ field?: Field; message: string } | null>(null)
+const problem = ref<Problem | null>(null)
 
 /** Goes to `field`, where typing then replaces what is in it. */
 function goTo(field: Field) {
@@ -39,38 +44,51 @@ function goTo(field: Field) {
 
 onMounted(() => { goTo('current') })
 
+/** Whether a try without an answer may have changed the password. */
+let mayHaveChanged = false
+
 async function submit() {
   if (isBusy.value) return
   isBusy.value = true
   // Taken away first, or a screen reader would not read out the same one twice.
   problem.value = null
   await nextTick()
-  problem.value = typed.new === typed.again
+  const outcome = typed.new === typed.again
     ? await changePassword(props.client, typed.current, typed.new)
-    : { field: 'again', message: 'The two new passwords are not the same.' }
-  if (problem.value === null) await finish()
+    : { field: 'again' as const, message: 'The two new passwords are not the same.' }
   isBusy.value = false
-  await nextTick()
-  if (problem.value !== null) goTo(problem.value.field ?? 'current')
+  if (outcome === 'signed-out') emit('signedOut')
+  else if (outcome === 'changed') await finish()
+  else await explain(outcome)
 }
 
-/** Says that the password is changed, also if the dialog was closed meanwhile. */
 async function finish() {
-  const isOnlyHere = await signOutElsewhere(props.client)
   emit('close')
   await nextTick()
   void modalAlert({
     title: 'Your password is changed',
-    message: isOnlyHere
-      ? 'You are still signed in here, and signed out everywhere else.'
-      : 'But Scamper could not sign you out on other computers. To do that, change your ' +
-        'password once more.',
+    message: 'You are still signed in here, and signed out everywhere else.',
   })
+}
+
+async function explain({ field, message, isUnsure }: Problem) {
+  if (isUnsure) mayHaveChanged = true
+  const hint = field === 'current' && mayHaveChanged
+    ? ' If it was before, it has changed, and the new one counts now.'
+    : ''
+  problem.value = { field, message: message + hint }
+  await nextTick()
+  goTo(field ?? 'current')
 }
 </script>
 
 <template>
-  <AppModal open title="Change your password" @dismiss="emit('close')">
+  <AppModal
+    open
+    title="Change your password"
+    :dismissable="!isBusy"
+    @dismiss="emit('close')"
+  >
     <p class="explain">
       You stay signed in here. Everywhere else you have to sign in again, with the new
       password.
@@ -100,7 +118,9 @@ async function finish() {
     </p>
 
     <template #footer>
-      <button type="button" class="modal-button" @click="emit('close')">Cancel</button>
+      <button type="button" class="modal-button" :disabled="isBusy" @click="emit('close')">
+        Cancel
+      </button>
       <button
         type="submit"
         class="modal-button modal-button--primary"

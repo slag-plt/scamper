@@ -19,6 +19,11 @@ const appVersion = APP_VERSION
 
 const isChangingPassword = ref(false)
 
+function signInAgain() {
+  isChangingPassword.value = false
+  props.account.askToSignInAgain()
+}
+
 const pages = computed(() => [
   { name: 'Projects', address: PROJECTS_PAGE },
   ...(props.hasLabs ? [{ name: 'Labs', address: LABS_PAGE }] : []),
@@ -68,6 +73,7 @@ const pages = computed(() => [
       :client="account.session.client"
       :email="account.user.email"
       @close="isChangingPassword = false"
+      @signed-out="signInAgain"
     />
   </header>
 </template>

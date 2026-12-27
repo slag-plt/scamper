@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { createAccount } from '../../server/src/accounts'
 import { memoryAuth, ORIGIN } from './memory-auth'
 
@@ -61,4 +61,59 @@ test('a class at one address can change their passwords together, and guessing i
   expect(tries).toEqual(Array(30).fill(401))
   expect(await change('203.0.113.1')).toBe(429)
   expect(await change('203.0.113.2')).toBe(401)
+})
+
+describe('a new password (#920)', () => {
+  const OLD = 'the old password'
+  const NEW = 'the new password'
+
+  let auth: ReturnType<typeof memoryAuth>['auth']
+  /** The cookies of three browsers, of which the last is someone else's. */
+  let here: string
+  let there: string
+  let other: string
+
+  const signIn = async (email: string) => {
+    const { headers } =
+      await auth.api.signInEmail({ body: { email, password: OLD }, returnHeaders: true })
+    return headers.getSetCookie().map((each) => each.split(';')[0]).join('; ')
+  }
+  const change = (currentPassword: string) =>
+    auth.handler(new Request(`${ORIGIN}/api/auth/change-password`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: here },
+      body: JSON.stringify({ currentPassword, newPassword: NEW }),
+    }))
+  /** @returns which of the three are signed in */
+  const signedIn = () => Promise.all([here, there, other].map(async (cookie) =>
+    await auth.api.getSession({ headers: new Headers({ cookie }) }) !== null))
+
+  beforeEach(async () => {
+    ({ auth } = memoryAuth())
+    await createAccount(auth, 'ada@example.edu', 'Ada', OLD)
+    await createAccount(auth, 'ben@example.edu', 'Ben', OLD)
+    here = await signIn('ada@example.edu')
+    there = await signIn('ada@example.edu')
+    other = await signIn('ben@example.edu')
+  })
+
+  test('ends the other sessions, and leaves this one with its cookie', async () => {
+    const { status, headers } = await change(OLD)
+    expect([status, headers.getSetCookie()]).toEqual([200, []])
+    expect(await signedIn()).toEqual([true, false, true])
+  })
+
+  test('ends none if the present one is wrong', async () => {
+    expect((await change('a guess')).status).toBe(400)
+    expect(await signedIn()).toEqual([true, true, true])
+  })
+
+  test('is no success if the others go on', async () => {
+    const { adapter } = await auth.$context
+    vi.spyOn(adapter, 'deleteMany').mockRejectedValueOnce(new Error('No connection'))
+    expect((await change(OLD)).status).toBe(500)
+    expect(await signedIn()).toEqual([true, true, true])
+    // The password has changed by then.
+    expect((await change(OLD)).status).toBe(400)
+  })
 })

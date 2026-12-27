@@ -1271,19 +1271,32 @@ describe('signing in and out', () => {
     expect(localStorage.getItem('scamper-account-changed')).not.toBeNull()
   })
 
-  test('someone changes their password, and stays signed in (#920)', async () => {
-    await start()
+  const changePassword = async () => {
     button('Change password…').click()
     const dialog = await findByRole(document.body, 'dialog', { name: 'Change your password' })
     for (const label of [/^Current password/, /^New password \(/, /^New password again/]) {
       fireEvent.input(getByLabelText(dialog, label), { target: { value: PASSWORD } })
     }
     getByRole(dialog, 'button', { name: 'Change Password' }).click()
+  }
+
+  test('someone changes their password, and stays signed in (#920)', async () => {
+    await start()
+    await changePassword()
     await answer('Your password is changed', 'OK')
     await flushPromises()
     expect(document.querySelector('dialog[open]')).toBeNull()
     expect([address.restart.mock.calls, address.leaveFor.mock.calls]).toEqual([[], []])
     expect(localStorage.getItem('scamper-account-changed')).toBeNull()
+  })
+
+  test('someone whose session has ended signs in before changing their password', async () => {
+    await start()
+    site.hasForgotten = true
+    await changePassword()
+    const dialog = await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
+    expect(dialog.textContent).toContain('Your session ended.')
+    expect(document.querySelectorAll('dialog[open]')).toHaveLength(1)
   })
 
   test('nobody signs out without a question while a tab has edits', async () => {

@@ -35,6 +35,7 @@ enableAutoUnmount(afterEach)
 
 describe('a dialog can be dismissed any number of times (#817)', () => {
   const open = ref(false)
+  const dismissable = ref(true)
   const onDismiss = vi.fn(() => {
     open.value = false
   })
@@ -47,10 +48,10 @@ describe('a dialog can be dismissed any number of times (#817)', () => {
 
   beforeEach(() => {
     open.value = false
+    dismissable.value = true
     onDismiss.mockClear()
-    mount(() => h(AppModal, { open: open.value, onDismiss }, () => 'Hello'), {
-      attachTo: document.body,
-    })
+    const props = () => ({ open: open.value, dismissable: dismissable.value, onDismiss })
+    mount(() => h(AppModal, props(), () => 'Hello'), { attachTo: document.body })
   })
 
   test.each([
@@ -76,6 +77,22 @@ describe('a dialog can be dismissed any number of times (#817)', () => {
       await setOpen(false)
       await expect.poll(() => closed.mock.calls.length).toBe(round)
     }
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
+
+  test('one that cannot be dismissed stays open, however often one presses Esc (#920)', async () => {
+    const closed = vi.fn()
+    query(document.body, 'dialog').addEventListener('close', closed)
+    dismissable.value = false
+    await setOpen(true)
+    // Until the browser shuts it without asking.
+    await expect
+      .poll(async () => {
+        await pressEsc()
+        return closed.mock.calls.length
+      })
+      .toBeGreaterThan(0)
+    expect(openDialogs()).toBe(1)
     expect(onDismiss).not.toHaveBeenCalled()
   })
 
