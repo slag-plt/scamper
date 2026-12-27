@@ -1,35 +1,80 @@
 // @vitest-environment node
 
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createAccount } from '../../server/src/accounts'
 import { memoryAuth, ORIGIN } from './memory-auth'
+
+const cookiesIn = (headers: Headers) =>
+  headers.getSetCookie().map((each) => each.split(';')[0]).join('; ')
 
 /** Signs in to an account that is new. @returns what that browser can ask from then on */
 async function signIn(auth: ReturnType<typeof memoryAuth>['auth']) {
   const { email, password } = await createAccount(auth, 'ada@example.edu', 'Ada')
   const { headers } = await auth.api.signInEmail({ body: { email, password }, returnHeaders: true })
-  return (path: string, init?: RequestInit) =>
+  const cookie = cookiesIn(headers)
+  const ask = (path: string, init?: RequestInit) =>
     auth.handler(new Request(`${ORIGIN}/api/auth/${path}`, {
       ...init,
-      headers: {
-        'content-type': 'application/json',
-        origin: ORIGIN,
-        cookie: headers.getSetCookie().map((each) => each.split(';')[0]).join('; '),
-      },
+      headers: { 'content-type': 'application/json', origin: ORIGIN, cookie },
     }))
+  return Object.assign(ask, { cookie })
 }
 
-// Others see it at a cursor and in the history (#903), and would take one person for another.
-test('nobody can change their own name', async () => {
-  const { auth, tables } = memoryAuth()
-  const ask = await signIn(auth)
-  expect(await (await ask('get-session')).json()).toMatchObject({ user: { name: 'Ada' } })
-  const { status } = await ask('update-user', {
-    method: 'POST',
-    body: JSON.stringify({ name: 'Grace' }),
+describe('one\'s own name (#920)', () => {
+  const { tables, auth } = memoryAuth()
+  let ask: Awaited<ReturnType<typeof signIn>>
+
+  beforeAll(async () => { ask = await signIn(auth) })
+
+  const change = (body: object) =>
+    ask('update-user', { method: 'POST', body: JSON.stringify(body) })
+
+  const PICTURE = 'https://example.edu/ada.png'
+  const LENGTH = 'A name has to be 1 to 255 characters long.'
+  const ONLY = 'You can only change your name.'
+
+  test('changes without the spaces around it, and the session stays', async () => {
+    const response = await change({ name: ' Ada Lovelace  ' })
+    expect(response.status).toBe(200)
+    // The live connections of this browser's tabs go by its cookie.
+    expect(cookiesIn(response.headers)).toBe(ask.cookie)
+    expect(await (await ask('get-session')).json())
+      .toMatchObject({ user: { name: 'Ada Lovelace', email: 'ada@example.edu' } })
   })
-  expect(status).toBe(404)
-  expect(tables.user[0].name).toBe('Ada')
+
+  test('can have 255 characters', async () => {
+    expect((await change({ name: ` ${'x'.repeat(255)} ` })).status).toBe(200)
+    expect(tables.user[0].name).toBe('x'.repeat(255))
+  })
+
+  test.each([
+    ['an empty one', { name: '' }, LENGTH],
+    ['one of spaces', { name: ' \n ' }, LENGTH],
+    ['a longer one', { name: 'x'.repeat(256) }, LENGTH],
+    ['what is no text', { name: 7 }, ONLY],
+    ['nothing', {}, ONLY],
+    ['a picture', { image: PICTURE }, ONLY],
+    ['a picture beside it', { name: 'Grace', image: PICTURE }, ONLY],
+    ['an address beside it', { name: 'Grace', email: 'grace@example.edu' }, ONLY],
+    ['another field beside it', { name: 'Grace', emailVerified: false }, ONLY],
+  ])('does not change to %s', async (_, body, message) => {
+    const before = { ...tables.user[0] }
+    const response = await change(body)
+    expect([response.status, await response.json()])
+      .toEqual([400, expect.objectContaining({ message })])
+    expect(tables.user[0]).toEqual(before)
+  })
+
+  test('is nobody else\'s to change', async () => {
+    const before = { ...tables.user[0] }
+    const { status } = await auth.handler(new Request(`${ORIGIN}/api/auth/update-user`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({ name: 'Grace' }),
+    }))
+    expect(status).toBe(401)
+    expect(tables.user[0]).toEqual(before)
+  })
 })
 
 test('a sign-in is noted, but no other request, nor a wrong password', async () => {
@@ -76,7 +121,7 @@ describe('a new password (#920)', () => {
   const signIn = async (email: string) => {
     const { headers } =
       await auth.api.signInEmail({ body: { email, password: OLD }, returnHeaders: true })
-    return headers.getSetCookie().map((each) => each.split(';')[0]).join('; ')
+    return cookiesIn(headers)
   }
   const change = (currentPassword: string) =>
     auth.handler(new Request(`${ORIGIN}/api/auth/change-password`, {

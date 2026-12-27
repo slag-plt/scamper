@@ -85,6 +85,30 @@ export function generatePassword(): string {
   return password
 }
 
+/** The longest name and address, as in the database. */
+const MAX_LENGTH = 255
+
+/** Why there can be no account with a certain name or address. */
+export class AccountProblem extends Error {}
+
+/** @returns why nobody can have that name, or null if somebody can */
+function problemWithName(name: string): string | null {
+  return name === '' || name.length > MAX_LENGTH
+    ? `A name has to be 1 to ${MAX_LENGTH.toString()} characters long.`
+    : null
+}
+
+/**
+ * @returns `name` as an account will have it
+ * @throws AccountProblem if nobody can have it
+ */
+export function goodName(name: string): string {
+  const trimmed = name.trim()
+  const problem = problemWithName(trimmed)
+  if (problem !== null) throw new AccountProblem(problem)
+  return trimmed
+}
+
 /**
  * Creates an account and returns the password to give its owner.
  *
