@@ -55,7 +55,22 @@ export function leaveFor(address: string, how: 'assign' | 'replace' = 'assign'):
 /** The page that lists the projects (`src/app/projects/`), next to this one. */
 export const PROJECTS_PAGE = 'projects.html'
 
-/** @returns the address of the IDE for the project `id`, as that page links to it */
+/** The page on which instructors run labs (`src/app/labs/`, #904). */
+export const LABS_PAGE = 'labs.html'
+
+const LAB_PARAMETER = 'lab'
+
+/** @returns the address of that page for the lab `id` */
+export function labsPageWith(id: string): string {
+  return `${LABS_PAGE}?${new URLSearchParams({ [LAB_PARAMETER]: id }).toString()}`
+}
+
+/** @returns the lab that that page was opened for, or null for the list of them */
+export function labInAddress(): string | null {
+  return new URLSearchParams(window.location.search).get(LAB_PARAMETER)
+}
+
+/** @returns the address of the IDE for the project `id`, as those pages link to it */
 export function ideWith(id: string): string {
   return `index.html?${new URLSearchParams({ [PARAMETER]: id }).toString()}`
 }

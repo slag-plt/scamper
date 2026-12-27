@@ -55,6 +55,7 @@ export const htmlEntries: Record<string, string> = {
   'scamper-search': 'src/app/search/search.html',
   'scamper-files': 'src/app/files/files.html',
   'scamper-projects': 'src/app/projects/projects.html',
+  'scamper-labs': 'src/app/labs/labs.html',
 }
 
 // `vite --mode server` (i.e. `npm run dev:memory`) runs the front end against the

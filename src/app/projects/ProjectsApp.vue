@@ -74,10 +74,14 @@ const lab = ref<LabInvitation | null>(null)
 /** Why it could not be followed, if the server said so. */
 const labError = ref<string | null>(null)
 
+/** Whether whoever is signed in is an instructor, once that is known. */
+const isInstructor = ref<boolean | null>(null)
+
 // ---------- the list ----------
 
 const { isAway, error, refresh, attempt } = useFresh(account, async () => {
   if (projects.value === null) await find()
+  void askWhetherInstructor()
   if (await followLink()) return
   await askAboutLab()
   await list()
@@ -97,6 +101,13 @@ async function find() {
   account.session = serverSession()
   projects.value = onServer ?? new BrowserProjects()
   isOnServer.value = onServer !== undefined
+}
+
+/** Finds out, once, whether to lead to the labs. The page can do without. */
+async function askWhetherInstructor() {
+  const all = projects.value
+  if (isInstructor.value !== null || !(all instanceof ServerProjects)) return
+  isInstructor.value = await all.labs.list().then((labs) => labs.isInstructor, () => null)
 }
 
 /**
@@ -425,7 +436,7 @@ onUnmounted(() => { window.removeEventListener('beforeunload', onBeforeUnload) }
 
 <template>
   <div class="projects-root">
-    <PageHeader page="Projects" :account="account" />
+    <PageHeader page="Projects" :has-labs="isInstructor === true" :account="account" />
 
     <main class="content">
       <div class="title-row">

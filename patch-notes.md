@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- Instructors have a new page, Labs, to make a lab from one of their projects, send its link to their students, and see what each of them has started.
 - Your instructor can send you a link to a lab, which gives you a project of your own with the lab's files.
 - In a project that others edit too, File history now says who edited the file before each version.
 - When others have the same file of a project open, you now see their names at the top right, and in the text where they are typing and what they have selected.
