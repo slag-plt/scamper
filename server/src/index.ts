@@ -4,10 +4,12 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http'
+import { pipeline } from 'node:stream/promises'
 import { toNodeHandler } from 'better-auth/node'
 
 import { API_ROOT, route } from './api'
 import { createAuth, type Auth } from './auth'
+import { DatabaseCopies } from './database-copies'
 import { applySchema, connect } from './db'
 import { authBaseUrl, authSecret, extraTrustedOrigins } from './env'
 import { EventLog } from './event-log'
@@ -86,7 +88,10 @@ async function configure(
     extraTrustedOrigins(),
     log,
   )
-  return { stores: mariaDbStores(db.sql, auth, signedOut), auth }
+  return {
+    stores: { ...mariaDbStores(db.sql, auth, signedOut), copies: new DatabaseCopies(url) },
+    auth,
+  }
 }
 
 const { stores, auth } = await configure((userId) => live.checkPagesOf(userId))
@@ -169,6 +174,9 @@ async function liveUserOf(headers: IncomingHttpHeaders): Promise<LiveUser> {
   }, true)
   return user ?? noUser
 }
+
+/** Ends what can take long, once the server stops. */
+const stopping = new AbortController()
 
 const server = createServer(LIVE_SERVER_OPTIONS, (req, res) => {
   // Once it is stopping. Caddy would go on using a connection that is busy, and
@@ -256,7 +264,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
     // Some of it is only for whoever is signed in now, such as a new password.
     res.setHeader('Cache-Control', 'no-store')
-    const { status, body: reply, bytes } = await route(
+    const { status, body: reply, bytes, gzip } = await route(
       {
         method,
         path: url.pathname,
@@ -270,6 +278,15 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       },
       stores,
     )
+
+    if (gzip !== undefined) {
+      res.writeHead(status, { 'Content-Type': 'application/gzip' })
+      // If either breaks off, so does the other, and whoever makes it says why.
+      await pipeline(gzip, res, { signal: stopping.signal }).catch(() => undefined)
+      // Which Node 24 leaves open if the page was gone before it began.
+      gzip.destroy()
+      return
+    }
 
     if (bytes !== undefined) {
       // Someone else can have written it (#920), so whoever goes to its address gets a
@@ -294,16 +311,15 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 }
 
-const live = createLiveChannel(server, {
-  isTrusted: isFromSite,
-  userOf: liveUserOf,
-  documents: createLiveDocuments(stores),
-})
+const documents = createLiveDocuments(stores)
+stores.peopleHere = documents.peopleHere
+const live = createLiveChannel(server, { isTrusted: isFromSite, userOf: liveUserOf, documents })
 
 // `docker compose` sends this to stop the server. A save that is under way is
 // finished first; closing waits for it, and takes no more.
 process.on('SIGTERM', () => {
   server.close(() => process.exit(0))
+  stopping.abort()
   void live.close()
   setTimeout(() => process.exit(1), STOP_WITHIN_MS)
 })

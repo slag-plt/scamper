@@ -5,6 +5,7 @@ import type {
   Deletion,
   LogPart,
   LogQuery,
+  Overview,
   Person,
 } from './admin'
 import { accepted, ask } from './ask-server'
@@ -23,12 +24,14 @@ export class ServerAdmin {
   /** @param serverUrl the address of the server's API, e.g. `/api/v1` */
   constructor(private readonly serverUrl: string) {}
 
-  /** @returns every account, or undefined if whoever is signed in is no administrator */
+  /** @returns how the server is doing, or undefined for someone who is no administrator */
+  overview(): Promise<Overview | undefined> {
+    return this.look('/admin/overview')
+  }
+
+  /** @returns every account, or undefined for the same reason */
   async accounts(): Promise<AccountEntry[] | undefined> {
-    // A page waits for this before it shows anything.
-    const response = await this.ask('GET', '', undefined, ANSWER_TIMEOUT_MS)
-    if (response.status === 403) return undefined
-    return (await json<{ accounts: AccountEntry[] }>(response)).accounts
+    return (await this.look<{ accounts: AccountEntry[] }>('/admin/accounts'))?.accounts
   }
 
   /** @returns an account, null if there is none, or undefined for the same reason */
@@ -128,10 +131,36 @@ export class ServerAdmin {
         ? []
         : [['before', before.at], ['beforeId', before.id.toString()]]),
     ])
+    return this.look(`/admin/log?${query.toString()}`)
+  }
+
+  /**
+   * Takes a copy of the whole database, which can take minutes.
+   * @param password that of whoever asks for it
+   * @param signal ends it
+   * @returns it, as `server-restore` takes it
+   * @throws unless all of it is there
+   */
+  async copyDatabase(password: string, signal: AbortSignal): Promise<Blob> {
+    const response = await accepted(
+      await ask('POST', `${this.serverUrl}/admin/database/copy`, { password }, signal))
+    try {
+      const copy = await response.blob()
+      // Which fails for one that was cut short. A proxy on the way can have hidden that.
+      await copy.stream()
+        .pipeThrough(new DecompressionStream('gzip'))
+        .pipeTo(new WritableStream(), { signal })
+      return copy
+    } catch {
+      throw new Error('The copy broke off, so it is not kept. Try again.')
+    }
+  }
+
+  /** Asks for something to show, for which a page waits. */
+  private async look<T>(path: string): Promise<T | undefined> {
     const response = await ask(
-      'GET', `${this.serverUrl}/admin/log?${query.toString()}`, undefined,
-      AbortSignal.timeout(ANSWER_TIMEOUT_MS))
-    return response.status === 403 ? undefined : json(response)
+      'GET', this.serverUrl + path, undefined, AbortSignal.timeout(ANSWER_TIMEOUT_MS))
+    return response.status === 403 ? undefined : json<T>(response)
   }
 
   /** Asks something about accounts, but not for ever. */

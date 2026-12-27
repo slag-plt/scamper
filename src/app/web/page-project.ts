@@ -96,20 +96,38 @@ export function labInAddress(): string | null {
   return new URLSearchParams(window.location.search).get(LAB_PARAMETER)
 }
 
+/** The pages of administrators (#920), the first of which `/admin` opens with. */
+export const ADMIN_PAGES = ['overview', 'accounts', 'log', 'database'] as const
+
+export type AdminPage = (typeof ADMIN_PAGES)[number]
+
+const PAGE_PARAMETER = 'page'
 const ACCOUNT_PARAMETER = 'account'
+
+const adminAddress = (parameters: string[][]) =>
+  // Which is /admin on a server, and admin.html where there is none.
+  `${window.location.pathname}?${new URLSearchParams(parameters).toString()}`
+
+/** @returns the address of one of those, with what else it says there */
+export const adminPage = (page: AdminPage, others: Record<string, string> = {}): string =>
+  adminAddress([[PAGE_PARAMETER, page], ...Object.entries(others)])
 
 /**
  * @param id an account, or null for the list of them
  * @param project one of its projects, or null for the account itself
- * @returns the address of the page of administrators (#920) for that
+ * @returns the address of the page for that
  */
 export function adminPageWith(id: string | null, project: string | null = null): string {
-  // Which is /admin on a server, and admin.html where there is none.
-  const { pathname } = window.location
-  if (id === null) return pathname
-  const parameters = new URLSearchParams({ [ACCOUNT_PARAMETER]: id })
-  if (project !== null) parameters.set(PARAMETER, project)
-  return `${pathname}?${parameters.toString()}`
+  if (id === null) return adminPage('accounts')
+  const account = [ACCOUNT_PARAMETER, id]
+  return adminAddress(project === null ? [account] : [account, [PARAMETER, project]])
+}
+
+/** @returns which of them is open. That of one account is among the accounts. */
+export function adminPageInAddress(): AdminPage {
+  const parameters = new URLSearchParams(window.location.search)
+  if (parameters.has(ACCOUNT_PARAMETER)) return 'accounts'
+  return ADMIN_PAGES.find((page) => page === parameters.get(PAGE_PARAMETER)) ?? ADMIN_PAGES[0]
 }
 
 /** @returns the account that that page was opened for, or null for the list of them */

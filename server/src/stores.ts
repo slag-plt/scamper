@@ -20,10 +20,17 @@ import type {
   HistoryIndex,
   Snapshot,
 } from '../../src/history/history'
-import type { AccountDetail, AccountEntry, Deletion, Person } from '../../src/fs/admin'
+import type {
+  AccountDetail,
+  AccountEntry,
+  Deletion,
+  Overview,
+  Person,
+} from '../../src/fs/admin'
 import type { Group, Instructor, LabEntry, LabInvitation } from '../../src/fs/labs'
 import type { Access, ProjectEntry, ProjectLab, Role, Sharing } from '../../src/fs/projects'
 import type { AccountProjects } from './account-projects'
+import type { DatabaseCopies } from './database-copies'
 import type { Documents } from './documents'
 import type { Log } from './event-log'
 import type { Labs } from './labs'
@@ -478,6 +485,8 @@ export interface DocumentStore {
 export interface Accounts {
   isAdministrator(userId: string): Promise<boolean>
 
+  hasPassword(id: string, password: string): Promise<boolean>
+
   /** @returns every account, the oldest first */
   list(): Promise<AccountEntry[]>
 
@@ -534,6 +543,9 @@ export function checksum(contents: Uint8Array): string {
   return createHash('sha256').update(contents).digest('hex')
 }
 
+/** How much there is of everything, for administrators (#920). */
+export type Census = Pick<Overview, 'accounts' | 'files' | 'versions' | 'database'>
+
 /** The stores a request is dispatched against. */
 export interface Stores {
   accounts: Accounts
@@ -547,6 +559,11 @@ export interface Stores {
   documents: Documents
   /** What people did, for administrators (#920). */
   log: Log
+  census: () => Promise<Census>
+  /** Absent in memory, where there is no database to copy. */
+  copies?: Pick<DatabaseCopies, 'begin'>
+  /** How many people have a file open now. Absent where nobody can, as in most tests. */
+  peopleHere?: () => number
 
   /**
    * Whether the storage behind these is answering, for the health route.

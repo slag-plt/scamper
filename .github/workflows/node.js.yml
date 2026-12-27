@@ -83,6 +83,7 @@ jobs:
         test/server/migrate-projects.test.ts test/server/projects.test.ts
         test/server/shares.test.ts test/server/labs.test.ts
         test/server/lab-routes.test.ts test/server/admin-routes.test.ts
+        test/server/database-copies.test.ts
       env:
         SCAMPER_TEST_DATABASE_URL: mysql://root:test@127.0.0.1:3306/scamper_test
         # Deliberately not UTC. DATETIME carries no zone, so a server whose
@@ -310,7 +311,7 @@ jobs:
         cache: 'npm'
     - run: npm ci
     - run: npx playwright install --with-deps chromium firefox webkit
-    - name: Edit files on two computers, share a project, run a lab, and add an account
+    - name: Edit files on two computers, share a project, run a lab, add an account, and copy the database
       run: npm run test:e2e
       env:
         SCAMPER_URL: http://localhost:8080
@@ -338,6 +339,8 @@ jobs:
       run: |
         scripts/server/db-checks > /tmp/checks.txt
         scripts/server/server-dump /tmp/smoke.sql
+        curl -fsS -b /tmp/cookies.txt http://localhost:8080/api/v1/admin/overview \
+          | grep '"backupAt":"20'
         head -n -1 /tmp/smoke.sql > /tmp/cut.sql
         curl -fsS -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' \
           -H 'Content-Type: application/octet-stream' --data-binary 'after the dump' \
@@ -366,6 +369,33 @@ jobs:
           http://localhost:8080/api/v1/fs/files/smoke.scm | diff /tmp/smoke.scm -
         scripts/server/db-checks | diff /tmp/checks.txt -
         scripts/server/doc-check
+
+    # The other way to get a dump (#920), by the `mariadb-dump` in the server's image.
+    - name: Restore a copy that an administrator downloaded
+      run: |
+        copy() {
+          curl -sS -o /tmp/copy.sql.gz -w '%{http_code}' -b /tmp/cookies.txt \
+            -H 'Content-Type: application/json' -H 'Origin: http://localhost:8080' \
+            -d "{\"password\":\"$1\"}" http://localhost:8080/api/v1/admin/database/copy
+        }
+        statuses="$(copy wrong) $(copy "${SMOKE_PASSWORD}")"
+        if [ "${statuses}" != "400 200" ]; then
+          echo "::error::a copy with a wrong and the right password answered ${statuses}"
+          exit 1
+        fi
+        curl -fsS -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' \
+          -H 'Content-Type: application/octet-stream' --data-binary 'after the copy' \
+          http://localhost:8080/api/v1/fs/files/smoke.scm
+
+        echo restore | scripts/server/server-restore /tmp/copy.sql.gz
+        curl -fsS -o /dev/null -c /tmp/cookies.txt \
+          -H 'Content-Type: application/json' \
+          -H 'Origin: http://localhost:8080' \
+          -d "{\"email\":\"smoke@example.edu\",\"password\":\"${SMOKE_PASSWORD}\"}" \
+          http://localhost:8080/api/auth/sign-in/email
+        curl -fsS -b /tmp/cookies.txt \
+          http://localhost:8080/api/v1/fs/files/smoke.scm | diff /tmp/smoke.scm -
+        scripts/server/db-checks | diff /tmp/checks.txt -
 
     # Its tables are of version 1, so the stack has to upgrade them (#903).
     - name: Restore a dump of Scamper 4.11.0

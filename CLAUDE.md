@@ -55,7 +55,7 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 + `scripts/server/server-sync`: the same thing under cron — pulls the repository and the images, and deploys only when they are not what it last deployed, so a release reaches the server on its own. Silent when there is nothing to do; a pinned `SCAMPER_TAG` turns it off and is also the rollback
 + `scripts/server/web-update`: rebuilds and swaps *only* the front-end container, leaving the API and database running. Use this for a front-end patch on a machine that can build; a host that pulls does `docker compose pull web && docker compose up -d --no-deps web` instead. `server-up --build` recreates everything, migrations included
 + `scripts/server/server-down [--wipe]`: stops it. The database survives; `--wipe` destroys it, after a typed confirmation
-+ `scripts/server/server-dump [--keep <label> | --nightly | <file>]`: dumps the whole database, by default to `dumps/scamper-<timestamp>.sql.gz`
++ `scripts/server/server-dump [--keep <label> | --nightly | <file>]`: dumps the whole database, by default to `dumps/scamper-<timestamp>.sql.gz`, and notes that in the log
 + `scripts/server/server-restore <dump>`: replaces the whole database with a dump, after dumping what is there. If it fails halfway, nothing starts the server until it is put right
 + `scripts/server/db-migrate`: runs the migrations alone, as `server-up` does before it touches the site. It compares the version of the database's tables with the one the images need (`-- Version` in `server/schema.sql`): it refuses to go back, and upgrades an older one with the server stopped, a dump from before and checksums (#903). See "Changing the tables" in `docs/server.md` before changing one
 + `scripts/server/db-census`: counts what is in the database, and changes nothing
@@ -116,7 +116,7 @@ request has to decide which release it belongs to.
 + `public/` — Static assets (CSS, fonts, images, and the few scripts that a page runs before it is painted, since the policy in the `Caddyfile` allows none within a page) copied as-is into every build output.
 + `src/` — All application and language-implementation source code.
   - `src/app/` — The end-user apps, one folder each:
-    - `src/app/admin/` — The page of administrators (#920), at `admin.html`, which a server has at `/admin`: the accounts of a server, to add, change and delete them, and to look at someone's files or take them all, and the log of what people did. Reachable by URL only.
+    - `src/app/admin/` — The pages of administrators (#920), at `admin.html`, which a server has at `/admin`: how the server is doing, its accounts, to add, change and delete them, and to look at someone's files or take them all, the log of what people did, and a copy of the database to download. Reachable by URL only.
     - `src/app/cli/` — Node-based command-line entry point for running Scamper programs outside the browser.
     - `src/app/docs/` — Vue app rendering the searchable API/library documentation site (`docs.html`).
     - `src/app/files/` — The browser-storage rescue page (#130), at `files.html`: it lists everything in OPFS, downloads it, and deletes it, so a student wedged by an oversized file need not clear the site's data. Reachable **by URL only** — nothing in the IDE links to it, deliberately. See `docs/browser-files.md`.
@@ -175,7 +175,7 @@ Scamper programs as a collection of fibers of execution. See `docs/language.md`.
 + `src/app/cli`: the command-line driver for console-based execution of Scamper programs
 + `src/app/projects`: the list of a user's projects, and their account, at `projects.html`
 + `src/app/labs`: the labs of an instructor, at `labs.html`
-+ `src/app/admin`: the accounts and the log of a server, for its administrators, at `/admin`
++ `src/app/admin`: the overview, accounts, log and database of a server, for its administrators, at `/admin`
 + `src/app/docs`: the standard library documentation pages 
 + `src/app/search`: a redirect to the docs page, which absorbed search in #403
 + `src/app/files`: the browser-storage rescue page, at `files.html` (e.g. `http://localhost:5173/files.html`). Not linked from anywhere in the UI — the URL is the only way in

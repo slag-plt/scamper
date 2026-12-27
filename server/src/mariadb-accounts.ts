@@ -14,6 +14,7 @@ import {
   deleteAccount,
   deletionOf,
   endSessions,
+  hasPassword,
   problemsWith,
   renameAccount,
   resetPassword,
@@ -61,6 +62,10 @@ export class MariaDbAccounts implements Accounts {
     const [rows] = await this.sql.query<RowDataPacket[]>(
       'SELECT 1 FROM administrators WHERE user_id = ?', [userId])
     return rows.length > 0
+  }
+
+  hasPassword(id: string, password: string): Promise<boolean> {
+    return hasPassword(this.auth, id, password)
   }
 
   list(): Promise<AccountEntry[]> {

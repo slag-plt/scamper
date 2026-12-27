@@ -245,13 +245,13 @@ A higher limit would have to be measured with a class of students, and the datab
   It scrolls by itself to the last edit, which the page has from the server (`codemirror/watched-editor.ts`), so it is a few seconds behind when students jump to another place.
 - A click on a tile, or on a name in the list, opens `LabPreview.vue`: any file of the group, with each keystroke and cursor of theirs, still without telling them.
   Its Open to Edit leads to the IDE (`#open=<file>` in the address), an ordinary page of the project, so whoever has the same file open sees the instructor there.
-- `src/app/admin/` is the page of administrators (#920).
-  The `Caddyfile` serves it at `/admin`, and so does the development server.
+- `src/app/admin/` has the pages of administrators (#920), of which the address names one.
+  The `Caddyfile` serves them at `/admin`, and so does the development server.
   Whatever is done to several accounts is one request for each (`RunDialog.vue`), so that the page knows how far it came.
   Its preview of someone's files (`ProjectFiles.vue`) is the one that a lab has, `src/app/shared/PreviewedFiles.vue`, without the live part, which `LabPreview.vue` adds.
   The zip of all files is made in the browser, by what the IDE exports one project with (`src/app/web/archive.ts`).
   The server, one process on which everybody types, only answers one file after the other, and `server/` needs no library for zips.
-  Its log says what each kind of entry means in one table, in `sentences.ts`.
+  The log says what each kind of entry means in one table, in `sentences.ts`.
   Another kind needs a line there and one in `EventKind` (`src/fs/admin.ts`), and a call of `log.note` where it is done.
 - `src/app/web/local-import.ts` offers whoever signs in to copy what is in the browser into their account, once for each project; the browser keeps its own.
   The browser's `.project` file remembers the copy from its start, so a try that broke off goes on with the same one.

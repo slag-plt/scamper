@@ -26,6 +26,7 @@ import {
   previewOf,
   ProjectGone,
   type Accounts,
+  type Census,
   type DocumentStore,
   type FileStore,
   type NewProject,
@@ -57,9 +58,18 @@ export function memoryStores(staff: string[] = []) {
   const shares = new Shares(sharingStore, projects, labStore, documents, log)
   const labs = new Labs(labStore, projects, files, documents, log)
   const accountProjects = new AccountProjects({ projects, shares, labs, files, documents, log })
+  const census = (): Promise<Census> => {
+    const histories = [...history.projects.values()].flatMap((project) => [...project.values()])
+    return Promise.resolve({
+      accounts: accounts.accounts.size,
+      files: [...files.projects.values()].reduce((sum, { size }) => sum + size, 0),
+      versions: histories.reduce((sum, { snapshots }) => sum + snapshots.length, 0),
+      database: null,
+    })
+  }
   return {
     accounts, accountProjects, projects, sharingStore, shares, labStore, labs, files, history,
-    documentStore, documents, log,
+    documentStore, documents, log, census,
   }
 }
 
@@ -337,6 +347,10 @@ export class MemoryAccounts implements Accounts {
 
   isAdministrator(userId: string): Promise<boolean> {
     return Promise.resolve(this.administrators.has(userId))
+  }
+
+  hasPassword(id: string, password: string): Promise<boolean> {
+    return Promise.resolve(this.passwords.get(id) === password)
   }
 
   list(): Promise<AccountEntry[]> {

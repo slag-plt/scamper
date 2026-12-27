@@ -1,5 +1,7 @@
 // What the routes answer with, whatever they are about.
 
+import type { Readable } from 'node:stream'
+
 /** A reply, with the status to send it under. A body of undefined sends none. */
 export interface ApiResponse {
   status: number
@@ -13,6 +15,11 @@ export interface ApiResponse {
    * could tell from the filename without guessing.
    */
   bytes?: Uint8Array
+  /**
+   * Something compressed with gzip, to send while it is being made. If it fails, the reply
+   * breaks off, and does not look like a whole one.
+   */
+  gzip?: Readable
 }
 
 /** @returns the string at `key` in `body`, or undefined if it is not one */

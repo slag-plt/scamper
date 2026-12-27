@@ -39,6 +39,7 @@ let site: Site
 let unmount: (() => void) | undefined
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/admin?page=accounts')
   installMemoryStorage()
   site = Site.install()
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
@@ -627,7 +628,7 @@ describe('the page of an account', () => {
     expect(address.leaveFor).not.toHaveBeenCalled()
     await press('Delete…')
     await answer('Delete Ben Ito for good?', 'Delete for Good', 'itoben@example.edu')
-    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalledWith('/admin', 'replace') })
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalledWith('/admin?page=accounts', 'replace') })
     expect(site.stores.accounts.accounts.has('ben')).toBe(false)
   })
 
@@ -671,13 +672,12 @@ describe('the page of an account', () => {
   })
 
   test('does not keep the name in the title once it is gone', async () => {
-    document.title = 'Administration'
     await openAccount('ben', 'Ben Ito')
     expect(document.title).toBe('Ben Ito · Scamper')
     site.stores.accounts.accounts.delete('ben')
     window.dispatchEvent(new Event('focus'))
     await says('There is no such account. It may have been deleted.')
-    expect(document.title).toBe('Administration')
+    expect(document.title).toBe('Accounts · Scamper')
   })
 })
 

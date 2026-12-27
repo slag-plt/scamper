@@ -56,6 +56,8 @@ export interface LiveDocuments {
    * this server can have changed that, as when an administrator deletes an account.
    */
   checkAccess: () => Promise<void>
+  /** @returns how many people have a file open, other than to watch a lab */
+  peopleHere: () => number
   /** Takes no more edits, and stores those that it has taken. */
   stop: () => Promise<void>
 }
@@ -359,6 +361,13 @@ export function createLiveDocuments(
           }
         }
       }
+    },
+
+    peopleHere() {
+      const connections = [...hocuspocus.documents.values()]
+        .flatMap((document) => document.getConnections())
+        .filter((connection) => !isWatching(connection))
+      return new Set(connections.map(({ context }) => (context as Context).user.id)).size
     },
 
     async stop() {

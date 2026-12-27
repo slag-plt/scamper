@@ -1,5 +1,5 @@
 import type { LogPart, LogQuery } from '../../fs/admin'
-import { adminPageWith } from '../web/page-project'
+import { adminPage } from '../web/page-project'
 import { GROUPS, kindsOf } from './sentences'
 
 // Which entries the log shows, all of which its address says.
@@ -18,22 +18,14 @@ export const PERIODS = [
   ['', 'Any time'], ['1', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'],
 ] as const
 
-const PAGE = 'page'
-const LOG = 'log'
-
 /** @returns the address of the log for `view` */
-export function logPageWith(view: Partial<LogView>): string {
-  const its = Object.entries(view).filter(([, value]) => value !== '')
-  return `${adminPageWith(null)}?${new URLSearchParams([[PAGE, LOG], ...its]).toString()}`
-}
-
-const parameters = () => new URLSearchParams(window.location.search)
-
-export const isLogInAddress = (): boolean => parameters().get(PAGE) === LOG
+export const logPageWith = (view: Partial<LogView>): string => adminPage(
+  'log', Object.fromEntries(Object.entries(view).filter(([, value]) => value !== '')))
 
 export function logViewInAddress(): LogView {
+  const parameters = new URLSearchParams(window.location.search)
   const [about, person, days] =
-    ['about', 'person', 'days'].map((name) => parameters().get(name) ?? '')
+    ['about', 'person', 'days'].map((name) => parameters.get(name) ?? '')
   return {
     about: GROUPS.some((group) => group === about) ? about : '',
     person,

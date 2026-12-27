@@ -1,3 +1,6 @@
+import { Blob as NodeBlob } from 'node:buffer'
+import { buffer } from 'node:stream/consumers'
+
 import { route, type Stores } from '../../server/src/api'
 import { memoryStores } from '../../server/src/store'
 import { CLIENT_HEADER } from '../../src/fs/unreachable'
@@ -45,6 +48,12 @@ export async function answer(
     },
     stores,
   )
+  const { gzip } = reply
+  if (gzip !== undefined) {
+    // One of Node's, since those of jsdom cannot be streamed.
+    const blob = async () => new NodeBlob([await buffer(gzip)])
+    return { ok: true, status: reply.status, blob } as unknown as Response
+  }
   return {
     ok: reply.status >= 200 && reply.status < 300,
     status: reply.status,

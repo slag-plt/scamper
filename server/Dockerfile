@@ -47,6 +47,11 @@ FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
+# For mariadb-dump, with which administrators download a copy of the database (#920). Alpine
+# has it in the version of the database that docker-compose.yml names, or close to it. It
+# adds about 50 MB.
+RUN apk add --no-cache mariadb-client
+
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY server/ ./server/

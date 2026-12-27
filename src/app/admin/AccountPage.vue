@@ -124,6 +124,7 @@ defineExpose({ focus: () => { renameButton.value?.focus() } })
 
 <style scoped src="../shared/dialog.css"></style>
 <style scoped src="../shared/page.css"></style>
+<style scoped src="./facts.css"></style>
 <style scoped>
 h1 {
   overflow-wrap: anywhere;
@@ -132,27 +133,5 @@ h1 {
 .actions {
   flex-wrap: wrap;
   margin: var(--space-xl) 0;
-}
-
-dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-md) var(--space-2xl);
-  margin: var(--space-2xl) 0;
-}
-
-dt {
-  color: var(--syntax-comment);
-}
-
-dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-code {
-  font-family: var(--font-mono);
-  font-size: var(--text-md);
-  overflow-wrap: anywhere;
 }
 </style>

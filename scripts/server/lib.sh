@@ -118,24 +118,20 @@ is_complete_dump() {
   read_dump "$1" | tail -n 1 | grep -q '^-- Dump completed'
 }
 
-# Writes the whole database to a file, which only exists if the dump is complete.
-#
-# --single-transaction takes a consistent snapshot without locking anyone out,
-# so this is safe to run against a server students are using.
-#
-# --hex-blob is not optional: files.contents is a LONGBLOB holding whatever a
-# student uploaded (#385), and without it binary is written as escaped string
-# literals that do not survive a restore.
+# Writes the whole database to a file, which only exists if the dump is complete. It is
+# safe to run while students use the server. How it is written is in dump-options.txt, by
+# which the administrators' page goes too.
 #
 # @param 1 the file; it is compressed if its name ends in .gz
 dump_database() {
-  local out="$1" pack=cat
+  local out="$1" pack=cat options
   case "${out}" in *.gz) pack=gzip ;; esac
+  options="$(grep '^--' "${ROOT}/server/dump-options.txt")"
 
   mkdir -p "$(dirname "${out}")"
-  if in_database sh -c 'exec mariadb-dump -u root --single-transaction --hex-blob \
-       --max-allowed-packet=1G --databases "${MARIADB_DATABASE:-scamper}"' \
-       < /dev/null | "${pack}" > "${out}.partial" \
+  # Not in quotes, since each option is an argument of its own.
+  if in_database sh -c 'exec mariadb-dump -u root "$@" --databases "${MARIADB_DATABASE:-scamper}"' \
+       sh ${options} < /dev/null | "${pack}" > "${out}.partial" \
      && is_complete_dump "${out}.partial"; then
     mv "${out}.partial" "${out}"
     echo "Wrote ${out} ($(wc -c < "${out}" | tr -d ' ') bytes)"
@@ -144,6 +140,14 @@ dump_database() {
     echo "The dump is not complete, so it was not kept." >&2
     return 1
   fi
+}
+
+# Has the log say that there is a new dump, for the administrators' page (#920). The dump
+# stands without that: a database from before there was a log has no such table.
+note_dump() {
+  ask_database "INSERT INTO events (at, kind, by_script)
+                VALUES (UTC_TIMESTAMP(3), 'database-dumped', TRUE)" \
+    || echo "The log could not take a note of this dump, which is as good without." >&2
 }
 
 # Deletes all but the newest dumps in a directory. Their names sort by time.
