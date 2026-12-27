@@ -125,7 +125,7 @@ import {
   takeFileToShare,
   withLastProject,
 } from '../page-project'
-import { signInWithPassword, signOut } from '../auth-client'
+import { signInWithPassword, signOut, type AuthClient } from '../auth-client'
 import { maySignOut } from '../signing-out'
 import { isPrivate, whoHas } from '../in-words'
 import { askForProjectName, NEW_PROJECT_PROMPT } from '../project-name'
@@ -134,7 +134,12 @@ import type { ProjectEntry } from '../../../fs/projects'
 import { isNotSignedIn, NotSignedInError } from '../../../fs/session'
 import { isUnreachable } from '../../../fs/unreachable'
 import { filesToShare, type FilesToShare } from '../files-to-share'
-import { offerAgain, offerLocalProjects, type ProjectId } from '../local-import'
+import {
+  offerAgain,
+  offerLocalProjects,
+  takeFilesAlong,
+  type ProjectId,
+} from '../local-import'
 import { bringBackToProject, UnsavedEdits } from '../unsaved-edits'
 import { oneAtATime } from '../turns'
 import type { History, HistoryFile, SnapshotRef } from '../../../history'
@@ -249,11 +254,17 @@ const canSignIn = signInMethods.password
 // server-backed deployment keeps their files in the browser, so the server
 // going away costs them nothing and must not block anything.
 const filesOnServer = usesServerFiles()
+// Whether they are gone once this page is, in a window whose browser keeps none (#915).
+const isInMemory = ref(false)
 const connection = Connectivity.connection
 // Only its owner shares a project, and that takes an account.
 const canShare = computed(() => canSignIn && project.value?.role === 'owner')
 const signedInAs = ref<string | null>(fileServer?.user?.email ?? null)
 const showSignIn = ref(false)
+const signInNote = computed(() =>
+  isInMemory.value && files.value.length > 0
+    ? 'Scamper copies the files of this page into your account, without their earlier versions.'
+    : undefined)
 const signInBusy = ref(false)
 const signInError = ref<string | null>(null)
 // Set when a session ended mid-edit rather than the user asking to sign in.
@@ -1148,12 +1159,16 @@ function openSignIn() {
  */
 function closeSignIn() {
   showSignIn.value = false
+  isSignInWanted = false
   if (sessionLapsed.value) restartForAccount(false)
 }
 
 // Set when the page reloads because of who is signed in, and need not ask about
-// edits that are not saved, if they are kept (#363).
+// edits that are not saved, if they are kept (#363). Nor about files that are only in this
+// page, once they are in the account (#915).
 let isRestarting = false
+// Cleared once the sign-in dialog is closed.
+let isSignInWanted = false
 
 /** @param keepsProject whether whoever is signed in then may well have this project */
 function restartForAccount(keepsProject = fileServer?.user != null) {
@@ -1164,17 +1179,46 @@ function restartForAccount(keepsProject = fileServer?.user != null) {
 async function handleSignInPassword(email: string, password: string) {
   if (fileServer === null) return
   signInBusy.value = true
+  isSignInWanted = true
   signInError.value = await signInWithPassword(
     fileServer.client,
     email,
     password,
   )
+  if (signInError.value === null && isInMemory.value) {
+    await moveToAccount(fileServer.client)
+    signInBusy.value = false
+    return
+  }
   signInBusy.value = false
   // The backend is chosen at startup, so start over rather than swapping the
   // file system out from under an open file. See server-session.ts.
   if (signInError.value !== null) return
   announceAccountChange()
   restartForAccount()
+}
+
+/**
+ * Goes to the account that has just been signed in to, once the files that are only in this
+ * page are there (#915). The page stays if not all of them are, and the student wants that,
+ * or if they close the dialog meanwhile, since they go on working here then.
+ */
+async function moveToAccount(client: AuthClient) {
+  if (!fs) return
+  stopRuns()
+  // Which reads the open file from the editor.
+  const scratch = await takeFilesAlong(fs, () => {
+    showSignIn.value = false
+    return isSignInWanted
+  })
+  if (scratch === null) {
+    // As the file drawer says. Signing in again tries once more.
+    await signOut(client)
+    return
+  }
+  isRestarting = true
+  announceAccountChange()
+  goToProject(scratch)
 }
 
 /** Leaves this page for `address`, once the open file is saved. */
@@ -2813,6 +2857,8 @@ async function handlePageHide() {
  * @returns false if there can only be one, and another tab is open
  */
 function claimTab(): Promise<boolean> {
+  // No other tab has these files. The browser may refuse the lock as well (#915).
+  if (isInMemory.value) return Promise.resolve(true)
   if (unsavedEdits === null) return SingleInstance.acquireLock()
   unsavedEdits.hold()
   return Promise.resolve(true)
@@ -2827,6 +2873,7 @@ async function handlePageShow(e: PageTransitionEvent) {
   isPageHidden = false
   // Only a bfcache restore needs this; a fresh load acquires in onMounted.
   if (!e.persisted) return
+  isRestarting = false
   if (!(await claimTab())) {
     displayError(OTHER_INSTANCE_MESSAGE)
   }
@@ -2836,7 +2883,8 @@ function handleBeforeUnload(e: BeforeUnloadEvent) {
   // Asked before any await, since the browser only heeds an answer given at once.
   const isUnsaved =
     saveProblem.value !== null || fileSession?.getOpenFile()?.state === 'kept'
-  if (isUnsaved && !isRestarting) e.preventDefault()
+  const isLost = isInMemory.value && files.value.length > 0
+  if ((isUnsaved || isLost) && !isRestarting) e.preventDefault()
   void saveCurrentFile()
 }
 
@@ -2899,9 +2947,15 @@ const focusWrapper = () => {
 // ---------- lifecycle ----------
 
 onMounted(async () => {
-  if (fileServer !== null) stopWatchingAccount = onAccountChange(() => { restartForAccount() })
+  if (fileServer !== null) {
+    stopWatchingAccount = onAccountChange(() => {
+      // Which would lose the files of this page, and they are nobody else's.
+      if (!isInMemory.value) restartForAccount()
+    })
+  }
   await FS.initialize()
   backend = FS.getBackend()
+  isInMemory.value = backend.isInMemory ?? false
   fileHistory = backend.history
   project.value = backend.project ?? null
   fs = withOpenFile(backend.fs, () => fileSession?.getOpenFile() ?? null, writeToOpenFile)
@@ -3081,6 +3135,7 @@ onUnmounted(() => {
         :folders="folders"
         :is-busy="isChangingFolder"
         :is-view-only="isViewOnly"
+        :is-in-memory="isInMemory"
         :current-file="currentFile"
         :has-server="hasServer"
         :can-sign-in="canSignIn"
@@ -3097,7 +3152,7 @@ onUnmounted(() => {
         :delete-folder="handleDeleteFolder"
         :rename="handleRename"
         :duplicate="handleDuplicate"
-        :copy-to-project="handleCopyToProject"
+        :copy-to-project="isInMemory ? undefined : handleCopyToProject"
         :share-file="canShare && project?.isScratch ? handleShareFile : undefined"
         :delete-file="handleDelete"
         :download="handleDownload"
@@ -3113,7 +3168,7 @@ onUnmounted(() => {
       <IdeMenuBar
         :version="appVersion"
         :project="project"
-        :leave-to="leaveTo"
+        :leave-to="isInMemory ? undefined : leaveTo"
         :can-share="canShare"
         :share="handleShare"
         :current-file="currentFile"
@@ -3126,7 +3181,7 @@ onUnmounted(() => {
         :create="handleCreate"
         :create-folder="handleCreateFolder"
         :move="handleMove"
-        :copy-to-project="handleCopyToProject"
+        :copy-to-project="isInMemory ? undefined : handleCopyToProject"
         :upload="handlePickUpload"
         :save="handleSave"
         :save-as="handleSaveAs"
@@ -3311,6 +3366,7 @@ onUnmounted(() => {
     :methods="signInMethods"
     :busy="signInBusy"
     :error="signInError"
+    :note="signInNote"
     @password="handleSignInPassword"
     @close="closeSignIn"
   />

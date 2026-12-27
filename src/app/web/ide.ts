@@ -1,7 +1,9 @@
 import { createApp } from 'vue'
 import IdeApp from './components/IdeApp.vue'
 import { initialize } from '../../scamper'
+import { localBackend, setBackend } from '../../fs'
 import { BROWSER_SCRATCH } from '../../fs/browser-projects'
+import { MemoryFileSystem } from '../../fs/memory'
 import { NoStorageError } from '../../fs/opfs'
 import {
   addressWith,
@@ -32,6 +34,28 @@ function linkTo(href: string, text: string): HTMLAnchorElement {
   return link
 }
 
+/**
+ * Asks whoever has a window that keeps no files (#915) whether to work without saving.
+ * Otherwise nobody would know that a reload loses everything.
+ * @param others what else there is to do
+ * @returns once the answer is yes
+ */
+function askToWorkUnsaved({ message }: NoStorageError, others: Node[]): Promise<void> {
+  return new Promise((resolve) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = 'Work without saving'
+    button.addEventListener('click', () => {
+      app?.replaceChildren()
+      resolve()
+    })
+    const choices = document.createElement('span')
+    choices.className = 'startup-choices'
+    choices.append(...others.flatMap((other) => [other, ' · ']), button)
+    say(`${message} `, choices)
+  })
+}
+
 function sayAway(hasStorage: boolean) {
   say(
     'Scamper cannot open your files at the moment, since the server does not answer. ' +
@@ -48,15 +72,18 @@ try {
   isHere = await initializeBackend(sayAway)
 } catch (e) {
   // Which only the browser's own storage can bring about.
-  const reason = e instanceof Error ? e.message : String(e)
-  say(
-    e instanceof NoStorageError
-      ? `${reason} `
-      : `Scamper cannot open the files in this browser. (${reason}) `,
-    ...(serverSession()?.methods.password === true
-      ? [linkTo(projectsPageWithout(projectInAddress()), 'Sign in to work with the files in your account')]
-      : []))
-  throw e
+  const signIn = serverSession()?.methods.password === true
+    ? [linkTo(projectsPageWithout(projectInAddress()), 'Sign in to work with the files in your account')]
+    : []
+  if (!(e instanceof NoStorageError)) {
+    const reason = e instanceof Error ? e.message : String(e)
+    say(`Scamper cannot open the files in this browser. (${reason}) `, ...signIn)
+    throw e
+  }
+  console.warn(e)
+  await askToWorkUnsaved(e, signIn)
+  setBackend({ ...localBackend(new MemoryFileSystem()), isInMemory: true })
+  isHere = true
 }
 if (isHere) {
   await initialize()

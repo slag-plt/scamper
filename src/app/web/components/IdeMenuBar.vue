@@ -58,7 +58,7 @@ import { currentTheme, toggleTheme } from '../../../theme'
 const props = defineProps<{
   /** The project whose files these are, and the way to the others (#903). */
   project?: OpenProject | null
-  /** Goes to another page, once the open file is saved. */
+  /** Goes to another page, once the open file is saved. Not if there are no projects. */
   leaveTo?: (address: string) => Promise<void>
   /** Whether whoever is here may share it, or a file of Scratch, and what then asks how. */
   canShare?: boolean
@@ -77,6 +77,7 @@ const props = defineProps<{
   create?: () => void
   createFolder?: () => void
   move?: (item: DrawerItem) => void
+  /** Only where there are other projects. */
   copyToProject?: (filename: string) => void
   upload?: () => void
   save?: () => void
@@ -189,6 +190,7 @@ const wayHere = computed(() => {
 
 const fileMenu = computed<MenuItem[]>(() => {
   const file = props.currentFile ?? null
+  const { copyToProject, leaveTo } = props
   const open: DrawerItem | null = file === null ? null : { kind: 'file', name: file }
   const items: MenuItem[] = [
     changing({ label: 'New File…', run: () => props.create?.() }),
@@ -211,13 +213,15 @@ const fileMenu = computed<MenuItem[]>(() => {
         if (open !== null) props.move?.(open)
       },
     }),
-    {
-      label: 'Copy to Project…',
-      disabled: file === null,
-      run: () => {
-        if (file !== null) props.copyToProject?.(file)
-      },
-    },
+    ...(copyToProject === undefined
+      ? []
+      : [{
+          label: 'Copy to Project…',
+          disabled: file === null,
+          run: () => {
+            if (file !== null) copyToProject(file)
+          },
+        }]),
     {
       label: 'Download',
       disabled: file === null,
@@ -241,14 +245,18 @@ const fileMenu = computed<MenuItem[]>(() => {
     { separator: true },
     changing({ label: 'File History…', run: () => props.history?.() }),
     { label: 'Export All as Zip…', run: () => props.archive?.() },
-    { separator: true },
-    ...(props.canShare
-      ? [{
-          label: props.project?.isScratch ? 'Share File…' : 'Share Project…',
-          run: () => props.share?.(),
-        }]
-      : []),
-    { label: 'All Projects', run: () => props.leaveTo?.(PROJECTS_PAGE) },
+    ...(leaveTo === undefined
+      ? []
+      : [
+          { separator: true },
+          ...(props.canShare
+            ? [{
+                label: props.project?.isScratch ? 'Share File…' : 'Share Project…',
+                run: () => props.share?.(),
+              }]
+            : []),
+          { label: 'All Projects', run: () => leaveTo(PROJECTS_PAGE) },
+        ]),
   ]
   // Flat rather than the submenu a desktop editor would use, since PopupMenu
   // has one level. At five entries a section reads fine; a submenu would be

@@ -33,6 +33,7 @@ vi.mock('../../src/app/web/server-session', () => ({
     user: { id: 'u1', name: 'Ada', email: 'ada@example.edu' },
   }),
   usesServerFiles: () => true,
+  serverProjects: vi.fn(),
   restart: vi.fn(),
 }))
 /** Stands in for the server, which cannot run in a browser. */

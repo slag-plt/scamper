@@ -20,6 +20,8 @@ const props = defineProps<{
   isBusy?: boolean
   /** Whether the project is only for looking at. */
   isViewOnly?: boolean
+  /** Whether the files are gone once this page is (#915). */
+  isInMemory?: boolean
   currentFile?: string | null
   /** Whether this deployment has a file server at all; hides the account block. */
   hasServer?: boolean
@@ -51,6 +53,7 @@ const props = defineProps<{
   /** The file operations, each naming the file it acts on. */
   rename?: (filename: string) => Promise<string | undefined>
   duplicate?: (filename: string) => void
+  /** Only where there are other projects. */
   copyToProject?: (filename: string) => void
   /** Only where files are shared by themselves, out of Scratch. */
   shareFile?: (filename: string) => void
@@ -206,6 +209,7 @@ const menuItems = computed<MenuItem[]>(() => {
     ]
   }
   const filename = item.name
+  const { copyToProject } = props
   return [
     changing({
       label: 'Rename…',
@@ -213,7 +217,9 @@ const menuItems = computed<MenuItem[]>(() => {
     }),
     move,
     changing({ label: 'Duplicate…', run: () => props.duplicate?.(filename) }),
-    { label: 'Copy to Project…', run: () => props.copyToProject?.(filename) },
+    ...(copyToProject === undefined
+      ? []
+      : [{ label: 'Copy to Project…', run: () => { copyToProject(filename) } }]),
     ...(props.shareFile === undefined
       ? []
       : [{ label: 'Share…', run: () => props.shareFile?.(filename) }]),
@@ -383,6 +389,22 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
         </div>
       </div>
     </div>
+    <div :class="{ 'sidebar-notice': isInMemory }">
+      <!-- Always here, as above. The button is not in it, or it would be read out too. -->
+      <div role="status">
+        <template v-if="isInMemory">
+          Your files are only in this page. They are gone once you close or reload it.
+        </template>
+      </div>
+      <button
+        v-if="isInMemory && files?.length"
+        type="button"
+        class="account-action"
+        @click="archive?.()"
+      >
+        Download all files
+      </button>
+    </div>
     <div class="file-drawer" :inert="isBusy" :aria-busy="isBusy">
       <FolderContents
         v-if="!isSearching"
@@ -507,6 +529,12 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
   border-left: 3px solid var(--danger);
   font-size: 0.9em;
   overflow-wrap: anywhere;
+}
+
+.sidebar-notice {
+  padding: var(--space-xs) var(--space-md);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
 }
 
 .sidebar-actions {

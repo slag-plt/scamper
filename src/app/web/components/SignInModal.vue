@@ -19,9 +19,11 @@ const props = withDefaults(defineProps<{
   /** Set while a sign-in is in flight, so the form cannot be submitted twice. */
   busy: boolean
   error: string | null
+  /** What else to know first, about the files that are here. */
+  note?: string
   /** What the button says that closes this without signing in. */
   closeLabel?: string
-}>(), { closeLabel: 'Keep working in this browser instead' })
+}>(), { note: undefined, closeLabel: 'Keep working in this browser instead' })
 
 const emit = defineEmits<{
   password: [email: string, password: string]
@@ -43,6 +45,7 @@ function submit() {
       Your files are kept on the Scamper server, so they survive a cleared
       browser and follow you between computers.
     </p>
+    <p v-if="note !== undefined" class="explain">{{ note }}</p>
 
     <form v-if="methods.password" class="sign-in-form" @submit.prevent="submit">
       <label>

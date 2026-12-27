@@ -80,17 +80,36 @@ describe('the IDE', () => {
     }
   }
 
+  /** Waits for the question whether to work without saving. @returns its button */
+  const workWithoutSaving = () =>
+    findByRole(document.body, 'button', { name: 'Work without saving' })
+
   test.each([
     ['a private window in Safari', () => { refuseStorage() }],
     ['one in Firefox, or a setting', () => { refuseStorage('SecurityError', 'Security error') }],
     ['a page that is not secure', () => { uninstallStorage() }],
-  ])('says why it does not start, and only that: %s', async (_, refuse) => {
+  ])('asks before it starts with files that are only in the page: %s', async (_, refuse) => {
     refuse()
     site.hasServer = false
-    await expect(load()).rejects.toThrow()
-    expect(text()).toBe(WHY)
+    const loading = load()
+    const button = await workWithoutSaving()
+    expect(text()).toBe(`${WHY} Work without saving`)
     expect(linkOnPage()).toBeNull()
+    await flushPromises()
     expect(mountIde).not.toHaveBeenCalled()
+
+    button.click()
+    await loading
+    expect(mountIde).toHaveBeenCalledOnce()
+    expect(text()).toBe('')
+    const { getBackend } = await import('../../src/fs')
+    const { fs, history, isInMemory, project } = getBackend()
+    expect(isInMemory).toBe(true)
+    // So nothing offers other projects, or sharing.
+    expect(project).toBeUndefined()
+    await fs.saveFile('a.scm', '1')
+    await history.record('a.scm', '1', new Date(), { force: true })
+    expect((await history.index('a.scm')).snapshots).toHaveLength(1)
   })
 
   test.each([
@@ -100,9 +119,13 @@ describe('the IDE', () => {
     ['/?project=scratch', 'projects.html'],
   ])('leads from %s to where one can sign in', async (address, to) => {
     refuseStorage()
-    await expect(load(address)).rejects.toThrow()
-    expect(text()).toBe(`${WHY} Sign in to work with the files in your account`)
+    const loading = load(address)
+    const button = await workWithoutSaving()
+    expect(text())
+      .toBe(`${WHY} Sign in to work with the files in your account · Work without saving`)
     expect(linkOnPage()).toBe(to)
+    button.click()
+    await loading
   })
 
   test.each(['/', '/?project=scratch'])('waits at %s for a server that is away', async (address) => {
