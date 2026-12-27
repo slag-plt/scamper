@@ -12,12 +12,12 @@ const RETRY_MS = 3000
  * Keeps what a page shows up to date. It is asked for as the page opens, when one comes
  * back to it, and again and again while the server does not answer.
  * @param show asks for it, and shows it
- * @param describe says that this did not work, for the reason given
+ * @param describe says that this did not work, for the error given
  */
 export function useFresh(
   account: Account,
   show: () => Promise<void>,
-  describe: (reason: string) => string,
+  describe: (error: unknown) => string,
 ) {
   const isAway = ref(false)
   const error = ref<string | null>(null)
@@ -40,7 +40,7 @@ export function useFresh(
       isAway.value = isUnreachable(e)
       if (isAway.value) retry = setTimeout(() => { void refresh() }, RETRY_MS)
       else if (isNotSignedIn(e)) account.askToSignInAgain()
-      else error.value = describe(messageOf(e))
+      else error.value = describe(e)
     }
   }
 

@@ -49,11 +49,12 @@ test('it goes to the list if the project is missing, and is not in the way back'
   expect(page.mount).not.toHaveBeenCalled()
 })
 
-test.each([true, false])('without storage it says so, and offers to sign in: %s', async (can) => {
+// Without any storage it says something else, see `window-without-file-storage.test.ts`.
+test.each([true, false])('it says why storage fails, and offers to sign in: %s', async (can) => {
   page.hasPassword = can
-  page.initializeBackend.mockRejectedValue(new Error('no storage'))
-  await expect(load()).rejects.toThrow('no storage')
-  expect(document.body.textContent).toContain('Scamper cannot keep files in this browser')
+  page.initializeBackend.mockRejectedValue(new Error('disk broke'))
+  await expect(load()).rejects.toThrow('disk broke')
+  expect(document.body.textContent).toContain('Scamper cannot open the files in this browser. (disk broke)')
   expect(document.querySelector('a')?.getAttribute('href') ?? null)
     .toBe(can ? 'projects.html?missing=lab' : null)
   expect(page.mount).not.toHaveBeenCalled()

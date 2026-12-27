@@ -118,10 +118,12 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     const lab = await make({ names: ['lab.scm'] })
     const stranger = await (await browser.newContext()).newPage()
     await stranger.goto(`${SCAMPER_URL}/?project=${lab}`)
-    // WebKit has no files here (see `signIn`), which is said first.
+    // WebKit has no files here (see `signIn`), which is said first. Then it asks by itself.
     if (name === 'webkit') await stranger.getByRole('link', { name: 'Sign in' }).click()
     await stranger.getByText('The project that you wanted to open is not here.').waitFor()
-    await stranger.getByRole('button', { name: 'sign in', exact: true }).click()
+    if (name !== 'webkit') {
+      await stranger.getByRole('button', { name: 'sign in', exact: true }).click()
+    }
     await signInByHand(stranger)
     await stranger.getByRole('button', { name: 'Open lab.scm' }).waitFor()
     expect(new URL(stranger.url()).searchParams.get('project')).toBe(lab)

@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import type { Account } from '../../../src/app/shared/use-account'
-import { useFresh } from '../../../src/app/shared/use-fresh'
+import { messageOf, useFresh } from '../../../src/app/shared/use-fresh'
 import { NotSignedInError } from '../../../src/fs/session'
 import { ServerUnreachableError } from '../../../src/fs/unreachable'
 
@@ -17,7 +17,7 @@ let unmount: () => void
 async function open() {
   const page = mount({
     setup() {
-      fresh = useFresh(account as unknown as Account, show, (reason) => `Broken: ${reason}`)
+      fresh = useFresh(account as unknown as Account, show, (e) => `Broken: ${messageOf(e)}`)
       return () => null
     },
   })

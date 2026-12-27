@@ -72,6 +72,12 @@ beforeEach(() => {
   root = new FakeRoot()
 })
 
+test('a directory that is not there does not mean that the browser keeps no files', async () => {
+  await mkFS()
+  await expect(OPFSFileSystem.create(['gone'])).rejects.toThrow(
+    expect.objectContaining({ name: 'NotFoundError' }))
+})
+
 describe('OPFSFileSystem.fileExists', () => {
   test('looks the name up directly instead of enumerating the root', async () => {
     root.files.set('hello.scm', '(display "hello")')
