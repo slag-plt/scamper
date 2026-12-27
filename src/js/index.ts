@@ -87,8 +87,8 @@ export function lookup(name: string): L.Value {
 /**
  * The `js-var` primitive, exposed as an ordinary function: resolves a built-in
  * (JavaScript) binding by its prefixed internal name. Injected into every
- * library's load environment and exported explicitly by the loader (see
- * src/lib/index.ts), so `(js-var "prelude_numberQ")` is an ordinary
- * application, not a special form.
+ * library's load environment by the loader (see src/lib/index.ts), so there
+ * `(js-var "prelude_numberQ")` is an ordinary application, not a special form.
+ * Programs do not have it.
  */
 export const jsVar = L.nameFn('js-var', (name: string) => lookup(name)) as L.JsFunction

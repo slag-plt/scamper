@@ -62,15 +62,14 @@ describe('a negative count for music\'s repeat (#680)', () => {
     ])
   })
 
-  // `js-var` is exported to user programs, so the raw native is reachable with
-  // no contract at all -- and it is also how a library-internal call would
-  // arrive (#553). The guard, not the docstring, is what answers there, and it
+  // This is how a library-internal call would arrive, with no contract at all
+  // (#553). The guard, not the docstring, is what answers there, and it
   // is the only thing standing between a negative count and the host's stack.
   test('the raw native path is guarded too', async () => {
     expect(await runProgram(`
 (import music)
 ((js-var "music_repeat") -3 (note 60 qn))
-`, { stripRanges: true })).toEqual([
+`, { stripRanges: true, isLibrary: true })).toEqual([
       'Runtime error: (music_repeat) repeat: expected a nonnegative integer',
     ])
   })

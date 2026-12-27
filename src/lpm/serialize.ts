@@ -33,6 +33,10 @@ const isObject = (j: unknown): j is JsonObject =>
 const writeRange = (r: Range): Json =>
   [r.begin.line, r.begin.col, r.begin.idx, r.end.line, r.end.col, r.end.idx]
 
+/** The names of the fields that are symbols in memory. No key of a map can be one of them. */
+const tagName = '##scamperTag##'
+const kindName = '##structKind##'
+
 /**
  * @returns literal `v` as JSON: itself where JSON can hold it, else an escape
  * spelled as a tagged object. Tagged Scamper objects are plain data, so they
@@ -40,10 +44,10 @@ const writeRange = (r: Range): Json =>
  */
 function writeValue(v: L.Value): Json {
   if (v === undefined) {
-    return { [L.scamperTag]: 'void' }
+    return { [tagName]: 'void' }
   } else if (typeof v === 'number') {
     if (Number.isFinite(v) && !Object.is(v, -0)) { return v }
-    return { [L.scamperTag]: 'number', value: Object.is(v, -0) ? '-0' : String(v) }
+    return { [tagName]: 'number', value: Object.is(v, -0) ? '-0' : String(v) }
   } else if (v === null || typeof v === 'boolean' || typeof v === 'string') {
     return v
   } else if (Array.isArray(v)) {
@@ -52,10 +56,15 @@ function writeValue(v: L.Value): Json {
     throw new ICE('serializeProg', 'a function cannot be written as a literal')
   } else if (Object.getPrototypeOf(v) !== Object.prototype) {
     throw new ICE('serializeProg', 'a host object cannot be written as a literal')
+  } else if (Object.hasOwn(v, tagName) || Object.hasOwn(v, kindName)) {
+    throw new ICE('serializeProg', 'a map with the key of a tag cannot be written as a literal')
   }
-  return Object.fromEntries(
-    Object.entries(v).map(([k, x]) => [k, writeValue(x as L.Value)]),
-  )
+  const fields = Object.entries(v).map(([k, x]) => [k, writeValue(x as L.Value)])
+  return Object.fromEntries([
+    ...(U.isTaggedObject(v) ? [[tagName, v[L.scamperTag]]] : []),
+    ...(U.isStruct(v) ? [[kindName, v[L.structKind]]] : []),
+    ...fields,
+  ]) as JsonObject
 }
 
 /** Raises unless `op`'s cursor is at its start, as in every compiled program. */
@@ -211,16 +220,19 @@ function readValue(j: Json): L.Value {
     return j
   } else if (Array.isArray(j)) {
     return j.map(readValue)
-  } else if (j[L.scamperTag] === 'void') {
+  } else if (j[tagName] === 'void') {
     return undefined
-  } else if (j[L.scamperTag] === 'number') {
+  } else if (j[tagName] === 'number') {
     const name = str(j, 'value')
     if (!Object.hasOwn(specials, name)) { throw new ICE(where, `expected a special number in ${show(j)}`) }
     return specials[name]
   }
-  return Object.fromEntries(
-    Object.entries(j).map(([k, x]) => [k, readValue(x ?? null)]),
-  )
+  const { [tagName]: tag, [kindName]: kind, ...fields } = j
+  return {
+    ...(tag === undefined ? {} : { [L.scamperTag]: tag }),
+    ...(kind === undefined ? {} : { [L.structKind]: kind }),
+    ...Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, readValue(x ?? null)])),
+  }
 }
 
 const readBlk = (j: Json): L.Blk => {

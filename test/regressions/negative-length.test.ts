@@ -54,15 +54,14 @@ describe('a negative size (#675)', () => {
     ])
   })
 
-  // `js-var` is exported to user programs, so the raw native is reachable with
-  // no contract at all -- and it is also how a library-internal call arrives
-  // (#553). The guard, not the docstring, is what answers there.
+  // This is how a library-internal call arrives, with no contract at all (#553).
+  // The guard, not the docstring, is what answers there.
   test('the raw native path is guarded too', async () => {
     expect(await runProgram(`
 ((js-var "prelude_makeString") -3 #\\a)
 ((js-var "prelude_makeList") -5 "Clod")
 ((js-var "prelude_makeVector") -3 0)
-`, { stripRanges: true })).toEqual([
+`, { stripRanges: true, isLibrary: true })).toEqual([
       'Runtime error: (prelude_makeString) make-string: expected a nonnegative integer',
       'Runtime error: (prelude_makeList) make-list: expected a nonnegative integer',
       'Runtime error: (prelude_makeVector) make-vector: expected a nonnegative integer',

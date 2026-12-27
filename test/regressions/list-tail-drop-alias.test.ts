@@ -27,7 +27,7 @@ describe('list-tail and list-drop are one procedure (#649)', () => {
     expect(await runProgram(`
 ((js-var "prelude_listTail") 5 1)
 ((js-var "prelude_listTail") null "a")
-`, { stripRanges: true })).toEqual([
+`, { stripRanges: true, isLibrary: true })).toEqual([
       'Runtime error: (prelude_listTail) list-tail: expected a list',
       'Runtime error: (prelude_listTail) list-tail: expected an integer',
     ])

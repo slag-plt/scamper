@@ -37,6 +37,9 @@ Five rules say how each field is written:
    | void | `{"##scamperTag##": "void"}` |
    | `Infinity`, `-Infinity`, `NaN`, `-0` | `{"##scamperTag##": "number", "value": "Infinity"}`, and so on |
 
+   The fields `scamperTag` and `structKind`, which are symbols in memory, are written as `##scamperTag##` and `##structKind##`.
+   A map with one of these keys cannot be written.
+
    A closure, a Javascript function or a host object cannot be written, and trying is an internal error. Nor can a `probe` op, which holds a Javascript function. None occurs in a compiled program.
 
 ## Ops

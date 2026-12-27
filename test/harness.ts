@@ -1,5 +1,6 @@
 import * as Scheme from '../src/scheme'
 import * as LPM from '../src/lpm'
+import { jsVar } from '../src/js'
 import { diagnosticToError } from '../src/scheme/diagnostic'
 import { Fiber } from '../src/lpm/fiber'
 import { runFiberOnScheduler } from '../src/lpm/run'
@@ -25,6 +26,11 @@ export interface RunOptions {
    * Tests about contract generation itself set this.
    */
   insertContracts?: boolean
+  /**
+   * Bind `js-var`, as in a library, for a test of what a native does when library
+   * code calls it, with no contract in front of it. Programs do not have it.
+   */
+  isLibrary?: boolean
 }
 
 /** A LoggingChannel that drops each reported error's range. See RunOptions. */
@@ -63,10 +69,9 @@ export async function runProgram (src: string, opts: RunOptions = {}): Promise<s
   if (prog === undefined) {
     throw new Error('compile produced no program and no logged errors')
   }
-  await runFiberOnScheduler(new Fiber(prog, Scheme.mkInitialEnv()), {
-    out,
-    err: out,
-  })
+  const env = Scheme.mkInitialEnv()
+  const own = opts.isLibrary ? env.extendWithTopLevel(['js-var', jsVar]) : env
+  await runFiberOnScheduler(new Fiber(prog, own), { out, err: out })
   return out.log as string[]
 }
 

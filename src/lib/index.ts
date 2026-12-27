@@ -35,8 +35,9 @@ async function loadLibrary(
 ): Promise<L.Module> {
   const prog = L.deserializeProg(text)
   // js-var is the FFI root primitive -- it can't be bound via itself, so it's
-  // injected directly into every library's load environment (and exported from
-  // runtime below, since it carries no export statement).
+  // injected directly into every library's load environment. No library exports
+  // it: with the natives behind the contracts, a program could reach the page's
+  // Javascript objects, and act as whoever opened it.
   const fiber = new Fiber(
     prog,
     env.extendWithTopLevel(['js-var', jsVar]),
@@ -60,20 +61,6 @@ async function loadLibrary(
       'lib.loadLibrary',
       `Failed to run builtin library "${name}": ${out.errLog.join('; ')}`,
     )
-  }
-  // Every library now declares its exports with `define-export` (see src/lib/*.scm).
-  // js-var is injected rather than defined (it's the FFI root, so it can't be
-  // bound via itself), so it carries no export statement -- add it explicitly so
-  // user code and the scope-checker pick it up.
-  //
-  // Only runtime exports it, and that one export is enough: runtime is in every
-  // program's default environment (Scamper.initialize) and seeds the
-  // scope-checker's globals (scope.ts), so js-var is global with no import at
-  // all. Adding it to all 14 libraries instead made any two imports collide on
-  // it -- one name arriving from two modules is a collision the scope checker
-  // rightly reports (#663).
-  if (name === 'runtime') {
-    fiber.addExports(['js-var'], L.noRange)
   }
   // A native goes by the name that its library gives it, as in an error.
   for (const [x, v] of fiber.topLevelEnv.getTopLevel()) {

@@ -25,9 +25,13 @@ A page on another host of the same site does send the cookie, and unlike with a 
 
 ## Programs of other people
 
-A program runs in the page of whoever opens it, a student's in that of an instructor for instance, and `tag` in the `html` library makes any HTML.
-A script in there could do all that this person can, such as reading their files or changing accounts.
-So the `Caddyfile` sends a `Content-Security-Policy` with every page.
+A program runs in the page of whoever opens it, a student's in that of an instructor for instance.
+If it could run JavaScript there, it could do all that this person can, such as reading their files or changing accounts.
+Two things keep it from that.
+
+The language gives a program no way to the page's own objects: see "What a program may not reach" in `docs/library-development.md`.
+
+And `tag` in the `html` library makes any HTML, which can have scripts in it, so the `Caddyfile` sends a `Content-Security-Policy` with every page.
 
 - Scripts come only from our own files, and from the sounds of WebAudioFont.
   A page can have none within it, which is why `public/js/` has files of a few lines.
@@ -36,6 +40,9 @@ So the `Caddyfile` sends a `Content-Security-Policy` with every page.
 
 `test/e2e/policy.e2e.ts` tries what a program could do, and opens every page to see that nothing of ours is refused.
 The development servers and GitHub Pages do not send the policy, so only that test notices if something new needs an exception.
+
+Neither is a wall like a separate process.
+A program can still draw over the page, and lead to another one.
 
 ## The client/server boundary
 

@@ -169,7 +169,7 @@ The `##...##` names are runtime primitives from `src/js/runtime/` rather than pr
 ### Values
 
 Scamper values are Javascript values.
-`scamperTag` and `structKind` are the names of two fields, the string constants `'##scamperTag##'` and `'##structKind##'` exported by `src/lpm/lang.ts`; see `docs/library-development.md` for using them from a library.
+`scamperTag` and `structKind` are the names of two fields, symbols exported by `src/lpm/lang.ts`, so that no map can have them; see `docs/library-development.md` for using them from a library.
 
 ~~~typescript
 type Id = string

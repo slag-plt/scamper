@@ -9,7 +9,7 @@ import { runProgram } from '../harness.js'
 // is given only the message, and a call inside a library procedure is reported
 // under that procedure's name.
 
-const run = (src: string) => runProgram(src, { stripRanges: true })
+const run = (src: string) => runProgram(src, { stripRanges: true, isLibrary: true })
 
 describe('an error says the name of a procedure once (#685)', () => {
   test.each([

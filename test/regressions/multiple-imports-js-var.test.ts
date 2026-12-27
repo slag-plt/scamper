@@ -15,9 +15,8 @@ import { ScamperDiagnostic } from '../../src/scheme/diagnostic'
 // reports. `(import html)` then `(import image)` warned "Global variable
 // 'js-var' is already defined".
 //
-// Only runtime exports it now. That one export is what already made it global:
-// scopeCheckProgram seeds its globals from runtime, and runtime is in every
-// program's default environment, so js-var needs no import at all.
+// No library exports it now, since no program may have it; see
+// no-way-to-javascript.test.ts.
 
 async function scopeErrors(src: string): Promise<string[]> {
   const errors: ScamperDiagnostic[] = []
@@ -63,15 +62,9 @@ describe('#663: two library imports do not collide on js-var', () => {
     expect(offenders).toEqual([])
   })
 
-  test('exactly one library exports js-var', () => {
+  test('no library exports it', () => {
     expect(
       libs.filter((name) => builtinLibs.get(name)?.bindings.has('js-var') === true),
-    ).toEqual(['runtime'])
-  })
-
-  test('js-var is still reachable with no imports at all', async () => {
-    // What makes the assertion above a de-duplication rather than the removal
-    // of a capability: runtime's single export is already global everywhere.
-    expect(await scopeErrors('((js-var "prelude_numberQ") 5)')).toEqual([])
+    ).toEqual([])
   })
 })

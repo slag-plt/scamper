@@ -29,6 +29,21 @@ For example, a library named `foo` is divided into two directories:
 That map is flat, so **every Javascript export is prefixed with its library's name** — `test_testResultOk`, `html_button`.
 `src/js/image/` is the exception: it backs the `color`, `drawing` and `image` libraries, and exports `drawing_*`, `color_*`, `font_*`, and `image_*`.
 
+## What a program may not reach
+
+A program runs in the page of whoever opens it, and may be someone else's (see "Programs of other people" in `docs/server-architecture.md`).
+With one of the page's own objects in hand, such as `window` or a function's `constructor`, it could do whatever that person can.
+So a library keeps to three rules:
+
++   **`js-var` is for libraries only.** A program calls a Javascript function through its library's name, and so through the contract of its docstring.
+    Give each one a docstring, and have it take nothing that it does not check.
++   **Never read a field whose name a program chose**, unless the object is a map (`L.isObj`) or a struct and the field is its own (`Object.hasOwn`).
+    Write one with `L.setKey`.
++   **Do not hand out an object with the page's functions in it** as a map or a vector.
+    An instance of a class, such as an HTML element, is fine: a program can pass it on, and cannot look into it.
+
+`test/regressions/no-way-to-javascript.test.ts` has the ways that there were.
+
 ## Scamper-to-Javascript mapping
 
 Plain Javascript types map onto Scamper types directly:
@@ -40,8 +55,7 @@ Plain Javascript types map onto Scamper types directly:
 +   `(void? e) <=> e === undefined`
 +   `(vector? e) <=> Array.isArray(e)`
 
-Everything else is an object carrying the two fields named by `L.scamperTag` and, for structs, `L.structKind`: string constants from `src/lpm/lang.ts`.
-Import them rather than writing the underlying strings:
+Everything else is an object carrying the two fields named by `L.scamperTag` and, for structs, `L.structKind`: symbols from `src/lpm/lang.ts`.
 
 ```typescript
 import * as L from '../../lpm'

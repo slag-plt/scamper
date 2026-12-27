@@ -28,7 +28,7 @@ Order does not matter within an entry. See docs/releasing.md.
 # next
 
 - In Chrome and Edge, a letter typed on a line too wide for the editor no longer lands in the wrong place now and then.
-- A program can no longer run JavaScript of its own through the HTML that tag makes, which could have acted in your name when you opened a program of someone else.
+- A program can no longer run JavaScript, which could have acted in your name when you opened a program that somebody else wrote.
 - In a private window where Scamper cannot keep files, it now says so and asks you to sign in to reach the files in your account, instead of loading forever.
 - A click on a tile, or on the name of a group, now opens a preview of all its files that follows each keystroke without telling the group, and Open to Edit there opens their project to help them in it.
 - The page of a lab now shows a tile for each group that follows what they type, at the place where they type it, and names the groups that have not edited anything for five minutes.

@@ -13,14 +13,11 @@ import { runProgram } from '../harness.js'
 // now re-narrows its own arguments, in the style prelude_car has used since
 // #476: a typed check raising a ScamperError that names the procedure.
 //
-// `js-var` is exported to user programs (src/lib/index.ts), so `((js-var
-// "prelude_minus"))` is legal student code reaching the raw native with no
-// contract at all. That is how every guard below is reached, and it is why
-// none of this is unreachable code.
+// The tests call each native as library code does, by its `js-var`.
 
 /** What the raw native does with `args`, contract and all bypassed. */
 function callRaw(native: string, args = ''): Promise<string[]> {
-  return runProgram(`((js-var "${native}") ${args})`, { stripRanges: true })
+  return runProgram(`((js-var "${native}") ${args})`, { stripRanges: true, isLibrary: true })
 }
 
 describe('#553: each live native re-narrows what its contract narrows', () => {

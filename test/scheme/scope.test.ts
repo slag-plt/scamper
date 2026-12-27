@@ -151,7 +151,6 @@ describe('scope checking', () => {
       ['map literal over bound names', '(define x 1)\n{"k" x}'],
       ['error form', '(error "boom")'],
       ['apply form', '(apply + (list 1 2))'],
-      ['js-var is a bound global (its arg is a literal)', '(js-var "Math")'],
       ['display', '(define x 1)\n(display x)'],
       ['struct definition', '(struct posn (x y))'],
       [

@@ -157,7 +157,9 @@ export function runtime_mkGetFn (t: string, f: string): (v: L.Value) => L.Value 
   const name = `${t}-${f}`
   return L.markStructFn('accessor', L.nameFn(name, (v: L.Value) => {
     if (L.isStructKind(v, t)) {
-      if (!(f in v)) {
+      // A program's own struct can share its name with a library's, and not its fields.
+      // Those that all objects inherit, such as `constructor`, are not for programs.
+      if (!Object.hasOwn(v, f)) {
         throw new L.ScamperError('Runtime', `Accessor expects field ${f} but it is not present in the given struct value`, undefined, undefined, name)
       }
       return v[f]

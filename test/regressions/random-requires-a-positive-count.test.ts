@@ -55,14 +55,13 @@ describe('a non-positive count for random (#679)', () => {
     ])
   })
 
-  // `js-var` is exported to user programs, so the raw native is reachable with
-  // no contract at all -- and it is also how a library-internal call would
-  // arrive (#553). The guard, not the docstring, is what answers there.
+  // This is how a library-internal call would arrive, with no contract at all
+  // (#553). The guard, not the docstring, is what answers there.
   test('the raw native path is guarded too', async () => {
     expect(await runProgram(`
 ((js-var "prelude_random") -5)
 ((js-var "prelude_random") 0)
-`, { stripRanges: true })).toEqual([
+`, { stripRanges: true, isLibrary: true })).toEqual([
       'Runtime error: (prelude_random) random: expected a positive integer',
       'Runtime error: (prelude_random) random: expected a positive integer',
     ])

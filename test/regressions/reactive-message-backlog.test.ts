@@ -36,7 +36,7 @@ import {
 
 /** One delivered message, as a short string, so a spec reads as a sequence. */
 function summary(msg: L.Value): string {
-  const m = msg as unknown as Record<string, unknown>
+  const m = msg as unknown as Record<string | symbol, unknown>
   const kind = String(m[L.structKind])
   switch (kind) {
     case 'event-timer':
@@ -264,7 +264,7 @@ describe('#725: a reactive component that falls behind', () => {
     vi.advanceTimersByTime(40)
     runFibers()
 
-    const merged = raw[1] as unknown as Record<string, unknown>
+    const merged = raw[1] as unknown as Record<string | symbol, unknown>
     expect(merged.elapsed).toBe(40)
     // 50ms have passed on the fake clock, which is when the last tick fired.
     expect(merged.time).toBe(50)
