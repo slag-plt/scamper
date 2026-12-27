@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /** What a group of a lab does at the moment (#904): who they are, and what they edit. */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import type { Group } from '../../fs/labs'
 import { howLongAgo } from '../shared/how-long-ago'
-import { isQuiet } from './quiet'
+import { isQuiet, peopleOf } from './quiet'
 import { useWatchedFile, type LabChannel } from './use-watched-file'
 import WatchedText from './WatchedText.vue'
 
@@ -17,17 +17,40 @@ const props = defineProps<{
   isStale: boolean
 }>()
 
+const emit = defineEmits<{ open: [] }>()
+
 const { file, note } = useWatchedFile(() => props.group, props.channel)
 
 const name = computed(() => file.value?.name.value ?? '')
-const isHere = (id: string) => file.value?.here.value.has(id) === true
+const lastEdit = computed(() => {
+  const { editedAt } = props.group
+  return editedAt === null ? null : howLongAgo(new Date(editedAt), props.now)
+})
+/** What a screen reader calls the tile. */
+const label = computed(() => [
+  peopleOf(props.group),
+  name.value,
+  lastEdit.value === null ? 'no edits yet' : `last edit ${lastEdit.value}`,
+].filter((part) => part !== '').join(', '))
+const isHere = (id: string) => file.value?.people.value.some((each) => each.id === id) === true
+
+const button = ref<HTMLButtonElement | null>(null)
+
+function open() {
+  // So that the focus is there again after the preview, also if this was a click.
+  button.value?.focus()
+  emit('open')
+}
 </script>
 
 <template>
   <li
     class="tile"
     :class="{ quiet: isQuiet(group, now), stale: isStale || file?.isOver.value }"
+    @click="open()"
   >
+    <!-- For the keyboard, and the focus. Its click arrives at the tile, as any other does. -->
+    <button ref="button" type="button" class="open" :aria-label="label"></button>
     <div class="heading">
       <h2>
         <template v-for="(person, i) in group.people" :key="person.id">
@@ -48,7 +71,7 @@ const isHere = (id: string) => file.value?.here.value.has(id) === true
           v-if="group.editedAt !== null"
           :datetime="group.editedAt"
           :title="new Date(group.editedAt).toLocaleString()"
-        >{{ howLongAgo(new Date(group.editedAt), now) }}</time>
+        >{{ lastEdit }}</time>
         <template v-else>no edits yet</template>
       </span>
     </div>
@@ -67,6 +90,7 @@ const isHere = (id: string) => file.value?.here.value.has(id) === true
 
 <style scoped>
 .tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -74,6 +98,23 @@ const isHere = (id: string) => file.value?.here.value.has(id) === true
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.tile:hover {
+  box-shadow: var(--shadow-md);
+}
+
+/* Behind all else, but for its outline. */
+.open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: none;
+  border: none;
+  border-radius: inherit;
+  outline-offset: -2px;
+  pointer-events: none;
 }
 
 .quiet {

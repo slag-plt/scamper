@@ -367,7 +367,7 @@ describe.each([
       const project = await start(link)
       expect(await projectsOf()).toEqual([expect.objectContaining({
         id: project, name: 'Lab 3', owner: 'ada', role: 'owner', others: [],
-        lab: { name: 'Lab 3', instructors: ['hart', 'sam'], hasLink: true },
+        lab: { id, name: 'Lab 3', instructors: ['hart', 'sam'], hasLink: true },
       })])
       expect(await filesIn(project)).toEqual({
         'lab.scm': '; lab.scm', 'data/a.csv': '; data/a.csv', 'empty/.folder': '; empty/.folder',
@@ -523,7 +523,7 @@ describe.each([
       const { id, link } = await make()
       const project = await start(link)
       await join(project, 'view')
-      const lab = { name: 'Lab 4', instructors: ['hart'], hasLink: true }
+      const lab = { id, name: 'Lab 4', instructors: ['hart'], hasLink: true }
       await send('PATCH', `/labs/${id}`, { name: 'Lab 4' })
       expect([await labOf(project), await labOf(project, 'grace')]).toEqual([lab, lab])
       await addStaff(id, 'sam')
@@ -563,9 +563,9 @@ describe.each([
       const [first, second] = [await start(mine.link), await start(theirs.link)]
       expect(second).not.toBe(first)
       const partners = await start(mine.link, 'grace')
-      const kims = { name: 'Theirs', instructors: ['kim'], hasLink: true }
+      const kims = { id: theirs.id, name: 'Theirs', instructors: ['kim'], hasLink: true }
       expect(await labOf(first)).toEqual({
-        name: 'Mine', instructors: ['hart', 'sam'], hasLink: true,
+        id: mine.id, name: 'Mine', instructors: ['hart', 'sam'], hasLink: true,
       })
       expect(await labOf(second)).toEqual(kims)
       for (const [link, id] of [[mine.link, first], [theirs.link, second]] as const) {

@@ -34,6 +34,7 @@ export interface ProjectEntry {
 
 /** A lab, as those see it who have a project of it. */
 export interface ProjectLab {
+  id: string
   name: string
   /** The names of the instructors who can see the project now, the lab's owner first. */
   instructors: string[]

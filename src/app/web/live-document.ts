@@ -89,6 +89,19 @@ export function forgetOthers({ meta, clientID }: Awareness): void {
   for (const client of meta.keys()) if (client !== clientID) meta.delete(client)
 }
 
+/** @returns everyone who has the file open, each once, by name */
+export function peopleIn(awareness: Awareness): Person[] {
+  const people = new Map<string, Person>()
+  for (const { user } of awareness.getStates().values() as Iterable<Presence>) {
+    if (user !== undefined) people.set(user.id, user)
+  }
+  return [...people.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** @returns whether those are the same people */
+export const areSame = (some: readonly Person[], others: readonly Person[]) =>
+  some.map(({ id }) => id).join() === others.map(({ id }) => id).join()
+
 export interface LiveOptions extends SavingOptions {
   /** Called when the name or the state may have changed. */
   onChange?: () => void
@@ -245,12 +258,8 @@ export class LiveDocument implements OpenFile {
 
   /** Notes who has the file open, which is not to say where they are in it. */
   private noteOthers() {
-    const people = new Map<string, Person>()
-    for (const { user } of this.awareness.getStates().values() as Iterable<Presence>) {
-      if (user !== undefined && user.id !== getAccount()) people.set(user.id, user)
-    }
-    const others = [...people.values()].sort((a, b) => a.name.localeCompare(b.name))
-    if (others.map(({ id }) => id).join() === this.others.map(({ id }) => id).join()) return
+    const others = peopleIn(this.awareness).filter(({ id }) => id !== getAccount())
+    if (areSame(others, this.others)) return
     this.others = others
     this.changed()
   }

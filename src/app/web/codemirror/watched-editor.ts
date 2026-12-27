@@ -1,7 +1,20 @@
+import { standardKeymap } from '@codemirror/commands'
 import { EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
-import { Decoration, EditorView, highlightSpecialChars, lineNumbers } from '@codemirror/view'
+import {
+  Decoration,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+} from '@codemirror/view'
+import type { Awareness } from 'y-protocols/awareness'
+import type * as Y from 'yjs'
 
 import { currentTheme } from '../../../theme'
+import { boundTo, viewOnly } from './binding'
+import { raiseFlags } from './flags'
 import type { EditorMode } from './modes'
 import { editorThemeExtension } from './theme'
 
@@ -45,6 +58,14 @@ const followLastEdit: Extension = [
   }),
 ]
 
+/** How a text of this kind looks. */
+const looksOf = (mode: EditorMode): Extension => [
+  lineNumbers(),
+  highlightSpecialChars(),
+  editorThemeExtension(currentTheme.value),
+  mode.language,
+]
+
 /**
  * An editor that only shows a text, for a tile of a lab (#904). A page has one for each of
  * thirty groups, so it does nothing else.
@@ -53,13 +74,51 @@ export function mkWatchedEditorState(doc: string, mode: EditorMode): EditorState
   return EditorState.create({
     doc,
     extensions: [
-      lineNumbers(),
-      highlightSpecialChars(),
-      editorThemeExtension(currentTheme.value),
+      looksOf(mode),
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
-      mode.language,
       followLastEdit,
+    ],
+  })
+}
+
+/**
+ * Keeps what one looks at in its place while others type above it. CodeMirror does that
+ * itself when it measures, but only if something has asked it to, and if that is before its
+ * next update, which can come with the cursor of whoever typed.
+ */
+const staysInPlace = EditorView.updateListener.of(({ docChanged, view }) => {
+  if (!docChanged) return
+  view.requestMeasure({ read: () => undefined })
+  // Has it measure now.
+  view.elementAtHeight(0)
+})
+
+/**
+ * An editor to look around in a text that others edit (#904). What they type shows as they
+ * do, and where they are.
+ * @param options.at where the cursor is at first
+ * @param options.awareness who is where, if that is known
+ * @param options.label what a screen reader calls it, asked at each update
+ */
+export function mkPreviewState(
+  text: Y.Text,
+  mode: EditorMode,
+  { at, awareness, label }: { at: number; awareness: Awareness | null; label: () => string },
+): EditorState {
+  return EditorState.create({
+    doc: text.toJSON(),
+    selection: { anchor: at },
+    extensions: [
+      boundTo(text, awareness),
+      awareness === null ? [] : raiseFlags(awareness),
+      looksOf(mode),
+      viewOnly,
+      EditorView.contentAttributes.of(() => ({ 'aria-label': label() })),
+      highlightActiveLine(),
+      highlightActiveLineGutter(),
+      staysInPlace,
+      keymap.of(standardKeymap),
     ],
   })
 }

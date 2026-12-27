@@ -59,7 +59,7 @@ test.each<[string, string, Partial<ProjectEntry>]>([
     { role: 'edit', owner: 'Cleo', others: ['Cleo', 'Ben'] },
   ],
 ])('one in a lab says who sees it: %s', (inList, atTop, changes) => {
-  const lab = { name: 'Lab 3', instructors: ['Hart'], hasLink: true }
+  const lab = { id: 'lab', name: 'Lab 3', instructors: ['Hart'], hasLink: true }
   const project = entry({ lab, ...changes })
   expect([whoHas(project), whoCanSee(project)]).toEqual([inList, atTop])
   const unseen = { ...project, lab: { ...lab, instructors: [] } }

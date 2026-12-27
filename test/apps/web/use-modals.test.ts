@@ -198,8 +198,30 @@ describe('AppModal dismissal semantics', () => {
   test('a backdrop click (target is the dialog) dismisses', async () => {
     const wrapper = mount(AppModal, { props: { open: true } })
     const dialog = wrapper.find('dialog')
-    await dialog.trigger('click') // target defaults to the dialog element itself
+    await dialog.trigger('mousedown') // target defaults to the dialog element itself
+    await dialog.trigger('click')
     expect(wrapper.emitted('dismiss')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  test('a click there that began inside, or is the second of two, does not', async () => {
+    const wrapper = mount(AppModal, { props: { open: true } })
+    const dialog = wrapper.find('dialog')
+    await wrapper.find('.app-modal__panel').trigger('mousedown')
+    await dialog.trigger('click')
+    await dialog.trigger('mousedown')
+    dialog.element.dispatchEvent(new MouseEvent('click', { detail: 2 }))
+    expect(wrapper.emitted('dismiss')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  test('its text describes it, unless there is much of that', async () => {
+    const wrapper = mount(AppModal, { props: { open: true }, slots: { default: 'Sure?' } })
+    const described = wrapper.find('dialog').attributes('aria-describedby') ?? ''
+    expect(document.getElementById(described) ?? wrapper.find(`#${described}`).element)
+      .toHaveProperty('textContent', 'Sure?')
+    await wrapper.setProps({ wide: true })
+    expect(wrapper.find('dialog').attributes('aria-describedby')).toBeUndefined()
     wrapper.unmount()
   })
 

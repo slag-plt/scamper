@@ -121,6 +121,7 @@ import {
   goToProject,
   leaveFor,
   PROJECTS_PAGE,
+  takeFileToOpen,
   takeFileToShare,
   withLastProject,
 } from '../page-project'
@@ -1024,6 +1025,13 @@ async function moveToShare(name: string, names: string[]) {
   isMovingToShare.value = false
   fileToShare.value = null
   if (id !== undefined) await leaveTo(addressToShare(id, baseName(filename)))
+}
+
+/** Opens the file that the link to this page has, if it has one. */
+async function openOnArrival() {
+  const filename = takeFileToOpen()
+  if (filename === null) return
+  if (files.value.some(({ name }) => name === filename)) await switchToFile(filename)
 }
 
 /** Goes on where `moveToShare` has left the page before, if it has. */
@@ -2988,6 +2996,7 @@ onMounted(async () => {
   Scamper.getInstance().calibrateScheduler()
 
   showPatchNotesIfNeeded()
+  await openOnArrival()
   await offerLocalFiles()
   await shareOnArrival()
 })
@@ -3077,7 +3086,7 @@ onUnmounted(() => {
       <IdeMenuBar
         :version="appVersion"
         :project="project"
-        :open-projects="() => leaveTo(PROJECTS_PAGE)"
+        :leave-to="leaveTo"
         :can-share="canShare"
         :share="handleShare"
         :current-file="currentFile"

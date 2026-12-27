@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 
 // A generic, themed modal dialog built on the native <dialog> element, meant to
 // replace the browser's blocking prompt()/confirm()/alert() (issue #305). It is
@@ -18,7 +18,8 @@ const props = withDefaults(
     dismissable?: boolean
     // Raises the width cap for dialogs whose content is genuinely wide, e.g. a
     // side-by-side diff. Without it such content overflows the panel's own
-    // border, since the default cap is narrow enough for prose.
+    // border, since the default cap is narrow enough for prose. A screen reader
+    // does not read such content out as the dialog opens.
     wide?: boolean
   }>(),
   { title: undefined, dismissable: true, wide: false },
@@ -79,10 +80,15 @@ function onClose() {
   emit('dismiss')
 }
 
+const pressedOn = shallowRef<EventTarget | null>(null)
+
 function onBackdropClick(e: MouseEvent) {
   // A click whose target is the <dialog> itself (not its panel) landed on the
   // backdrop. Route it through the same close path as Esc.
   if (!props.dismissable || e.target !== dialogRef.value) return
+  // Not one that selected text up to there, or the second of a double click, whose first
+  // one opened the dialog.
+  if (pressedOn.value !== dialogRef.value || e.detail > 1) return
   const el = dialogRef.value
   if (el && typeof el.close === 'function') {
     el.close()
@@ -100,9 +106,10 @@ function onBackdropClick(e: MouseEvent) {
     :class="{ 'app-modal--wide': wide }"
     aria-modal="true"
     :aria-labelledby="labelledBy"
-    :aria-describedby="bodyId"
+    :aria-describedby="wide ? undefined : bodyId"
     @cancel="onCancel"
     @close="onClose"
+    @mousedown="pressedOn = $event.target"
     @click="onBackdropClick"
   >
     <div class="app-modal__panel">

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { readStoredConfig, writeStoredConfig } from '../../../src/app/web/ide-config'
-import { openPageProject } from '../../../src/app/web/page-project'
+import { ideWith, openPageProject } from '../../../src/app/web/page-project'
 import { allModalsAnswered } from '../../../src/app/web/composables/use-modals'
 import * as FS from '../../../src/fs'
 import { setAccount } from '../../../src/fs/account'
@@ -82,6 +82,7 @@ afterEach(async () => {
   session.restart.mockClear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
   document.body.innerHTML = ''
   FakeLocks.uninstall()
   uninstallMemoryStorage()
@@ -253,7 +254,9 @@ describe('a project in a lab', () => {
     test('opens to be edited, although it is not in the list', async () => {
       expect((await new ServerProjects(server.url).list()).map(({ id }) => id)).toEqual([SCRATCH])
       await start(project)
-      await barSays(`Projects/lab 3from Ben · hart and ${USER} can see this`)
+      await barSays('Labs/lab 3/Ben’s project Whoever has this file open sees your name')
+      expect(within(bar()).getAllByRole('link').map((link) => link.getAttribute('href')))
+        .toEqual(['labs.html', `labs.html?lab=${lab}`])
       await open('main.scm', '"main"')
       type('"ours"')
       await vi.waitFor(async () => {
@@ -262,6 +265,29 @@ describe('a project in a lab', () => {
       comeBack()
       await flushPromises()
       expect(queryByRole(document.body, 'dialog')).toBeNull()
+    })
+
+    test('opens at the file that the link has', async () => {
+      await server.stores.files.write(project, 'z.scm', new TextEncoder().encode('"z"'))
+      for (const [file, opened] of [['z.scm', '"z"'], ['gone.scm', '']]) {
+        window.history.replaceState(null, '', ideWith(project, file))
+        await start(project)
+        await vi.waitFor(() => { expect(editor().value).toBe(opened) }, { timeout: 5000 })
+        // Or a reload would go there again.
+        expect(window.location.hash).toBe('')
+        unmount?.()
+      }
+    })
+
+    test('leads back to the lab, once what was typed is saved', async () => {
+      await start(project)
+      await open('main.scm', '"main"')
+      type('"ours"')
+      getByRole(bar(), 'link', { name: 'lab 3' }).click()
+      await vi.waitFor(() => {
+        expect(address.leaveFor.mock.calls).toEqual([[`labs.html?lab=${lab}`]])
+      }, { timeout: 5000 })
+      expect(await contentsOf(project, 'main.scm')).toBe('"ours"')
     })
 
     test('is not the one that they come back to', async () => {
