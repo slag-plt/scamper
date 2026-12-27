@@ -125,8 +125,6 @@ So if any of that fails, the old site stays up.
 Only if the database has to be upgraded too is the site down for a while: see [Versions of the database](#versions-of-the-database).
 A plain `docker compose up -d` stops the old server before the migrations, and goes past the checks that `db-migrate` makes.
 
-A line `SCAMPER_LIVE=off` that an `.env` still has from before does nothing: files are always edited live.
-
 On a pinned host, put the new version in `SCAMPER_TAG` and run the same `server-up`.
 Rolling back is putting the old version back.
 If the database has been upgraded since, that also takes a dump from before, and `server-up` says so.
@@ -135,6 +133,20 @@ Take a dump first if the change touches storage; see [Backups](#backups).
 
 MariaDB's version is written out in `docker-compose.yml`, and a pull request raises it.
 MariaDB cannot go back to an older version, so never lower it on a host that has run the newer one.
+
+### If live editing fails
+
+Files are always edited live (#902). There is no switch for that any more, so a line `SCAMPER_LIVE=off` in `.env` does nothing.
+Restoring a dump would lose what was written since, so the way out is the last commit that has the switch.
+It can use the same database, unless a table has changed since: `server-up` then refuses.
+Whatever was merged after it is missing there.
+
+1. On the host, run `git checkout "$(git log -1 --format=%H -S SCAMPER_LIVE -- docker-compose.yml)^"`.
+2. In `.env`, set `SCAMPER_TAG` to what `git rev-parse HEAD` prints, and add `SCAMPER_LIVE=off`.
+3. Run `scripts/server/server-up --pull always --no-build`, or with `--build` instead if there are no images of that commit.
+4. Have everyone reload the page. One that was open before cannot edit any file.
+
+To come back, run `git checkout main`, put the old `SCAMPER_TAG` back, and run `server-up` again.
 
 ## Updating the front end alone
 
