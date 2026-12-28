@@ -100,12 +100,19 @@ export async function signInMethods(
   }
 }
 
+const NOT_KEPT =
+  'Your password is right, but this browser does not keep you signed in. Please allow ' +
+  'cookies for this site, and sign in again.'
+
 /**
  * @returns an error message, or null if the sign-in succeeded
  *
  * A server that cannot be reached is reported as a message like any other
  * refusal: the dialog is already open with the form in it, and it is the right
  * place to say why nothing happened.
+ *
+ * So is a browser that drops the session, which is in a cookie (#955). If the server does
+ * not say whether there is one, the page finds out as it starts over.
  */
 export async function signInWithPassword(
   client: AuthClient,
@@ -114,7 +121,8 @@ export async function signInWithPassword(
 ): Promise<string | null> {
   try {
     const { error } = await client.signIn.email({ email, password })
-    return error ? (error.message ?? 'Could not sign in.') : null
+    if (error) return error.message ?? 'Could not sign in.'
+    return (await currentUser(client)) === null ? NOT_KEPT : null
   } catch {
     return 'Scamper cannot reach the server. Check your connection and try again.'
   }

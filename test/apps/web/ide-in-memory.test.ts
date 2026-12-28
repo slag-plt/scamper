@@ -327,15 +327,28 @@ describe('signing in', () => {
     })
   })
 
-  test('stays if the browser forgets at once who has signed in', async () => {
+  test('copies nothing if the browser keeps no cookies, and says so (#955)', async () => {
     await start({ 'a.scm': '1' })
     await isListed('a.scm')
-    // As it does without cookies.
-    Object.defineProperty(site, 'user', { get: () => null, set: () => undefined })
+    site.keepsCookies = false
+    const dialog = await signIn()
+    await says('allow cookies for this site')
+    closeDialog(dialog)
+    await hasStayed('a.scm')
+    expect(await inAccount()).toEqual({})
+  })
+
+  test('says so too if the server did not answer the dialog about that', async () => {
+    await start({ 'a.scm': '1' })
+    await isListed('a.scm')
+    site.keepsCookies = false
+    let asked = 0
+    site.isAway = (url) => url.endsWith('/get-session') && asked++ === 0
     await signIn()
     expect(await answer('Could not copy your files into your account', 'OK'))
       .toContain('It may be set to block cookies.')
     await hasStayed('a.scm')
+    expect(await inAccount()).toEqual({})
   })
 
   test('says that it copies, which stops a program that would go on writing', async () => {
