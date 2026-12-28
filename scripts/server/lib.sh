@@ -10,6 +10,26 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+# Which stack these scripts are about. It is the one with the settings in `.env`, or with
+# SCAMPER_STACK=test the one that `test-server` starts. What is a stack's own is in a
+# folder: its .env, its dumps, and what these scripts note about it.
+case "${SCAMPER_STACK:-}" in
+  '')
+    STACK="${ROOT}"
+    START=scripts/server/server-up ;;
+  test)
+    STACK="${ROOT}/.test-server"
+    START=scripts/server/test-server
+    # Compose would take these from the shell before it looks into the .env, and with them
+    # the images or the ports of another stack.
+    unset SCAMPER_TAG SCAMPER_TRUSTED_ORIGINS WEB_PORT SERVER_PORT TEST_ADDRESS TEST_NAME \
+      BETTER_AUTH_URL BETTER_AUTH_SECRET MARIADB_DATABASE MARIADB_USER MARIADB_PASSWORD \
+      MARIADB_ROOT_PASSWORD COMPOSE_PROFILES ;;
+  *)
+    echo "SCAMPER_STACK can only be \"test\", and not \"${SCAMPER_STACK}\"." >&2
+    exit 1 ;;
+esac
+
 # Named explicitly so these work from any directory. Compose otherwise takes
 # the project name from the working directory, and would invent a second,
 # empty project when run from somewhere else.
@@ -19,13 +39,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # naming the main file silently drops it -- and a script that ignores the
 # override would recreate `web` without the bind mount someone deliberately
 # added, undoing it with no message.
-COMPOSE_FILES=(-f "${ROOT}/docker-compose.yml")
-if [ -f "${ROOT}/docker-compose.override.yml" ]; then
-  COMPOSE_FILES+=(-f "${ROOT}/docker-compose.override.yml")
+OVERRIDE="${STACK}/docker-compose.override.yml"
+COMPOSE_OPTIONS=(-f "${ROOT}/docker-compose.yml")
+if [ "${STACK}" != "${ROOT}" ]; then
+  COMPOSE_OPTIONS+=(-f "${ROOT}/docker-compose.test.yml"
+    --project-name scamper-test --env-file "${STACK}/.env")
+elif [ -f "${OVERRIDE}" ]; then
+  COMPOSE_OPTIONS+=(-f "${OVERRIDE}")
 fi
 
 compose() {
-  docker compose "${COMPOSE_FILES[@]}" "$@"
+  docker compose "${COMPOSE_OPTIONS[@]}" "$@"
 }
 
 # Fails with something actionable rather than letting `exec` report a container
@@ -33,7 +57,7 @@ compose() {
 require_server() {
   if [ -z "$(compose ps --status running --quiet server 2>/dev/null)" ]; then
     echo "The Scamper server is not running." >&2
-    echo "Start it with: scripts/server/server-up" >&2
+    echo "Start it with: ${START}" >&2
     exit 1
   fi
 }
@@ -41,7 +65,7 @@ require_server() {
 require_database() {
   if [ -z "$(compose ps --status running --quiet db 2>/dev/null)" ]; then
     echo "The database is not running." >&2
-    echo "Start it with: scripts/server/server-up" >&2
+    echo "Start it with: ${START}" >&2
     exit 1
   fi
 }
@@ -105,7 +129,7 @@ database_version() {
   fi
 }
 
-DUMPS="${ROOT}/dumps"
+DUMPS="${STACK}/dumps"
 
 # Prints a dump, compressed or not.
 read_dump() {
@@ -170,8 +194,11 @@ keep_newest_dumps() {
 # @param @ options for flock, such as -n not to wait
 lock_deployments() {
   command -v flock > /dev/null || return 0
-  if ! [ /dev/fd/9 -ef "${ROOT}/.sync.lock" ]; then
-    exec 9> "${ROOT}/.sync.lock"
+  local lock="${STACK}/.sync.lock"
+  # There is one test server for all checkouts.
+  if [ "${STACK}" != "${ROOT}" ]; then lock="/tmp/scamper-test-${UID}.lock"; fi
+  if ! [ /dev/fd/9 -ef "${lock}" ]; then
+    exec 9> "${lock}"
   fi
   flock "$@" 9
 }
@@ -185,7 +212,7 @@ wait_for_deployments() {
 
 # While this file is there, a restore has begun and not ended, and the database
 # holds a part of a dump. It says which dump puts back what was there before.
-UNFINISHED_RESTORE="${ROOT}/.sync.restoring"
+UNFINISHED_RESTORE="${STACK}/.sync.restoring"
 
 # Keeps the server from starting on such a database, where a student would find
 # their files gone, or the migrations would make empty tables for the lost ones.
@@ -205,10 +232,10 @@ refuse_unfinished_restore() {
 #   1. the dump that holds what was there before, with the checksums beside it
 #   2. the version of the database before
 #   3. the id of the server's container, or nothing if none was running
-UNFINISHED_UPGRADE="${ROOT}/.sync.upgrading"
+UNFINISHED_UPGRADE="${STACK}/.sync.upgrading"
 
 # What the containers that run a migration are labelled with.
-MIGRATION_LABEL="scamper.migration=${ROOT}"
+MIGRATION_LABEL="scamper.migration=${STACK}"
 
 # Makes sure that no migration is running. One goes on without the script that began it.
 # Without its program, the database still ends the statement that it is at, and has the
@@ -251,8 +278,8 @@ undo_early_upgrade() {
 # What `server-sync` has deployed, and what could not be. Each try to upgrade the
 # database takes the site down for a while, so it leaves the latter alone until somebody
 # runs `server-up`, or there is something newer.
-DEPLOYED="${ROOT}/.sync.deployed"
-REFUSED="${ROOT}/.sync.refused"
+DEPLOYED="${STACK}/.sync.deployed"
+REFUSED="${STACK}/.sync.refused"
 
 # Runs server/src/admin.ts inside the running server container.
 #
@@ -287,7 +314,7 @@ usage() {
   exit 1
 }
 
-# Reads one setting from .env.
+# Reads one setting from the .env of the stack.
 #
 # The `|| true` is load-bearing. Under `set -euo pipefail` a grep that matches
 # nothing fails its pipeline and aborts the whole script -- before any `${x:-…}`
@@ -301,7 +328,7 @@ env_value() {
   local name="$1" fallback="$2" value
   # -f2- rather than -f2 so a value containing `=` survives intact.
   # The last one counts, as it does for compose.
-  value="$(grep -E "^${name}=" "${ROOT}/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- || true)"
+  value="$(grep -E "^${name}=" "${STACK}/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- || true)"
   printf '%s' "${value:-${fallback}}"
 }
 

@@ -58,6 +58,36 @@ git pull && scripts/server/server-up --build
 `--build` is required after any change to `server/` *or* the front end: the images hold copies of both, so editing the source changes nothing until they are rebuilt.
 A deployment builds nothing and runs what CI published; see `docs/server-deployment.md`.
 
+### A test server
+
+To try something with several people, or to run the end-to-end tests, one command starts the whole stack with accounts that one knows:
+
+```console
+scripts/server/test-server                          # at https://localhost:9443
+scripts/server/test-server --address 192.0.2.10    # at that address of this machine
+scripts/server/test-server --down                   # removes it, with everything in it
+```
+
+| Account                                        | What it is for                       |
+| ---------------------------------------------- | ------------------------------------ |
+| `user1@example.edu` to `user16@example.edu`    | students                             |
+| `instructor@example.edu`                       | runs labs                            |
+| `admin@example.edu`                            | administers the server, at `/admin`  |
+
+Each password is what comes before the `@`, such as `user1`.
+Each account has its own copy of three projects, from `samples/`: Showcase, Word Count, and Homework.
+
++ **It always starts anew**, with the code of the checkout and an empty database, so whatever one made there is gone.
+  To try a change and keep that, run `SCAMPER_STACK=test scripts/server/server-up --build`.
++ `SCAMPER_STACK=test` has the other scripts work on it too, as in `SCAMPER_STACK=test scripts/server/user-list`.
+  What belongs to it is in `.test-server/`, dumps included.
++ It is a compose project of its own, `scamper-test`, and touches no other stack.
+  There is one on a machine, and only the scripts of the checkout that started it can update it.
++ **Everyone knows its passwords**, so only its own machine can reach it, unless `--address` names another address of that machine.
++ It has HTTPS, as a deployment has, and because browsers keep no files for a page without it, unless the address is `localhost`.
+  The machine signs the certificate itself, so a browser warns about it once.
++ It needs Docker Compose 2.23.1 or newer, and `openssl`.
+
 ### Containers
 
 | Service   | What it is                                                     |

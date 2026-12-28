@@ -12,6 +12,7 @@ import {
   BROWSERS,
   dismiss,
   isSaved,
+  newComputer,
   openBrowser,
   openFile,
   SCAMPER_URL,
@@ -51,7 +52,7 @@ describe.each(BROWSERS)('an administrator with %s', (name) => {
     browser = await openBrowser(name)
     admin = await signIn(browser, setting('SCAMPER_ADMINISTRATOR'))
     await removeAccount()
-    person = await (await browser.newContext()).newPage()
+    person = await (await newComputer(browser)).newPage()
   })
 
   afterAll(async () => {
@@ -187,7 +188,7 @@ describe.each(BROWSERS)('an administrator with %s', (name) => {
     await type(person, 1, ' three')
     await isSaved(person)
 
-    const other = await (await browser.newContext()).newPage()
+    const other = await (await newComputer(browser)).newPage()
     await other.goto(`${SCAMPER_URL}/labs.html`)
     await signInByHand(other, email, password)
     await other.getByText(/invalid|wrong|incorrect/i).waitFor()

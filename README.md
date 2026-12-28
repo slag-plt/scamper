@@ -87,6 +87,10 @@ has no mail server and so no way to verify an address or send a reset link.
 plus `server-down`, `server-dump` and `server-restore`. Each goes through the
 container, because the database port is deliberately unpublished.
 
+To only try things, `scripts/server/test-server` starts the same stack beside any
+other, with accounts and projects that are there already, and `--down` removes it.
+See [a test server](docs/server.md#a-test-server).
+
 See [`docs/server.md`](docs/server.md) for the API and accounts, and
 [`docs/server-deployment.md`](docs/server-deployment.md) for putting it on a
 host.

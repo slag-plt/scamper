@@ -152,6 +152,9 @@ __screenshots__/
 # files and BetterAuth's password hashes, so they do not belong in the repo.
 dumps/
 
+# What scripts/server/test-server keeps of its server: settings, certificate, dumps.
+.test-server/
+
 # What scripts/server/server-sync keeps on a host: its lock, and what it did last.
 .sync.*
 

@@ -8,6 +8,7 @@ import {
   BROWSERS,
   dismiss,
   FILES_URL,
+  newComputer,
   openBrowser,
   openFile,
   putFile,
@@ -39,7 +40,7 @@ describe.each(BROWSERS)('the notice for everyone with %s', (browserName) => {
     admin = await signIn(browser, setting('SCAMPER_ADMINISTRATOR'))
     await removeNotice()
     student = await signIn(browser, setting('SCAMPER_PARTNER'))
-    visitor = await (await browser.newContext()).newPage()
+    visitor = await (await newComputer(browser)).newPage()
   })
   afterAll(async () => {
     await removeNotice()

@@ -68,7 +68,7 @@ Paths in the tree below are relative to `test/`.
 + `theme/` — whether the page is in dark mode (#781)
 + `server/` — the file server: its route layer, accounts, and the MariaDB stores
 + `samples/` — runs the samples in `samples/` (#405) and requires that they report no errors.
-  `scm-samples.test.ts` covers `samples/showcase.scm` and `samples/libs.scm`; `reading-page.test.ts` covers `samples/reading.html`.
+  `scm-samples.test.ts` covers `samples/showcase.scm`, `samples/libs.scm` and the programs in `samples/projects/`; `reading-page.test.ts` covers `samples/reading.html`.
   Nothing else in the suite would notice a sample going stale, since samples are not compiled, imported, or linted.
   The split into two files is required: `runProgram` gives each program its own `Scheduler`, while a page runs on the Scamper singleton's.
 + `regressions/` — regression tests for fixed issues
@@ -102,7 +102,7 @@ Operational notes:
 
 ## Tests of the whole stack
 
-`test/e2e/live.e2e.ts` (#902) has the same student at two computers, each a real browser, against the compose stack.
+`test/e2e/live.e2e.ts` (#902) has the same student at two computers, each a real browser, against the whole stack.
 Both type into one file, also while the server is killed and started again, or while the network lets no WebSocket through.
 `policy.e2e.ts` has a program that tries to run JavaScript, which the policy in the `Caddyfile` keeps it from.
 `projects.e2e.ts` (#903) has an account with several projects, and `sharing.e2e.ts` two people who have one together.
@@ -113,12 +113,12 @@ Both type into one file, also while the server is killed and started again, or w
 `database.e2e.ts` (#920) has an administrator download the database, while someone has a file open.
 `notice.e2e.ts` (#920) has an administrator set a notice, which someone sees while they type, and removes it.
 CI's `server-smoke` job runs them in Chromium, Firefox and WebKit.
-To run them here, start the stack, and make four accounts with the same password (`scripts/server/user-add`).
-Have one of them run labs (`scripts/server/user-instructor`), and another administer the server (`scripts/server/user-admin`).
-Then:
+They need the test server (see [A test server](server.md#a-test-server)), and four of its accounts, for which they know a single password of at least 8 characters:
 
 ```console
-SCAMPER_URL=http://localhost:8080 SCAMPER_EMAIL=... SCAMPER_PARTNER=... SCAMPER_INSTRUCTOR=... SCAMPER_ADMINISTRATOR=... SCAMPER_PASSWORD=... SCAMPER_BROWSERS=chromium npm run test:e2e
+scripts/server/test-server
+for each in user1 user2 instructor admin; do SCAMPER_STACK=test scripts/server/user-chpwd "$each@example.edu" <password>; done
+SCAMPER_URL=https://localhost:9443 NODE_EXTRA_CA_CERTS=.test-server/tls/localhost/cert.pem SCAMPER_EMAIL=user1@example.edu SCAMPER_PARTNER=user2@example.edu SCAMPER_INSTRUCTOR=instructor@example.edu SCAMPER_ADMINISTRATOR=admin@example.edu SCAMPER_PASSWORD=<password> SCAMPER_BROWSERS=chromium npm run test:e2e
 ```
 
 They replace the files `lab.scm`, `other.scm`, `moving.scm` and `moved/lab.scm` of the first account, and delete the projects, labs and accounts that they make.

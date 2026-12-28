@@ -120,51 +120,19 @@ jobs:
 
     runs-on: ubuntu-latest
 
+    # The scripts, curl and Node go to the test server, and know its certificate. Its
+    # origin has HTTPS, as a deployment has, and with it another session cookie.
+    env:
+      SCAMPER_STACK: test
+      CURL_CA_BUNDLE: .test-server/tls/localhost/cert.pem
+      NODE_EXTRA_CA_CERTS: .test-server/tls/localhost/cert.pem
+
     steps:
     - uses: actions/checkout@v4
 
-    # Values, not secrets: this stack is built, asked three questions, and
-    # thrown away. BETTER_AUTH_URL has to match the origin curl uses below, port
-    # included, or sign-in is refused as an invalid origin.
-    #
-    # SCAMPER_TAG is deliberately a name CI never publishes, so compose builds
-    # this branch instead of pulling a ghcr image that has nothing to do with
-    # it.
-    - name: Write a .env for the stack
-      run: |
-        cat > .env <<'ENV'
-        MARIADB_DATABASE=scamper
-        MARIADB_USER=scamper
-        MARIADB_PASSWORD=smoketestpassword
-        MARIADB_ROOT_PASSWORD=smoketestrootpassword
-        BETTER_AUTH_SECRET=smoke-test-secret-not-used-anywhere-else
-        BETTER_AUTH_URL=http://localhost:8080
-        SCAMPER_TAG=smoke
-        WEB_PORT=8080
-        SERVER_PORT=3000
-        ENV
-
-    - name: Bring the stack up
-      run: docker compose up -d --build
-
-    # Through `web` (Caddy), not the API's own port: that is the origin a
-    # student's browser uses, and the one the session cookie is scoped to.
-    #
-    # `server` waits on `migrate` completing successfully, so a migration that
-    # fails shows up here as a server that never answers -- hence the log dump,
-    # which is where the reason will be.
-    - name: Wait for it to answer
-      run: |
-        for _ in $(seq 1 60); do
-          if curl -fsS http://localhost:8080/api/v1/health | grep -q '"status":"ok"'; then
-            echo "The stack is up."
-            exit 0
-          fi
-          sleep 5
-        done
-        echo "::error::the stack never became healthy"
-        docker compose logs --no-color migrate server web db
-        exit 1
+    # The whole stack, from this branch, with the migrations and eighteen accounts.
+    - name: Start the test server
+      run: scripts/server/test-server
 
     # There is no sign-up route. This is `internalAdapter.createUser` and
     # `createAccount`, which is exactly what a BetterAuth upgrade changes out from
@@ -185,12 +153,11 @@ jobs:
         # and this file should not teach anyone to leave one in a log.
         echo "::add-mask::${password}"
         echo "SMOKE_PASSWORD=${password}" >> "${GITHUB_ENV}"
-        # Someone to share a project with, someone to run a lab, and an administrator.
-        scripts/server/user-add partner@example.edu "Smoke Partner" "${password}" > /dev/null
-        scripts/server/user-add teacher@example.edu "Smoke Instructor" "${password}" > /dev/null
-        scripts/server/user-instructor teacher@example.edu on
-        scripts/server/user-add admin@example.edu "Smoke Administrator" "${password}" > /dev/null
-        scripts/server/user-admin admin@example.edu on
+        # Someone to share a project with, someone to run a lab, and an administrator. The
+        # browser tests know a single password.
+        for each in user2 instructor admin; do
+          scripts/server/user-chpwd "${each}@example.edu" "${password}" > /dev/null
+        done
 
     # The half a schema change breaks silently. That existing accounts survive an
     # upgrade is not covered here: see docs/dependencies.md.
@@ -199,13 +166,13 @@ jobs:
         status="$(curl -sS -o /tmp/sign-in.json -w '%{http_code}' \
           -c /tmp/cookies.txt \
           -H 'Content-Type: application/json' \
-          -H 'Origin: http://localhost:8080' \
+          -H 'Origin: https://localhost:9443' \
           -d "{\"email\":\"smoke@example.edu\",\"password\":\"${SMOKE_PASSWORD}\"}" \
-          http://localhost:8080/api/auth/sign-in/email)"
+          https://localhost:9443/api/auth/sign-in/email)"
         if [ "${status}" != "200" ]; then
           echo "::error::sign-in answered ${status}"
           cat /tmp/sign-in.json
-          docker compose logs --no-color server
+          docker logs scamper-test-server-1
           exit 1
         fi
         if ! grep -q 'better-auth.session_token' /tmp/cookies.txt; then
@@ -221,17 +188,17 @@ jobs:
       run: |
         statuses="$(seq 30 | xargs -P 30 -I{} curl -sS -o /dev/null -w '%{http_code}\n' \
           -H 'Content-Type: application/json' \
-          -H 'Origin: http://localhost:8080' \
+          -H 'Origin: https://localhost:9443' \
           -H 'X-Forwarded-For: 203.0.113.9' \
           -H 'X-Forwarded-Proto: https,http' \
           -d "{\"email\":\"smoke@example.edu\",\"password\":\"${SMOKE_PASSWORD}\"}" \
-          http://localhost:8080/api/auth/sign-in/email | sort | uniq -c | xargs)"
+          https://localhost:9443/api/auth/sign-in/email | sort | uniq -c | xargs)"
         if [ "${statuses}" != "30 200" ]; then
           echo "::error::30 sign-ins at once answered ${statuses}"
           exit 1
         fi
-        seen="$(docker compose exec -T db mariadb -uscamper -psmoketestpassword scamper -N \
-          -e "SELECT COUNT(*) FROM session WHERE ipAddress = '203.0.113.9'")"
+        source scripts/server/lib.sh
+        seen="$(ask_database "SELECT COUNT(*) FROM session WHERE ipAddress = '203.0.113.9'")"
         if [ "${seen}" != "30" ]; then
           echo "::error::the server saw the class's address ${seen} times, not 30"
           exit 1
@@ -240,10 +207,10 @@ jobs:
     # The list says when they were last active, which was at the sign-in above.
     - name: Show every account to an administrator only
       run: |
-        curl -fsS http://localhost:8080/admin | grep -q '<title>Administration'
+        curl -fsS https://localhost:9443/admin | grep -q '<title>Administration'
         accounts() {
           curl -sS -w ' %{http_code}' -b /tmp/cookies.txt \
-            http://localhost:8080/api/v1/admin/accounts
+            https://localhost:9443/api/v1/admin/accounts
         }
         accounts | grep ' 403$'
         scripts/server/user-admin smoke@example.edu on
@@ -258,20 +225,20 @@ jobs:
         curl -fsS -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' \
           -H 'Content-Type: application/octet-stream' \
           --data-binary @/tmp/smoke.scm \
-          http://localhost:8080/api/v1/fs/files/smoke.scm
+          https://localhost:9443/api/v1/fs/files/smoke.scm
 
         curl -fsS -b /tmp/cookies.txt \
-          http://localhost:8080/api/v1/fs/files/smoke.scm > /tmp/read-back.scm
+          https://localhost:9443/api/v1/fs/files/smoke.scm > /tmp/read-back.scm
         diff /tmp/smoke.scm /tmp/read-back.scm
 
-        curl -fsS -b /tmp/cookies.txt http://localhost:8080/api/v1/fs/files \
+        curl -fsS -b /tmp/cookies.txt https://localhost:9443/api/v1/fs/files \
           | grep -q 'smoke.scm'
 
         # A save that expects something else in the file (#884).
         status="$(curl -sS -o /dev/null -w '%{http_code}' -b /tmp/cookies.txt \
           -X PUT -H 'Scamper-Client: smoke' -H 'Content-Type: application/octet-stream' \
           -H 'If-Match: "not-what-it-holds"' --data-binary 'other' \
-          http://localhost:8080/api/v1/fs/files/smoke.scm)"
+          https://localhost:9443/api/v1/fs/files/smoke.scm)"
         if [ "${status}" != "412" ]; then
           echo "::error::a save over a changed file answered ${status}, not 412"
           exit 1
@@ -281,7 +248,7 @@ jobs:
         statuses="$(seq 30 | xargs -P 30 -I{} curl -sS -o /dev/null -w '%{http_code}\n' \
           -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' -H 'Content-Type: application/octet-stream' \
           -H 'If-Match: "nothing-yet"' --data-binary 'new' \
-          http://localhost:8080/api/v1/fs/files/lab{}.scm | sort | uniq -c | xargs)"
+          https://localhost:9443/api/v1/fs/files/lab{}.scm | sort | uniq -c | xargs)"
         if [ "${statuses}" != "30 204" ]; then
           echo "::error::creating 30 files at once answered ${statuses}"
           exit 1
@@ -293,7 +260,7 @@ jobs:
         statuses="$(for _ in $(seq 10); do curl -sS -o /dev/null -w '%{http_code}\n' \
           -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' -H 'Content-Type: application/octet-stream' \
           --data-binary @/tmp/large.png \
-          http://localhost:8080/api/v1/fs/files/large.png; done | sort | uniq -c | xargs)"
+          https://localhost:9443/api/v1/fs/files/large.png; done | sort | uniq -c | xargs)"
         if [ "${statuses}" != "10 413" ]; then
           echo "::error::saving a file over the limit 10 times answered ${statuses}"
           exit 1
@@ -303,7 +270,7 @@ jobs:
     - name: Hold a live socket open
       run: |
         echo "${SMOKE_PASSWORD}" \
-          | scripts/server/live-check http://localhost:8080 smoke@example.edu 0.7
+          | scripts/server/live-check https://localhost:9443 smoke@example.edu 0.7
 
     - uses: actions/setup-node@v4
       with:
@@ -314,17 +281,18 @@ jobs:
     - name: Edit files on two computers, share a project, run a lab, add an account, and copy the database
       run: npm run test:e2e
       env:
-        SCAMPER_URL: http://localhost:8080
+        SCAMPER_URL: https://localhost:9443
         SCAMPER_EMAIL: smoke@example.edu
-        SCAMPER_PARTNER: partner@example.edu
-        SCAMPER_INSTRUCTOR: teacher@example.edu
+        SCAMPER_PARTNER: user2@example.edu
+        SCAMPER_INSTRUCTOR: instructor@example.edu
         SCAMPER_ADMINISTRATOR: admin@example.edu
         SCAMPER_PASSWORD: ${{ env.SMOKE_PASSWORD }}
 
     - name: Check the files for live editing
       run: |
         scripts/server/doc-check
-        docker compose exec -T db mariadb -uscamper -psmoketestpassword scamper -e "
+        source scripts/server/lib.sh
+        ask_database "
           INSERT INTO documents (file_id, doc_id, state, stored_at)
           SELECT id, 'broken', '', updated_at FROM files WHERE name = 'smoke.scm'"
         if scripts/server/doc-check; then
@@ -339,34 +307,34 @@ jobs:
       run: |
         scripts/server/db-checks > /tmp/checks.txt
         scripts/server/server-dump /tmp/smoke.sql
-        curl -fsS -b /tmp/cookies.txt http://localhost:8080/api/v1/admin/overview \
+        curl -fsS -b /tmp/cookies.txt https://localhost:9443/api/v1/admin/overview \
           | grep '"backupAt":"20'
         head -n -1 /tmp/smoke.sql > /tmp/cut.sql
         curl -fsS -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' \
           -H 'Content-Type: application/octet-stream' --data-binary 'after the dump' \
-          http://localhost:8080/api/v1/fs/files/smoke.scm
+          https://localhost:9443/api/v1/fs/files/smoke.scm
 
         if echo restore | scripts/server/server-restore /tmp/cut.sql; then
           echo "::error::a dump that was cut short was restored"
           exit 1
         fi
         curl -fsS -b /tmp/cookies.txt \
-          http://localhost:8080/api/v1/fs/files/smoke.scm | grep -q 'after the dump'
+          https://localhost:9443/api/v1/fs/files/smoke.scm | grep -q 'after the dump'
 
         echo restore | scripts/server/server-restore /tmp/smoke.sql
         status="$(curl -sS -o /dev/null -w '%{http_code}' -b /tmp/cookies.txt \
-          http://localhost:8080/api/v1/fs/files)"
+          https://localhost:9443/api/v1/fs/files)"
         if [ "${status}" != "401" ]; then
           echo "::error::a session from before the restore answered ${status}, not 401"
           exit 1
         fi
         curl -fsS -o /dev/null -c /tmp/cookies.txt \
           -H 'Content-Type: application/json' \
-          -H 'Origin: http://localhost:8080' \
+          -H 'Origin: https://localhost:9443' \
           -d "{\"email\":\"smoke@example.edu\",\"password\":\"${SMOKE_PASSWORD}\"}" \
-          http://localhost:8080/api/auth/sign-in/email
+          https://localhost:9443/api/auth/sign-in/email
         curl -fsS -b /tmp/cookies.txt \
-          http://localhost:8080/api/v1/fs/files/smoke.scm | diff /tmp/smoke.scm -
+          https://localhost:9443/api/v1/fs/files/smoke.scm | diff /tmp/smoke.scm -
         scripts/server/db-checks | diff /tmp/checks.txt -
         scripts/server/doc-check
 
@@ -375,8 +343,8 @@ jobs:
       run: |
         copy() {
           curl -sS -o /tmp/copy.sql.gz -w '%{http_code}' -b /tmp/cookies.txt \
-            -H 'Content-Type: application/json' -H 'Origin: http://localhost:8080' \
-            -d "{\"password\":\"$1\"}" http://localhost:8080/api/v1/admin/database/copy
+            -H 'Content-Type: application/json' -H 'Origin: https://localhost:9443' \
+            -d "{\"password\":\"$1\"}" https://localhost:9443/api/v1/admin/database/copy
         }
         statuses="$(copy wrong) $(copy "${SMOKE_PASSWORD}")"
         if [ "${statuses}" != "400 200" ]; then
@@ -385,16 +353,16 @@ jobs:
         fi
         curl -fsS -b /tmp/cookies.txt -X PUT -H 'Scamper-Client: smoke' \
           -H 'Content-Type: application/octet-stream' --data-binary 'after the copy' \
-          http://localhost:8080/api/v1/fs/files/smoke.scm
+          https://localhost:9443/api/v1/fs/files/smoke.scm
 
         echo restore | scripts/server/server-restore /tmp/copy.sql.gz
         curl -fsS -o /dev/null -c /tmp/cookies.txt \
           -H 'Content-Type: application/json' \
-          -H 'Origin: http://localhost:8080' \
+          -H 'Origin: https://localhost:9443' \
           -d "{\"email\":\"smoke@example.edu\",\"password\":\"${SMOKE_PASSWORD}\"}" \
-          http://localhost:8080/api/auth/sign-in/email
+          https://localhost:9443/api/auth/sign-in/email
         curl -fsS -b /tmp/cookies.txt \
-          http://localhost:8080/api/v1/fs/files/smoke.scm | diff /tmp/smoke.scm -
+          https://localhost:9443/api/v1/fs/files/smoke.scm | diff /tmp/smoke.scm -
         scripts/server/db-checks | diff /tmp/checks.txt -
 
     # Its tables are of version 1, so the stack has to upgrade them (#903).
@@ -404,14 +372,14 @@ jobs:
           cat test/server/scamper-4.11.0.sql; } > /tmp/old.sql
         echo restore | scripts/server/server-restore /tmp/old.sql | tee /tmp/upgrade.log
         grep 'Every file and every version is as it was' /tmp/upgrade.log
-        ls dumps/kept/*-before-version-*.sql.gz
+        ls .test-server/dumps/kept/*-before-version-*.sql.gz
         curl -fsS -o /dev/null -c /tmp/ada.txt \
           -H 'Content-Type: application/json' \
-          -H 'Origin: http://localhost:8080' \
+          -H 'Origin: https://localhost:9443' \
           -d '{"email":"ada@example.edu","password":"rehearsal-password"}' \
-          http://localhost:8080/api/auth/sign-in/email
+          https://localhost:9443/api/auth/sign-in/email
         curl -fsS -b /tmp/ada.txt \
-          http://localhost:8080/api/v1/fs/files/labs%2Flab1.scm | grep -q 'in a folder'
+          https://localhost:9443/api/v1/fs/files/labs%2Flab1.scm | grep -q 'in a folder'
         scripts/server/user-info ada@example.edu | grep 'files: *10$'
         # Once is enough.
         scripts/server/server-up > /tmp/again.log
@@ -421,43 +389,39 @@ jobs:
     # nobody is what cannot be moved.
     - name: Give up on a database that cannot be upgraded
       run: |
-        as_root() {
-          docker compose exec -T db sh -c 'exec mariadb -uroot -p"${MARIADB_ROOT_PASSWORD}"'
-        }
+        source scripts/server/lib.sh
+        as_root() { in_database mariadb -u root; }
         { echo 'DROP DATABASE `scamper`;'; cat /tmp/old.sql
           echo "SET foreign_key_checks = 0;
                 INSERT INTO histories (user_id, filename) VALUES ('nobody', 'a.scm');"
         } | as_root
         scripts/server/db-checks > /tmp/checks.txt
-        server="$(docker compose ps --quiet server)"
+        server="$(compose ps --quiet server)"
         status=0
         scripts/server/server-up || status=$?
-        if [ "${status}" != 3 ] || [ -e .sync.upgrading ] \
-           || [ "$(docker compose ps --quiet server)" != "${server}" ]; then
+        if [ "${status}" != 3 ] || [ -e "${UNFINISHED_UPGRADE}" ] \
+           || [ "$(compose ps --quiet server)" != "${server}" ]; then
           echo "::error::the old server does not go on; server-up ended with ${status}"
           exit 1
         fi
         scripts/server/db-checks | diff /tmp/checks.txt -
 
         # This one is of the new version, and would upgrade the database itself.
-        docker compose stop server
+        compose stop server
         echo "DELETE FROM scamper.histories WHERE user_id = 'nobody';" | as_root
         scripts/server/server-up | tee /tmp/upgrade.log
         grep 'Every file and every version is as it was' /tmp/upgrade.log
 
     - name: Refuse a database that is newer than the images
       run: |
-        ask() {
-          docker compose exec -T db \
-            sh -c 'exec mariadb -uroot -p"${MARIADB_ROOT_PASSWORD}" scamper' <<< "$1"
-        }
-        ask 'INSERT INTO schema_versions VALUES (99, NOW(), NOW());'
+        source scripts/server/lib.sh
+        ask_database 'INSERT INTO schema_versions VALUES (99, NOW(), NOW());'
         if scripts/server/server-up; then
           echo "::error::it was not refused"
           exit 1
         fi
-        curl -fsS http://localhost:8080/api/v1/health
-        ask 'DELETE FROM schema_versions WHERE version = 99;'
+        curl -fsS https://localhost:9443/api/v1/health
+        ask_database 'DELETE FROM schema_versions WHERE version = 99;'
 
     # The other half of the same guarantee: without the cookie these are
     # nobody's files. A server that answered this 200 would be serving one
@@ -465,7 +429,7 @@ jobs:
     - name: Refuse the same request without a session
       run: |
         status="$(curl -sS -o /dev/null -w '%{http_code}' \
-          http://localhost:8080/api/v1/fs/files)"
+          https://localhost:9443/api/v1/fs/files)"
         if [ "${status}" != "401" ]; then
           echo "::error::an unauthenticated file listing answered ${status}, not 401"
           exit 1
@@ -473,11 +437,11 @@ jobs:
 
     - name: Show the logs when something above failed
       if: failure()
-      run: docker compose logs --no-color
+      run: source scripts/server/lib.sh && compose logs --no-color
 
     - name: Tear it down
       if: always()
-      run: docker compose down -v
+      run: scripts/server/test-server --down
 
   # The three images a deployment runs, pushed to ghcr.io. A server pulls these
   # rather than building its own: the front-end build (`npm ci` plus Vite) is

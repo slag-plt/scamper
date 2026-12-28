@@ -9,6 +9,7 @@ import {
   FILES_URL,
   isSaved,
   nameOf,
+  newComputer,
   openBrowser,
   openFile,
   PROJECTS_URL,
@@ -264,7 +265,7 @@ describe.each(BROWSERS)('two people with %s', (browserName) => {
 
   test('a link asks to sign in, and is dead once it has ended', async () => {
     const link = await share('edit')
-    const page = await (await browser.newContext()).newPage()
+    const page = await (await newComputer(browser)).newPage()
     await page.goto(link)
     await page.getByText('Sign in to open the project that is shared with you.').waitFor()
     await signInByHand(page, PARTNER)

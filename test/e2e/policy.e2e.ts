@@ -4,7 +4,8 @@ import type { Browser, Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import {
-  BROWSERS, dismiss, FILES_URL, openBrowser, openFile, putFile, SCAMPER_URL, signIn, start,
+  BROWSERS, dismiss, FILES_URL, newComputer, openBrowser, openFile,
+  putFile, SCAMPER_URL, signIn, start,
 } from './scamper'
 
 /** Each tries to run JavaScript in its own way. */
@@ -53,7 +54,7 @@ describe.each(BROWSERS)('the policy with %s', (browserName) => {
   })
 
   test('no page does anything that the policy forbids', async () => {
-    const context = await browser.newContext()
+    const context = await newComputer(browser)
     const refused: string[] = []
     await context.exposeFunction('noteRefused', (what: string) => { refused.push(what) })
     await context.addInitScript(() => {
@@ -74,7 +75,7 @@ describe.each(BROWSERS)('the policy with %s', (browserName) => {
 
   // WebKit has no files in the browser here; see `signIn`.
   test.skipIf(browserName === 'webkit')('files are saved as in an older Safari', async () => {
-    const context = await browser.newContext()
+    const context = await newComputer(browser)
     await context.addInitScript(() => {
       // Saving takes a worker without it, which the policy has to allow.
       delete (FileSystemFileHandle.prototype as Partial<FileSystemFileHandle>).createWritable

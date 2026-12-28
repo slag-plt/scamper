@@ -141,6 +141,7 @@ export default defineConfig(
       'scripts/vite-plugin-dev-root-redirect.mjs',
       'scripts/vite-plugin-dev-server-config.mjs',
       'scripts/dev-memory.mjs',
+      'scripts/server/test-content.mjs',
     ],
     languageOptions: {
       globals: {

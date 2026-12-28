@@ -9,6 +9,7 @@ import {
   BROWSERS,
   dismiss,
   FILES_URL,
+  newComputer,
   openBrowser,
   openFile,
   PROJECTS_URL,
@@ -117,7 +118,7 @@ describe.each(BROWSERS)('projects with %s', (name) => {
 
   test('its address leads to it once one has signed in', async () => {
     const lab = await make({ names: ['lab.scm'] })
-    const stranger = await (await browser.newContext()).newPage()
+    const stranger = await (await newComputer(browser)).newPage()
     await stranger.goto(`${SCAMPER_URL}/?project=${lab}`)
     // WebKit has no files here (see `signIn`), which is said first. Then it asks by itself.
     if (name === 'webkit') await stranger.getByRole('link', { name: 'Sign in' }).click()
@@ -132,7 +133,7 @@ describe.each(BROWSERS)('projects with %s', (name) => {
   })
 
   test.skipIf(name === 'webkit')('those of a browser are left and found again', async () => {
-    const alone = await (await browser.newContext()).newPage()
+    const alone = await (await newComputer(browser)).newPage()
     await alone.goto(`${SCAMPER_URL}/projects.html`)
     await makeByHand(alone, 'Lab 3')
     await alone.locator('.loading').waitFor({ state: 'hidden' })
@@ -156,7 +157,7 @@ describe.each(BROWSERS)('projects with %s', (name) => {
 
   test.skipIf(name === 'webkit')('those of a browser are copied when one signs in', async () => {
     const theirs = `Before of ${name}`
-    const visitor = await (await browser.newContext()).newPage()
+    const visitor = await (await newComputer(browser)).newPage()
     await visitor.goto(`${SCAMPER_URL}/projects.html`)
     await makeByHand(visitor, theirs)
     await visitor.locator('.loading').waitFor({ state: 'hidden' })
@@ -191,7 +192,7 @@ describe.each(BROWSERS)('projects with %s', (name) => {
     const copied = `${FILES_URL}/${encodeURIComponent('lab (from this browser).scm')}`
     // The tests of live editing leave one.
     await page.request.delete(copied)
-    const visitor = await (await browser.newContext()).newPage()
+    const visitor = await (await newComputer(browser)).newPage()
     const asked: string[] = []
     visitor.on('dialog', (dialog) => {
       asked.push(dialog.type())
