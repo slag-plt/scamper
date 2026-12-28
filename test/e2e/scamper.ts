@@ -1,76 +1,79 @@
-// What the tests in real browsers do with Scamper's pages. They need the server that
-// scripts/server/test-server starts, and accounts in it: SCAMPER_URL, SCAMPER_EMAIL and
-// SCAMPER_PASSWORD. For sharing they need
-// SCAMPER_PARTNER, the address of someone else with the same password, and for labs
-// SCAMPER_INSTRUCTOR, that of someone who may run them. SCAMPER_ADMINISTRATOR is that of
-// someone who administers the server.
+// What the tests in real browsers do with Scamper's pages. Each file that uses this has a
+// browser of its own, for as long as it runs. See `server.ts` for the rest.
 
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   chromium,
   firefox,
   webkit,
   type Browser,
   type BrowserContext,
+  type BrowserType,
   type Locator,
   type Page,
   type Request,
 } from 'playwright'
-import { expect } from 'vitest'
+import { afterAll, expect } from 'vitest'
 
-export const setting = (name: string): string => {
-  const value = process.env[name]
-  if (value === undefined) throw new Error(`Set ${name} (see the top of scamper.ts)`)
-  return value
+import { addressOf, SCAMPER_URL, signInWith, storedIn } from './server'
+
+/** What vitest.e2e.config.ts has this file run in: chromium, firefox or webkit. */
+export const BROWSER = process.env.SCAMPER_BROWSER ?? ''
+
+function browserType(): BrowserType {
+  const type = [chromium, firefox, webkit].find((each) => each.name() === BROWSER)
+  if (type === undefined) throw new Error(`No such browser: "${BROWSER}"`)
+  return type
 }
 
-export const SCAMPER_URL = setting('SCAMPER_URL')
-export const FILES_URL = `${SCAMPER_URL}/api/v1/fs/files`
-export const PROJECTS_URL = `${SCAMPER_URL}/api/v1/projects`
+const browser: Browser = await browserType().launch()
+// After what the file itself does at the end, since its hooks are added later.
+afterAll(() => browser.close())
 
-/** The names of those to run in, for a machine that does not have them all. */
-export const BROWSERS =
-  (process.env.SCAMPER_BROWSERS ?? 'chromium firefox webkit').split(' ')
+/** The certificate is one that nobody else has signed. */
+const ANY_CERTIFICATE = { ignoreHTTPSErrors: true }
 
-export async function openBrowser(name: string): Promise<Browser> {
-  const type = [chromium, firefox, webkit].find((each) => each.name() === name)
-  if (type === undefined) throw new Error(`No such browser: ${name}`)
-  const server = process.env.SCAMPER_BROWSER_SERVER
-  return server === undefined ? type.launch() : type.connect(server)
+/**
+ * @returns a computer that nobody has used. WebKit keeps no files in the browser on it, as in
+ *          Safari's private windows. See `onComputerWithDisk`.
+ */
+export const newComputer = (): Promise<BrowserContext> => browser.newContext(ANY_CERTIFICATE)
+
+/**
+ * Has `work` done on a computer that nobody has used, and that keeps files in all browsers.
+ * It is a browser of its own, so it takes longer to start.
+ */
+export async function onComputerWithDisk(
+  work: (computer: BrowserContext) => Promise<void>,
+): Promise<void> {
+  const profile = await mkdtemp(join(tmpdir(), 'scamper-e2e-'))
+  const computer = await browserType().launchPersistentContext(profile, ANY_CERTIFICATE)
+  try {
+    await work(computer)
+  } finally {
+    await computer.close()
+    await rm(profile, { recursive: true, force: true })
+  }
 }
 
-/** @returns a computer of its own, which takes the test server's certificate */
-export const newComputer = (browser: Browser): Promise<BrowserContext> =>
-  browser.newContext({ ignoreHTTPSErrors: true })
-
-/** @returns a page at a computer of its own, where `email` is signed in */
-export async function signIn(
-  browser: Browser,
-  email = setting('SCAMPER_EMAIL'),
-): Promise<Page> {
-  const context = await newComputer(browser)
-  // Not on the page, which first needs files of its own in the browser. WebKit has
-  // none in a context like this one, as in Safari's private windows.
-  const signedIn = await context.request.post(`${SCAMPER_URL}/api/auth/sign-in/email`, {
-    headers: { origin: SCAMPER_URL },
-    data: { email, password: setting('SCAMPER_PASSWORD') },
-  })
-  expect(signedIn.status()).toBe(200)
-  return context.newPage()
+/** @returns a page at a computer of its own, where `name` is signed in */
+export async function signIn(name: string, password = name): Promise<Page> {
+  const computer = await newComputer()
+  expect(await signInWith(computer.request, name, password)).toBe(200)
+  return computer.newPage()
 }
 
 /** Signs in with the dialog that `page` shows. */
-export async function signInByHand(
-  page: Page,
-  email = setting('SCAMPER_EMAIL'),
-  password = setting('SCAMPER_PASSWORD'),
-): Promise<void> {
+export async function signInByHand(page: Page, name: string, password = name): Promise<void> {
   const dialog = page.getByRole('dialog', { name: 'Sign in to Scamper' })
-  await dialog.getByLabel('Email').fill(email)
+  await dialog.getByLabel('Email').fill(addressOf(name))
   await dialog.getByLabel('Password').fill(password)
   await dialog.getByRole('button', { name: 'Sign in' }).click()
 }
 
-/** Opens Scamper on `page`, and waits until it has the files. */
+/** Opens Scamper on `page`, for someone who is signed in, and waits until it has the files. */
 export async function start(page: Page, query = ''): Promise<void> {
   // Chromium drops what it is loading when a network of this computer comes or goes, as
   // one does with each container that is started.
@@ -86,8 +89,11 @@ export async function start(page: Page, query = ''): Promise<void> {
   } while (dropped.size > 0)
   page.off('requestfailed', onFailure)
   await page.getByRole('button', { name: 'Sign out' }).waitFor()
-  await page.locator('.loading').waitFor({ state: 'hidden' })
+  await isLoaded(page)
 }
+
+/** Waits until the IDE has the files. */
+export const isLoaded = (page: Page) => page.locator('.loading').waitFor({ state: 'hidden' })
 
 /** Closes whatever dialog is up. */
 export async function dismiss(page: Page): Promise<void> {
@@ -96,6 +102,39 @@ export async function dismiss(page: Page): Promise<void> {
 
 export const openFile = (page: Page, name: string) =>
   page.getByRole('button', { name: `Open ${name}` }).click()
+
+/** Opens Scamper on `page` with the file `name`, and waits until the editor shows `text`. */
+export async function startWith(page: Page, name: string, text: string, query = ''): Promise<void> {
+  await start(page, query)
+  await dismiss(page)
+  await openFile(page, name)
+  await shows(page, text)
+}
+
+/** Makes a file by clicking, and waits until the editor has it. */
+export async function createFile(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Create file' }).click()
+  await page.getByRole('dialog').getByRole('textbox').fill(name)
+  await page.keyboard.press('Enter')
+  await shows(page, `; ${name}`)
+}
+
+/** Makes a project on the page that lists them, which opens it. */
+export async function createProject(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'New Project…' }).click()
+  await page.getByRole('dialog').getByRole('textbox').fill(name)
+  await page.getByRole('button', { name: 'Create' }).click()
+  await page.waitForURL(/index\.html\?project=/)
+}
+
+/** Picks something in the menu of a project on that page. */
+export async function pickFor(page: Page, project: string, label: string): Promise<void> {
+  await page.getByRole('button', { name: `Actions for ${project}` }).click()
+  await page.getByRole('menuitem', { name: label }).click()
+}
+
+/** @returns the id of the project that `page` shows */
+export const projectShown = (page: Page) => new URL(page.url()).searchParams.get('project')
 
 /** @returns the text that the editor in `where` shows, without the names at the cursors */
 export const textOf = (where: Page | Locator) =>
@@ -106,18 +145,22 @@ export const textOf = (where: Page | Locator) =>
   })
 
 /** Waits until the editor in `where` shows `text`. */
-export const shows = (where: Page | Locator, text: string) =>
-  expect.poll(() => textOf(where), { timeout: 30_000 }).toBe(text)
+export const shows = (where: Page | Locator, text: string, timeout = 30_000) =>
+  expect.poll(() => textOf(where), { timeout }).toBe(text)
 
 export const saveState = (page: Page) => page.locator('.save-state').innerText()
 
-export const isSaved = (page: Page) =>
-  expect.poll(() => saveState(page), { timeout: 30_000 }).toBe('Saved')
+export const isSaved = (page: Page, timeout = 30_000) =>
+  expect.poll(() => saveState(page), { timeout }).toBe('Saved')
 
-/** @returns what whoever is signed in on `page` is called */
-export async function nameOf(page: Page): Promise<string> {
-  const session = await page.request.get(`${SCAMPER_URL}/api/auth/get-session`)
-  return ((await session.json()) as { user: { name: string } }).user.name
+/** Waits until all `pages` show `text` in the open file, and it is on the server. */
+export async function allSaved(pages: Page[], file: string, text: string): Promise<void> {
+  // Longer than a page waits before it tries again to reach the server.
+  for (const page of pages) {
+    await shows(page, text, 60_000)
+    await isSaved(page, 60_000)
+  }
+  expect(await storedIn(pages[0], file)).toBe(text)
 }
 
 /** Types at the end of the `line`th line, from 1. */
@@ -127,17 +170,9 @@ export async function type(page: Page, line: number, text: string): Promise<void
   await page.keyboard.type(text, { delay: 20 })
 }
 
-/** Replaces the file `name` of whoever is signed in on `page`. */
-export async function putFile(page: Page, name: string, data: string): Promise<void> {
-  const url = `${FILES_URL}/${encodeURIComponent(name)}`
-  await page.request.delete(url)
-  const headers = { 'Content-Type': 'application/octet-stream', 'Scamper-Client': 'e2e' }
-  const saved = await page.request.put(url, { headers, data })
-  expect(saved.status()).toBe(204)
-}
+/** Has a page ask the server again, as when one comes back to it. */
+export const comeBackTo = (page: Page) =>
+  page.evaluate(() => window.dispatchEvent(new Event('focus')))
 
-/** @returns what the file `name` has in it, or null if there is none */
-export async function storedIn(page: Page, name: string): Promise<string | null> {
-  const response = await page.request.get(`${FILES_URL}/${encodeURIComponent(name)}`)
-  return response.ok() ? response.text() : null
-}
+/** Waits until a dialog says that whoever tried to sign in may not. */
+export const isRefused = (page: Page) => page.getByText(/invalid|wrong|incorrect/i).waitFor()

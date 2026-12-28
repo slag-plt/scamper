@@ -1,29 +1,60 @@
 // A class in one lab, to see how a server does with it (#904): pairs of students who type
 // all at once, and an instructor who watches them all.
 //
-//   SCAMPER_URL=... SCAMPER_PASSWORD=... npm run load:lab -- [pairs] [keys] [minutes]
+//   npm run load:lab -- [pairs] [keys] [minutes]
 //
-// where `keys` is how many each pair types in a second. docs/testing.md says which accounts
-// it takes, and what its numbers mean.
+// where `keys` is how many each pair types in a second. It takes the test server, unless
+// told otherwise. docs/testing.md says how, and what its numbers mean.
 
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { WebSocket } from 'ws'
 import * as Y from 'yjs'
 
+import type { AccountEntry } from '../../src/fs/admin'
 import type { LabDetail, LabEntry } from '../../src/fs/labs'
 import type { ProjectEntry } from '../../src/fs/projects'
 import type { ServerMessage } from '../../src/live/messages'
 import { textIn } from '../../src/live/text'
+import { testServer } from '../test-server'
 
-const setting = (name: string): string => {
-  const value = process.env[name]
-  if (value === undefined) throw new Error(`Set ${name} (see docs/testing.md)`)
-  return value
+/** Someone's address and password. */
+type Account = [email: string, password: string]
+
+/** A server, and who makes the students there, and runs their lab. */
+interface Target {
+  /** Where its pages are, and where this asks it. */
+  origin: string
+  address: string
+  administrator: Account
+  instructor: Account
+}
+
+
+/** @returns the server that the environment names, or else the test server */
+function target(): Target {
+  const { SCAMPER_URL: url, SCAMPER_EMAIL: email, SCAMPER_PASSWORD: password } = process.env
+  if (url === undefined) {
+    const { BETTER_AUTH_URL: origin = '', WEB_PORT: web } = testServer()
+    return {
+      origin,
+      // Behind what has its certificate.
+      address: `http://${web}`,
+      administrator: ['admin@example.edu', 'admin'],
+      instructor: ['instructor@example.edu', 'instructor'],
+    }
+  }
+  if (email === undefined || password === undefined) {
+    throw new Error('Set SCAMPER_EMAIL and SCAMPER_PASSWORD too (see docs/testing.md)')
+  }
+  const { origin } = new URL(url)
+  return {
+    origin, address: origin, administrator: [email, password], instructor: [email, password],
+  }
 }
 
 const [pairs = 30, keys = 2, minutes = 1] = process.argv.slice(2).map(Number)
-const { origin } = new URL(setting('SCAMPER_URL'))
-const API = `${origin}/api/v1`
+const { origin, address, ...accounts } = target()
+const API = `${address}/api/v1`
 
 /** A program as long as that of a real lab. */
 const PROGRAM = Array.from({ length: 30 }, (_, i) =>
@@ -65,11 +96,11 @@ async function timed<T>(all: number[], work: Promise<T>): Promise<T> {
 class Person {
   private constructor(private readonly cookie: string) {}
 
-  static async signIn(email: string): Promise<Person> {
-    const response = await fetch(`${origin}/api/auth/sign-in/email`, {
+  static async signIn([email, password]: Account): Promise<Person> {
+    const response = await fetch(`${address}/api/auth/sign-in/email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: origin },
-      body: JSON.stringify({ email, password: setting('SCAMPER_PASSWORD') }),
+      body: JSON.stringify({ email, password }),
     })
     if (!response.ok) throw new Error(`${email} could not sign in: ${await response.text()}`)
     const cookies = response.headers.getSetCookie().map((cookie) => cookie.split(';')[0])
@@ -86,16 +117,15 @@ class Person {
     return (response.status === 204 ? undefined : await response.json()) as T
   }
 
-  /** Deletes all labs and projects of theirs, also those of a run that was stopped. */
-  async tidyUp(): Promise<void> {
+  /** Deletes their labs and projects that are called what this calls them. */
+  async deleteLab(): Promise<void> {
     const { labs } = await this.ask<{ labs: LabEntry[] }>('GET', '/labs')
-    for (const { id, isOwner } of labs) if (isOwner) await this.ask('DELETE', `/labs/${id}`)
+    for (const { id, name, isOwner } of labs) {
+      if (isOwner && name === NAME) await this.ask('DELETE', `/labs/${id}`)
+    }
     const { projects } = await this.ask<{ projects: ProjectEntry[] }>('GET', '/projects')
-    for (const { id, role, isScratch } of projects) {
-      if (role !== 'owner' || isScratch) continue
-      // One that someone else has cannot be deleted.
-      await this.ask('DELETE', `/projects/${id}/sharing`)
-      await this.ask('DELETE', `/projects/${id}`)
+    for (const { id, name, role } of projects) {
+      if (role === 'owner' && name === NAME) await this.ask('DELETE', `/projects/${id}`)
     }
   }
 
@@ -114,7 +144,7 @@ class Person {
   connect(query: string): HocuspocusProviderWebsocket {
     const headers = { cookie: this.cookie, origin }
     return new HocuspocusProviderWebsocket({
-      url: `${origin.replace(/^http/, 'ws')}/api/v1/live?${query}`,
+      url: `${address.replace(/^http/, 'ws')}/api/v1/live?${query}`,
       WebSocketPolyfill: class extends WebSocket {
         constructor(url: string) { super(url, { headers }) }
       },
@@ -225,17 +255,47 @@ async function sitDown(project: string, students: Person[]): Promise<Typist[]> {
   return typists
 }
 
-const instructor = await Person.signIn('load-0@example.edu')
-const students = await Promise.all(Array.from({ length: 2 * pairs }, (_, i) =>
-  Person.signIn(`load-${i + 1}@example.edu`)))
+/**
+ * What the lab is called, and the project that it starts from. All that the instructor has
+ * of this name is deleted, so it is one that nobody gives to anything else.
+ */
+const NAME = 'npm run load:lab'
+
+/** The addresses of the students, which nobody else has. */
+const isStudent = (email: string) => /^load-\d+@example\.edu$/.test(email)
+
+const administrator = await Person.signIn(accounts.administrator)
+const instructor = await Person.signIn(accounts.instructor)
+
+/** Deletes all that this makes, also that of a run that was stopped. */
+async function tidyUp(): Promise<void> {
+  await instructor.deleteLab()
+  const { accounts: all } =
+    await administrator.ask<{ accounts: AccountEntry[] }>('GET', '/admin/accounts')
+  // One after the other, since the database refuses some of many at once.
+  for (const { id } of all.filter(({ email }) => isStudent(email))) {
+    await administrator.ask('DELETE', `/admin/accounts/${id}`)
+  }
+}
+
+/** Makes the account of a student, and signs in with it. */
+async function makeStudent(i: number): Promise<Person> {
+  const email = `load-${i}@example.edu`
+  const { password } = await administrator.ask<{ password: string }>(
+    'POST', '/admin/accounts', { name: `Student ${i}`, email })
+  return Person.signIn([email, password])
+}
+
 const pairsOf = <T>(all: T[]) => Array.from({ length: pairs }, (_, i) => all.slice(2 * i, 2 * i + 2))
 
-const everyone = [instructor, ...students]
-await Promise.all(everyone.map((person) => person.tidyUp()))
+await tidyUp()
 try {
-  const starter = await instructor.ask<{ id: string }>('POST', '/projects', { name: 'Load' })
+  const students =
+    await Promise.all(Array.from({ length: 2 * pairs }, (_, i) => makeStudent(i + 1)))
+  console.log(`${accounts.instructor[0]} can watch the lab "${NAME}" at ${origin}/labs.html`)
+  const starter = await instructor.ask<{ id: string }>('POST', '/projects', { name: NAME })
   await instructor.saveProgram(starter.id)
-  const lab = await instructor.ask<LabEntry>('POST', '/labs', { name: 'Load', starter: starter.id })
+  const lab = await instructor.ask<LabEntry>('POST', '/labs', { name: NAME, starter: starter.id })
   const projects = await Promise.all(pairsOf(students).map(([first, second]) =>
     timed(times.starting, start(lab, first, second))))
   report(`${pairs} pairs started at once`, times.starting)
@@ -281,7 +341,7 @@ try {
   console.log(missing === 0 ? 'Every key arrived.' : `${missing} keys did not arrive.`)
   if (missing > 0) process.exitCode = 1
 } finally {
-  await Promise.all(everyone.map((person) => person.tidyUp()))
+  await tidyUp()
 }
 // Or the sockets would keep it going.
 process.exit()

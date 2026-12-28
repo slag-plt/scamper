@@ -56,6 +56,12 @@
 		reverse_proxy server:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up -X-Forwarded-Proto
+			# The server closes a connection after five quiet seconds. A sign-in or a
+			# save that is sent on it at that moment cannot be sent again, and would be
+			# answered 502. So let go of it first.
+			transport http {
+				keepalive 3s
+			}
 		}
 	}
 
