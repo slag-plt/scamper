@@ -240,12 +240,16 @@ MIGRATION_LABEL="scamper.migration=${STACK}"
 # Makes sure that no migration is running. One goes on without the script that began it.
 # Without its program, the database still ends the statement that it is at, and has the
 # migration's lock until then.
+#
+# This and the next one also run as `db-migrate` ends early. There, before bash 5.3, a
+# `return` without a number gives the status that the script was ending with, which stops
+# it once more.
 end_migrations() {
   docker ps --quiet --filter "label=${MIGRATION_LABEL}" | while read -r container; do
     docker rm --force "${container}" > /dev/null || true
   done
   local lock="SELECT GET_LOCK(CONCAT('scamper-migration ', DATABASE()), "
-  if [ "$(ask_database "${lock} 0)")" = 1 ]; then return; fi
+  if [ "$(ask_database "${lock} 0)")" = 1 ]; then return 0; fi
   echo "Waiting for the database to end a migration that was cut off..." >&2 || true
   if [ "$(ask_database "${lock} 7200)")" != 1 ]; then
     echo "It has not in two hours." >&2
@@ -257,13 +261,13 @@ end_migrations() {
 # before: the old server goes on. Otherwise that server could not read it any more, so
 # the file above stays.
 undo_early_upgrade() {
-  if [ ! -f "${UNFINISHED_UPGRADE}" ]; then return; fi
+  if [ ! -f "${UNFINISHED_UPGRADE}" ]; then return 0; fi
   start_database
   end_migrations
   local before old server now
   { read -r before; read -r old; read -r server; } < "${UNFINISHED_UPGRADE}" || true
   now="$(database_version)" || return 0
-  if [ "${now}" != "${old}" ]; then return; fi
+  if [ "${now}" != "${old}" ]; then return 0; fi
 
   # In this order, so that if this is cut off too, the next run does the rest. And not with
   # `compose start`, which runs the new migration first if its container is a new one.
