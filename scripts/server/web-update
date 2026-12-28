@@ -31,7 +31,7 @@ fi
 MOUNTED_AT="$(compose ps --quiet web | xargs docker inspect \
   -f '{{range .Mounts}}{{.Destination}} {{end}}' 2>/dev/null || true)"
 
-if [ -f "${ROOT}/docker-compose.override.yml" ] && \
+if [ -f "${OVERRIDE}" ] && \
    ! printf '%s' "${MOUNTED_AT}" | grep -q '/srv'; then
   echo "docker-compose.override.yml is present, but the running web container" >&2
   echo "has no /srv mount -- it predates the override." >&2

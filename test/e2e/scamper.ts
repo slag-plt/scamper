@@ -1,5 +1,6 @@
-// What the tests in real browsers do with Scamper's pages. They need the compose stack,
-// and accounts in it: SCAMPER_URL, SCAMPER_EMAIL and SCAMPER_PASSWORD. For sharing they need
+// What the tests in real browsers do with Scamper's pages. They need the server that
+// scripts/server/test-server starts, and accounts in it: SCAMPER_URL, SCAMPER_EMAIL and
+// SCAMPER_PASSWORD. For sharing they need
 // SCAMPER_PARTNER, the address of someone else with the same password, and for labs
 // SCAMPER_INSTRUCTOR, that of someone who may run them. SCAMPER_ADMINISTRATOR is that of
 // someone who administers the server.
@@ -9,6 +10,7 @@ import {
   firefox,
   webkit,
   type Browser,
+  type BrowserContext,
   type Locator,
   type Page,
   type Request,
@@ -36,12 +38,16 @@ export async function openBrowser(name: string): Promise<Browser> {
   return server === undefined ? type.launch() : type.connect(server)
 }
 
+/** @returns a computer of its own, which takes the test server's certificate */
+export const newComputer = (browser: Browser): Promise<BrowserContext> =>
+  browser.newContext({ ignoreHTTPSErrors: true })
+
 /** @returns a page at a computer of its own, where `email` is signed in */
 export async function signIn(
   browser: Browser,
   email = setting('SCAMPER_EMAIL'),
 ): Promise<Page> {
-  const context = await browser.newContext()
+  const context = await newComputer(browser)
   // Not on the page, which first needs files of its own in the browser. WebKit has
   // none in a context like this one, as in Safari's private windows.
   const signedIn = await context.request.post(`${SCAMPER_URL}/api/auth/sign-in/email`, {

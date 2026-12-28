@@ -15,7 +15,12 @@
 
 source "$(dirname "$0")/lib.sh"
 
-if [ ! -f "${ROOT}/.env" ]; then
+if [ "${STACK}" != "${ROOT}" ] && [ -z "$(docker ps --all --quiet \
+     --filter label=com.docker.compose.project=scamper-test \
+     --filter "label=com.docker.compose.project.working_dir=${ROOT}")" ]; then
+  echo "There is no test server of this checkout. Start it with: ${START}" >&2
+  exit 1
+elif [ ! -f "${STACK}/.env" ]; then
   echo "There is no .env beside docker-compose.yml." >&2
   echo "Copy it and fill it in: cp .env.example .env" >&2
   exit 1
@@ -46,11 +51,11 @@ for _ in $(seq 1 60); do
     echo
     compose ps
     echo
-    echo "Scamper is at http://127.0.0.1:${PORT}/"
+    echo "Scamper is at $(env_value BETTER_AUTH_URL '(BETTER_AUTH_URL is not set)')"
     echo
-    echo "BETTER_AUTH_URL in .env must match the origin you browse from,"
-    echo "port included, or signing in fails with \"Invalid origin\":"
-    grep -E '^BETTER_AUTH_URL=' "${ROOT}/.env" || echo "  (not set)"
+    echo "That is BETTER_AUTH_URL in .env. It must match the origin you browse from,"
+    echo "port included, or signing in fails with \"Invalid origin\". On this machine,"
+    echo "the site also answers at http://127.0.0.1:${PORT}/"
     exit 0
   fi
   printf '.'

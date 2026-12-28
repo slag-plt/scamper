@@ -28,3 +28,8 @@ __screenshots__
 
 # Database dumps, which hold student files and password hashes.
 dumps
+
+# What scripts/server/test-server keeps, and the tests, which nothing is built from: the
+# front end would be built again after each change to one.
+.test-server
+test

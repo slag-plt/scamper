@@ -1,8 +1,6 @@
 // One student at two computers, with the same file open on both (#902).
 //
-// See `scamper.ts` for what it needs. Stops and starts the server with `docker compose`,
-// so the variables that name the stack have to be set as well, if it is not the one of
-// this folder.
+// See `scamper.ts` for what it needs. Kills the server of the test server, and starts it.
 
 import { execFileSync } from 'node:child_process'
 import type { Browser, Page, WebSocketRoute } from 'playwright'
@@ -24,8 +22,9 @@ import {
   type,
 } from './scamper'
 
-const compose = (...args: string[]) =>
-  execFileSync('docker', ['compose', ...args], { stdio: 'pipe' })
+/** Does something with the container of the API, and nothing with the others. */
+const docker = (command: 'kill' | 'start') =>
+  execFileSync('docker', [command, 'scamper-test-server-1'], { stdio: 'pipe' })
 
 /** Waits until the server answers, after it was started. */
 const isUp = () =>
@@ -98,14 +97,14 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
 
   /** Types here while the server is down, and closes the page for a new one. */
   async function typeAndLeave(text: string) {
-    compose('kill', 'server')
+    docker('kill')
     await type(here, 1, text)
     await expect.poll(() => saveState(here)).toBe('Not saved yet')
     await expect.poll(() => here.evaluate(() => JSON.stringify(localStorage))).toContain(text)
     const context = here.context()
     await here.close()
     here = await context.newPage()
-    compose('start', 'server')
+    docker('start')
     await isUp()
   }
 
@@ -137,11 +136,11 @@ describe.each(BROWSERS)('two computers with %s', (name) => {
 
   test('the server is killed while both type, and nothing is lost', async () => {
     await Promise.all([type(here, 1, ' before'), type(there, 3, ' before')])
-    compose('kill', 'server')
+    docker('kill')
     await type(here, 1, ' and after')
     await type(there, 2, ' after')
     await expect.poll(() => saveState(here)).toBe('Not saved yet')
-    compose('start', 'server')
+    docker('start')
     await bothSaved('; one before and after\n; two after\n; three before')
   })
 

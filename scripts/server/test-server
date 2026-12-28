@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+
+# Starts a complete Scamper to try things on, and for `npm run test:e2e`. It has the code of
+# this checkout, HTTPS, and accounts whose passwords one knows, each with a few projects.
+#
+#   scripts/server/test-server                          # at https://localhost:9443
+#   scripts/server/test-server --address 192.0.2.10    # at that address of this machine
+#   scripts/server/test-server --down                   # removes it, with everything in it
+#
+# IT ALWAYS STARTS ANEW: what an earlier one had is deleted first, the database included. To
+# try a change and keep that, build and swap the images only:
+#
+#   SCAMPER_STACK=test scripts/server/server-up --build
+#
+# The other scripts work on it in the same way, for instance user-list. There is one test
+# server on a machine, whichever checkout it is of. No other stack is touched. It needs
+# openssl, for the certificate.
+#
+# Everyone knows the passwords. So by default, only this machine can reach it.
+
+export SCAMPER_STACK=test
+source "$(dirname "$0")/lib.sh"
+
+PROJECT=scamper-test
+IMAGES='ghcr.io/slag-plt/scamper-*:test'
+ADDRESS=127.0.0.1
+
+# Goes by the labels of the containers and not by the settings, which are in another
+# checkout if that one started them. And by the names of the images and not by their ids,
+# since another stack can have the same images under other names.
+remove() {
+  (cd / && docker compose --project-name "${PROJECT}" down --volumes --remove-orphans)
+  docker image ls --filter "reference=${IMAGES}" --format '{{.Repository}}:{{.Tag}}' \
+    | while read -r image; do docker image rm "${image}" > /dev/null; done
+}
+
+case "$#:${1:-}" in
+  0:) ;;
+  1:--down)
+    wait_for_deployments
+    remove
+    rm -rf "${STACK}"
+    echo "The test server is gone, with everything in it."
+    exit 0 ;;
+  2:--address)
+    ADDRESS="$2"
+    if ! [[ "${ADDRESS}" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || [ "${ADDRESS}" = 0.0.0.0 ]; then
+      echo "--address needs one IPv4 address of this machine, as others reach it." >&2
+      exit 1
+    fi ;;
+  *) usage "$0 [--address <address> | --down]" ;;
+esac
+
+# What the address bar has, which the certificate is for.
+NAME="${ADDRESS}" SUBJECT="IP:${ADDRESS}"
+if [ "${ADDRESS}" = 127.0.0.1 ]; then NAME=localhost SUBJECT=DNS:localhost; fi
+URL="https://${NAME}:9443"
+
+if ! command -v openssl > /dev/null; then
+  echo "This needs openssl, for the certificate." >&2
+  exit 1
+fi
+
+mkdir -p "${STACK}"
+wait_for_deployments
+trap '[ $? -eq 0 ] || echo "The test server did not start. To remove what there is: $0 --down" >&2' EXIT
+echo "Removing what is left of an earlier test server..."
+remove
+find "${STACK}" -mindepth 1 -maxdepth 1 ! -name tls -exec rm -rf {} +
+
+# Kept for the next start, since a browser asks about each new one.
+TLS="${STACK}/tls/${NAME}"
+if ! openssl x509 -in "${TLS}/cert.pem" -noout -checkend 604800 > /dev/null 2>&1; then
+  mkdir -p "${TLS}"
+  # Only says something if it fails, unlike by itself.
+  SAID="$(openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 365 \
+    -subj "/CN=Scamper test server" -addext "subjectAltName=${SUBJECT}" \
+    -keyout "${TLS}/key.pem" -out "${TLS}/cert.pem" 2>&1)" || { echo "${SAID}" >&2; exit 1; }
+fi
+
+# None of it is secret, like the passwords of the accounts.
+cat > "${STACK}/.env" <<ENV
+# Written by scripts/server/test-server at each start.
+MARIADB_PASSWORD=test
+MARIADB_ROOT_PASSWORD=test
+BETTER_AUTH_SECRET=everyone-knows-this-one-of-the-test-server
+BETTER_AUTH_URL=${URL}
+SCAMPER_TAG=test
+WEB_PORT=127.0.0.1:9080
+SERVER_PORT=9300
+TEST_ADDRESS=${ADDRESS}
+TEST_NAME=${NAME}
+ENV
+
+# At once, since an empty database takes a while to start.
+echo "Building the images and starting the server..."
+start_database & DATABASE=$!
+compose build
+wait "${DATABASE}"
+SAID="$("${ROOT}/scripts/server/server-up" --no-build)" || { echo "${SAID}" >&2; exit 1; }
+# Which has not asked for it over HTTPS.
+curl -fsS --cacert "${TLS}/cert.pem" --retry 10 --retry-delay 1 --retry-all-errors \
+  "${URL}/api/v1/health" > /dev/null
+
+echo "Making the accounts and their projects..."
+ACCOUNTS=()
+for i in $(seq 16); do ACCOUNTS+=("user${i}"); done
+ACCOUNTS+=(instructor admin)
+
+# All at once, which takes two seconds rather than twenty.
+WORK=()
+for account in "${ACCOUNTS[@]}"; do
+  admin create "${account}@example.edu" "${account}" "${account}" > /dev/null & WORK+=($!)
+done
+for each in "${WORK[@]}"; do wait "${each}"; done
+admin instructor instructor@example.edu on > /dev/null
+admin administrator admin@example.edu on > /dev/null
+compose --progress quiet run --rm --no-deps -T content "${ACCOUNTS[@]/%/@example.edu}" < /dev/null
+
+cat <<END
+
+Scamper is at ${URL}
+
+  user1@example.edu ... user16@example.edu   students
+  instructor@example.edu                     runs labs
+  admin@example.edu                          administers the server, at /admin
+
+Each password is what comes before the @, such as user1. The first time, a browser warns
+that it does not know who signed the certificate: this machine did.
+END
+if [ "${ADDRESS}" != 127.0.0.1 ]; then
+  echo
+  echo "WHOEVER REACHES ${ADDRESS} CAN SIGN IN, also as the administrator."
+fi

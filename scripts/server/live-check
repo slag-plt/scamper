@@ -18,8 +18,16 @@ require_server
 IFS= read -rsp "Password of $2: " PASSWORD || [ -n "${PASSWORD}" ]
 echo
 
+# The test server's certificate is one that nobody else has signed.
+OPTIONS=()
+if [ "${STACK}" != "${ROOT}" ]; then
+  OPTIONS=(-v "${STACK}/tls/$(env_value TEST_NAME localhost)/cert.pem:/cert.pem:ro"
+    -e NODE_EXTRA_CA_CERTS=/cert.pem)
+fi
+
 # In a container of its own on this machine's network, and not in the server's,
 # where `localhost` is another place. `--init` lets Ctrl+C stop it.
 IMAGE="$(compose ps --quiet server | xargs docker inspect -f '{{.Image}}')"
-printf '%s\n' "${PASSWORD}" | docker run --rm -i --init --network host "${IMAGE}" \
+printf '%s\n' "${PASSWORD}" | docker run --rm -i --init --network host \
+  ${OPTIONS[@]+"${OPTIONS[@]}"} "${IMAGE}" \
   node --import tsx server/src/live-check.ts "$@"

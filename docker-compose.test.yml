@@ -1,0 +1,48 @@
+# What the test server has besides docker-compose.yml. Only scripts/server/test-server uses
+# this, which also writes the settings named here.
+
+services:
+  # Speaks HTTPS and passes everything on to `web`, as the platform does that a server is
+  # hosted on. So the images are those of a deployment.
+  tls:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - '${TEST_ADDRESS}:9443:443'
+    configs:
+      - source: tls
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - ./.test-server/tls/${TEST_NAME}:/tls:ro
+
+  # Makes the projects that everyone has to begin with. It is not one of the services that
+  # are started: test-server runs it once.
+  content:
+    profiles: [content]
+    image: ghcr.io/slag-plt/scamper-server:${SCAMPER_TAG}
+    environment:
+      ORIGIN: ${BETTER_AUTH_URL}
+    volumes:
+      - ./samples:/content/samples:ro
+      - ./scripts/server/test-content.mjs:/content/test-content.mjs:ro
+    entrypoint: [node, /content/test-content.mjs]
+
+configs:
+  tls:
+    # Whoever asks may say from which address, which a real platform would not believe.
+    # Sign-ins are limited by address, and here the tests can have more than one.
+    content: |
+      {
+        default_sni ${TEST_NAME}
+        servers {
+          # Not h3, which it would offer at port 443.
+          protocols h1 h2
+          trusted_proxies static private_ranges
+        }
+      }
+      https://${TEST_NAME} {
+        tls /tls/cert.pem /tls/key.pem
+        reverse_proxy web:80
+      }
