@@ -15,6 +15,8 @@ export class Site {
   user: string | null = USER
   /** What they are called. */
   name = 'Ada'
+  /** Whether the browser keeps a session, which is in a cookie. */
+  keepsCookies = true
   /** Whether the server has forgotten that session, which it says at each request. */
   hasForgotten = false
   /** Which requests get no answer, by a part of their address. */
@@ -62,7 +64,7 @@ export class Site {
       if (password !== PASSWORD) {
         return Promise.resolve(Response.json({ message: 'Wrong password' }, { status: 401 }))
       }
-      this.user = USER
+      if (this.keepsCookies) this.user = USER
       return Promise.resolve(Response.json({ user: { id: USER } }))
     }
     if (url.endsWith('/change-password') && !this.hasForgotten) {
