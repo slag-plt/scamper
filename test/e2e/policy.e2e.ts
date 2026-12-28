@@ -1,12 +1,9 @@
 // What the pages let programs do that somebody else wrote. The policy is in the Caddyfile.
 
-import type { Browser, Page } from 'playwright'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 
-import {
-  BROWSERS, dismiss, FILES_URL, newComputer, openBrowser, openFile,
-  putFile, SCAMPER_URL, signIn, start,
-} from './scamper'
+import { newComputer, signIn, startWith } from './scamper'
+import { putFile, SCAMPER_URL, student } from './server'
 
 /** Each tries to run JavaScript in its own way. */
 const PROGRAM = `(import html)
@@ -23,73 +20,33 @@ const PAGES = [
   'files.html', 'embed.html',
 ]
 
-describe.each(BROWSERS)('the policy with %s', (browserName) => {
-  let browser: Browser
-  let page: Page
+test('a program cannot run JavaScript', async () => {
+  const page = await signIn(student(1))
+  await putFile(page, 'script.js', "window.ran = 'a file'")
+  await putFile(page, 'policy.scm', PROGRAM)
+  await startWith(page, 'policy.scm', PROGRAM)
+  await page.getByText('all of it is there').waitFor()
+  // Whatever runs does so when it is loaded, at the latest.
+  await page.waitForTimeout(1000)
+  expect(await page.evaluate(() => (window as { ran?: string }).ran)).toBeUndefined()
+})
 
-  beforeAll(async () => {
-    browser = await openBrowser(browserName)
-    page = await signIn(browser)
-  })
-
-  afterAll(async () => { await browser.close() })
-
-  test('a program cannot run JavaScript', async () => {
-    await start(page)
-    await putFile(page, 'script.js', "window.ran = 'a file'")
-    await putFile(page, 'policy.scm', PROGRAM)
-    try {
-      await start(page)
-      await dismiss(page)
-      await openFile(page, 'policy.scm')
-      await page.getByText('all of it is there').waitFor()
-      // Whatever runs does so when it is loaded, at the latest.
-      await page.waitForTimeout(1000)
-      expect(await page.evaluate(() => (window as { ran?: string }).ran)).toBeUndefined()
-    } finally {
-      for (const name of ['script.js', 'policy.scm']) {
-        await page.request.delete(`${FILES_URL}/${name}`)
-      }
-    }
-  })
-
-  test('no page does anything that the policy forbids', async () => {
-    const context = await newComputer(browser)
-    const refused: string[] = []
-    await context.exposeFunction('noteRefused', (what: string) => { refused.push(what) })
-    await context.addInitScript(() => {
-      document.addEventListener('securitypolicyviolation', (e) => {
-        const { noteRefused } = window as unknown as { noteRefused: (what: string) => void }
-        noteRefused(`${location.pathname}: ${e.violatedDirective} ${e.blockedURI}`)
-      })
+test('no page does anything that the policy forbids', async () => {
+  const computer = await newComputer()
+  const refused: string[] = []
+  await computer.exposeFunction('noteRefused', (what: string) => { refused.push(what) })
+  await computer.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      const { noteRefused } = window as unknown as { noteRefused: (what: string) => void }
+      noteRefused(`${location.pathname}: ${e.violatedDirective} ${e.blockedURI}`)
     })
-    for (const address of PAGES) {
-      const visit = await context.newPage()
-      const answer = await visit.goto(`${SCAMPER_URL}/${address}`, { waitUntil: 'networkidle' })
-      expect(answer?.headers()['content-security-policy']).toContain('script-src')
-      await visit.close()
-    }
-    await context.close()
-    expect(refused).toEqual([])
   })
-
-  // WebKit has no files in the browser here; see `signIn`.
-  test.skipIf(browserName === 'webkit')('files are saved as in an older Safari', async () => {
-    const context = await newComputer(browser)
-    await context.addInitScript(() => {
-      // Saving takes a worker without it, which the policy has to allow.
-      delete (FileSystemFileHandle.prototype as Partial<FileSystemFileHandle>).createWritable
-    })
-    const visit = await context.newPage()
-    await visit.goto(SCAMPER_URL)
-    await visit.locator('.loading').waitFor({ state: 'hidden' })
-    await dismiss(visit)
-    await visit.getByRole('button', { name: 'Create file' }).click()
-    await visit.locator('dialog[open] input').fill('kept.scm')
-    await visit.keyboard.press('Enter')
-    await visit.getByRole('button', { name: 'Open kept.scm' }).waitFor()
-    await visit.reload()
-    await visit.getByRole('button', { name: 'Open kept.scm' }).waitFor()
-    await context.close()
-  })
+  for (const address of PAGES) {
+    const visit = await computer.newPage()
+    const answer = await visit.goto(`${SCAMPER_URL}/${address}`, { waitUntil: 'networkidle' })
+    expect(answer?.headers()['content-security-policy']).toContain('script-src')
+    await visit.close()
+  }
+  await computer.close()
+  expect(refused).toEqual([])
 })

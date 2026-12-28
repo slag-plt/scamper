@@ -102,49 +102,70 @@ Operational notes:
 
 ## Tests of the whole stack
 
-`test/e2e/live.e2e.ts` (#902) has the same student at two computers, each a real browser, against the whole stack.
-Both type into one file, also while the server is killed and started again, or while the network lets no WebSocket through.
-`policy.e2e.ts` has a program that tries to run JavaScript, which the policy in the `Caddyfile` keeps it from.
-`projects.e2e.ts` (#903) has an account with several projects, and `sharing.e2e.ts` two people who have one together.
-`labs.e2e.ts` (#904) has an instructor, and two students who work on their lab.
-`account.e2e.ts` (#920) changes the name and the password of the first account, while a file is open in another tab and on another computer, and changes them back.
-`admin.e2e.ts` (#920) has an administrator add someone, who then types while their password is reset, their files are looked at, their address changes, and their account is deleted.
-`log.e2e.ts` (#920) has two people share a project, and an administrator find that in the log.
-`database.e2e.ts` (#920) has an administrator download the database, while someone has a file open.
-`notice.e2e.ts` (#920) has an administrator set a notice, which someone sees while they type, and removes it.
-CI's `server-smoke` job runs them in Chromium, Firefox and WebKit.
-They need the test server (see [A test server](server.md#a-test-server)), and four of its accounts, for which they know a single password of at least 8 characters:
+The tests in `test/e2e/` need a whole Scamper: the test server (see [A test server](server.md#a-test-server)).
 
 ```console
 scripts/server/test-server
-for each in user1 user2 instructor admin; do SCAMPER_STACK=test scripts/server/user-chpwd "$each@example.edu" <password>; done
-SCAMPER_URL=https://localhost:9443 NODE_EXTRA_CA_CERTS=.test-server/tls/localhost/cert.pem SCAMPER_EMAIL=user1@example.edu SCAMPER_PARTNER=user2@example.edu SCAMPER_INSTRUCTOR=instructor@example.edu SCAMPER_ADMINISTRATOR=admin@example.edu SCAMPER_PASSWORD=<password> SCAMPER_BROWSERS=chromium npm run test:e2e
+npm run test:e2e
+SCAMPER_BROWSERS=chromium npm run test:e2e -- sharing    # one file, in one browser
 ```
 
-They replace the files `lab.scm`, `other.scm`, `moving.scm` and `moved/lab.scm` of the first account, and delete the projects, labs and accounts that they make.
+They run in Chromium, Firefox and WebKit, over HTTPS, and are what CI's `server-smoke` job does.
+**The server has a copy of the code**, so start it anew after a change to `src/` or `server/`.
+Also do so after stopping a run half way, which can leave it without its API or with another database.
+
+| File in `test/e2e/` | What it has |
+| --- | --- |
+| `live` (#902) | a student at two computers, who types into one file on both |
+| `cut-off` (#902) | the same, while the network lets no WebSocket through |
+| `storage` | where files are: on the server, in the browser, or only in the page, and on a site without a server |
+| `projects` (#903) | an account with several projects |
+| `sharing` (#903) | two people who have a project together |
+| `labs` (#904) | an instructor, and two students who work on their lab |
+| `account` (#920) | someone who changes their name and password, while they have a file open elsewhere |
+| `admin` (#920) | an administrator who adds someone, looks at their files, and deletes their account |
+| `log` (#920) | what an administrator finds in the log after two people shared a project |
+| `policy` | a program that tries to run JavaScript, which the policy in the `Caddyfile` keeps it from |
+| `api` | what the server answers whatever the browser, so it runs once and needs none |
+| `alone/server-killed` (#902) | the server is killed while a student types |
+| `alone/notice` (#920) | the notice for everyone |
+| `alone/database` (#920) | an administrator who downloads the database |
+| `alone/scripts` | the scripts of `scripts/server/`: checks, dumps, restores, and upgrades of the database |
+
++ **Four files run at once**, and each has four of the sixteen students to itself: `student(1)` to `student(4)`.
+  Before each file, `setup.ts` deletes what earlier ones have left in their accounts.
+  `instructor` and `admin` are the same for all, so a test looks only at what it made itself there, and deletes it.
++ **Those in `alone/` run one at a time after the others**, since they stop the server, replace the database, or need everyone else to be gone.
++ `scamper.ts` has what tests do with pages, and `server.ts` what they do without: the API, accounts and scripts.
++ They only ever run against the test server.
+  Its passwords are public, and the tests replace its database, which they put back.
++ The tests need Docker themselves, to run scripts and to stop the server.
 
 ## A class at once
 
 `npm run load:lab` tells how a server does with a whole class (#904).
 Pairs of students start one lab at the same moment and all type, while an instructor watches them.
 It is no test, and CI does not run it: it prints how long things took, for a person to judge.
-
-A server takes at most 100 sign-ins at once from one address, so that is enough for 49 pairs.
-It takes the account `load-0@example.edu` for the instructor, and two for each pair, from `load-1@example.edu` on.
 Thirty pairs, who type two keys a second each for five minutes:
 
 ```console
-for i in $(seq 0 60); do scripts/server/user-add "load-$i@example.edu" Load <password>; done
-scripts/server/user-instructor load-0@example.edu on
-SCAMPER_URL=http://localhost:8080 SCAMPER_PASSWORD=<password> npm run load:lab -- 30 2 5
+scripts/server/test-server
+npm run load:lab -- 30 2 5
 ```
 
+It says where to watch them, as `instructor@example.edu`.
+For another server, name it and one account there that both administers it and runs labs:
+
+```console
+SCAMPER_URL=https://scamper.example.edu SCAMPER_EMAIL=... SCAMPER_PASSWORD=... npm run load:lab -- 30 2 5
+```
+
++ It makes the students, `load-1@example.edu` and so on, and deletes them afterwards with their projects and the lab.
+  If it is stopped half way, the next run tidies up.
++ A server takes at most 100 sign-ins at once from one address, so that is enough for 49 pairs.
 + A key should be in the database within about three seconds, since a file is stored at most every two, and all keys have to arrive.
 + `docker stats` shows meanwhile what the server and the database take.
   On a desktop computer in December 2026 that was 10% of one core and 115 MB for the server, and 5% and 170 MB for the database.
-+ It deletes all labs and projects of these accounts, before and after, but not the accounts.
-  So if it is stopped half way, the next run tidies up.
-  To delete one, `echo load-1@example.edu | scripts/server/user-delete load-1@example.edu`.
 
 ## Style
 
