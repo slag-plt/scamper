@@ -28,7 +28,7 @@ const PORT = Number(process.env.PORT ?? 3000)
 /** How long a stopping server waits for its requests. Docker allows it 30 s. */
 const STOP_WITHIN_MS = 20_000
 
-/** Where BetterAuth's own routes live. Its handler owns everything below it. */
+/** Where BetterAuth's own routes live. `authHandlerOf` answers everything below it. */
 const AUTH_ROOT = '/api/auth'
 
 /**
@@ -183,9 +183,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return
     }
 
-    // BetterAuth owns everything under /api/auth: sign-in, sign-out, session. It
-    // reads the request stream itself, so it has to come before readRequest()
-    // below consumes it.
+    // Signing in and out, and one's own account. This reads the request stream itself,
+    // so it has to come before readRequest() below consumes it.
     if (url.pathname.startsWith(`${AUTH_ROOT}/`) || url.pathname === AUTH_ROOT) {
       if (authHandler === null) {
         res.writeHead(404, { 'Content-Type': 'application/json' })

@@ -4,7 +4,7 @@ import type { IncomingHttpHeaders, IncomingMessage } from 'node:http'
 import { Readable } from 'node:stream'
 import { describe, expect, test, vi } from 'vitest'
 
-import { readRequest } from '../../server/src/request-body'
+import { readAll, readRequest } from '../../server/src/request-body'
 
 const MB = 1024 * 1024
 const FILE = '/api/v1/projects/p/fs/files/a.scm'
@@ -18,7 +18,8 @@ function requestWith(body: string | Buffer, headers: IncomingHttpHeaders = {}) {
   const chunks: Buffer[] = []
   for (let at = 0; at < bytes.length; at += 65536) chunks.push(bytes.subarray(at, at + 65536))
   const req = Readable.from(chunks, { objectMode: false }) as unknown as IncomingMessage
-  return Object.assign(req, { headers })
+  const length = bytes.length === 0 ? {} : { 'content-length': bytes.length.toString() }
+  return Object.assign(req, { headers: { ...length, ...headers } })
 }
 
 const ada = () => Promise.resolve('ada')
@@ -52,10 +53,13 @@ describe('a request of someone with a session', () => {
     expect(await isTaken(MB + 1, PROJECTS)).toBe(false)
   })
 
-  // Or whoever was signed out could still save, with an upload that they had begun.
-  test('is nobody\'s if the session ends while the body arrives', async () => {
+  // Or whoever was signed out could still save, or read, with a request that they had begun.
+  test.each([
+    ['', '(+ 1 2)', BYTES],
+    [', also if it ends up empty', '', { ...BYTES, 'transfer-encoding': 'chunked' }],
+  ])('is nobody\'s if the session ends while the body arrives%s', async (_, body, headers) => {
     const userOf = vi.fn(nobody).mockResolvedValueOnce('ada' as unknown as null)
-    expect(await readRequest(requestWith('(+ 1 2)', BYTES), FILE, userOf))
+    expect(await readRequest(requestWith(body, headers), FILE, userOf))
       .toMatchObject({ userId: null })
   })
 
@@ -77,6 +81,23 @@ describe('a request of nobody (#977)', () => {
     expect(parse).not.toHaveBeenCalled()
     parse.mockRestore()
   })
+})
+
+test('nothing is kept of a body that is too large', async () => {
+  const held = () => process.memoryUsage().arrayBuffers
+  const before = held()
+  let most = 0
+
+  async function* body() {
+    for (let i = 0; i < 500; i++) {
+      yield await Promise.resolve(Buffer.alloc(MB, 1))
+      most = Math.max(most, held() - before)
+    }
+  }
+
+  expect(await readAll(body(), MB)).toBeUndefined()
+  // What is not kept is collected now and then.
+  expect(most).toBeLessThan(250 * MB)
 })
 
 test('a request that breaks off does no harm', async () => {

@@ -71,9 +71,11 @@ export async function readRequest(
   const raw = await readAll(req, hasContents ? MAX_CONTENTS_BYTES : MAX_FIELDS_BYTES)
   if (raw === undefined) return 'too large'
 
+  // The session can end while a body arrives, which can take minutes, also for an empty one.
+  const { 'content-length': length = '0', 'transfer-encoding': encoding } = req.headers
+  const hasBody = encoding !== undefined || length !== '0'
   return {
-    // The session can end while a body arrives, which can take minutes.
-    userId: raw.length === 0 ? userId : await userOf(req),
+    userId: hasBody ? await userOf(req) : userId,
     body: isBytes ? new Uint8Array(raw) : parsed(raw),
   }
 }

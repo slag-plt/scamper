@@ -390,7 +390,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | *        | `/api/auth/*`                     | BetterAuth: `sign-in/email`, `sign-out`, `get-session`, `update-user` for one's name, and `change-password`. Its other routes answer 404 (`server/src/auth.ts`) |
 
 The contents of a file may have 8 MB, any other body 1 MB, and one below `/api/auth` 16 KB; a larger one gets a 413.
-Without a session, nothing that is sent is kept, whatever the answer (`server/src/request-body.ts`).
+Without a session, nothing that is sent is kept, whatever the answer, except by the routes below `/api/auth` (`server/src/request-body.ts`).
 
 Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.
 `src/fs/admin.ts` has the types for administrators.

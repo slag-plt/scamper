@@ -98,7 +98,7 @@ describe.concurrent('the server', () => {
       })).status()
     for (let i = 0; i < 10; i++) {
       expect(await save(stranger, fileUrl('large.png'), large)).toBe(401)
-      expect(await statusOf('sign-in/email', large)).toBe(413)
+      expect(await statusOf('sign-in/email', large.subarray(0, 100_000))).toBe(413)
     }
     // Which it does read, and finds no address in.
     expect(await statusOf('sign-in/email', '{}')).toBe(400)
