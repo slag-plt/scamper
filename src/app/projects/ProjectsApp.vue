@@ -6,7 +6,7 @@ import { setAccount } from '../../fs/account'
 import { BrowserProjects } from '../../fs/browser-projects'
 import type { LabInvitation } from '../../fs/labs'
 import { NoStorageError } from '../../fs/opfs'
-import type { JoinedProject, ProjectEntry } from '../../fs/projects'
+import type { JoinedProject, ProjectEntry, ProjectInvitation } from '../../fs/projects'
 import { ServerProjects } from '../../fs/server-projects'
 import { isNotSignedIn } from '../../fs/session'
 import { isUnreachable } from '../../fs/unreachable'
@@ -30,6 +30,7 @@ import { isInBrowser, serverProjects, serverSession } from '../web/server-sessio
 import { dropLinkInAddress, labLinkInAddress, linkInAddress } from '../web/share-link'
 import { acquireLock, releaseLock } from '../web/single-instance'
 import { Turns } from '../web/turns'
+import JoinProject from './JoinProject.vue'
 import LabStart from './LabStart.vue'
 import ProjectTable from './ProjectTable.vue'
 import YourAccount from './YourAccount.vue'
@@ -63,12 +64,16 @@ const isMissingHere = ref(false)
 
 /** The link that someone sent to share a project, if this page was opened by one. */
 const link = linkInAddress()
+/** What it leads to, if that is not one's own already. */
+const invitation = ref<ProjectInvitation | null>(null)
 /** Whether it leads nowhere. */
 const isLinkDead = ref(false)
 /** Why it could not be followed, if the server said so. */
 const linkError = ref<string | null>(null)
 /** The project that it led to, if there is something to say about one's own of its lab. */
 const joined = ref<JoinedProject | null>(null)
+/** Whether this page is left for it. */
+let isLeaving = false
 let hasAskedToSignIn = false
 
 /** The link of a lab (#904), if this page was opened by one, and what it leads to. */
@@ -127,34 +132,63 @@ async function askWhetherInstructor() {
   isInstructor.value = await all.labs.list().then((labs) => labs.isInstructor, () => null)
 }
 
+/** @returns whether the link of this page still has to be followed */
+const mayFollow = () => !isLeaving && !isLinkDead.value && joined.value === null
+
 /**
- * Opens the project that this page's address is a link to, if it is one. Whoever is not
- * signed in is asked to do that first, which loads this page again.
- * @returns whether this page is left for that
+ * Asks what this page's address leads to, if it is a link to a project, and opens that if
+ * whoever is signed in has it already. Whoever is not signed in is asked to do that first,
+ * which loads this page again.
+ * @returns whether this page is left for the project
  */
 async function followLink(): Promise<boolean> {
-  if (link === null || isLinkDead.value || joined.value !== null) return false
-  if (!(projects.value instanceof ServerProjects)) {
+  if (link === null || !mayFollow()) return isLeaving
+  const all = projects.value
+  if (!(all instanceof ServerProjects)) {
     askToSignIn('Sign in to open the project that is shared with you.')
     return false
   }
-  let found: JoinedProject | undefined
   try {
-    found = await projects.value.join(link)
+    const found = await all.invitation(link)
+    linkError.value = null
+    // As in `find`, and they can have joined meanwhile.
+    if (!mayFollow() || projects.value !== all) return isLeaving
+    if (found?.isTheirs) return await join(all, link)
+    invitation.value = found ?? null
+    if (found === undefined) endLink()
   } catch (e) {
     // The list has the same trouble then, and says so.
     if (isUnreachable(e) || isNotSignedIn(e)) throw e
     linkError.value = messageOf(e)
-    return false
   }
+  return false
+}
+
+/**
+ * Joins the project that a link leads to, and opens it unless there is something to say.
+ * @returns whether this page is left for it
+ */
+async function join(all: ServerProjects, by: string): Promise<boolean> {
+  const found = await all.join(by)
   if (found !== undefined && found.replaced === undefined && found.own === undefined) {
+    isLeaving = true
     leaveFor(ideWith(found.id), 'replace')
     return true
   }
-  if (found === undefined) isLinkDead.value = true
-  else joined.value = found
-  dropLinkInAddress()
+  invitation.value = null
+  if (found === undefined) {
+    endLink()
+  } else {
+    joined.value = found
+    dropLinkInAddress()
+  }
   return false
+}
+
+/** Says that the link leads nowhere, and does not follow it again. */
+function endLink() {
+  isLinkDead.value = true
+  dropLinkInAddress()
 }
 
 /** Asks what the link of a lab leads to, if this page's address is one. */
@@ -231,6 +265,7 @@ async function useBrowser() {
   hasAskedToSignIn = true
   setAccount(null)
   if (account.session !== null) account.session = { ...account.session, user: null }
+  invitation.value = null
   lab.value = null
   labError.value = null
   isOnServer.value = false
@@ -277,6 +312,16 @@ async function handleNew() {
   let id: string | undefined
   await change(`Creating ${name}`, async (all) => { id = await all.create(name) })
   if (id !== undefined) leaveFor(ideWith(id))
+}
+
+async function handleJoin() {
+  if (link === null || invitation.value === null) return
+  await change(`Joining ${invitation.value.name}`, async (all) => {
+    // Not again for a second click, which has waited for the first.
+    if (all instanceof ServerProjects && invitation.value !== null && !isLeaving) {
+      await join(all, link)
+    }
+  })
 }
 
 async function handleStart() {
@@ -513,7 +558,17 @@ onUnmounted(() => { window.removeEventListener('beforeunload', onBeforeUnload) }
           >Take it out of the lab</button>
         </p>
       </div>
-      <p v-if="link !== null && joined === null && (entries ?? error) !== null" class="banner" role="alert">
+      <JoinProject
+        v-if="invitation !== null"
+        :project="invitation"
+        :is-away="isAway"
+        @join="handleJoin"
+      />
+      <p
+        v-else-if="link !== null && joined === null && (entries ?? error) !== null"
+        class="banner"
+        role="alert"
+      >
         <template v-if="isLinkDead">
           This link does not lead to a project any more. Ask whoever sent it for a new one.
         </template>

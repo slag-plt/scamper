@@ -184,6 +184,16 @@ export interface Unshared {
   members: string[]
 }
 
+/** What a link is to. */
+export interface LinkedProject {
+  id: string
+  name: string
+  /** Its owner's name. */
+  owner: string
+  /** What the link lets one do. */
+  access: Access
+}
+
 /** Whom projects are shared with. What that lets them do is for {@link Projects} to say. */
 export interface SharingStore {
   sharingOf(projectId: string): Promise<Sharing>
@@ -201,8 +211,8 @@ export interface SharingStore {
   /** Removes the member `userId`, or all of them, and every link: all or nothing. */
   remove(projectId: string, userId?: string): Promise<Unshared>
 
-  /** @returns the project that the link `token` is to, or undefined if there is none */
-  linked(token: string): Promise<string | undefined>
+  /** @returns what the link `token` is to, or undefined if there is no such link */
+  linked(token: string): Promise<LinkedProject | undefined>
 
   /**
    * Makes `userId` a member through a link, if there still is one, unless the project is

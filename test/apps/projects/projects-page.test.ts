@@ -476,6 +476,23 @@ describe('a project of a lab', () => {
     expect(await site.stores.projects.roleOf(USER, id)).toBe('instructor')
   })
 
+  // They see it without joining, but the link is to join it.
+  test('is joined by an instructor only once', async () => {
+    const { labs, shares } = site.stores
+    const { id } = required(await labs.start('Ben', link), 'the project')
+    await labs.addStaff(lab, USER)
+    await shares.addLink(id, 'view')
+    const { links: { view } } = await shares.sharingOf(id)
+    const { search } = new URL(shareLink(view ?? ''))
+    openPage(search)
+    ;(await findByRole(document.body, 'button', { name: 'Join' })).click()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalledTimes(1) })
+    unmount?.()
+    openPage(search)
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalledTimes(2) })
+    expect(queryByRole(document.body, 'button', { name: 'Join' })).toBeNull()
+  })
+
   test('is found by its instructor after signing in, and only by them', async () => {
     const { labs } = site.stores
     const { id } = required(await labs.start('Ben', link), 'the project')
@@ -802,13 +819,19 @@ describe('one\'s own project of a lab', () => {
     mine = required(await site.stores.labs.start(USER, secret), 'the project').id
   })
 
-  /** Opens the link to a project of the same lab that Ben started. */
-  async function joinBen(): Promise<string> {
+  /**
+   * Opens the link to a project of the same lab that Ben started, and joins.
+   * @param click what presses the button
+   */
+  async function joinBen(
+    click: (join: HTMLElement) => void | Promise<void> = (join) => { join.click() },
+  ): Promise<string> {
     const { id } = required(await site.stores.labs.start('Ben', secret), 'the project')
     await site.stores.projects.rename(id, 'Bens')
     await site.stores.shares.addLink(id, 'edit')
     const { links: { edit } } = await site.stores.shares.sharingOf(id)
     await start(new URL(shareLink(edit ?? '')).search)
+    await click(await findByRole(document.body, 'button', { name: 'Join' }))
     await says('You have Bens from Ben now.')
     return id
   }
@@ -824,6 +847,38 @@ describe('one\'s own project of a lab', () => {
     expect(window.location.search).toBe('')
     window.dispatchEvent(new Event('focus'))
     await flushPromises()
+    expect(address.leaveFor).not.toHaveBeenCalled()
+  })
+
+  // The page would be left for the project, along with what it says about one's own.
+  test('is said to be gone also after a double click', async () => {
+    await joinBen((join) => { join.click(); join.click() })
+    await flushPromises()
+    await says('Your own copy of Lab 3 had no changes and was removed.')
+    expect(address.leaveFor).not.toHaveBeenCalled()
+  })
+
+  // Coming back to the page asks what the link leads to once more.
+  test.each(['before', 'after'])('is said to be gone also if the page asked about the link just %s that', async (when) => {
+    const { shares } = site.stores
+    const ask = shares.invitation.bind(shares)
+    const follow = vi.spyOn(shares, 'follow')
+    await joinBen(async (join) => {
+      let answerNow: () => void = () => undefined
+      vi.spyOn(shares, 'invitation').mockImplementationOnce(async (...asked) => {
+        const early = when === 'before' ? await ask(...asked) : undefined
+        await new Promise<void>((resolve) => { answerNow = resolve })
+        return early ?? ask(...asked)
+      })
+      window.dispatchEvent(new Event('focus'))
+      join.click()
+      await vi.waitFor(() => { expect(follow).toHaveBeenCalled() })
+      await flushPromises()
+      answerNow()
+    })
+    await flushPromises()
+    await says('Your own copy of Lab 3 had no changes and was removed.')
+    expect(queryByRole(document.body, 'button', { name: 'Join' })).toBeNull()
     expect(address.leaveFor).not.toHaveBeenCalled()
   })
 
@@ -929,12 +984,81 @@ describe('the link to a project', () => {
 
   const banner = () => getByRole(document.body, 'alert').textContent
 
-  test('opens the project, and the back button does not lead here again', async () => {
+  const panel = () => findByRole(document.body, 'region', { name: 'Lab 3' })
+  const roleHere = () => site.stores.projects.roleOf(USER, 'bens')
+  /** Waits until this page is left for the project, so that the back button does not lead here. */
+  const isOpened = async () => {
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    await flushPromises()
+    expect(address.leaveFor.mock.calls).toEqual([[ideWith('bens'), 'replace']])
+  }
+
+  // Or any website could have its visitors join a project (#1007).
+  test('says whose project it is, and has one join it only by the button', async () => {
+    await start(link)
+    expect((await panel()).textContent).toContain('Ben shares this project with you. You can edit its files.')
+    await isListed('Scratch')
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(await roleHere()).toBeUndefined()
+    expect(address.leaveFor).not.toHaveBeenCalled()
+    expect(queryByRole(document.body, 'alert')).toBeNull()
+
+    button('Join').click()
+    await isOpened()
+    expect(await roleHere()).toBe('edit')
+  })
+
+  test('opens the project at once for whoever has it', async () => {
+    const { shares } = site.stores
+    await shares.follow(USER, new URLSearchParams(link).get('join') ?? '')
     openPage(link)
-    await vi.waitFor(() => {
-      expect(address.leaveFor.mock.calls).toEqual([[ideWith('bens'), 'replace']])
-    })
-    expect(await site.stores.projects.roleOf(USER, 'bens')).toBe('edit')
+    await isOpened()
+    expect(queryByRole(document.body, 'button', { name: 'Join' })).toBeNull()
+  })
+
+  // An older server does not know that address. It must not join anyone for that.
+  test('has nobody join if the server does not say whose project it is', async () => {
+    vi.spyOn(site.stores.shares, 'invitation').mockResolvedValue(undefined)
+    await start(link)
+    await says('does not lead to a project any more')
+    expect(await roleHere()).toBeUndefined()
+    expect(address.leaveFor).not.toHaveBeenCalled()
+  })
+
+  test('cannot be followed by whoever goes on with the projects in this browser', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    site.isAway = (url) => url.endsWith('/projects')
+    openPage(link)
+    await panel()
+    ;(await findByRole(document.body, 'button', { name: /^Show the projects in this/ })).click()
+    await says('Someone shares a project with you.')
+    expect(queryByRole(document.body, 'region')).toBeNull()
+  })
+
+  test('says so if it has ended by the time that one joins', async () => {
+    await start(link)
+    await panel()
+    await site.stores.shares.removeLink('bens', 'edit')
+    button('Join').click()
+    await says('does not lead to a project any more')
+    expect(queryByRole(document.body, 'region', { name: 'Lab 3' })).toBeNull()
+    expect(window.location.search).toBe('')
+    expect(await roleHere()).toBeUndefined()
+  })
+
+  test('says why joining did not work, and lets one try again', async () => {
+    await start(link)
+    await panel()
+    const respond = globalThis.fetch
+    vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => `${input}`.endsWith('/join')
+      ? Promise.resolve(Response.json({ error: 'It broke' }, { status: 500 }))
+      : respond(input, init))
+    button('Join').click()
+    expect(await answer('Joining Lab 3 did not work', 'OK')).toContain('It broke')
+    vi.stubGlobal('fetch', respond)
+    button('Join').click()
+    await isOpened()
   })
 
   test('says so if it has ended, and is not followed again', async () => {
@@ -971,21 +1095,21 @@ describe('the link to a project', () => {
     await findByRole(document.body, 'dialog', { name: 'Sign in to Scamper' })
   })
 
-  test('is followed once the server is back', async () => {
+  test('is asked about once the server is back', async () => {
     vi.spyOn(console, 'warn').mockReturnValue()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    site.isAway = (url) => url.endsWith('/join')
+    site.isAway = (url) => url.endsWith('/projects/link')
     openPage(link)
     await says('The server does not answer at the moment.')
     site.isAway = () => false
     await vi.advanceTimersByTimeAsync(3000)
-    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    await panel()
   })
 
-  test('is followed once the server is back, also if it took it without answering', async () => {
+  test('is asked about once the server is back, also if it did not answer', async () => {
     vi.spyOn(console, 'warn').mockReturnValue()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    site.isAway = (url) => url.endsWith('/join')
+    site.isAway = (url) => url.endsWith('/projects/link')
     site.isSilent = true
     let giveUp = () => { /* until it is asked */ }
     vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
@@ -999,12 +1123,12 @@ describe('the link to a project', () => {
     await says('The server does not answer at the moment.')
     site.isAway = () => false
     await vi.advanceTimersByTimeAsync(3000)
-    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    await panel()
   })
 
   test('says why it cannot be followed, and is once the page is looked at again', async () => {
     const respond = globalThis.fetch
-    vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => `${input}`.endsWith('/join')
+    vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => `${input}`.endsWith('/projects/link')
       ? Promise.resolve(Response.json({ error: 'It broke' }, { status: 500 }))
       : respond(input, init))
     await start(link)
@@ -1012,13 +1136,14 @@ describe('the link to a project', () => {
     await isListed('Scratch')
     vi.stubGlobal('fetch', respond)
     window.dispatchEvent(new Event('focus'))
-    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    await panel()
+    expect(queryByRole(document.body, 'alert')).toBeNull()
   })
 
   test('does not ask whoever has chosen the projects in this browser to sign in', async () => {
     vi.spyOn(console, 'warn').mockReturnValue()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    site.isAway = (url) => url.endsWith('/join')
+    site.isAway = (url) => url.endsWith('/projects/link')
     openPage(link)
     await says('The server does not answer at the moment.')
     button('Show the projects in this browser instead').click()

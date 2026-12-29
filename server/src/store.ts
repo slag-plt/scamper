@@ -30,6 +30,7 @@ import {
   type Census,
   type DocumentStore,
   type FileStore,
+  type LinkedProject,
   type NewProject,
   type Owned,
   type Projects,
@@ -562,8 +563,11 @@ class MemorySharingStore implements SharingStore {
     return Promise.resolve({ links, members })
   }
 
-  linked(token: string): Promise<string | undefined> {
-    return Promise.resolve(this.follow(token)?.id)
+  linked(token: string): Promise<LinkedProject | undefined> {
+    const link = this.follow(token)
+    if (link === undefined) return Promise.resolve(undefined)
+    const { id, name, ownerId, access } = link
+    return Promise.resolve({ id, name, owner: ownerId, access })
   }
 
   join(userId: string, token: string): Promise<Access | undefined> {

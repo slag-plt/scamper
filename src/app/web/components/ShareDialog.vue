@@ -92,7 +92,7 @@ function selectAll(event: FocusEvent) {
 <template>
   <AppModal open :title="`Share ${project.name}`" @dismiss="emit('close')">
     <p class="explain">
-      Whoever follows a link and signs in has this project too, with all the files in it.
+      Whoever follows a link, signs in and joins has this project too, with all the files in it.
       You see each other's changes as you type.
     </p>
 

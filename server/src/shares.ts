@@ -3,7 +3,7 @@
 
 import { randomBytes } from 'node:crypto'
 
-import type { Access, JoinedProject, Sharing } from '../../src/fs/projects'
+import type { Access, JoinedProject, ProjectInvitation, Sharing } from '../../src/fs/projects'
 import type { Documents } from './documents'
 import { noteAbout, type Log, type LoggedEvent } from './event-log'
 import type { LabStore, Projects, SharingStore } from './stores'
@@ -71,9 +71,24 @@ export class Shares {
 
   // ---------- for those it is shared with ----------
 
-  /** @returns the project that the link `token` leads `userId` to, if any */
+  /** @returns what the link `token` leads `userId` to, if anything. That changes nothing. */
+  async invitation(userId: string, token: string): Promise<ProjectInvitation | undefined> {
+    const link = await this.store.linked(token)
+    if (link === undefined) return undefined
+    const { id, name, owner, access } = link
+    // Not by their role, which does not tell whether someone who runs its lab has joined.
+    const { members } = await this.store.sharingOf(id)
+    const has = members.find((member) => member.id === userId)?.access
+    const isOwner = (await this.projects.infoOf(id))?.ownerId === userId
+    return { name, owner, access, isTheirs: isOwner || has === 'edit' || has === access }
+  }
+
+  /**
+   * Makes `userId` a member of the project that the link `token` is to.
+   * @returns that project, or undefined if the link leads nowhere
+   */
   async follow(userId: string, token: string): Promise<JoinedProject | undefined> {
-    const id = await this.store.linked(token)
+    const { id } = await this.store.linked(token) ?? {}
     if (id === undefined) return undefined
 
     const access = await this.change(id, userId, this.store.join(userId, token))

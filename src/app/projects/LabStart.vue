@@ -17,7 +17,7 @@ const emit = defineEmits<{ start: [] }>()
 </script>
 
 <template>
-  <section class="lab" :aria-label="lab.name">
+  <section class="panel" :aria-label="lab.name">
     <h2>{{ lab.name }}</h2>
     <p v-if="lab.instructors.length > 0">From {{ lab.instructors[0] }}.</p>
 
@@ -56,51 +56,4 @@ const emit = defineEmits<{ start: [] }>()
   </section>
 </template>
 
-<style scoped>
-.lab {
-  margin-bottom: var(--space-xl);
-  padding: var(--space-lg) var(--space-xl);
-  line-height: var(--leading-normal);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-md);
-}
-
-h2 {
-  margin: 0;
-  font-size: 1.2rem;
-  overflow-wrap: anywhere;
-}
-
-p {
-  margin-block: var(--space-md);
-}
-
-.action,
-.other {
-  display: inline-block;
-  padding: var(--space-sm) var(--space-lg);
-  font: inherit;
-  text-decoration: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.action {
-  font-weight: 600;
-  color: var(--accent-fg);
-  background: var(--accent);
-}
-
-.other {
-  color: var(--fg);
-  background: var(--surface);
-  border-color: var(--border);
-}
-
-/* It keeps the focus, unlike one that is `disabled`. */
-[aria-disabled='true'] {
-  opacity: 0.6;
-  cursor: default;
-}
-</style>
+<style scoped src="./link-panel.css"></style>

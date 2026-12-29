@@ -357,6 +357,7 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `GET`, `DELETE` | `/api/v1/projects/{id}/sharing` | its `{ links, members }` (`Sharing`); no longer share it with anyone |
 | `PUT`, `DELETE` | `/api/v1/projects/{id}/sharing/links/{access}` | make its link to `edit` or `view`, unless there is one; end that link |
 | `DELETE` | `/api/v1/projects/{id}/sharing/members/{user}` | remove one person, which ends the links too |
+| `POST`   | `/api/v1/projects/link`           | `{ link }`: which project it leads to (`ProjectInvitation`), or 404. This changes nothing |
 | `POST`   | `/api/v1/projects/join`           | `{ link }`: become a member of the project whose `{ id }` this answers (`JoinedProject`) |
 | `DELETE` | `/api/v1/projects/{id}/lab`       | take it out of the lab that it was started from; or 409 while the lab's link works |
 | `DELETE` | `/api/v1/projects/{id}/membership` | give up a project that someone else owns   |

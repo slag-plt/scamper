@@ -115,6 +115,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - A program that reads or writes the file it is in now works with the text in your editor.
 - If you are signed in, the top of the page now says whether your changes are saved, still being saved, or not saved yet.
 - If you are signed in, you can now have the same file open on several computers at once, and each shows what you type on the others as you type it.
+- The link to a shared project says whose project it is, and you join it with a button.
 
 # 4.11.0
 

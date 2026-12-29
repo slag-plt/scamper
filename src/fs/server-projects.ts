@@ -6,6 +6,7 @@ import type {
   JoinedProject,
   ProjectEntry,
   ProjectFiles,
+  ProjectInvitation,
   Projects,
   Sharing,
 } from './projects'
@@ -121,16 +122,27 @@ export class ServerProjects implements Projects {
   // ---------- those of others ----------
 
   /**
-   * Becomes a member of the project that a link is to.
-   * @param link the secret part of it
-   * @returns the project, or undefined if the link leads nowhere, as once it has ended
+   * @param link the secret part of a link to a project
+   * @returns what it leads to, or undefined if that is nowhere, as once it has ended
    */
-  async join(link: string): Promise<JoinedProject | undefined> {
+  invitation(link: string): Promise<ProjectInvitation | undefined> {
+    return this.follow('link', link)
+  }
+
+  /**
+   * Becomes a member of the project that a link is to.
+   * @returns the project, or undefined as for `invitation`
+   */
+  join(link: string): Promise<JoinedProject | undefined> {
+    return this.follow('join', link)
+  }
+
+  private async follow<T>(what: 'link' | 'join', link: string): Promise<T | undefined> {
     // As for the list.
     const signal = AbortSignal.timeout(ANSWER_TIMEOUT_MS)
-    const response = await ask('POST', `${this.root}/join`, { link }, signal)
+    const response = await ask('POST', `${this.root}/${what}`, { link }, signal)
     if (response.status === 404) return undefined
-    return (await (await accepted(response)).json()) as JoinedProject
+    return (await (await accepted(response)).json()) as T
   }
 
   /** Gives up a project of someone else's, who keeps it. */
