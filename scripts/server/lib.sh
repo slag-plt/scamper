@@ -146,6 +146,9 @@ is_complete_dump() {
 # safe to run while students use the server. How it is written is in dump-options.txt, by
 # which the administrators' page goes too.
 #
+# Only whoever runs this can read it, or enter the folder with all of them, since it has
+# everyone's files and password hashes (#1011).
+#
 # @param 1 the file; it is compressed if its name ends in .gz
 dump_database() {
   local out="$1" pack=cat options
@@ -153,6 +156,11 @@ dump_database() {
   options="$(grep '^--' "${ROOT}/server/dump-options.txt")"
 
   mkdir -p "$(dirname "${out}")"
+  if [ -d "${DUMPS}" ] && ! chmod go= "${DUMPS}"; then
+    echo "Others may be able to read what is in ${DUMPS}." >&2
+  fi
+  rm -f "${out}.partial"
+  (umask 077 && : > "${out}.partial")
   # Not in quotes, since each option is an argument of its own.
   if in_database sh -c 'exec mariadb-dump -u root "$@" --databases "${MARIADB_DATABASE:-scamper}"' \
        sh ${options} < /dev/null | "${pack}" > "${out}.partial" \

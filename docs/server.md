@@ -21,7 +21,7 @@ See [Running the two halves together](#running-the-two-halves-together) for how 
 
 | Variable                   | Meaning                                                        |
 | -------------------------- | -------------------------------------------------------------- |
-| `DATABASE_URL`             | `mysql://user:pass@host:3306/scamper` — where files are kept    |
+| `DATABASE_URL`             | `mysql://user:pass@host:3306/scamper` — where files are kept. `?ssl={}` after it asks for TLS, for a database on another machine |
 | `BETTER_AUTH_SECRET`       | signs sessions; `openssl rand -base64 32`                       |
 | `BETTER_AUTH_URL`          | the origin Scamper is served from, **port included**            |
 | `SCAMPER_TRUSTED_ORIGINS`  | further origins allowed to sign in, comma-separated; empty in a real deployment |

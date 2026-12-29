@@ -24,7 +24,7 @@ export interface ServerConfig {
  * Deliberately absolute, and deliberately not `public/config.json`: a file in
  * `public/` is copied into each versioned build, so re-pointing the server
  * would mean editing one copy per release. One file at the site root re-points
- * every deployed version at once (see `scripts/set-server-url`).
+ * every deployed version at once. The `Caddyfile` answers with it.
  *
  * The tradeoff is that a Scamper served from a subdirectory of some other site
  * would look for the config above itself. Nothing deploys that way today.

@@ -87,6 +87,13 @@ test('a dump is restored, and not one that was cut short', async () => {
   expect(await storedIn(someone, FILE)).toBe('after the dump')
 
   await restore('whole.sql')
+  // Which has made one of its own.
+  const modes = [
+    await inStack(`stat -c %a '${join(folder, 'whole.sql')}'`),
+    await inStack('stat -c %a "${DUMPS}"'),
+    await inStack('stat -c %a "$(ls -t "${DUMPS}"/kept/*.sql.gz | head -n 1)"'),
+  ]
+  expect(modes, 'only for whoever made them').toEqual(['600', '700', '600'])
   // Nobody is signed in any more.
   expect((await someone.request.get(FILES_URL)).status()).toBe(401)
   someone = await personWithoutPage(STUDENT)

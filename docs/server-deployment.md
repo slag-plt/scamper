@@ -227,7 +227,7 @@ An administrator can also download one, at `/admin?page=database`; see [Administ
 
 A dump is only kept if it is complete.
 They all are on the same disk as the database, so copy one elsewhere now and then.
-It holds every student's files and password hash.
+It holds every student's files and password hash, so only the account that makes dumps can read them, and enter `dumps/`.
 
 `server-restore` puts **everything** back to what the dump holds, and everyone has to sign in again.
 It first dumps what is there now, into `dumps/kept/`, so it can be undone the same way.
@@ -405,6 +405,8 @@ The cost is that what is running no longer corresponds to any image; see [Updati
 `npm run deploy` rsyncs a build to a plain web server, where the absence of a `/config.json` keeps the IDE on browser storage: no accounts and no server.
 That deployment and this one are independent, and a site can offer both.
 
-**Do not use `npm run deploy:server-url` to point a static deployment at this container's API.**
-That puts the front end and the API on different origins, which is unsupported; see `docs/server-architecture.md`.
-The script is for a deployment where one web server serves both the static files and `/api` on a single origin.
+**Do not give a static deployment a `/config.json`** that names a file server.
+
+- Programs can make any HTML. The `Content-Security-Policy` in the `Caddyfile` keeps that from running JavaScript, and a plain web server sends none.
+  With accounts, a program that someone else wrote could then act as whoever opens it (#1009).
+- The front end and the API would be on different origins, which is unsupported; see `docs/server-architecture.md`.
