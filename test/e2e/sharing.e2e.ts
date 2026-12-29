@@ -56,10 +56,16 @@ async function share(access: 'edit' | 'view'): Promise<string> {
   return url
 }
 
-/** Follows a link as the partner, and opens the file. */
+/** Follows a link, and joins the project. */
+async function join(page: Page, link: string) {
+  await page.goto(link)
+  await page.getByRole('button', { name: 'Join' }).click()
+  await isThere(page)
+}
+
+/** Follows a link as the partner, joins, and opens the file. */
 async function follow(link: string) {
-  await partner.goto(link)
-  await isThere(partner)
+  await join(partner, link)
   await isLoaded(partner)
   await dismiss(partner)
   await openFile(partner, 'lab.scm')
@@ -207,8 +213,7 @@ test('a file of Scratch becomes a project of both', async () => {
   const link = sharing.getByRole('group', { name: 'Link to edit' })
   await link.getByRole('button', { name: 'Create link' }).click()
   lab = projectShown(owner) ?? ''
-  await partner.goto(await link.getByRole('textbox').inputValue())
-  await isThere(partner)
+  await join(partner, await link.getByRole('textbox').inputValue())
   // The dialog is open over the file.
   await sharing.getByText(`${PARTNER} can edit`).waitFor()
   await sharing.getByRole('button', { name: 'Done' }).click()
@@ -227,6 +232,8 @@ test('a link asks to sign in, and is dead once it has ended', async () => {
   await page.goto(link)
   await page.getByText('Sign in to open the project that is shared with you.').waitFor()
   await signInByHand(page, PARTNER)
+  await page.getByText(`${OWNER} shares this project with you.`).waitFor()
+  await page.getByRole('button', { name: 'Join' }).click()
   await isThere(page)
   await page.getByRole('button', { name: 'Open lab.scm' }).waitFor()
   await page.context().close()

@@ -329,9 +329,11 @@ describe.each([
         for (const [method, path] of [['POST', ''], ['GET', '/links/edit'], ['PUT', '/members/ada']]) {
           expect((await send(method, at + path)).status, path).toBe(405)
         }
-        expect((await send('POST', '/projects/join', { link: 'none' })).status).toBe(404)
-        expect((await send('POST', '/projects/join', {})).status).toBe(400)
-        expect((await send('GET', '/projects/join')).status).toBe(405)
+        for (const path of ['/projects/link', '/projects/join']) {
+          expect((await send('POST', path, { link: 'none' })).status, path).toBe(404)
+          expect((await send('POST', path, {})).status, path).toBe(400)
+          expect((await send('GET', path)).status, path).toBe(405)
+        }
         expect((await send('PUT', `/projects/${await scratch()}/sharing/links/edit`)).status).toBe(403)
       })
     })

@@ -110,14 +110,16 @@ Such a change gives the database a new version: see "Changing the tables" in `do
 - When a project gets other files, other names for them, or other people, every page that has a file of it open is told (`project-changed`), and asks for what it shows.
 
 **A project is shared by a link** (#903).
-Its owner makes one to edit it, one to view it, or both, and whoever follows one while signed in is a member from then on, also after the link has ended.
+Its owner makes one to edit it, one to view it, or both, and whoever joins by one while signed in is a member from then on, also after the link has ended.
 `server/src/shares.ts` makes every change of that.
 
 - Removing someone ends the links too, since they could follow one again.
 - Whoever may edit can change, add, rename and delete files, and see earlier versions.
   Whoever may only view gets a read-only connection, and a 403 for all of these.
   Only the owner shares, renames and deletes the project, and a project that others have is not deleted.
-- A link leads to the page that lists the projects, `projects.html?join=...`, which follows it once someone is signed in and then opens the IDE.
+- A link leads to the page that lists the projects, `projects.html?join=...`.
+  Once someone is signed in, it says whose project that is, has them join it with a button, and then opens the IDE.
+  Without the button, any website could have its visitors join a project (#1007). Whoever has the project already gets to it at once.
 - `ShareDialog.vue` makes and ends links, and removes people. Both pages have it.
 - Scratch is not shared, so Share… on a file in it moves the file into a new project first, with copies of what it imports (`files-to-share.ts`).
   `ShareFileDialog.vue` asks for the rest, and the page of the new project opens with the file and `ShareDialog.vue`, by `#share=<file>` in its address.

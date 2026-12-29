@@ -42,7 +42,18 @@ export interface ProjectLab {
   hasLink: boolean
 }
 
-/** What someone has after following a link to a project. */
+/** What the link to a project leads to, for whoever opens it. */
+export interface ProjectInvitation {
+  name: string
+  /** Its owner's name. */
+  owner: string
+  /** What one may do with its files after joining. */
+  access: Access
+  /** Whether whoever asks owns the project, or has joined it and may do that already. */
+  isTheirs: boolean
+}
+
+/** What someone has after joining a project by a link. */
 export interface JoinedProject {
   id: string
   /**
@@ -58,7 +69,7 @@ export interface JoinedProject {
 export interface Sharing {
   /** The secret part of each link there is. Whoever is signed in can follow it. */
   links: Partial<Record<Access, string>>
-  /** Those who have followed one, the first of them first. */
+  /** Those who have joined by one, the first of them first. */
   members: Member[]
 }
 

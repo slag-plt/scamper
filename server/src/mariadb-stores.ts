@@ -48,6 +48,7 @@ import {
   type DocumentStore,
   type FileStore,
   type HistoryStore,
+  type LinkedProject,
   type NewProject,
   type Owned,
   type Projects,
@@ -435,12 +436,15 @@ export class MariaDbSharingStore implements SharingStore {
     })
   }
 
-  async linked(token: string): Promise<string | undefined> {
+  async linked(token: string): Promise<LinkedProject | undefined> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
-      'SELECT project_id FROM project_links WHERE token = ?',
+      `SELECT projects.id, projects.name, user.name AS owner, access
+         FROM project_links JOIN projects ON projects.id = project_id
+              JOIN user ON user.id = owner_id
+        WHERE token = ?`,
       [token],
     )
-    return rows[0]?.project_id as string | undefined
+    return rows.at(0) as LinkedProject | undefined
   }
 
   join(userId: string, token: string): Promise<Access | undefined> {

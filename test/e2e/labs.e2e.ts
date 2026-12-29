@@ -126,6 +126,7 @@ test('students start from its link, and a partner who joins has one project of i
   const link = ann.getByRole('group', { name: 'Link to edit' })
   await link.getByRole('button', { name: 'Create link' }).click()
   await ben.goto(await link.getByRole('textbox').inputValue())
+  await ben.getByRole('button', { name: 'Join' }).click()
   await ben.getByText('Your own copy of Lab 3 had no changes and was removed.').waitFor()
 
   const tile = await openTiles(lab?.id ?? '')

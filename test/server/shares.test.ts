@@ -204,6 +204,30 @@ describe.each([
       expect((await stores.projects.list(ADA)).find(({ id }) => id === lab)?.isArchived).toBe(true)
     })
 
+    test('a link says what it leads to, and nobody joins by that', async () => {
+      const { name } = await stores.projects.infoOf(lab) ?? {}
+      const view = await linkTo('view')
+      const edit = await linkTo('edit')
+      const invitation = async (userId: string, link: string) => {
+        const before = await roleOf(userId)
+        const found = await stores.shares.invitation(userId, link)
+        expect(await roleOf(userId)).toBe(before)
+        return found
+      }
+      const toView = { name, owner: ADA, access: 'view' }
+      const toEdit = { name, owner: ADA, access: 'edit' }
+      expect(await invitation(GRACE, view)).toEqual({ ...toView, isTheirs: false })
+      expect(await invitation(ADA, view)).toEqual({ ...toView, isTheirs: true })
+      await join(GRACE, 'view')
+      expect(await invitation(GRACE, view)).toEqual({ ...toView, isTheirs: true })
+      // It would let her do more.
+      expect(await invitation(GRACE, edit)).toEqual({ ...toEdit, isTheirs: false })
+      await join(GRACE, 'edit')
+      expect(await invitation(GRACE, view)).toEqual({ ...toView, isTheirs: true })
+      await stores.shares.removeLink(lab, 'view')
+      expect(await invitation(ALAN, view)).toBeUndefined()
+    })
+
     test('a link that ends as it is followed leads nowhere', async () => {
       const link = await linkTo('edit')
       const store = Reflect.get(stores.shares, 'store') as SharingStore

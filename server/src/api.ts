@@ -212,14 +212,16 @@ async function routeProjects(
     return 'id' in made ? { status: 200, body: made } : refusal(made)
   }
 
-  if (path === `${PROJECTS_ROOT}/join`) {
+  if (path === `${PROJECTS_ROOT}/link` || path === `${PROJECTS_ROOT}/join`) {
     if (method !== 'POST') return methodNotAllowed(method)
     const link = field(body, 'link')
-    if (link === undefined) return badRequest('joining needs a string `link` field')
-    const joined = await shares.follow(userId, link)
-    return joined === undefined
+    if (link === undefined) return badRequest('following a link needs a string `link` field')
+    const answer = path === `${PROJECTS_ROOT}/link`
+      ? await shares.invitation(userId, link)
+      : await shares.follow(userId, link)
+    return answer === undefined
       ? { status: 404, body: { error: 'That link leads nowhere' } }
-      : { status: 200, body: joined }
+      : { status: 200, body: answer }
   }
 
   const [encoded, ...rest] = path.slice(PROJECTS_ROOT.length + 1).split('/')
