@@ -5,9 +5,25 @@ import type { Pool } from 'mysql2'
 
 import { AccountProblem, goodName } from './accounts'
 import type { Log } from './event-log'
+import { readAll } from './request-body'
 
 /** Longer than a sign-in can take. */
 const SIGN_IN_MS = 60_000
+
+/**
+ * The routes of BetterAuth that the front end asks for (src/app/web/auth-client.ts). It has
+ * many more, as for signing up or in with another site, which this server has no use for.
+ */
+const USED_ROUTES = new Set([
+  '/api/auth/get-session',
+  '/api/auth/sign-in/email',
+  '/api/auth/sign-out',
+  '/api/auth/update-user',
+  '/api/auth/change-password',
+])
+
+/** The largest body that they take, which is an address, a name or two passwords. */
+const MAX_BODY_BYTES = 16 * 1024
 
 /**
  * Authentication, and the `user` table everything else is keyed to.
@@ -147,6 +163,28 @@ export function authOptions(
 }
 
 export type Auth = ReturnType<typeof createAuth>
+
+/**
+ * @returns what answers a request below /api/auth. BetterAuth itself would take a body of any
+ *          size from anyone, and answer for all of its routes (#977, #991). Which one a request
+ *          is for goes by the address that BetterAuth goes by.
+ */
+export function authHandlerOf({ handler }: Pick<Auth, 'handler'>): Auth['handler'] {
+  return async (request) => {
+    const { url, method, headers } = request
+    const isUsed = USED_ROUTES.has(new URL(url).pathname)
+    // Node's streams are iterable, which the browser's types do not say.
+    const sent = request.body as AsyncIterable<Uint8Array> | null
+    const body = await readAll(sent, isUsed ? MAX_BODY_BYTES : 0)
+    if (!isUsed) return new Response(null, { status: 404 })
+    if (body === undefined) {
+      return Response.json({ message: 'That is too long.' }, { status: 413 })
+    }
+    return handler(new Request(url, {
+      method, headers, body: body.length === 0 ? undefined : body,
+    }))
+  }
+}
 
 /**
  * @param body what someone asks to change about their account

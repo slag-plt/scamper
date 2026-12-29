@@ -2,6 +2,7 @@
 
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { accountOf, createAccount, resetPassword } from '../../server/src/accounts'
+import { authHandlerOf } from '../../server/src/auth'
 import type { Log } from '../../server/src/event-log'
 import { memoryAuth, ORIGIN } from './memory-auth'
 
@@ -206,5 +207,63 @@ describe('a new password (#920)', () => {
     expect(note).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'signed-in' }))
     expect(await auth.api.getSession({ headers: new Headers({ cookie: cookiesIn(headers) }) }))
       .toBeNull()
+  })
+})
+
+describe('what BetterAuth gets to see', () => {
+  const { auth } = memoryAuth()
+  const handler = vi.fn(auth.handler)
+  const answer = authHandlerOf({ handler })
+  const post = (path: string, body: BodyInit, headers = {}) =>
+    answer(new Request(`${ORIGIN}/api/auth${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, ...headers },
+      body,
+      duplex: 'half',
+    } as RequestInit))
+
+  beforeEach(() => { handler.mockClear() })
+
+  test('is a sign-in, a look at the session and a sign-out', async () => {
+    const { email, password } = await createAccount(auth, 'grace@example.edu', 'Grace')
+    const signedIn = await post('/sign-in/email', JSON.stringify({ email, password }))
+    expect(signedIn.status).toBe(200)
+    const cookie = cookiesIn(signedIn.headers)
+    const session = () => answer(new Request(`${ORIGIN}/api/auth/get-session`, { headers: { cookie } }))
+    expect(await (await session()).json()).toMatchObject({ user: { name: 'Grace' } })
+    expect((await post('/sign-out', '{}', { cookie })).status).toBe(200)
+    expect(await (await session()).json()).toBeNull()
+  })
+
+  // The last is as the front end asks, which has no body for this.
+  test('is a body as it was sent, or none', async () => {
+    handler.mockImplementation((request) => request.text().then((text) => new Response(text)))
+    expect(await (await post('/sign-in/email', '{"email":"é"}')).text()).toBe('{"email":"é"}')
+    expect(await (await post('/sign-out', '')).text()).toBe('')
+    expect(handler.mock.lastCall?.[0].body).toBeNull()
+    handler.mockImplementation(auth.handler)
+  })
+
+  // Whether it says how long it is or not.
+  test('is nothing that is far too long (#977)', async () => {
+    const long = 'x'.repeat(100_000)
+    const chunked = new ReadableStream({
+      start(controller) {
+        for (let i = 0; i < 10; i++) controller.enqueue(new TextEncoder().encode(long))
+        controller.close()
+      },
+    })
+    for (const body of [JSON.stringify({ email: long }), chunked]) {
+      expect((await post('/sign-in/email', body)).status).toBe(413)
+    }
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    '/sign-up/email', '/reset-password', '/sign-in/social', '/verify-email', '/ok', '/list-sessions',
+    '', '/', '/sign-in/email/', '//sign-in/email', `/${'/'.repeat(10_000)}x`,
+  ])('is no other route, such as %.20s (#991)', async (path) => {
+    expect((await post(path, '{}')).status).toBe(404)
+    expect(handler).not.toHaveBeenCalled()
   })
 })
