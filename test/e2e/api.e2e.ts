@@ -88,6 +88,23 @@ describe.concurrent('the server', () => {
     }
   })
 
+  // Also not by hanging up. The proxy refuses the large sign-in, before the server has to.
+  test('keeps nothing large of what someone without a session sends (#977)', async () => {
+    const stranger = await personWithoutPage()
+    const large = Buffer.alloc(12_000_000)
+    const statusOf = async (path: string, data: string | Buffer) =>
+      (await stranger.request.post(`${SCAMPER_URL}/api/auth/${path}`, {
+        data, headers: { origin: SCAMPER_URL, 'content-type': 'application/json' },
+      })).status()
+    for (let i = 0; i < 10; i++) {
+      expect(await save(stranger, fileUrl('large.png'), large)).toBe(401)
+      expect(await statusOf('sign-in/email', large)).toBe(413)
+    }
+    // Which it does read, and finds no address in.
+    expect(await statusOf('sign-in/email', '{}')).toBe(400)
+    expect(await statusOf('sign-up/email', '{}')).toBe(404)
+  })
+
   test('has files for nobody without a session, or with that of someone else', async () => {
     const statusOf = async ({ request }: typeof someone, headers = {}) =>
       (await request.get(FILES_URL, { headers })).status()

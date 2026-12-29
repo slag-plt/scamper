@@ -52,7 +52,13 @@
 	# BetterAuth limits sign-ins by address, and takes one only if it is alone.
 	# It builds a URL from the protocol, and fails if there are two of those; it
 	# needs neither, since BETTER_AUTH_URL says what the browser sees.
+	#
+	# The server takes no larger body for BetterAuth's routes, which need no session
+	# (#977). This holds even if a change to it forgets that.
 	handle /api/* {
+		request_body /api/auth/* {
+			max_size 16KiB
+		}
 		reverse_proxy server:3000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up -X-Forwarded-Proto

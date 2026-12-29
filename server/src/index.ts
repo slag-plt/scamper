@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import { toNodeHandler } from 'better-auth/node'
 
 import { API_ROOT, route } from './api'
-import { createAuth, type Auth } from './auth'
+import { authHandlerOf, createAuth, type Auth } from './auth'
 import { DatabaseCopies } from './database-copies'
 import { applySchema, connect } from './db'
 import { authBaseUrl, authSecret, extraTrustedOrigins } from './env'
@@ -17,6 +17,7 @@ import { createLiveChannel, LIVE_SERVER_OPTIONS, type LiveUser } from './live'
 import { createLiveDocuments } from './live-documents'
 import type { OpenPages } from './mariadb-accounts'
 import { mariaDbStores } from './mariadb-stores'
+import { OCTET_STREAM, readRequest } from './request-body'
 import { memoryStores } from './store'
 import { sessionUser } from './session-user'
 import type { Stores } from './stores'
@@ -24,17 +25,8 @@ import type { Stores } from './stores'
 /** The port to listen on. PORT overrides it wherever this gets deployed. */
 const PORT = Number(process.env.PORT ?? 3000)
 
-/**
- * The largest request body accepted, so a stray upload cannot exhaust memory.
- * Scamper files are a few KB; this is as much as an edit may have.
- */
-const MAX_BODY_BYTES = 8 * 1024 * 1024
-
 /** How long a stopping server waits for its requests. Docker allows it 30 s. */
 const STOP_WITHIN_MS = 20_000
-
-/** The content type a file's contents travel under, in both directions. */
-const OCTET_STREAM = 'application/octet-stream'
 
 /** Where BetterAuth's own routes live. Its handler owns everything below it. */
 const AUTH_ROOT = '/api/auth'
@@ -95,49 +87,7 @@ async function configure(
 }
 
 const { stores, auth } = await configure((userId) => live.checkPagesOf(userId))
-const authHandler = auth === null ? null : toNodeHandler(auth)
-
-/**
- * Reads a request body.
- *
- * @returns the raw bytes when the request is `application/octet-stream` -- how
- *          a file's contents arrive (#385) -- and otherwise the parsed JSON, or
- *          undefined if there was none or it was malformed, either way leaving
- *          the route to report the field it wanted as missing.
- *
- * N.B., a byte body is returned even when it is empty, because an empty file is
- * a real thing to save. Only a JSON request treats "no bytes" as "no body".
- *
- * One that is too large is read to its end all the same, without keeping it. The
- * proxy answers 502 if the server hangs up on it, which the IDE takes for a lost
- * connection (#889).
- *
- * @throws if the body is too large
- */
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = []
-  let size = 0
-
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length
-    if (size <= MAX_BODY_BYTES) chunks.push(chunk)
-  }
-  if (size > MAX_BODY_BYTES) throw new Error('Request body too large')
-
-  const raw = Buffer.concat(chunks)
-
-  if ((req.headers['content-type'] ?? '').startsWith(OCTET_STREAM)) {
-    return new Uint8Array(raw)
-  }
-
-  if (raw.length === 0) return undefined
-
-  try {
-    return JSON.parse(raw.toString('utf-8'))
-  } catch {
-    return undefined
-  }
-}
+const authHandler = auth === null ? null : toNodeHandler(authHandlerOf(auth))
 
 /**
  * @returns the id of the user this request is for, or null if it carries no
@@ -233,9 +183,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return
     }
 
-    // BetterAuth owns everything under /api/auth: sign-up, sign-in, sign-out,
-    // session. It reads the request stream itself, so it has to come before
-    // readBody() below consumes it.
+    // BetterAuth owns everything under /api/auth: sign-in, sign-out, session. It
+    // reads the request stream itself, so it has to come before readRequest()
+    // below consumes it.
     if (url.pathname.startsWith(`${AUTH_ROOT}/`) || url.pathname === AUTH_ROOT) {
       if (authHandler === null) {
         res.writeHead(404, { 'Content-Type': 'application/json' })
@@ -246,21 +196,18 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return
     }
 
-    let body: unknown
-    try {
-      body = await readBody(req)
-    } catch {
-      res.writeHead(413, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: 'Request body too large' }))
-      return
-    }
-
     // Health is the one route that needs no session, and asking for one would
     // defeat the purpose: resolving a session is a database query, so with the
     // database down the probe meant to *detect* that would sit waiting for a
     // connection until the client gave up on it.
-    const userId =
-      url.pathname === `${API_ROOT}/health` ? null : await userOf(req)
+    const isHealth = url.pathname === `${API_ROOT}/health`
+    const read = await readRequest(
+      req, url.pathname, isHealth ? () => Promise.resolve(null) : userOf)
+    if (read === 'too large') {
+      res.writeHead(413, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Request body too large' }))
+      return
+    }
 
     // Some of it is only for whoever is signed in now, such as a new password.
     res.setHeader('Cache-Control', 'no-store')
@@ -269,12 +216,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         method,
         path: url.pathname,
         query: url.searchParams,
-        body,
+        body: read.body,
         ifMatch: req.headers['if-match'],
         client: req.headers['scamper-client']?.toString(),
         isFromSite: await isFromSite(req.headers),
         now: new Date(),
-        userId,
+        userId: read.userId,
       },
       stores,
     )
