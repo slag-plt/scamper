@@ -25,8 +25,8 @@ To report the fraction of tests passed instead, see [Scoring by fraction](#scori
 **The assignment must ask for a specific file name.**
 The harness imports the student's file by name, so a submission named anything else fails to import and scores zero.
 
-A student uploading their own `autograder.scm` does not displace the harness: `run_autograder` copies the submission first and the harness over it.
-A submission can still shadow any *other* file the harness imports, so import only the files the assignment asks for.
+The harness sees only the files of the submission, and the student's program only those too: `run_autograder` keeps the harness out of its reach, or it would find the answers there.
+So a harness cannot import a file of your own, and a submitted `autograder.scm` does not displace it.
 
 ## Writing the harness
 
@@ -44,14 +44,15 @@ Import it under a name of your choice, and use that for what the file defines:
 
 Without the name, whatever the file exports replaces what the harness has under the same name, such as `test-case`, and the submission can decide its own score.
 
-`run_autograder` does the rest: it shows the results without any renderer that a file set with `set-renderer!`, the harness included, and deletes the symbolic links of a submission.
+In the pattern of a `match`, a struct that the file defines keeps its plain name, as in `(match v [(point x y) x])`.
 
-**An autograder from before this needs both changes.**
-If yours has `(import "hw01.scm")` without a name, or its `run_autograder` has no `--ignore-set-renderer`:
+`run_autograder` shows the results without any renderer that a file set with `set-renderer!`, the harness included, and deletes the symbolic links of a submission.
 
-1. Import the student's file under a name, and put that before each use of what it defines.
+**An autograder from before 2026-12-29 has to be changed**, since a submission can decide its own score there:
+
+1. Import the student's file under a name, and use that for what it defines.
 2. Replace `run_autograder` and `setup.sh` with the ones in `gradescope/`.
-   They need a release of Scamper later than 4.11.0; with an older one, the autograder does not build.
+   If you had set `SCAMPER_REF`, see [Versioning](#versioning).
 3. Upload the zip again, and have Gradescope grade the submissions again.
 
 ### The results
@@ -66,6 +67,9 @@ If yours has `(import "hw01.scm")` without a name, or its `run_autograder` has n
 
 Each test becomes one Gradescope test case, named by its description.
 Its output is the message Scamper shows in the IDE, such as "Expected 8, received 16".
+
+**A `test-exn` passes with any error**, also with the one that says that the file does not define `double`.
+So a submission that does nothing gets that point.
 
 For a case that is not worth one point — a bonus mark, or something scored by hand — construct it directly and include it in the same list:
 
@@ -146,13 +150,14 @@ Scenes need a release of Scamper later than 4.11.0.
 ## Versioning
 
 `gradescope/setup.sh` clones this repository's `main` when the autograder image is built.
-To pin a semester to a release, so that later work on Scamper cannot change how already-submitted work is graded, set `SCAMPER_REF` at the top of `gradescope/setup.sh` to a tag:
+To pin a semester, so that later work on Scamper cannot change how already-submitted work is graded, set `SCAMPER_REF` at the top of `gradescope/setup.sh` to a [commit of `main`](https://github.com/slag-plt/scamper/commits/main), with all 40 of its digits:
 
 ```bash
-SCAMPER_REF="${SCAMPER_REF:-v4.1.0}"
+SCAMPER_REF="${SCAMPER_REF:-<commit>}"
 ```
 
-The scripts in `gradescope/` need a release later than 4.11.0, and the autograder does not build with an older one.
+Take `run_autograder` and `setup.sh` from that commit too.
+With an older Scamper than they are for, the autograder does not build.
 
 Either way, the change takes effect when the autograder is rebuilt.
 

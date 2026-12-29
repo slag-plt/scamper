@@ -6,9 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 
-// The Gradescope harness (#404). run_autograder fills one directory with the
-// submission and the instructor's autograder.scm and runs the CLI over it, so
-// the order it copies them in decides whose program is graded.
+// The Gradescope harness (#404). run_autograder runs the instructor's autograder.scm
+// with the files of a submission, which must not get to decide how it is graded.
 
 const repoRoot = path.resolve(import.meta.dirname, '../..')
 
@@ -231,6 +230,19 @@ ${WRONG}
 ${WRONG}
 (set-renderer! (lambda (v) #t) (lambda (v) "{}") "${category}")`)).toEqual([0, 0, 0, 0])
     })
+  })
+
+  // It has the answers (#1003).
+  test('a submission cannot read the harness', () => {
+    const { results } = runHarness({
+      harness: HARNESS,
+      submission: {
+        'hw01.scm': `(import file)
+          (define-export double (lambda (n) (file->string "autograder.scm")))`,
+      },
+    })
+    expect(results).toMatchObject({ tests: [{ name: 'double 4', score: 0 }] })
+    expect(JSON.stringify(results)).not.toContain('gradescope-test-suite')
   })
 
   // Or its program could reach the files of the autograder (#1004).

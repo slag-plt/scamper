@@ -35,6 +35,9 @@ const { values, positionals } = parseArgs({
       type: 'string',
       default: 'default',
     },
+    folder: {
+      type: 'string',
+    },
     'ignore-set-renderer': {
       type: 'boolean',
       default: false,
@@ -58,6 +61,9 @@ if (values.help || positionals.length !== 1) {
     `  --renderer KIND  Show values with these renderers: ${CATEGORIES.join(', ')}`,
   )
   console.log(
+    '  --folder PATH    The folder whose files the program can use, instead of its own',
+  )
+  console.log(
     '  --ignore-set-renderer  Show values as if no file had used set-renderer!, as for grading',
   )
   process.exit(0)
@@ -78,12 +84,12 @@ const filename = positionals[0]
 
 const src = fs.readFileSync(filename, 'utf-8')
 
-// Wire a Node-backed file system rooted at the checked file's directory so
+// Wire a Node-backed file system rooted at the program's folder so
 // scope checking and execution can resolve the program's sibling file imports
 // (getFS() is otherwise uninitialized outside the browser -- see #287).
 setBackend(
   localBackend(
-    await NodeFileSystem.create(path.dirname(path.resolve(filename))),
+    await NodeFileSystem.create(values.folder ?? path.dirname(path.resolve(filename))),
   ),
 )
 

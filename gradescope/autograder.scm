@@ -3,8 +3,8 @@
 ;;
 ;; The rules are simple:
 ;;
-;;   + the student's file is imported by name, since run_autograder puts it in
-;;     the same directory as this one;
+;;   + the student's file is imported by name: run_autograder has this program use
+;;     the files of the submission;
 ;;   + it is imported under a name, here `student`, and what it defines is used as
 ;;     `student.double`. Without one, a file that defines its own `test-case` would
 ;;     replace the one that grades it;
