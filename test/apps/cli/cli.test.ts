@@ -55,6 +55,12 @@ describe('scamper CLI', { timeout: 30_000 }, () => {
     expect(refused.status).toBe(1)
   })
 
+  test('--ignore-set-renderer shows values without the program\'s renderers (#1003)', () => {
+    const file = fixture('set-renderer.scm')
+    expect(runCli([file]).stdout).toBe('void\nhidden\n')
+    expect(runCli(['--ignore-set-renderer', file]).stdout).toBe('void\n3\n')
+  })
+
   // A step is laid out by the same rules as the panes, and the "--> " marker is
   // part of the line: the step is laid out as beginning after it, so an `if`'s
   // branches sit under its test rather than under the marker, and eighty
