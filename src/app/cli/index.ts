@@ -35,6 +35,10 @@ const { values, positionals } = parseArgs({
       type: 'string',
       default: 'default',
     },
+    'ignore-set-renderer': {
+      type: 'boolean',
+      default: false,
+    },
     // Define other options as needed
   },
   allowPositionals: true, // Set to true if your CLI accepts positional arguments
@@ -53,6 +57,9 @@ if (values.help || positionals.length !== 1) {
   console.log(
     `  --renderer KIND  Show values with these renderers: ${CATEGORIES.join(', ')}`,
   )
+  console.log(
+    '  --ignore-set-renderer  Show values as if no file had used set-renderer!, as for grading',
+  )
   process.exit(0)
 }
 
@@ -62,7 +69,10 @@ if (!isCategory(values.renderer)) {
   )
   process.exit(1)
 }
-const renderOptions = { category: values.renderer }
+const category = values.renderer
+
+/** @returns where the program prints */
+const newOutput = () => new ConsoleOutput({ category }, !values['ignore-set-renderer'])
 
 const filename = positionals[0]
 
@@ -103,7 +113,7 @@ if (values.check) {
 // does, blocking primitives and file imports included. The `--> ` marker on
 // each reduction comes from the trace renderers (src/scheme/trace.ts).
 if (values.trace) {
-  const traceOut = new ConsoleOutput(renderOptions)
+  const traceOut = newOutput()
   const traceReq = await Scamper.getInstance().execute({
     src,
     out: traceOut,
@@ -118,7 +128,7 @@ if (values.trace) {
   process.exit(traceOut.seenError ? 1 : 0)
 }
 
-const out = new ConsoleOutput(renderOptions)
+const out = newOutput()
 
 const request = await Scamper.getInstance().execute({
   src, out, err: out, debug

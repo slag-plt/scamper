@@ -34,7 +34,7 @@ cd "${SCAMPER_DIR}"
 npm install
 
 # Fail at build time, not on a student's first submission, if any of that went
-# wrong.
+# wrong, or if this Scamper is too old for the option that run_autograder uses.
 echo '(+ 1 1)' > /tmp/scamper-smoke.scm
-npx tsx src/app/cli/index.ts /tmp/scamper-smoke.scm
+npx tsx src/app/cli/index.ts --ignore-set-renderer /tmp/scamper-smoke.scm
 rm /tmp/scamper-smoke.scm

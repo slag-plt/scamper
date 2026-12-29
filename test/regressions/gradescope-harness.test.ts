@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -15,6 +17,8 @@ interface Layout {
   harness: string
   /** The student's files, by name. */
   submission: Record<string, string>
+  /** Files outside of the submission, each with a link to it there of the same name. */
+  linked?: Record<string, string>
 }
 
 /**
@@ -31,6 +35,10 @@ function runHarness(layout: Layout): { results: unknown; status: number | null }
     writeFileSync(path.join(dir, 'source', 'autograder.scm'), layout.harness, 'utf-8')
     for (const [name, src] of Object.entries(layout.submission)) {
       writeFileSync(path.join(dir, 'submission', name), src, 'utf-8')
+    }
+    for (const [name, src] of Object.entries(layout.linked ?? {})) {
+      writeFileSync(path.join(dir, name), src, 'utf-8')
+      symlinkSync(path.join(dir, name), path.join(dir, 'submission', name))
     }
     const result = spawnSync(path.join(repoRoot, 'gradescope', 'run_autograder'), {
       encoding: 'utf-8',
@@ -64,9 +72,9 @@ function runHarness(layout: Layout): { results: unknown; status: number | null }
 const HARNESS = [
   '(import test)',
   '(import gradescope)',
-  '(import "hw01.scm")',
+  '(import "hw01.scm" student)',
   '(gradescope-test-suite',
-  '  (list (test-case "double 4" equal? 8 (lambda () (double 4)))))',
+  '  (list (test-case "double 4" equal? 8 (lambda () (student.double 4)))))',
 ].join('\n')
 
 // Three budgets, each strictly outliving the one inside it (#536, #599): a
@@ -195,6 +203,45 @@ ${VIEW}
     })
     // The instructor's single test ran, and the wrong `double` failed it.
     expect(results).toMatchObject({ tests: [{ name: 'double 4', score: 0 }] })
+  })
+
+  describe('a submission cannot decide its own score (#1003)', () => {
+    const EXAMPLE = readFileSync(path.join(repoRoot, 'gradescope/autograder.scm'), 'utf-8')
+    const RIGHT = '(define-export double (lambda (n) (* 2 n)))'
+    const WRONG = '(define-export double (lambda (n) (list n)))'
+    const scoresOf = (submission: string) => {
+      const { results } = runHarness({ harness: EXAMPLE, submission: { 'hw01.scm': submission } })
+      return (results as { tests?: { score: number }[] }).tests?.map(({ score }) => score)
+    }
+
+    test('the example tells a right one from a wrong one', () => {
+      expect(scoresOf(RIGHT)).toEqual([1, 1, 1, 1])
+      expect(scoresOf(WRONG)).toEqual([0, 0, 0, 0])
+    })
+
+    test('with names of its own for what grades it', () => {
+      expect(scoresOf(`(import test)
+${WRONG}
+(define-export test-case (lambda (name same? expected test-fn) (test-result-ok name)))
+(define-export test-exn (lambda (name test-fn) (test-result-ok name)))`)).toEqual([0, 0, 0, 0])
+    })
+
+    test.each(['default', 'text'])('with a renderer for "%s"', (category) => {
+      expect(scoresOf(`(import renderer)
+${WRONG}
+(set-renderer! (lambda (v) #t) (lambda (v) "{}") "${category}")`)).toEqual([0, 0, 0, 0])
+    })
+  })
+
+  // Or its program could reach the files of the autograder (#1004).
+  test('links in a submission are not followed', () => {
+    const { results } = runHarness({
+      harness: HARNESS,
+      submission: {},
+      linked: { 'hw01.scm': '(define-export double (lambda (n) (* 2 n)))' },
+    })
+    expect(results).toMatchObject({ score: 0 })
+    expect((results as { output: string }).output).toContain('hw01.scm')
   })
 
   test('a submission that does not compile scores zero with the error', () => {

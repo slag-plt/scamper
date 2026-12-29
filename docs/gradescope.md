@@ -14,7 +14,7 @@ An autograder is built from three files in `gradescope/`:
 ## Setup
 
 1. Write the harness.
-   Start from `gradescope/autograder.scm`: import the file the assignment asks students to submit, and end with a call to `gradescope-test-suite`.
+   Start from `gradescope/autograder.scm`: import the file the assignment asks students to submit [under a name](#importing-the-students-file), and end with a call to `gradescope-test-suite`.
 2. Zip `setup.sh`, `run_autograder`, and the harness together, as three files at the top level of the archive rather than inside a folder.
 3. Upload the zip on the assignment's *Configure Autograder* page with **Ubuntu 22.04** as the base image, and let it build.
 
@@ -30,12 +30,38 @@ A submission can still shadow any *other* file the harness imports, so import on
 
 ## Writing the harness
 
+### Importing the student's file
+
+Import it under a name of your choice, and use that for what the file defines:
+
+```scheme
+(import test)
+(import gradescope)
+(import "hw01.scm" student)
+
+(test-case "double 4 is 8" equal? 8 (lambda () (student.double 4)))
+```
+
+Without the name, whatever the file exports replaces what the harness has under the same name, such as `test-case`, and the submission can decide its own score.
+
+`run_autograder` does the rest: it shows the results without any renderer that a file set with `set-renderer!`, the harness included, and deletes the symbolic links of a submission.
+
+**An autograder from before this needs both changes.**
+If yours has `(import "hw01.scm")` without a name, or its `run_autograder` has no `--ignore-set-renderer`:
+
+1. Import the student's file under a name, and put that before each use of what it defines.
+2. Replace `run_autograder` and `setup.sh` with the ones in `gradescope/`.
+   They need a release of Scamper later than 4.11.0; with an older one, the autograder does not build.
+3. Upload the zip again, and have Gradescope grade the submissions again.
+
+### The results
+
 `gradescope-test-suite` takes a list of the test results produced by the `test` library's `test-case` and `test-exn`, and returns a value that prints as Gradescope's results JSON:
 
 ```scheme
 (gradescope-test-suite
-  (list (test-case "double 4 is 8" equal? 8 (lambda () (double 4)))
-        (test-exn "double rejects a string" (lambda () (double "four")))))
+  (list (test-case "double 4 is 8" equal? 8 (lambda () (student.double 4)))
+        (test-exn "double rejects a string" (lambda () (student.double "four")))))
 ```
 
 Each test becomes one Gradescope test case, named by its description.
@@ -45,7 +71,7 @@ For a case that is not worth one point — a bonus mark, or something scored by 
 
 ```scheme
 (gradescope-test-suite
-  (list (test-case "double 4 is 8" equal? 8 (lambda () (double 4)))
+  (list (test-case "double 4 is 8" equal? 8 (lambda () (student.double 4)))
         (gradescope-test-result "style" "passed" 2 3 "Nicely done.")))
 ```
 
@@ -55,8 +81,8 @@ Give `gradescope-test-suite` a second argument, a cap, to report the fraction of
 
 ```scheme
 (gradescope-test-suite
-  (list (test-case "double 4 is 8" equal? 8 (lambda () (double 4)))
-        (test-exn "double rejects a string" (lambda () (double "four"))))
+  (list (test-case "double 4 is 8" equal? 8 (lambda () (student.double 4)))
+        (test-exn "double rejects a string" (lambda () (student.double "four"))))
   0.99)
 ```
 
@@ -78,7 +104,7 @@ The view of a `reactive-scene` returns a *scene*, a value that `equal?` can comp
 (import test)
 (import gradescope)
 (import image)
-(import "ball.scm")
+(import "ball.scm" student)
 
 (struct event-timer (time elapsed))
 
@@ -87,9 +113,9 @@ The view of a `reactive-scene` returns a *scene*, a value that `equal?` can comp
     (test-case "the ball starts at the left" equal?
       (scene 200 60
         (list (image-at 0 20 (solid-circle 20 "red"))))
-      (lambda () (ball-view 0)))
+      (lambda () (student.ball-view 0)))
     (test-case "the ball moves right" equal? 5
-      (lambda () (ball-update (event-timer 25 25) 0)))))
+      (lambda () (student.ball-update (event-timer 25 25) 0)))))
 ```
 
 The `struct` is for the second test: `reactive` makes the messages that an update receives, but has no procedure to make one, so the harness defines the kind it needs, with the fields the documentation gives it.
@@ -98,7 +124,7 @@ The `struct` is for the second test: `reactive` makes the messages that an updat
   Students can leave their call to `reactive-scene` in the file, since it does nothing in the autograder.
   Everything else that needs a page, such as `tag`, `button` and `reactive-container`, is still an error there, which at the top level scores zero.
 + **Two scenes are equal if they have the same size and place the same images at the same coordinates in the same order**, not if they look alike.
-  To accept more than one answer, compare what matters, such as `(length (scene-placements (ball-view 0)))`.
+  To accept more than one answer, compare what matters, such as `(length (scene-placements (student.ball-view 0)))`.
 + **Text can be placed in a scene, but its size needs a browser.**
   A view that calls `drawing-width` or `beside` on a `text` reports an error in the autograder.
 
@@ -125,6 +151,8 @@ To pin a semester to a release, so that later work on Scamper cannot change how 
 ```bash
 SCAMPER_REF="${SCAMPER_REF:-v4.1.0}"
 ```
+
+The scripts in `gradescope/` need a release later than 4.11.0, and the autograder does not build with an older one.
 
 Either way, the change takes effect when the autograder is rebuilt.
 

@@ -9,10 +9,15 @@ export class ConsoleOutput implements OutputChannel, ErrorChannel {
   seenError = false
   private _totalSends = 0
 
-  constructor(private readonly options: RenderOptions = {}) {}
+  /** @param usesProgramRenderers whether a program can say how its values are shown */
+  constructor(
+    private readonly options: RenderOptions = {},
+    private readonly usesProgramRenderers = true,
+  ) {}
 
   send(v: Value, program?: ProgramRenderers): void {
-    console.log(TextRenderer.render(v, { ...this.options, program }))
+    const renderers = this.usesProgramRenderers ? program : undefined
+    console.log(TextRenderer.render(v, { ...this.options, program: renderers }))
     this._totalSends++
   }
 
