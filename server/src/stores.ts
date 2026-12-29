@@ -473,6 +473,8 @@ export interface DocumentStore {
   /**
    * Saves a document and what its file holds, both or neither.
    * @param expected the {@link checksum} of what the file may hold until now
+   * @param newId for a `state` that starts anew, or a page with the edits of the old one
+   *        would double the text
    * @returns false if it holds something else, or if the document is gone
    */
   save(
@@ -480,6 +482,7 @@ export interface DocumentStore {
     contents: Uint8Array,
     state: Uint8Array,
     expected: string,
+    newId?: string,
   ): Promise<boolean>
 
   /** Deletes the document, and leaves its file. */

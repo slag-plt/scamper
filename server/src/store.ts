@@ -722,6 +722,7 @@ export class MemoryDocumentStore implements DocumentStore {
     contents: Uint8Array,
     state: Uint8Array,
     expected: string,
+    newId = id,
   ): Promise<boolean> {
     const file = this.find(id)?.file
     if (file === undefined || checksum(file.contents) !== expected) {
@@ -729,7 +730,7 @@ export class MemoryDocumentStore implements DocumentStore {
     }
     file.contents = contents
     file.updatedAt = new Date()
-    file.document = { id, state }
+    file.document = { id: newId, state }
     return Promise.resolve(true)
   }
 

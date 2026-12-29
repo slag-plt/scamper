@@ -9,17 +9,12 @@ import {
   type Document,
 } from '@hocuspocus/server'
 import type { WebSocket } from 'ws'
-import * as Y from 'yjs'
 
 import type { Closed, PageMessage, ServerMessage } from '../../src/live/messages'
 import type { Presence } from '../../src/live/person'
-import { textIn, TEXT_NAME } from '../../src/live/text'
-import {
-  copyWith,
-  DocumentEnded,
-  MAX_LENGTH,
-  type Stored,
-} from './documents'
+import { applyInTime } from './apply-in-time'
+import { DocumentEnded, type Stored } from './documents'
+import { isAllowed, isPlain } from './page-edits'
 import { presenceOf, type User } from './people'
 import type { Stores } from './stores'
 
@@ -154,11 +149,33 @@ export function createLiveDocuments(
       if (!(await mayStay(connection))) throw new Refusal('replaced')
     },
 
-    beforeSync({ type, payload, document }) {
-      const isUpdate = type !== 0
-      return isUpdate && !isAllowed(document, payload)
-        ? Promise.reject(new Refusal('refused'))
-        : Promise.resolve()
+    beforeSync({ type, payload, document, connection }) {
+      // The page only asks for what it lacks.
+      if (type === 0) return Promise.resolve()
+      if (connection.readOnly) {
+        // Nothing is taken, but Hocuspocus reads the first of it, to say so.
+        return type === 2 || isPlain(payload)
+          ? Promise.resolve()
+          : Promise.reject(new Refusal('refused'))
+      }
+      const { name } = document
+      if (!documents.hasRoomFor(name, payload.length) || !isAllowed(document, payload)) {
+        return Promise.reject(new Refusal('refused'))
+      }
+      try {
+        // And not by Hocuspocus, which would only log that it failed, and go on with a
+        // document that is of no use any more.
+        applyInTime(document, payload, { source: 'connection', connection })
+        // It does so after this, for as long again. So that finds an update without parts.
+        payload.fill(0, 0, 2)
+        return Promise.resolve()
+      } catch (error) {
+        console.error(`Could not apply an edit to document ${name}:`, error)
+        // First, or this page would send it once more, as the others do with theirs.
+        connection.close({ code: 4404, reason: 'refused' })
+        documents.letGo(name)
+        return Promise.reject(new Refusal('refused'))
+      }
     },
 
     // A page says where its own cursor is. Whose that is, the server says, or anyone
@@ -425,30 +442,4 @@ function storedMessage({ snapshot, fingerprint }: Stored): ServerMessage {
     snapshot: Buffer.from(snapshot).toString('base64'),
     fingerprint,
   }
-}
-
-/**
- * @returns whether `document` may take `update`: it holds nothing but text as an
- *          editor has it, and not too much. Anything else would stay in the document
- *          for good, and stop the editor of everyone who opens it.
- */
-function isAllowed(document: Y.Doc, update: Uint8Array): boolean {
-  let added = 0
-  for (const struct of Y.decodeUpdate(update).structs) {
-    if (!(struct instanceof Y.Item)) continue
-    const { content, parent, parentSub } = struct
-    // Null for what goes beside something else, which this then also is in.
-    const isInText = parent === null || (parent as unknown) === TEXT_NAME
-    if (!isInText || parentSub !== null) return false
-    if (content instanceof Y.ContentString && !content.str.includes('\r')) {
-      added += content.str.length
-    } else if (!(content instanceof Y.ContentDeleted)) {
-      return false
-    }
-  }
-  // Counted in full only if it may matter, since the update can delete as well.
-  return (
-    textIn(document).length + added <= MAX_LENGTH ||
-    textIn(copyWith(document, update)).length <= MAX_LENGTH
-  )
 }

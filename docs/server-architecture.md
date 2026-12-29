@@ -215,6 +215,18 @@ The limits are there because the one server process has the whole document in me
 They are a judgement (`MAX_NEW_LENGTH` and `MAX_LENGTH` in `server/src/documents.ts`), to be looked at again if students need to edit larger data files.
 A higher limit would have to be measured with a class of students, and the database holds no document whose state is over 16 MB.
 
+**The server takes only edits that an editor makes** (#978, #979, #980, #981).
+Yjs applies an edit in one go, and the server does nothing else meanwhile, so one page could stop it for everyone.
+
+- `server/src/page-edits.ts` looks at an edit before it is applied: whether it is nothing but text, and within the limits.
+  They are far above what somebody types in ten hours without a connection.
+- `server/src/apply-in-time.ts` gives up on an edit after two seconds.
+  The document in memory is of no use then, so all pages open what is stored again, and send what is missing there.
+- A page whose edit is refused is told so, and keeps its text in the browser.
+- A document also remembers what was deleted. Once it is too large (`MAX_STATE_BYTES` and `MAX_PARTS` in `documents.ts`), it is made anew from its text.
+  Its pages open the file again, and edits made offline before that go the way of those to a file that was replaced.
+- `server/src/watchdog.ts` ends the server in production if it is stuck for half a minute, for whatever reason.
+
 ## Where the client half lives
 
 - `src/fs/config.ts` reads the site-root `/config.json` that names the server.

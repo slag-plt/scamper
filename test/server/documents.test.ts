@@ -11,7 +11,9 @@ import * as Y from 'yjs'
 import { fingerprint } from '../../src/fs/fs'
 import { MERGE_WINDOW_MS } from '../../src/history/policy'
 import { editTo, textIn } from '../../src/live/text'
-import { DocumentEnded, Documents, MAX_NEW_LENGTH } from '../../server/src/documents'
+import {
+  DocumentEnded, Documents, MAX_NEW_LENGTH, MAX_PARTS,
+} from '../../server/src/documents'
 import { MariaDbLabStore } from '../../server/src/mariadb-labs'
 import {
   MariaDbDocumentStore,
@@ -29,6 +31,7 @@ import {
   type Projects,
 } from '../../server/src/stores'
 import { DATABASE_URL, emptyDatabase } from './database'
+import { farApart } from './made-edits'
 
 const ADA = 'user-ada'
 const GRACE = 'user-grace'
@@ -447,7 +450,105 @@ describe.each([
         expect(file.docId).not.toBe('damaged')
         expect(file.text()).toBe('one')
       })
+
+      test('and a document that would take minutes to load is made again', async () => {
+        vi.spyOn(console, 'error').mockReturnValue()
+        const [count, slow] = [20_000, new Y.Doc()]
+        textIn(slow).insert(0, 'x'.repeat(count + 1))
+        const state = Y.mergeUpdates([
+          Y.encodeStateAsUpdate(slow), farApart(slow.clientID, count)])
+        await put('a.scm', 'one')
+        await storage.documents.create(ADA, 'a.scm', 'slow', state)
+        await expect(open('a.scm')).rejects.toThrow('replaced')
+        expect((await open('a.scm')).text()).toBe('one')
+      })
     })
+
+    describe('a document that gets too large', () => {
+      /** Types one character more than a document may have parts, each of its own. */
+      const overfill = ({ document }: { document: Y.Doc }) => {
+        document.transact(() => {
+          for (let i = 0; i <= MAX_PARTS; i++) textIn(document).insert(0, i % 60 ? 'x' : '\n')
+        }, 'grace')
+      }
+
+      test('is stored, and made anew from its text', async () => {
+        await put('a.scm', 'one')
+        const file = await open('a.scm')
+        overfill(file)
+        const text = file.text()
+        await server.store(file.docId)
+        expect(file.events).toEqual(['stored', 'replaced'])
+        expect(await stored('a.scm')).toBe(text)
+        expect(await versions('a.scm')).toEqual([text])
+
+        const next = await open('a.scm')
+        expect(next.docId).not.toBe(file.docId)
+        expect(next.text()).toBe(text)
+        expect(Y.encodeStateAsUpdate(next.document).length).toBeLessThan(text.length + 100)
+        next.type('two')
+        await server.store(next.docId)
+        expect(await stored('a.scm')).toBe('two')
+      })
+
+      test('so does one with few parts, which are long', async () => {
+        await put('a.txt', 'one')
+        const file = await open('a.txt')
+        textIn(file.document).insert(0, '界'.repeat(2_700_000))
+        await server.store(file.docId)
+        expect(file.events).toEqual(['stored', 'replaced'])
+      })
+
+      test('takes the whole file that made it so', async () => {
+        await put('a.scm', 'one')
+        const file = await open('a.scm')
+        overfill(file)
+        const saving = server.write(
+          { projectId: ADA, name: 'a.scm' }, bytes('two'), fingerprint(file.text()))
+        expect(await saving).toBe(true)
+        expect(await stored('a.scm')).toBe('two')
+        expect(file.events).toEqual(['stored', 'replaced'])
+      })
+
+      test('has no room for more until it is stored', async () => {
+        await put('a.txt', 'one')
+        const { docId, document } = await open('a.txt')
+        expect(server.hasRoomFor(docId, 8_000_000)).toBe(true)
+        textIn(document).insert(0, 'x'.repeat(5_000_000))
+        expect(server.hasRoomFor(docId, 8_000_000)).toBe(false)
+        textIn(document).delete(0, 4_000_000)
+        await server.store(docId)
+        expect(server.hasRoomFor(docId, 8_000_000)).toBe(true)
+      })
+    })
+
+    test('a document that is let go of is loaded again as it was stored', async () => {
+      await put('a.scm', 'one')
+      const broken = await open('a.scm')
+      broken.type('two')
+      server.letGo(broken.docId)
+      await server.store(broken.docId)
+      expect(broken.events).toEqual(['replaced'])
+      const again = await open('a.scm')
+      expect(again.docId).toBe(broken.docId)
+      expect(again.text()).toBe('one')
+    })
+
+    test.each([true, false])(
+      'what it holds after that is not stored either, if it is being stored: %s', async (isSaved) => {
+        await put('a.scm', 'one')
+        const broken = await open('a.scm')
+        broken.type('two', 'grace')
+        const save = storage.documents.save.bind(storage.documents)
+        vi.spyOn(storage.documents, 'save').mockImplementationOnce((...args) => {
+          broken.type('broken', 'grace')
+          server.letGo(broken.docId)
+          return isSaved ? save(...args) : Promise.resolve(false)
+        })
+        await server.store(broken.docId, 'forced')
+        expect(await stored('a.scm')).toBe(isSaved ? 'two' : 'one')
+        expect(await versions('a.scm')).toEqual([])
+      })
 
     describe('a whole file, while it is open', () => {
       const file = { projectId: ADA, name: 'a.scm' }

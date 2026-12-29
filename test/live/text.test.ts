@@ -95,6 +95,7 @@ describe('editTo', () => {
 test.each([
   ['with nothing in common', 'alpha beta gamma '.repeat(60_000), '1234 56789 (+ 1) '.repeat(60_000)],
   ['that repeat themselves', 'ab'.repeat(500_000), `${'ba'.repeat(500_000)}c`],
+  ['one of which is short', 'ab'.repeat(500_000), `${'ba'.repeat(40_000)}c`],
 ])('two long texts %s are compared in no time', (_, a, b) => {
   const start = performance.now()
   editsBetween(a, b)

@@ -21,6 +21,7 @@ import { OCTET_STREAM, readRequest } from './request-body'
 import { memoryStores } from './store'
 import { sessionUser } from './session-user'
 import type { Stores } from './stores'
+import { endIfStuck } from './watchdog'
 
 /** The port to listen on. PORT overrides it wherever this gets deployed. */
 const PORT = Number(process.env.PORT ?? 3000)
@@ -275,6 +276,9 @@ process.on('SIGTERM', () => {
 process.on('unhandledRejection', (error) => {
   console.error('Unhandled rejection:', error)
 })
+
+// In the container, where Docker starts it again.
+if (process.env.NODE_ENV === 'production') endIfStuck()
 
 server.listen(PORT, () => {
   console.log(
