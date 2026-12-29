@@ -45,7 +45,6 @@ The IDE decides at startup by fetching `/config.json`—absent means browser sto
 + `npm run preview`: serves the built `dist/` locally, i.e. arrangement 1 as deployed
 + `npm run clean`: cleans the build
 + `npm run deploy`: deploys the *front end* to the production server (requires Unix and `compsci` host)
-+ `npm run deploy:server-url -- <url>`: points every deployed version at the given file server by writing the site-root `config.json` (no argument clears it, putting everyone back on local storage)
 
 **A server on a different origin from the front end is not supported**, deliberately: it would mean CORS, `SameSite=None` cookies, a CSRF check on the file routes to replace what `SameSite=Lax` gives for free, and exposure to browsers restricting third-party cookies.
 

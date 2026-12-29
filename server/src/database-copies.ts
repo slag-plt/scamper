@@ -35,13 +35,15 @@ export class DatabaseCopies {
     copy.on('error', ({ message }) => {
       console.error(`A copy of the database broke off: ${message}`)
     })
-    const { hostname, port, username, password, pathname } = new URL(this.url)
+    const { hostname, port, username, password, pathname, searchParams } = new URL(this.url)
+    // Like the server's own connections (#1010). It has to be able to check the certificate:
+    // without that, it would go on unencrypted if the database has no TLS.
+    const isEncrypted = !['false', null].includes(searchParams.get('ssl'))
     const dump = spawn(
       'mariadb-dump',
       [
         `--host=${hostname}`, `--port=${port || '3306'}`, `--user=${decodeURIComponent(username)}`,
-        // Like the server's own connections.
-        '--skip-ssl',
+        isEncrypted ? '--ssl' : '--skip-ssl',
         ...OPTIONS, '--databases', decodeURIComponent(pathname.slice(1)),
       ],
       {

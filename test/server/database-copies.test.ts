@@ -105,6 +105,20 @@ describe('a copy', () => {
       '-- Dump completed\n')
   })
 
+  // One that does not check the certificate would do without TLS if there is none.
+  test.each([
+    ['?ssl={}', '--ssl'],
+    ['?ssl={"rejectUnauthorized":false}', '--ssl'],
+    ['?ssl=false', '--skip-ssl'],
+    ['?charset=utf8mb4', '--skip-ssl'],
+  ])('is encrypted if the address of the database asks for that: %s', async (query, option) => {
+    dumpIs('whole')
+    copies = new DatabaseCopies(`mysql://scamper:secret@db:3307/files${query}`)
+    const [said] = gunzipSync(await buffer(await begin())).toString().split('\n')
+    expect(said.split(' ').filter((each) => each.includes('ssl'))).toEqual([option])
+    expect(said).toMatch(/--databases files$/)
+  })
+
   test('does not look like a whole one if it breaks off', async () => {
     dumpIs('broken')
     const copy = await begin()

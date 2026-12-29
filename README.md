@@ -115,16 +115,9 @@ $> npm run deploy          # build and copy this version
 $> npm run deploy:latest   # point the site root at it
 ~~~
 
-Files land in the browser's storage, since no `config.json` is written. To point
-such a deployment at a file server instead:
-
-~~~console
-$> npm run deploy:server-url -- https://scamper.example.edu/api/v1
-$> npm run deploy:server-url          # no argument: back to local storage
-~~~
-
-That writes one `config.json` at the site root, which every deployed version
-reads at startup — including releases shipped long before the server existed.
+Files land in the browser's storage, since no `config.json` is written. Do not
+write one to give such a deployment accounts: see
+[`docs/server-deployment.md`](docs/server-deployment.md#the-static-deployment).
 
 This is also what publishes the reading widget: the build's
 `dist/scamper-embed-<version>.js` is the one file a reading on another site
