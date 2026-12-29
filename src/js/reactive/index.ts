@@ -2,6 +2,7 @@ import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
 import { NoteHandlers, NoteMsg } from '../music/index.js'
 import { requireBrowser } from '../browser.js'
+import { isForPrograms } from '../keys.js'
 import { toElement } from '../html/element.js'
 import { sceneToCanvas, showScene } from '../scene/paint.js'
 import { emptyScene, isScene } from '../scene/scene.js'
@@ -464,6 +465,7 @@ export function reactive_onKeyDown(): Subscription {
   const run = L.currentRun()
   return subscription((react) => {
     document.addEventListener('keydown', (event) => {
+      if (!isForPrograms(event)) return
       react.update({
         [L.scamperTag]: 'struct', [L.structKind]: 'event-key-down',
         key: event.key,
@@ -479,6 +481,7 @@ export function reactive_onKeyUp(): Subscription {
   const run = L.currentRun()
   return subscription((react) => {
     document.addEventListener('keyup', (event) => {
+      if (!isForPrograms(event)) return
       react.update({
         [L.scamperTag]: 'struct', [L.structKind]: 'event-key-up',
         key: event.key

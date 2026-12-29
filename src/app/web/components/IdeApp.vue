@@ -58,6 +58,7 @@ import { useValues } from '../composables/use-values'
 import { useDebugConsole } from '../composables/use-debug-console'
 import { useEnvironment } from '../composables/use-environment'
 import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
+import { useOffPage } from '../composables/use-off-page'
 import { providePanels } from '../composables/use-panels'
 import type { PanelId } from '../panel-layout'
 import Scamper from '../../../scamper'
@@ -265,6 +266,7 @@ const connection = Connectivity.connection
 const canShare = computed(() => canSignIn && project.value?.role === 'owner')
 const signedInAs = ref<string | null>(fileServer?.user?.email ?? null)
 const showSignIn = ref(false)
+const arePanelsOff = useOffPage(showSignIn, contentAreaRef)
 const signInNote = computed(() =>
   isInMemory.value && files.value.length > 0
     ? 'Scamper copies the files of this page into your account, without their earlier versions.'
@@ -404,6 +406,8 @@ const live = useLiveEvaluation({
   // A run of its own would tear down the one the trace is collecting, and
   // there is nothing to run before a file is open or while one is loading.
   canRun: () =>
+    // What someone types there is not for a program, see `showSignInDialog`.
+    !showSignIn.value &&
     currentFile.value !== null &&
     // Only a Scamper program runs: a text file is not a program, and a binary
     // one never reaches the editor at all (#385).
@@ -1170,6 +1174,18 @@ async function handleSignOut() {
 function openSignIn() {
   signInError.value = null
   sessionLapsed.value = false
+  showSignInDialog()
+}
+
+/**
+ * Shows the sign-in dialog. Someone else can have written the program on this page, and it
+ * could take a password that is typed (#1005). So it is stopped first, and all panels leave
+ * the page until the dialog is closed, with whatever the program shows there. The REPL goes
+ * on without anything on the page, and hears of no keys (`isForPrograms`).
+ */
+function showSignInDialog() {
+  stopRuns()
+  session.stopEverything()
   showSignIn.value = true
 }
 
@@ -1181,6 +1197,7 @@ function openSignIn() {
 function closeSignIn() {
   showSignIn.value = false
   if (sessionLapsed.value) restartForAccount(false)
+  else void live.runNow()
 }
 
 // Set when the page reloads because of who is signed in, and need not ask about
@@ -1761,7 +1778,7 @@ function reportServerError(error: unknown): boolean {
     signInError.value =
       'Your session ended, so nothing more is saved to your account. Your changes ' +
       'are kept in this browser. Sign in to carry on.'
-    showSignIn.value = true
+    showSignInDialog()
     return true
   }
   if (isUnreachable(error)) {
@@ -3293,109 +3310,113 @@ onUnmounted(() => {
            of them can be docked, tabbed or floated from there. Too narrow to
            float anything and the dock tabs them all together instead. -->
       <div ref="contentAreaRef" class="content-area">
-        <PanelDock
-          :labels="panelLabels"
-          :closeable="['values', 'debug', 'trace', 'repl', 'ast', 'env']"
-          @close="handlePanelClose"
-        >
-          <PanelFrame id="editor" title="Source">
-            <CodeMirrorEditor
-              :binary-file="binaryFile"
-              @dirty="makeDirty"
-              @cursor-change="handleCursorChange"
-              @save="handleSave"
-            />
-          </PanelFrame>
-          <PanelFrame id="output" title="Output">
-            <ResultsPane
-              ref="resultsRef"
-              :is-dirty="isDirty"
-              @mark-error="handleMarkError"
-              @go-to-error="handleGoToCode"
-            />
-          </PanelFrame>
-          <PanelFrame
-            v-if="values.snapshot.value !== null"
-            id="values"
-            title="Values"
-            closeable
-            @close="handleValuesClose"
+        <!-- Kept as they are while they are not on the page, see `showSignInDialog`. -->
+        <KeepAlive>
+          <PanelDock
+            v-if="!arePanelsOff"
+            :labels="panelLabels"
+            :closeable="['values', 'debug', 'trace', 'repl', 'ast', 'env']"
+            @close="handlePanelClose"
           >
-            <ValuesWindow
-              :snapshot="values.snapshot.value"
-              :is-stale="values.isStale.value"
-              @choose-example="(example: number) => void values.chooseExample(example)"
-            />
-          </PanelFrame>
-          <PanelFrame
-            v-if="debugConsole.isOpen.value"
-            id="debug"
-            title="Debug Console"
-            closeable
-            @close="handleDebugConsoleClose"
-          >
-            <DebugConsole :entries="debugConsole.entries.value" />
-          </PanelFrame>
-          <PanelFrame
-            v-if="trace !== null"
-            id="trace"
-            title="Step"
-            closeable
-            @close="handleTraceClose"
-          >
-            <TraceWindow
-              v-model:index="traceIndex"
-              :source="trace.source"
-              :steps="trace.steps"
-              :truncated="trace.truncated"
-            />
-          </PanelFrame>
-          <PanelFrame
-            v-if="repl.session.value !== null"
-            id="repl"
-            title="REPL"
-            closeable
-            @close="handleReplClose"
-          >
-            <ReplWindow
-              :entries="repl.entries.value"
-              :banner="repl.banner.value"
-              :is-busy="repl.isBusy.value"
-              :is-stale="repl.isStale.value"
-              :is-stepping="isCollectingTrace"
-              :context="repl.context.value"
-              :folder="repl.folder.value"
-              :history="repl.history.value"
-              @submit="(text: string) => void repl.submit(text)"
-              @interrupt="repl.interrupt"
-              @restart="() => void handleReplRestart()"
-              @step="(entry: ReplEntry) => void handleStepReplEntry(entry)"
-            />
-          </PanelFrame>
-          <PanelFrame
-            v-if="syntaxTree.snapshot.value !== null"
-            id="ast"
-            title="Syntax Tree"
-            closeable
-            @close="handleAstClose"
-          >
-            <AstWindow
-              :snapshot="syntaxTree.snapshot.value"
-              :is-stale="syntaxTree.isStale.value"
-              @select="handleGoToCode"
-              @refresh="handleAstRefresh"
-            />
-          </PanelFrame>
-          <PanelFrame
-            v-if="environment.isOpen.value"
-            id="env"
-            title="Environment"
-            closeable
-            @close="handleEnvironmentClose"
-          >
-            <EnvironmentWindow :bindings="environment.bindings.value" />
-          </PanelFrame>
-        </PanelDock>
+            <PanelFrame id="editor" title="Source">
+              <CodeMirrorEditor
+                :binary-file="binaryFile"
+                @dirty="makeDirty"
+                @cursor-change="handleCursorChange"
+                @save="handleSave"
+              />
+            </PanelFrame>
+            <PanelFrame id="output" title="Output">
+              <ResultsPane
+                ref="resultsRef"
+                :is-dirty="isDirty"
+                @mark-error="handleMarkError"
+                @go-to-error="handleGoToCode"
+              />
+            </PanelFrame>
+            <PanelFrame
+              v-if="values.snapshot.value !== null"
+              id="values"
+              title="Values"
+              closeable
+              @close="handleValuesClose"
+            >
+              <ValuesWindow
+                :snapshot="values.snapshot.value"
+                :is-stale="values.isStale.value"
+                @choose-example="(example: number) => void values.chooseExample(example)"
+              />
+            </PanelFrame>
+            <PanelFrame
+              v-if="debugConsole.isOpen.value"
+              id="debug"
+              title="Debug Console"
+              closeable
+              @close="handleDebugConsoleClose"
+            >
+              <DebugConsole :entries="debugConsole.entries.value" />
+            </PanelFrame>
+            <PanelFrame
+              v-if="trace !== null"
+              id="trace"
+              title="Step"
+              closeable
+              @close="handleTraceClose"
+            >
+              <TraceWindow
+                v-model:index="traceIndex"
+                :source="trace.source"
+                :steps="trace.steps"
+                :truncated="trace.truncated"
+              />
+            </PanelFrame>
+            <PanelFrame
+              v-if="repl.session.value !== null"
+              id="repl"
+              title="REPL"
+              closeable
+              @close="handleReplClose"
+            >
+              <ReplWindow
+                :entries="repl.entries.value"
+                :banner="repl.banner.value"
+                :is-busy="repl.isBusy.value"
+                :is-stale="repl.isStale.value"
+                :is-stepping="isCollectingTrace"
+                :context="repl.context.value"
+                :folder="repl.folder.value"
+                :history="repl.history.value"
+                @submit="(text: string) => void repl.submit(text)"
+                @interrupt="repl.interrupt"
+                @restart="() => void handleReplRestart()"
+                @step="(entry: ReplEntry) => void handleStepReplEntry(entry)"
+              />
+            </PanelFrame>
+            <PanelFrame
+              v-if="syntaxTree.snapshot.value !== null"
+              id="ast"
+              title="Syntax Tree"
+              closeable
+              @close="handleAstClose"
+            >
+              <AstWindow
+                :snapshot="syntaxTree.snapshot.value"
+                :is-stale="syntaxTree.isStale.value"
+                @select="handleGoToCode"
+                @refresh="handleAstRefresh"
+              />
+            </PanelFrame>
+            <PanelFrame
+              v-if="environment.isOpen.value"
+              id="env"
+              title="Environment"
+              closeable
+              @close="handleEnvironmentClose"
+            >
+              <EnvironmentWindow :bindings="environment.bindings.value" />
+            </PanelFrame>
+          </PanelDock>
+        </KeepAlive>
         <!-- Outside the dock rather than inside it. In the dock it shared a
              corner and a z-index with the windows it lists, so a window could
              cover its own way back. Here that is impossible, and the dock

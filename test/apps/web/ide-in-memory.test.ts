@@ -17,7 +17,7 @@ import * as FS from '../../../src/fs'
 import { setAccount } from '../../../src/fs/account'
 import { MemoryFileSystem } from '../../../src/fs/memory'
 import { ServerProjects } from '../../../src/fs/server-projects'
-import { initialize } from '../../../src/scamper'
+import Scamper, { initialize } from '../../../src/scamper'
 import { answer, button, says } from '../page'
 import { BASE_URL, SCRATCH, USER } from '../../stubs/file-server'
 import { FakeLocks } from '../../stubs/locks'
@@ -221,6 +221,70 @@ describe('signing in', () => {
     expect(await files.loadFile('a.scm')).toBe('typed just now')
     // The second time is after the browser's Stop button, which keeps this page.
     expect([asksOnLeaving(), asksOnLeaving()]).toEqual([false, true])
+  })
+
+  // Someone else can have written it, and the dialog is on the page that it is on (#1005).
+  test('stops the program first', async () => {
+    await start({ 'a.scm': '(import html)\n(on-keydown! (lambda (key) (error key)))' })
+    await isListed('a.scm')
+    button('Open a.scm').click()
+    const results = getByRole(document.body, 'status', { name: 'Results' })
+    const press = async (key: string) => {
+      fireEvent.keyDown(document.body, { key })
+      await flushPromises()
+    }
+    await vi.waitFor(async () => {
+      await press('before')
+      expect(results.textContent).toContain('before')
+    })
+    button('Sign in to save your files').click()
+    await press('after')
+    expect(results.textContent).not.toContain('after')
+
+    // With Autorun, it goes on from its beginning.
+    closeDialog(getByRole(document.body, 'dialog', { name: 'Sign in to Scamper' }))
+    await vi.waitFor(async () => {
+      await press('again')
+      expect(results.textContent).toContain('again')
+    })
+  })
+
+  // It could take the keys that are typed, as another page in this one does.
+  test('takes what programs show off the page, until the dialog is closed', async () => {
+    await start({ 'a.scm': '(+ 1 2)' })
+    await isListed('a.scm')
+    button('Open a.scm').click()
+    const results = getByRole(document.body, 'status', { name: 'Results' })
+    await vi.waitFor(() => { expect(results.textContent).toContain('3') })
+    button('Open a REPL').click()
+    const repl = await findByRole(document.body, 'region', { name: 'REPL' })
+
+    button('Sign in to save your files').click()
+    await flushPromises()
+    expect([results.isConnected, repl.isConnected]).toEqual([false, false])
+    closeDialog(getByRole(document.body, 'dialog', { name: 'Sign in to Scamper' }))
+    await flushPromises()
+    expect([results.isConnected, repl.isConnected]).toEqual([true, true])
+    expect(results.textContent).toContain('3')
+  })
+
+  test('runs nothing that was still loading', async () => {
+    await start({ 'a.scm': '(+ 1 2)' })
+    await isListed('a.scm')
+    const executing = vi.spyOn(Scamper.getInstance(), 'execute')
+    const load = files.loadFile.bind(files)
+    let finish: () => void = () => undefined
+    vi.spyOn(files, 'loadFile').mockImplementation(async (name) => {
+      await new Promise<void>((resolve) => { finish = resolve })
+      return load(name)
+    })
+    button('Open a.scm').click()
+    await flushPromises()
+    button('Sign in to save your files').click()
+    finish()
+    await vi.waitFor(() => { expect(mockEditorHandle.adapter?.getDoc()).toBe('(+ 1 2)') })
+    await flushPromises()
+    expect(executing).not.toHaveBeenCalled()
   })
 
   test('has nothing to say about files if there are none', async () => {

@@ -55,12 +55,12 @@
 (define-export on-mouse-hover (js-var "reactive_onMouseHover"))
 
 ;;; (on-key-down) -> subscription?
-;;; Returns a subscription that emits a message of the form `(event-key-down key)` whenever a key is pressed. `key` indicates the key that was pressed. Holding a key down repeats the message; if the component cannot keep up, the repeats it missed arrive as one, though the first press is always delivered.
+;;; Returns a subscription that emits a message of the form `(event-key-down key)` whenever a key is pressed, except in a dialog or a password field. `key` indicates the key that was pressed. Holding a key down repeats the message; if the component cannot keep up, the repeats it missed arrive as one, though the first press is always delivered.
 ;;; @category reactive, subscription?, on-key-up
 (define-export on-key-down (js-var "reactive_onKeyDown"))
 
 ;;; (on-key-up) -> subscription?
-;;; Returns a subscription that emits a message of the form `(event-key-up key)` whenever a key is released. `key` indicates the key that was released.
+;;; Returns a subscription that emits a message of the form `(event-key-up key)` whenever a key is released, except in a dialog or a password field. `key` indicates the key that was released.
 ;;; @category reactive, subscription?, on-key-down
 (define-export on-key-up (js-var "reactive_onKeyUp"))
 

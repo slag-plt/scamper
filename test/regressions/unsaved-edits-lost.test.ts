@@ -96,8 +96,8 @@ async function visit(user: string | null = 'ada', theirs?: MockFileSystem) {
 const editor = () =>
   getByRole<HTMLTextAreaElement>(document.body, 'textbox', { name: 'Source code' })
 
-function type(text: string) {
-  fireEvent.input(editor(), { target: { value: text } })
+function type(text: string, into = editor()) {
+  fireEvent.input(into, { target: { value: text } })
 }
 
 async function click(name: string, role: 'button' | 'menuitem' = 'button') {
@@ -220,17 +220,19 @@ test('edits saved after reconnecting are not mentioned', async () => {
   expect(await read()).toEqual([])
 })
 
-async function endSession() {
+/** Ends the session, and types `text` just as the dialog takes the editor's place. */
+async function endSession(text: string) {
+  const typingIn = editor()
   server.user = 'signedOut'
   const dialog = await findByRole(document.body, 'dialog', { name: /Sign in/ })
   expect(dialog.textContent).toContain('kept in this browser')
+  type(text, typingIn)
 }
 
 test('edits from after the session ended wait for the same account', async () => {
   await visit()
   await open('lab.scm', 'lab')
-  await endSession()
-  type('lab, edited')
+  await endSession('lab, edited')
   await hidePage()
 
   await visit(null, new MockFileSystem())
@@ -273,8 +275,7 @@ async function signIn(email: string): Promise<boolean> {
 test('signing in as someone else does not give them the open file', async () => {
   await visit()
   await open('lab.scm', 'lab')
-  await endSession()
-  type('lab, edited')
+  await endSession('lab, edited')
   await hidePage()
   expect(unload()).toBe(true)
 

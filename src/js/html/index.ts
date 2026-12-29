@@ -1,6 +1,7 @@
 import * as L from '../../lpm'
 import MessageRenderer from '../../lpm/renderers/message.js'
 import { requireBrowser } from '../browser.js'
+import { isForPrograms } from '../keys.js'
 import { toElement } from './element.js'
 
 export function html_isElement(v: L.Value): boolean {
@@ -43,6 +44,10 @@ export function html_button(label: string, fn: L.ScamperFn): HTMLButtonElement {
 export function html_tag(name: string, ...children: L.Value[]): HTMLElement {
   requireBrowser()
   const elt = document.createElement(name)
+  // It is not for what a page shows, and can do things to the whole page (#1005).
+  if (elt.localName === 'meta') {
+    throw new L.ScamperError('Runtime', 'a program cannot make a meta element')
+  }
   if (children.length > 0 && L.isList(children[0])) {
     const attrs = L.listToVector(children[0])
     for (const attr of attrs) {
@@ -87,7 +92,9 @@ export function html_onKeydown(fn: L.ScamperFn): void {
   // pane rather than an alert. The run's AbortSignal removes the listener when
   // the program is re-run/stopped.
   const run = L.currentRun()
-  window.addEventListener('keydown', (e) => { run.spawn(fn, [e.key]) }, {
+  window.addEventListener('keydown', (e) => {
+    if (isForPrograms(e)) run.spawn(fn, [e.key])
+  }, {
     signal: run.signal,
   })
 }
