@@ -53,6 +53,22 @@ async function typeAndLeave(text: string) {
   await startServer()
 }
 
+/**
+ * Opens lab.scm here, again if the page says that it is offline: Chromium can drop the
+ * request while the network of the server's container comes up (see `start`).
+ */
+async function openHere() {
+  const opened = here.locator('.file.selected')
+  const offline = here.getByRole('dialog', { name: 'Scamper is offline' })
+  for (;;) {
+    await openFile(here, 'lab.scm')
+    await opened.or(offline).first().waitFor()
+    if (await opened.isVisible()) return
+    await dismiss(here)
+    await here.locator('.status-dot.online').waitFor()
+  }
+}
+
 test('nothing is lost that both type meanwhile', async () => {
   await Promise.all([type(here, 1, ' before'), type(there, 3, ' before')])
   docker('kill')
@@ -70,7 +86,7 @@ test('edits are saved that a page could not send before it was closed', async ()
   await typeAndLeave(' kept')
   await start(here, '', 'Your changes are saved')
   await dismiss(here)
-  await openFile(here, 'lab.scm')
+  await openHere()
   await allSaved([here, there], 'lab.scm', '; one kept\n; two\n; three')
 })
 
