@@ -41,6 +41,10 @@ export class NoHistory implements History {
   markDeleted(): Promise<void> {
     return Promise.resolve()
   }
+
+  forget(): Promise<void> {
+    return Promise.resolve()
+  }
 }
 
 export default NoHistory

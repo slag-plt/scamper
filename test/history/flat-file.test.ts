@@ -315,6 +315,14 @@ describe('markDeleted', () => {
     expect(await contentsOf('hello.scm')).toEqual(['(display 1)'])
   })
 
+  test('leaves a history that can be deleted too', async () => {
+    await history.record('hello.scm', '(display 1)', START)
+    await history.record('other.scm', '(display 2)', START)
+    await history.markDeleted('hello.scm', at(1_000))
+    await history.forget('hello.scm')
+    expect(await history.list()).toEqual([{ filename: 'other.scm' }])
+  })
+
   test('leaves no history behind for a file that had none', async () => {
     await history.markDeleted('hello.scm', START)
 

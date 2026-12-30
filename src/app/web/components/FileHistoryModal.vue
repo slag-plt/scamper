@@ -39,6 +39,8 @@ const props = defineProps<{
    * a deleted file has no current version to compare with.
    */
   currentContents: string | null
+  /** Whether whoever is here may delete the history of a deleted file. */
+  mayForget?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -47,6 +49,8 @@ const emit = defineEmits<{
   /** Asks the host for this version's contents; null for the current row. */
   selectSnapshot: [snapshot: SnapshotRef | null]
   restore: [snapshot: SnapshotRef]
+  /** Asks the host to delete all versions of the file being shown. */
+  forget: []
 }>()
 
 const isDeleted = computed(
@@ -260,6 +264,14 @@ function restoreSelected() {
             : 'Restoring keeps your current version in the history.'
         }}
       </span>
+      <button
+        v-if="isDeleted && props.mayForget"
+        type="button"
+        class="modal-button"
+        @click="emit('forget')"
+      >
+        Delete for good…
+      </button>
       <button type="button" class="modal-button" @click="emit('close')">
         Close
       </button>

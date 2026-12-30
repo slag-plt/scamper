@@ -34,6 +34,7 @@ import type { DatabaseCopies } from './database-copies'
 import type { Documents } from './documents'
 import type { Log } from './event-log'
 import type { Labs } from './labs'
+import type { Usage } from './limits'
 import type { Notices } from './notices'
 import type { Shares } from './shares'
 
@@ -125,7 +126,7 @@ export class ProjectGone extends Error {}
 /** Whoever changes a project may only view it by now. */
 export class OnlyToView extends Error {}
 
-/** So many files were to be copied at once, or so large ones, that others would wait (#986). */
+/** There would be more than there is room for (#989), or than can be copied at once (#986). */
 export class TooMuch extends Error {}
 
 /** What a project or a lab is called and the id of whose it is, for the log (#920). */
@@ -153,6 +154,9 @@ export interface Projects {
 
   /** @returns undefined if there is no such project */
   infoOf(projectId: string): Promise<Owned | undefined>
+
+  /** @returns how much `ownerId` has in the projects that they own (#989) */
+  usageOf(ownerId: string): Promise<Usage>
 
   /**
    * Makes a project, with `files` in it if there are any. All of that or nothing.
@@ -363,6 +367,9 @@ export interface FileStore {
    */
   list(projectId: string): Promise<FileEntry[]>
 
+  /** @returns the names of all files, in the same order */
+  names(projectId: string): Promise<string[]>
+
   /**
    * @returns the bytes of `name`, or undefined if it does not exist
    *
@@ -442,6 +449,12 @@ export interface HistoryStore {
 
   /** @returns whether any version of `filename` is exactly `contents` */
   has(projectId: string, filename: string, contents: string): Promise<boolean>
+
+  /**
+   * Deletes every version of `filename` for good.
+   * @returns whether there was a history
+   */
+  forget(projectId: string, filename: string): Promise<boolean>
 }
 
 /** A document as it is stored, with the file that it is of. */
@@ -584,7 +597,7 @@ export interface Stores {
   shares: Shares
   labs: Labs
   /** Only to list them. What they hold goes through `documents`. */
-  files: Pick<FileStore, 'list'>
+  files: Pick<FileStore, 'list' | 'names'>
   history: HistoryStore
   documents: Documents
   /** What people did, for administrators (#920). */

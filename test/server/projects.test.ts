@@ -484,6 +484,10 @@ describe.each([
         expect([status, body]).toEqual(
           [413, { error: 'At most 1,000 files can be copied at once, and 100 MB of them' }])
         expect((await copy(names)).status).toBe(404)
+        // As many as a project can have.
+        for (const name of ['labs/lab1.scm', 'labs/helper.scm', 'data.csv']) {
+          await send('DELETE', `/projects/${from}/fs/files/${encodeURIComponent(name)}`)
+        }
         await Promise.all(names.map((name) => save(from, name, name)))
         expect((await copy(names)).status).toBe(200)
       })

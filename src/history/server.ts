@@ -135,6 +135,10 @@ export class ServerHistory implements History {
   markDeleted(): Promise<void> {
     return Promise.resolve()
   }
+
+  async forget(filename: string): Promise<void> {
+    await this.request('DELETE', `history/files/${encode(filename)}`)
+  }
 }
 
 /** Escapes a value for use as a single path segment. */

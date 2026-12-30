@@ -63,10 +63,12 @@ async function everything(sql: Connection) {
     histories: await rowsOf(sql,
       `SELECT id, ${await owner('histories')} AS owner, filename, deleted_at
          FROM histories ORDER BY id`),
-    snapshots: await rowsOf(sql, 'SELECT * FROM snapshots ORDER BY id'),
+    snapshots: await rowsOf(sql,
+      'SELECT id, history_id, taken_at, contents FROM snapshots ORDER BY id'),
     // Which 4.11.0 has no table for.
     documents: (await rowsOf(sql, 'SHOW TABLES LIKE \'documents\'')).length > 0
-      ? await rowsOf(sql, 'SELECT * FROM documents ORDER BY file_id')
+      ? await rowsOf(sql,
+        'SELECT file_id, doc_id, state, stored_at FROM documents ORDER BY file_id')
       : [],
   }
 }

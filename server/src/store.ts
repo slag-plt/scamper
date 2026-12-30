@@ -19,6 +19,7 @@ import { NAMES_PEOPLE, PART_LENGTH, partOf, type Log, type LoggedEvent } from '.
 import { MemoryHistoryStore } from './history-store'
 import { MemoryLabStore, type StoredLab } from './lab-store'
 import { Labs } from './labs'
+import { countedBytes, type Usage } from './limits'
 import { MemoryNotices } from './notices'
 import { Shares } from './shares'
 import {
@@ -216,6 +217,16 @@ export class MemoryProjects implements Projects {
   infoOf(projectId: string): Promise<Owned | undefined> {
     const project = this.projects.get(projectId)
     return Promise.resolve(project && { ownerId: project.ownerId, name: project.name })
+  }
+
+  usageOf(ownerId: string): Promise<Usage> {
+    const own = [...this.projects].filter(([, project]) => project.ownerId === ownerId)
+    const sizes = own.flatMap(([id]) => [
+      ...[...this.files.filesOf(id).values()].flatMap(({ contents, document }) =>
+        [contents.length, ...(document === undefined ? [] : [document.state.length])]),
+      ...this.history.sizesIn(id),
+    ])
+    return Promise.resolve({ projects: own.length, bytes: countedBytes(sizes) })
   }
 
   private isListed(userId: string, projectId: string): boolean {
@@ -629,6 +640,10 @@ export class MemoryFileStore implements FileStore {
     }))
 
     return Promise.resolve(entries.sort((a, b) => a.name.localeCompare(b.name)))
+  }
+
+  async names(projectId: string): Promise<string[]> {
+    return (await this.list(projectId)).map(({ name }) => name)
   }
 
   read(projectId: string, name: string): Promise<Uint8Array | undefined> {

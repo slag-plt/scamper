@@ -6,6 +6,7 @@
 import type { RowDataPacket } from 'mysql2/promise'
 
 import { filesToProjects } from './migrate-projects'
+import { storedSizes } from './migrate-sizes'
 import { numberFrom, type Sql } from './sql'
 
 /**
@@ -25,6 +26,7 @@ export interface Step {
 /** By the version that each leads to. */
 const STEPS: Partial<Record<number, Step>> = {
   2: filesToProjects,
+  3: storedSizes,
 }
 
 /** How long to wait for another migration, such as that of a server starting beside it. */

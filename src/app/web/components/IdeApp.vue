@@ -145,7 +145,7 @@ import {
   type CopiedBefore,
   type ProjectId,
 } from '../local-import'
-import { bringBackToProject, UnsavedEdits } from '../unsaved-edits'
+import { bringBackToProject, UnsavedEdits, type Edits } from '../unsaved-edits'
 import { oneAtATime } from '../turns'
 import type { History, HistoryFile, SnapshotRef } from '../../../history'
 import {
@@ -1558,8 +1558,8 @@ async function bringBackEdits(): Promise<Map<string, string>> {
         void modalAlert({
           title: 'Your changes are in Scratch',
           message:
-            `You cannot change ${saved.filename} any more, since you do not have its ` +
-            'project or may only look at it. So your last changes to it are now in ' +
+            `You cannot change ${saved.filename} now: you do not have its project, may only ` +
+            'look at it, or there is no room in it. So your last changes to it are now in ' +
             `${saved.copy ?? saved.filename}, in your own project Scratch.`,
         })
       } else if (saved.copy !== null) {
@@ -1575,11 +1575,27 @@ async function bringBackEdits(): Promise<Map<string, string>> {
     } catch (e) {
       // As Scamper starts, nobody types yet, and the files are without these edits.
       if (!isLoading.value && noteServerError(e)) return
-      reportError(e, `Could not save the changes to ${filename} that are still in this browser`)
+      if (e instanceof MissingCodeError) reportError(e, `Could not save the changes to ${filename}`)
+      else if (!reportServerError(e)) void offerEdits(edits, e)
     }
   })
   if (hadSome) await refreshFileDrawer()
   return places
+}
+
+/** Offers to download edits that could not be brought back, since nothing else shows them. */
+async function offerEdits({ filename, contents }: Edits, why: unknown): Promise<void> {
+  const reason = why instanceof Error ? why.message : String(why)
+  const isWanted = await modalConfirm({
+    title: `Could not save the changes to ${filename}`,
+    message:
+      `${reason}\n\nThey are still in this browser, and Scamper tries to save them again ` +
+      'the next time that you open it here. To have them elsewhere too, download the file ' +
+      'as you left it.',
+    confirmLabel: 'Download',
+    cancelLabel: 'Close',
+  })
+  if (isWanted) download(filename, new Blob([contents]))
 }
 
 /** Lets go of the open file, and of whatever kept it from being saved. */
@@ -1751,6 +1767,18 @@ async function openAgain(filename: string): Promise<void> {
 async function offerDownload(filename: string): Promise<void> {
   const isEditable = fileStatus.value?.access !== 'view'
   if (isEditable || isViewOnly.value || isHiddenName(filename)) return
+  if (fileSession?.getOpenFile()?.awareness) {
+    // It is live, so the server could edit it.
+    await modalAlert({
+      title: `${filename} cannot be edited now`,
+      message:
+        'The account that this project belongs to is full, so Scamper can only show its ' +
+        'files. Its owner can make room by deleting projects that they do not need any ' +
+        'more. To make room in Scratch, delete files, and then their versions under File ' +
+        'History.',
+    })
+    return
+  }
   const isWanted = await modalConfirm({
     title: `${filename} cannot be edited here`,
     message:
@@ -2791,6 +2819,32 @@ function handleHistoryClose() {
   historySelected.value = null
 }
 
+/** Deletes the history of the deleted file being shown, for good, after asking. */
+async function handleForgetHistory() {
+  const filename = historyFile.value
+  if (!fileHistory || !(await requireServer('Deleting a history'))) return
+  const isWanted = await modalConfirm({
+    title: 'Delete for good',
+    message:
+      `This deletes every saved version of ${filename}. The file is deleted already, so ` +
+      'nobody can bring it back after that.',
+    confirmLabel: 'Delete for Good',
+    danger: true,
+  })
+  if (!isWanted) return
+  try {
+    await fileHistory.forget(filename)
+  } catch (e) {
+    handleHistoryClose()
+    reportError(e, `Could not delete the history of ${filename}`)
+    return
+  }
+  historyFiles.value = historyFiles.value.filter((file) => file.filename !== filename)
+  const next = historyFiles.value.at(0)
+  if (next === undefined) handleHistoryClose()
+  else await showHistoryOf(next.filename)
+}
+
 // Restores a snapshot by editing the document rather than reloading it, so the
 // restore is undoable and keeps the cursor. Both the version being left and the
 // one being restored are pinned in the history, so a restore never costs the
@@ -3487,10 +3541,12 @@ onUnmounted(() => {
     :snapshots="historySnapshots"
     :current-contents="historyContents"
     :selected-contents="historySelected"
+    :may-forget="project === null || project.role === 'owner'"
     @close="handleHistoryClose"
     @select="showHistoryOf"
     @select-snapshot="handleSelectSnapshot"
     @restore="handleRestoreSnapshot"
+    @forget="handleForgetHistory"
   />
 </template>
 

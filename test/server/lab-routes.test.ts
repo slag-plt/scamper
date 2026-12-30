@@ -423,11 +423,11 @@ describe.each([
       const starter = await makeProject('Starter')
       await save(starter, 'old.scm', '; one')
       const { link } = await make('Lab 3', starter)
-      const list = stores.files.list.bind(stores.files)
-      vi.spyOn(stores.files, 'list').mockImplementationOnce(async (from) => {
-        const files = await list(from)
+      const names = stores.files.names.bind(stores.files)
+      vi.spyOn(stores.files, 'names').mockImplementationOnce(async (from) => {
+        const before = await names(from)
         await send('POST', `/projects/${starter}/fs/rename`, { from: 'old.scm', to: 'new.scm' })
-        return files
+        return before
       })
       expect(await filesIn(await start(link))).toEqual({ 'new.scm': '; one' })
       expect(await projectsOf()).toHaveLength(1)
@@ -453,10 +453,10 @@ describe.each([
 
     test('nor does a lab that is deleted meanwhile leave them with half a project', async () => {
       const { id, link } = await make('Lab 3', await makeProject('Starter'))
-      const list = stores.files.list.bind(stores.files)
-      vi.spyOn(stores.files, 'list').mockImplementationOnce(async (from) => {
+      const names = stores.files.names.bind(stores.files)
+      vi.spyOn(stores.files, 'names').mockImplementationOnce(async (from) => {
         await send('DELETE', `/labs/${id}`)
-        return list(from)
+        return names(from)
       })
       expect(await statusOf('POST', '/labs/start', { link }, 'ada')).toBe(404)
       expect(await projectsOf()).toEqual([])

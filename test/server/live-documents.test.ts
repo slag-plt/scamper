@@ -21,6 +21,7 @@ import type { Presence } from '../../src/live/person'
 import { TEXT_NAME, textIn } from '../../src/live/text'
 import { MAX_LENGTH, MAX_TO_LOAD, workOn } from '../../server/src/documents'
 import { FairShare } from '../../server/src/fair-share'
+import { MAX_ACCOUNT_BYTES } from '../../server/src/limits'
 import {
   createLiveChannel,
   LIVE_PATH,
@@ -582,6 +583,34 @@ describe('a file of a project that is shared', () => {
     await toldStored(ada)
     expect(await storedInLab()).toBe('two')
     expect(grace.closed).toEqual(['unavailable', 'replaced'])
+  })
+})
+
+describe('a file of someone whose account is full', () => {
+  const fill = (isFull: boolean) =>
+    vi.spyOn(stores.projects, 'usageOf')
+      .mockResolvedValue({ projects: 1, bytes: MAX_ACCOUNT_BYTES + (isFull ? 1 : 0) })
+
+  test('can only be looked at, until there is room', async () => {
+    await put('a.scm', 'one')
+    fill(true)
+    const page = await open('a.scm')
+    expect(page.provider.authorizedScope).toBe('readonly')
+    expect(page.text()).toBe('one')
+    page.provider.destroy()
+    fill(false)
+    expect((await open('a.scm')).provider.authorizedScope).toBe('read-write')
+  })
+
+  test('is closed as it gets full, with all that was typed', async () => {
+    await put('a.scm', 'one')
+    fill(false)
+    const page = await open('a.scm')
+    fill(true)
+    page.type('one two')
+    await vi.waitFor(async () => { expect(await stored('a.scm')).toBe('one two') }, 5000)
+    await vi.waitFor(() => { expect(page.closed).toEqual(['replaced']) })
+    expect((await open('a.scm')).provider.authorizedScope).toBe('readonly')
   })
 })
 

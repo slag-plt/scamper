@@ -95,7 +95,7 @@ export class MariaDbAccounts implements Accounts {
               (SELECT COUNT(*) FROM session
                 WHERE userId = user.id AND expiresAt > UTC_TIMESTAMP()) AS sessions,
               (SELECT COUNT(*) FROM projects WHERE owner_id = user.id) AS projects,
-              (SELECT SUM(LENGTH(contents)) FROM projects
+              (SELECT SUM(size) FROM projects
                  JOIN files ON project_id = projects.id WHERE owner_id = user.id) AS size,
               (SELECT COUNT(*) FROM projects
                  JOIN histories ON project_id = projects.id WHERE owner_id = user.id) AS histories,

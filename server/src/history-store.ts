@@ -9,7 +9,7 @@ import type {
   Snapshot,
   SnapshotRef,
 } from '../../src/history/history'
-import { ProjectGone, type HistoryStore, type RecordOutcome } from './stores'
+import { encodeText, ProjectGone, type HistoryStore, type RecordOutcome } from './stores'
 
 /**
  * Save history in memory, per project.
@@ -136,6 +136,16 @@ export class MemoryHistoryStore implements HistoryStore {
     histories.set(filename, history)
 
     return Promise.resolve({ recorded: true, head: headOf(history) })
+  }
+
+  forget(projectId: string, filename: string): Promise<boolean> {
+    return Promise.resolve(this.historiesOf(projectId).delete(filename))
+  }
+
+  /** @returns the size of every version in a project */
+  sizesIn(projectId: string): number[] {
+    return [...this.historiesOf(projectId).values()].flatMap(({ snapshots }) =>
+      snapshots.map(({ contents }) => encodeText(contents).length))
   }
 
   /** Moves `from`'s history onto `to`, as `FileStore.rename` describes. */

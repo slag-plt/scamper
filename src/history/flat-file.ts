@@ -229,6 +229,11 @@ export class FlatFileHistory implements History {
 
     await this.write(filename, { ...history, deletedAt: now.toISOString() })
   }
+
+  async forget(filename: string): Promise<void> {
+    if (isHiddenName(filename)) return
+    await this.fs.deleteFile(historyFilename(filename))
+  }
 }
 
 /** @returns the newest snapshot of `snapshots`, with its derived id. */

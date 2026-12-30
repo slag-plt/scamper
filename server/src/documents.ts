@@ -19,6 +19,13 @@ import type { Snapshot } from '../../src/history/history'
 import { editTo, isDocumentName, normalise, textIn } from '../../src/live/text'
 import { applyInTime } from './apply-in-time'
 import {
+  MAX_ACCOUNT_BYTES,
+  MAX_FILES,
+  MAX_PROJECTS,
+  MIN_BYTES,
+  type Usage,
+} from './limits'
+import {
   checksum,
   decodeText,
   encodeText,
@@ -168,9 +175,13 @@ export class Documents {
   /** One copy at a time for each person, since each keeps a connection to the database. */
   private readonly turnToCopy = takeTurns()
 
+  /** The accounts whose files are being added up right now. */
+  private readonly usages = new Map<string, Promise<Usage>>()
+
   constructor(
     private readonly stores: {
-      projects: Pick<Projects, 'create' | 'addFiles' | 'remove' | 'roleOf'>
+      projects: Pick<
+        Projects, 'create' | 'addFiles' | 'remove' | 'roleOf' | 'infoOf' | 'usageOf'>
       files: Omit<FileStore, 'list'>
       documents: DocumentStore
       history: HistoryStore
@@ -200,6 +211,7 @@ export class Documents {
    * @returns whether it was saved, which it then is in the database too
    * @throws ProjectGone
    * @throws OnlyToView
+   * @throws TooMuch
    */
   write(
     file: FileName,
@@ -217,10 +229,18 @@ export class Documents {
     expected?: string,
     author?: string,
   ): Promise<boolean> {
+    const { files } = this.stores
+    const isNew = !(await files.exists(file.projectId, file.name))
+    if (isNew) await this.checkCount(file.projectId, 1)
+    // Text also becomes a version, while anything else only takes the place of what is there.
+    const replaced = isNew || isDocumentName(file.name)
+      ? 0
+      : await files.sizeOf(file.projectId, [file.name])
+    if (replaced === 0 || bytes.length > replaced) {
+      await this.checkRoom(file.projectId, bytes.length - replaced)
+    }
     const open = await this.loadedOf(file)
     if (open === undefined) {
-      const { files } = this.stores
-      const isNew = !(await files.exists(file.projectId, file.name))
       const isSaved = await files.write(file.projectId, file.name, bytes, expected)
       if (!isSaved) return false
       await this.note(file.projectId, author, { file: file.name, place: null })
@@ -240,7 +260,7 @@ export class Documents {
     // Whoever saves without saying over what may not know what they replace.
     if (expected === undefined || contents === undefined) await this.keepVersion(open)
     if (contents === undefined) {
-      await this.stores.files.write(file.projectId, file.name, bytes)
+      await files.write(file.projectId, file.name, bytes)
       await this.note(file.projectId, author, { file: file.name, place: null })
       await this.stores.documents.drop(open.id)
       this.end(open, 'replaced')
@@ -279,6 +299,7 @@ export class Documents {
   /**
    * Adds a version of a file to its history, as `HistoryStore.record` does.
    * @param author the id of who asks for it
+   * @throws TooMuch
    */
   record(
     file: FileName,
@@ -291,6 +312,8 @@ export class Documents {
     // As those that are not asked for have it.
     const text = normalise(contents)
     return this.turnToEdit(projectId, author, async () => {
+      if (text.length > MAX_LENGTH) throw new TooMuch('That is too long for a version of a file')
+      await this.checkRoom(projectId, text.length)
       const open = await this.loadedOf(file)
       if (open === undefined) {
         return this.stores.history.record(projectId, name, text, now, isForced, [author])
@@ -347,6 +370,20 @@ export class Documents {
   }
 
   /**
+   * Deletes the history of a deleted file for good, which is the only way to make room in
+   * Scratch (#989).
+   * @param owner the id of who asks for it, who has to own the project
+   * @returns whether there was one, and no such file
+   */
+  forget({ projectId, name }: FileName, owner: string): Promise<boolean> {
+    return this.turn(projectId, async () => {
+      const { projects, files, history } = this.stores
+      if (await projects.roleOf(owner, projectId) !== 'owner') throw new ProjectGone()
+      return !(await files.exists(projectId, name)) && history.forget(projectId, name)
+    })
+  }
+
+  /**
    * Does `action` when nothing else is done to the files of a project, unless `author` lost
    * it while this waited (#993).
    */
@@ -377,6 +414,55 @@ export class Documents {
     if (role === 'view' && wanted === 'edit') throw new OnlyToView()
   }
 
+  /** @returns whether nothing can be added to a project, as its owner's account is full */
+  async isFull(projectId: string): Promise<boolean> {
+    const project = await this.stores.projects.infoOf(projectId)
+    if (project === undefined) return false
+    return (await this.usageOf(project.ownerId)).bytes > MAX_ACCOUNT_BYTES
+  }
+
+  /**
+   * Adds up what an account holds, once for all who ask at the same moment. It can take a
+   * tenth of a second, and someone could ask for it in many places at once.
+   */
+  private usageOf(ownerId: string): Promise<Usage> {
+    const asked = this.usages.get(ownerId)
+    if (asked !== undefined) return asked
+    const answer = this.stores.projects.usageOf(ownerId)
+      .finally(() => { this.usages.delete(ownerId) })
+    this.usages.set(ownerId, answer)
+    return answer
+  }
+
+  /** @returns the id of whoever a project belongs to, whose account has to have room for it */
+  private async ownerOf(projectId: string): Promise<string> {
+    const project = await this.stores.projects.infoOf(projectId)
+    if (project === undefined) throw new ProjectGone()
+    return project.ownerId
+  }
+
+  /**
+   * @throws TooMuch if there is no room for so many more bytes in a project. Several requests
+   *         at once can go beyond the limit together, by what each may bring.
+   */
+  private async checkRoom(projectId: string, bytes: number): Promise<void> {
+    await this.checkAccount(await this.ownerOf(projectId), bytes)
+  }
+
+  private async checkAccount(ownerId: string, bytes: number): Promise<void> {
+    if ((await this.usageOf(ownerId)).bytes + bytes <= MAX_ACCOUNT_BYTES) return
+    throw new TooMuch(
+      `An account can hold ${MAX_ACCOUNT_BYTES / 1_000_000} MB, with every version of its ` +
+        'files, and there is no room for this. Whoever owns the project can make room by ' +
+        'deleting projects, or files and then their File History.')
+  }
+
+  /** @throws TooMuch if a project cannot have so many more files */
+  private async checkCount(projectId: string, added: number): Promise<void> {
+    if ((await this.stores.files.names(projectId)).length + added <= MAX_FILES) return
+    throw new TooMuch(`A project can have at most ${MAX_FILES.toLocaleString('en')} files`)
+  }
+
   // ---------- whole projects ----------
 
   /**
@@ -392,11 +478,21 @@ export class Documents {
   ): Promise<{ id: string } | Refused> {
     const id = randomUUID()
     const { ownerId, labId } = project
-    const create = () => this.stores.projects.create({ ...project, id }, files)
+    const { projects } = this.stores
+    const create = async () => {
+      if ((await this.usageOf(ownerId)).projects >= MAX_PROJECTS) {
+        throw new TooMuch(
+          `You can have at most ${MAX_PROJECTS} projects of your own, with those that you ` +
+            'archived. Please delete some that you do not need any more.')
+      }
+      return projects.create({ ...project, id }, files)
+    }
     const refused = files === undefined
       ? await create()
-      : await this.transfer(id, files, ownerId, async () => {
+      : await this.transfer(id, files, ownerId, async (copied) => {
           if (labId === undefined) await this.checkAccess(ownerId, files.from, 'view')
+          // Only one's own files can move, and that is how to make room in Scratch.
+          if (copied > 0) await this.checkAccount(ownerId, copied)
           return create()
         })
     return refused ?? { id }
@@ -407,9 +503,12 @@ export class Documents {
    * @throws TooMuch
    */
   addFiles(projectId: string, files: Transfers, author?: string): Promise<Refused | undefined> {
-    return this.transfer(projectId, files, author, async () => {
+    return this.transfer(projectId, files, author, async (copied) => {
       await this.checkAccess(author, files.from, 'view')
       await this.checkAccess(author, projectId, 'edit')
+      await this.checkCount(projectId, files.files.length)
+      const isWithin = await this.ownerOf(files.from) === await this.ownerOf(projectId)
+      if (copied > 0 || !isWithin) await this.checkRoom(projectId, copied)
       const refused = await this.stores.projects.addFiles(projectId, files)
       if (refused === undefined) await this.note(projectId, author)
       return refused
@@ -419,20 +518,19 @@ export class Documents {
   /**
    * Has `work` copy or move files into the project `to`, with what was just typed. A copy
    * does not hold up the project that it is from, which one may only view (#986).
+   * @param work is told how many bytes the copies take, or 0 if all files move
    */
   private transfer(
     to: string,
     { from, files }: Transfers,
     person: string | undefined,
-    work: () => Promise<Refused | undefined>,
+    work: (copied: number) => Promise<Refused | undefined>,
   ): Promise<Refused | undefined> {
     const moved = files.filter(({ isMoved }) => isMoved)
     const copied = files.filter(({ isMoved }) => !isMoved).map(({ name }) => name)
     return this.turnToCopy(person ?? '', async () => {
-      if (
-        copied.length > MAX_COPIED ||
-        await this.stores.files.sizeOf(from, copied) > MAX_COPIED_BYTES
-      ) {
+      const copiedBytes = await this.stores.files.sizeOf(from, copied)
+      if (copied.length > MAX_COPIED || copiedBytes > MAX_COPIED_BYTES) {
         throw new TooMuch('At most 1,000 files can be copied at once, and 100 MB of them')
       }
       await this.storeAllIn(from)
@@ -445,7 +543,7 @@ export class Documents {
           moving.push(open)
         }
 
-        const refused = await this.orAskAgain(moving, work())
+        const refused = await this.orAskAgain(moving, work(copiedBytes + copied.length * MIN_BYTES))
         if (refused !== undefined) return refused
         for (const open of moving) this.end(open, `moved:${to}`)
         if (moved.length > 0) this.tellFilesChanged(from)
@@ -721,14 +819,17 @@ export class Documents {
   /** @returns false if the document is over, and nothing was saved */
   private async save(open: Loaded, version: Version = 'due'): Promise<boolean> {
     if (this.loaded.get(open.id) !== open) return false
-    if (open.edits !== open.editsStored && !(await this.saveText(open))) {
+    const isEdited = open.edits !== open.editsStored
+    if (isEdited && !(await this.saveText(open))) {
       this.end(open, 'replaced')
       return false
     }
     await this.noteEdits(open)
+    const isFull = isEdited && await this.isFull(open.projectId)
     // It can have been let go of meanwhile, and what it holds then is nobody's text.
     if (this.loaded.get(open.id) !== open) return false
-    if (open.isTooLarge) {
+    // Once the account is full, it only opens to view. What was typed until then is stored.
+    if (open.isTooLarge || isFull) {
       // Who edited it would be forgotten with it.
       await this.addVersion(open, 'forced').finally(() => { this.end(open, 'replaced') })
       return true

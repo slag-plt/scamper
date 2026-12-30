@@ -105,6 +105,9 @@ async function click(name: string, role: 'button' | 'menuitem' = 'button') {
   await flushPromises()
 }
 
+/** The button that closes a dialog and does nothing else. */
+const CLOSES = /^(OK|Close)$/
+
 /** Closes the dialogs on screen, and returns what they said. */
 async function read(): Promise<string[]> {
   const said: string[] = []
@@ -112,13 +115,14 @@ async function read(): Promise<string[]> {
     const dialog = queryByRole(document.body, 'dialog')
     if (dialog === null) return said
     said.push(dialog.textContent)
-    await click('OK')
+    getByRole(dialog, 'button', { name: CLOSES }).click()
+    await flushPromises()
   }
 }
 
 /** Drops the dialogs that are still waiting. */
 function dialogs() {
-  for (let i = 0; i < 5; i++) queryByRole(document.body, 'button', { name: 'OK' })?.click()
+  for (let i = 0; i < 5; i++) queryByRole(document.body, 'button', { name: CLOSES })?.click()
 }
 
 /** Saves as the IDE does when its page is hidden or closes. */

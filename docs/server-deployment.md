@@ -269,6 +269,7 @@ It goes up when a table changes, and stays when there is only a new one.
 | --- | --- |
 | 1 | what every release up to 4.11.0 has. The database does not name a version yet |
 | 2 | files belong to projects, and no longer to accounts (#903). Each account gets a project called Scratch with all of its files |
+| 3 | the database keeps the size of every file and version, how each file begins, and a checksum of each version (#984, #988, #989) |
 
 The database keeps its version in the table `schema_versions`, and `db-census` prints it.
 The images have the one that they need, in `server/schema.sql`.

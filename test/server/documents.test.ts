@@ -14,6 +14,7 @@ import { editTo, textIn } from '../../src/live/text'
 import {
   DocumentEnded, Documents, MAX_NEW_LENGTH, MAX_PARTS,
 } from '../../server/src/documents'
+import { MAX_ACCOUNT_BYTES, MAX_FILES, MAX_PROJECTS, MIN_BYTES } from '../../server/src/limits'
 import { MariaDbLabStore } from '../../server/src/mariadb-labs'
 import {
   MariaDbDocumentStore,
@@ -1373,6 +1374,218 @@ describe.each([
       expect(await storage.files.sizeOf(ADA, [])).toBe(0)
     })
 
+    // ---------- how much an account can hold (#989) ----------
+
+    const OWNER = isMariaDb ? `owner of ${ADA}` : 'ada'
+
+    /** Has every account hold so many bytes, and own so many projects. */
+    const holding = (bytes: number, projects = 1) =>
+      vi.spyOn(storage.projects, 'usageOf').mockResolvedValue({ bytes, projects })
+
+    const copyOf = (name: string, isMoved = false) =>
+      ({ from: ADA, files: [{ name, as: `new ${name}`, isMoved }] })
+
+    test('an account holds its files, their versions and what they are edited through', async () => {
+      const before = await storage.projects.usageOf(OWNER)
+      const added = async () => (await storage.projects.usageOf(OWNER)).bytes - before.bytes
+      const others = await storage.projects.usageOf(isMariaDb ? `owner of ${GRACE}` : 'grace')
+
+      const large = 'λ'.repeat(5000)
+      await storage.files.write(ADA, 'large.scm', bytes(large))
+      expect(await added()).toBe(10_000)
+      // However small it is.
+      await storage.files.write(ADA, 'empty.scm', bytes(''))
+      expect(await added()).toBe(10_000 + MIN_BYTES)
+      await storage.history.record(ADA, 'large.scm', large, new Date(), true)
+      await storage.history.record(ADA, 'large.scm', 'small', new Date(), true)
+      expect(await added()).toBe(20_000 + 2 * MIN_BYTES)
+      await storage.documents.create(ADA, 'large.scm', 'doc', new Uint8Array(7000))
+      expect(await added()).toBe(27_000 + 2 * MIN_BYTES)
+      // Its versions stay with a file that is deleted.
+      await storage.files.remove(ADA, 'large.scm', new Date())
+      expect(await added()).toBe(10_000 + 2 * MIN_BYTES)
+
+      expect(before.projects).toBe((await storage.projects.usageOf(OWNER)).projects)
+      expect(await storage.projects.usageOf(isMariaDb ? `owner of ${GRACE}` : 'grace'))
+        .toEqual(others)
+      expect(await storage.projects.usageOf('nobody')).toEqual({ projects: 0, bytes: 0 })
+    })
+
+    test('a file is saved for as long as there is room for it', async () => {
+      const save = (name: string) =>
+        server.write({ projectId: ADA, name }, bytes('four'), undefined, undefined)
+      holding(MAX_ACCOUNT_BYTES - 4)
+      expect(await save('a.scm')).toBe(true)
+      holding(MAX_ACCOUNT_BYTES - 3)
+      await expect(save('a.scm')).rejects.toThrow('there is no room')
+      await expect(save('b.scm')).rejects.toThrow(TooMuch)
+      expect(await stored('b.scm')).toBeUndefined()
+      expect(await versions('a.scm')).toEqual(['four'])
+    })
+
+    test('one that is no text can become smaller without room', async () => {
+      const save = (name: string, size: number) =>
+        server.write({ projectId: ADA, name }, new Uint8Array(size), undefined, undefined)
+      await put('a.png', new Uint8Array(100))
+      await put('a.scm', 'x'.repeat(100))
+      holding(MAX_ACCOUNT_BYTES + 1)
+      expect(await save('a.png', 100)).toBe(true)
+      expect(await save('a.png', 50)).toBe(true)
+      await expect(save('a.png', 51)).rejects.toThrow(TooMuch)
+      expect(await stored('a.png')).toHaveLength(50)
+      // Of text, there would also be a version.
+      await expect(save('a.scm', 50)).rejects.toThrow(TooMuch)
+      holding(MAX_ACCOUNT_BYTES - 10)
+      expect(await save('a.png', 60)).toBe(true)
+      await expect(save('a.png', 71)).rejects.toThrow(TooMuch)
+    })
+
+    test('what an account holds is added up once for all who ask at a time', async () => {
+      const asked = holding(0).mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        return { bytes: MAX_ACCOUNT_BYTES + 1, projects: 1 }
+      })
+      const answers = await Promise.all(Array.from({ length: 20 }, () => server.isFull(ADA)))
+      expect(answers).toEqual(Array(20).fill(true))
+      expect(asked).toHaveBeenCalledTimes(1)
+      // Nor is an answer from before taken for the present, or a failure.
+      asked.mockRejectedValueOnce(new Error('The database is gone'))
+      await expect(server.isFull(ADA)).rejects.toThrow('gone')
+      holding(0)
+      expect(await server.isFull(ADA)).toBe(false)
+    })
+
+    test('the history of a deleted file can be deleted too, by its owner', async () => {
+      const file = { projectId: ADA, name: 'a.scm' }
+      const role = vi.spyOn(storage.projects, 'roleOf').mockResolvedValue('owner')
+      await server.write(file, bytes('one'), undefined, undefined)
+      expect(await server.forget(file, 'ada')).toBe(false)
+      expect(await versions('a.scm')).toEqual(['one'])
+      await server.remove(file, new Date())
+      role.mockResolvedValue('edit')
+      await expect(server.forget(file, 'grace')).rejects.toThrow(ProjectGone)
+      expect(await versions('a.scm')).toEqual(['one'])
+      role.mockResolvedValue('owner')
+      const before = await storage.projects.usageOf(OWNER)
+      expect(await server.forget(file, 'ada')).toBe(true)
+      expect(await versions('a.scm')).toEqual([])
+      expect((await storage.projects.usageOf(OWNER)).bytes).toBe(before.bytes - MIN_BYTES)
+    })
+
+    test('nor is a version added without room, or one that no file could have', async () => {
+      await put('a.scm', 'one')
+      const record = (contents: string) => server.record(
+        { projectId: ADA, name: 'a.scm' }, contents, new Date(), true, 'ada')
+      vi.spyOn(storage.projects, 'roleOf').mockResolvedValue('owner')
+      await expect(record('x'.repeat(2_000_001))).rejects.toThrow('too long')
+      expect((await record('two')).recorded).toBe(true)
+      holding(MAX_ACCOUNT_BYTES)
+      await expect(record('three')).rejects.toThrow(TooMuch)
+      expect(await versions('a.scm')).toEqual(['two'])
+    })
+
+    test('a full account can still be read and tidied up', async () => {
+      await put('a.scm', 'one')
+      await put('b.scm', 'two')
+      const project = { ownerId: OWNER, name: 'Lab' }
+      holding(MAX_ACCOUNT_BYTES + 1)
+      const file = { projectId: ADA, name: 'a.scm' }
+      expect(decode(await server.read(file))).toBe('one')
+      expect(await server.isFull(ADA)).toBe(true)
+      expect(await server.isFull('gone')).toBe(false)
+      expect(await server.rename(file, 'c.scm')).toBe(true)
+      expect(await server.remove({ projectId: ADA, name: 'c.scm' }, new Date())).toBe(true)
+      // Out of a project that cannot be deleted, into one that can.
+      vi.spyOn(storage.projects, 'roleOf').mockResolvedValue('owner')
+      const made = await server.createProject(project, copyOf('b.scm', true))
+      if (!('id' in made)) throw new Error('It was not made')
+      expect(await stored('b.scm')).toBeUndefined()
+      const back = { from: made.id, files: [{ name: 'new b.scm', as: 'b.scm', isMoved: true }] }
+      expect(await server.addFiles(ADA, back)).toBeUndefined()
+      expect(await stored('b.scm')).toBe('two')
+
+      // But nothing is added to it.
+      await expect(server.createProject(project, copyOf('b.scm'))).rejects.toThrow(TooMuch)
+      await expect(server.addFiles(ADA, copyOf('b.scm'))).rejects.toThrow(TooMuch)
+      await expect(server.addFiles(GRACE, copyOf('b.scm', true))).rejects.toThrow(TooMuch)
+      expect(await server.removeProject(made.id)).toBe(true)
+    })
+
+    test('a copy counts with all that it has', async () => {
+      await put('a.scm', 'x'.repeat(10_000))
+      holding(MAX_ACCOUNT_BYTES - 9_000)
+      await expect(server.addFiles(ADA, copyOf('a.scm'))).rejects.toThrow(TooMuch)
+      holding(MAX_ACCOUNT_BYTES - 20_000)
+      expect(await server.addFiles(ADA, copyOf('a.scm'))).toBeUndefined()
+
+      // However small they are.
+      const files = ['b.scm', 'c.scm', 'd.scm'].map((name) => ({ name, as: `new ${name}`, isMoved: false }))
+      for (const { name } of files) await put(name, '')
+      holding(MAX_ACCOUNT_BYTES - 3 * MIN_BYTES + 1)
+      await expect(server.addFiles(ADA, { from: ADA, files })).rejects.toThrow(TooMuch)
+      holding(MAX_ACCOUNT_BYTES - 3 * MIN_BYTES)
+      expect(await server.addFiles(ADA, { from: ADA, files })).toBeUndefined()
+    })
+
+    test('what is typed until an account is full is stored, with a version', async () => {
+      await put('a.scm', 'one')
+      const page = await open('a.scm')
+      page.type('one two')
+      holding(MAX_ACCOUNT_BYTES)
+      await server.store(page.docId, 'none')
+      expect(page.events).toEqual(['stored'])
+
+      page.type('one two three')
+      holding(MAX_ACCOUNT_BYTES + 1)
+      await server.store(page.docId, 'none')
+      expect(page.events).toEqual(['stored', 'stored', 'replaced'])
+      expect(await stored('a.scm')).toBe('one two three')
+      expect((await versions('a.scm'))[0]).toBe('one two three')
+    })
+
+    test('a document that is let go of as that is asked is nobody’s text', async () => {
+      await put('a.scm', 'one')
+      const page = await open('a.scm')
+      holding(MAX_ACCOUNT_BYTES + 1).mockImplementation(() => {
+        page.document.destroy()
+        return Promise.resolve({ bytes: MAX_ACCOUNT_BYTES + 1, projects: 1 })
+      })
+      page.type('one two')
+      await server.store(page.docId, 'none')
+      expect(await stored('a.scm')).toBe('one two')
+      expect(page.events).toEqual(['stored'])
+      expect(await versions('a.scm')).toEqual([])
+    })
+
+    test('nobody owns more than 500 projects', async () => {
+      const project = { ownerId: OWNER, name: 'Lab' }
+      holding(0, MAX_PROJECTS)
+      await expect(server.createProject(project)).rejects.toThrow('at most 500 projects')
+      holding(0, MAX_PROJECTS - 1)
+      const made = await server.createProject(project)
+      expect(made).toHaveProperty('id')
+      if ('id' in made) await server.removeProject(made.id)
+    })
+
+    test('no project has more than 1,000 files', async () => {
+      await put('a.scm', 'one')
+      const names = vi.spyOn(storage.files, 'names')
+      const full = Array.from({ length: MAX_FILES }, (_, i) => i.toString())
+      names.mockResolvedValue(full)
+      const save = (name: string) => server.write({ projectId: ADA, name }, bytes('two'))
+      await expect(save('b.scm')).rejects.toThrow('at most 1,000 files')
+      await expect(server.addFiles(ADA, copyOf('a.scm'))).rejects.toThrow('at most 1,000 files')
+      expect(await save('a.scm')).toBe(true)
+      names.mockResolvedValue(full.slice(1))
+      expect(await save('b.scm')).toBe(true)
+    })
+
+    test('the names of files are in the order of the list', async () => {
+      for (const name of ['b.scm', 'a.scm', 'folder/c.scm']) await put(name, 'one')
+      expect(await storage.files.names(ADA)).toEqual(['a.scm', 'b.scm', 'folder/c.scm'])
+      expect(await storage.files.names('gone')).toEqual([])
+    })
+
     test('deleting a project waits for a save in it', async () => {
       const remove = vi.spyOn(storage.projects, 'remove').mockResolvedValue(true)
       const finish = saveSlowly(ADA)
@@ -1388,10 +1601,11 @@ describe.each([
     /** Starts to save a file, which goes on until what this returns is called. */
     function saveSlowly(projectId: string): () => void {
       let finish = () => { /* replaced below */ }
-      vi.spyOn(storage.files, 'write').mockImplementationOnce(
-        () => new Promise((resolve) => { finish = () => { resolve(true) } }))
+      // Also if that is before the save has got as far as this.
+      const finished = new Promise<boolean>((resolve) => { finish = () => { resolve(true) } })
+      vi.spyOn(storage.files, 'write').mockReturnValueOnce(finished)
       void server.write({ projectId, name: 'slow.scm' }, bytes('one'))
-      return () => { finish() }
+      return finish
     }
 
     test('a document ends if its project was deleted by something else', async () => {

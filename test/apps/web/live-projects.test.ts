@@ -365,6 +365,37 @@ describe('edits from an earlier visit are saved', () => {
     expect(await filesIn(theirs)).toEqual({ 'lab.scm': 'one' })
   })
 
+  test.each([['live', true], ['as text', false]])(
+    'in Scratch if the account with their project is full, %s', async (_, isLive) => {
+      const { stores } = server
+      const theirs = 'theirs'
+      await stores.projects.create({ id: theirs, ownerId: 'grace', name: 'theirs' })
+      await stores.files.write(theirs, 'hw.scm', new TextEncoder().encode('one'))
+      await stores.sharingStore.addLink(theirs, 'edit', 'token')
+      await stores.sharingStore.join(USER, 'token')
+      if (isLive) {
+        const page = await Page.of(theirs, 'hw.scm')
+        await page.disconnect()
+        page.type('one, two')
+        page.close()
+      } else {
+        keep({ project: theirs, filename: 'hw.scm', contents: 'one, two' })
+      }
+      const usageOf = stores.projects.usageOf.bind(stores.projects)
+      const usage = vi.spyOn(stores.projects, 'usageOf').mockImplementation((owner) =>
+        owner === 'grace' ? Promise.resolve({ projects: 1, bytes: 1e12 }) : usageOf(owner))
+      expect(await (await Page.of(SCRATCH)).bringBack())
+        .toEqual(saved('hw.scm', { isRescued: true }))
+      expect(await filesIn(SCRATCH)).toEqual({ 'lab.scm': 'one', 'hw.scm': 'one, two' })
+      expect(await filesIn(theirs)).toEqual({ 'hw.scm': 'one' })
+
+      // And nowhere if there is no room at all.
+      keep({ project: theirs, filename: 'hw.scm', contents: 'three' }, 'later')
+      usage.mockResolvedValue({ projects: 1, bytes: 1e12 })
+      await expect((await Page.of(SCRATCH)).bringBack()).rejects.toThrow('there is no room')
+      expect(new UnsavedEdits(USER).earlier()).toMatchObject([{ contents: 'three' }])
+    })
+
   test('in Scratch even if a file there once had the same text', async () => {
     const page = await Page.of(SCRATCH)
     const before = new Date(Date.now() - 1_000_000)

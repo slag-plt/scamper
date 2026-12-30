@@ -200,6 +200,14 @@ export class FileChangedError extends Error {
   }
 }
 
+/** The server has no room for something: the account it belongs to is full, or it is too large. */
+export class NoRoomError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NoRoomError'
+  }
+}
+
 /**
  * @returns a short stand-in for `text`, the same for the same text and in
  *          practice different for any other

@@ -50,6 +50,10 @@ let stores: ReturnType<typeof memoryStores>
 let refuse: (filename: string) => Response | Promise<never> | undefined
 const tooLarge = (name: string) =>
   name === 'photo.png' ? new Response(null, { status: 413 }) : undefined
+const noRoom = (name: string) =>
+  name === 'photo.png'
+    ? Response.json({ error: 'There is no room.' }, { status: 413 })
+    : undefined
 const cutOff = (name: string) =>
   name === 'photo.png' ? Promise.reject(new TypeError('Failed to fetch')) : undefined
 let unmount: () => void
@@ -118,6 +122,15 @@ test('a picture is copied, and so are the files after it', async () => {
   expect(Object.keys(await inAccount())).toEqual(['a.scm', 'photo.png', 'z.scm'])
   expect(await stores.files.read(SCRATCH, 'photo.png')).toEqual(PICTURE)
   expect(queryByRole(document.body, 'dialog')).toBeNull()
+})
+
+test('a file that is refused says why, as the server does', async () => {
+  refuse = noRoom
+  await loadPage()
+  await copyAll()
+  expect(dialog('Some files were not copied')?.textContent)
+    .toContain('photo.png: There is no room.')
+  await click('OK')
 })
 
 test('a file that is refused is named, and does not stop the others', async () => {
