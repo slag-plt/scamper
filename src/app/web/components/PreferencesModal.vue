@@ -114,8 +114,8 @@ const sections: Section[] = [
     rows: [
       {
         kind: 'toggle',
-        label: 'Live evaluation',
-        note: 'Runs the file automatically.',
+        label: 'Autorun',
+        note: 'Runs the file a moment after you stop typing.',
         get: () => liveEvaluation.value,
         set: setLiveEvaluation,
       },

@@ -98,14 +98,14 @@ const isBusy = computed(
 const runTitle = computed(() => {
   if (!props.canRun) return 'Open a file whose name ends in .scm to run it'
   if (props.liveStatus === 'off') return `Run (${appShortcut.run})`
-  if (props.liveStatus === 'pending') return 'Live evaluation: about to run'
-  if (props.liveStatus === 'running') return 'Live evaluation: running now'
-  return 'Live evaluation is on: this file runs when you stop typing'
+  if (props.liveStatus === 'pending') return 'Autorun: about to run'
+  if (props.liveStatus === 'running') return 'Autorun: running now'
+  return 'Autorun is on: this file runs when you stop typing'
 })
 
 const runMenuItems = computed<MenuItem[]>(() => [
   {
-    label: 'Live Evaluation',
+    label: 'Autorun',
     checked: isLive.value,
     run: () => { toggleLiveEvaluation() },
   },

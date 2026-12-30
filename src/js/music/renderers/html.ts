@@ -11,18 +11,21 @@ function render (v: L.Value): HTMLElement {
   const stopButton = document.createElement('button')
   stopButton.textContent = '■'
   let timer: number | undefined
+  const stop = () => {
+    if (timer === undefined) return
+    clearInterval(timer)
+    timer = undefined
+    requireWaf().player.cancelQueue(requireWaf().audioContext)
+  }
   playButton.onclick = function (_e) {
     if (requireWaf().audioContext.state === 'suspended') {
       requireWaf().audioContext.resume().catch(console.error)
     }
+    // One performance at a time, or stopping would only end the last one.
+    stop()
     timer = music_playComposition(composition)
   }
-  stopButton.onclick = function (_e) {
-    if (timer !== undefined) {
-      clearInterval(timer)
-      requireWaf().player.cancelQueue(requireWaf().audioContext)
-    }
-  }
+  stopButton.onclick = stop
   ret.appendChild(playButton)
   ret.appendChild(stopButton)
   return ret

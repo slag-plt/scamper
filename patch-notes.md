@@ -66,6 +66,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - The file drawer now shows folders: make one with the new button at its top, use the menu of a folder to add files to it, rename it or delete it, and choose Move to in the menu of a file to put it in a folder.
 - The file drawer has a search field that lists the files with your text in their name or contents, and clicking a file found by its contents opens it at the first match.
 - Preferences, What's New and the sign-in window now open every time, even after you close them with Esc or by clicking outside them.
+- Pressing play twice no longer plays a sound twice, a sound stops when your program runs again, Live Evaluation is now called Autorun everywhere, and Scamper tells you if you can retrieve a file that you are about to delete.
 - The View menu can now show lists, pairs, vectors and structs as boxes and pointers, and the new Environment panel draws everything your program defined that way.
 - When your changes cannot be saved, such as when the connection drops, your file now stays open instead of losing them when you open, rename or upload a file, and closing the file or signing out asks first.
 - Greatly sped up function contract-checking.

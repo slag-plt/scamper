@@ -14,18 +14,18 @@ async function play() {
   if (player.audioContext.state === 'suspended') {
     await player.audioContext.resume().catch(console.error)
   }
+  // One performance at a time, or stopping would only end the last one.
+  stop()
   timer.value = music_playComposition(props.value)
 }
 
 function stop() {
+  // The queue has the notes of all players, so only one that plays may empty it.
+  if (timer.value === undefined) return
+  window.clearInterval(timer.value)
+  timer.value = undefined
   const player = waf()
-  if (timer.value !== undefined) {
-    window.clearInterval(timer.value)
-    timer.value = undefined
-  }
-  if (player) {
-    player.player.cancelQueue(player.audioContext)
-  }
+  player?.player.cancelQueue(player.audioContext)
 }
 
 onUnmounted(stop)
