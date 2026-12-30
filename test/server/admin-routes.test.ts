@@ -18,6 +18,7 @@ import type { Auth } from '../../server/src/auth'
 import { EventLog } from '../../server/src/event-log'
 import { mariaDbStores } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
+import { ProjectGone } from '../../server/src/stores'
 import type {
   AccountDetail,
   AccountEntry,
@@ -744,6 +745,31 @@ describe.skipIf(DATABASE_URL === undefined)('accounts with a password', () => {
       const [rows] = await sql.query<RowDataPacket[]>(`SELECT 1 FROM ${table}`)
       expect(rows, table).toEqual([])
     }
+  })
+
+  // Each keeps a row that deleting waits for (#986).
+  test('is deleted while its owner makes one copy after the other', async () => {
+    const files = Array.from({ length: 100 }, (_, i) => `${i.toString()}.scm`)
+      .map((name) => ({ name, as: name, isMoved: false }))
+    // Each from another one, so that these do not wait for each other anyway.
+    const essays = Array.from({ length: 20 }, (_, i) => `essay ${i.toString()}`)
+    for (const essay of essays) {
+      await stores.projects.create({ id: essay, ownerId: id, name: essay })
+      await sql.query('INSERT INTO files (project_id, name, contents, updated_at) VALUES ?',
+        [files.map(({ name }) => [essay, name, 'one', '2026-08-01'])])
+    }
+    const copies = essays.map((from) =>
+      stores.documents.createProject({ ownerId: id, name: 'Copy' }, { from, files })
+        .then(() => true, (error: unknown) => {
+          expect(error).toBeInstanceOf(ProjectGone)
+          return false
+        }))
+    expect(await copies[0]).toBe(true)
+    await send('DELETE', `/${id}`)
+    // Those that were still to come are not made any more.
+    expect((await Promise.all(copies)).at(-1)).toBe(false)
+    const [projects] = await sql.query<RowDataPacket[]>('SELECT 1 FROM projects')
+    expect(projects).toEqual([])
   })
 
   test('has their owner sign in with a new address, and stay signed in until then', async () => {

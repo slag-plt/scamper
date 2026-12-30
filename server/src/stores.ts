@@ -119,8 +119,14 @@ export interface Transfers {
 /** Why files did not go into a project: one is missing, or its name is taken there. */
 export type Refused = { missing: string } | { taken: string }
 
-/** What was to be saved is in a project that has been deleted meanwhile. */
+/** What was to be saved is in a project that is deleted by now, or not theirs any more. */
 export class ProjectGone extends Error {}
+
+/** Whoever changes a project may only view it by now. */
+export class OnlyToView extends Error {}
+
+/** So many files were to be copied at once, or so large ones, that others would wait (#986). */
+export class TooMuch extends Error {}
 
 /** What a project or a lab is called and the id of whose it is, for the log (#920). */
 export interface Owned {
@@ -367,6 +373,9 @@ export interface FileStore {
   read(projectId: string, name: string): Promise<Uint8Array | undefined>
 
   exists(projectId: string, name: string): Promise<boolean>
+
+  /** @returns how many bytes the files with these `names` have together */
+  sizeOf(projectId: string, names: string[]): Promise<number>
 
   /**
    * Saves `bytes` to `name`, creating it if it does not already exist.

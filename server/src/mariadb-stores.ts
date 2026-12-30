@@ -292,6 +292,9 @@ export class MariaDbProjects implements Projects {
         WHERE project_id IN (?) AND user_id <> ? ORDER BY joined_at, user.id`,
       [rows.map(({ id }) => id as string), userId],
     )
+    // Once, and not for each project, or thousands of them would take seconds (#987).
+    const others = new Map(rows.map(({ id }) => [id as string, [] as string[]]))
+    for (const each of members) others.get(each.project_id as string)?.push(each.name as string)
     return rows.map((row) => ({
       id: row.id as string,
       name: row.name as string,
@@ -299,7 +302,7 @@ export class MariaDbProjects implements Projects {
       role: row.role as Role,
       others: [
         ...(row.role === 'owner' ? [] : [row.owner as string]),
-        ...members.filter((each) => each.project_id === row.id).map((each) => each.name as string),
+        ...others.get(row.id as string) ?? [],
       ],
       isScratch: row.isScratch === 1,
       isArchived: row.isArchived === 1,
@@ -511,6 +514,15 @@ export class MariaDbFileStore implements FileStore {
       [projectId, name],
     )
     return rows.length === 0 ? undefined : toBytes(rows[0].contents)
+  }
+
+  async sizeOf(projectId: string, names: string[]): Promise<number> {
+    if (names.length === 0) return 0
+    const [[{ size }]] = await this.sql.query<RowDataPacket[]>(
+      'SELECT SUM(OCTET_LENGTH(contents)) AS size FROM files WHERE project_id = ? AND name IN (?)',
+      [projectId, names],
+    )
+    return Number(size ?? 0)
   }
 
   async write(

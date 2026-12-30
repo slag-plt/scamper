@@ -349,12 +349,12 @@ A request gets a 403 if its `Origin` is none that the server knows (`BETTER_AUTH
 | `POST`   | `{project}/documents`             | `{ name }`: the file's `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
 | `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |
 | `GET`    | `/api/v1/projects`                | `{ projects: ProjectEntry[] }`, the last changed first |
-| `POST`   | `/api/v1/projects`                | `{ name, from? }`: a new project's `{ id }`, with copies of the files in `from` (`ProjectFiles`); or 404 for one that is missing, and 409 for two of one name |
+| `POST`   | `/api/v1/projects`                | `{ name, from? }`: a new project's `{ id }`, with copies of the files in `from` (`ProjectFiles`); or 404 for one that is missing, 409 for two of one name, and 413 for more than 1,000 or 100 MB |
 | `GET`    | `/api/v1/projects/{id}`           | its `ProjectEntry`, also for an instructor of its lab, who does not have it in the list |
 | `PATCH`  | `/api/v1/projects/{id}`           | `{ name }`                                  |
 | `DELETE` | `/api/v1/projects/{id}`           | delete it for good, with all that is in it; or 409 while others have it |
 | `PUT`, `DELETE` | `/api/v1/projects/{id}/archived` | put it out of the way in one's own list, or back |
-| `POST`   | `/api/v1/projects/{id}/files`     | `{ from }`: copy files into it; or 409 and the name that is `{ taken }` |
+| `POST`   | `/api/v1/projects/{id}/files`     | `{ from }`: copy files into it; or 409 and the name that is `{ taken }`, and 413 as above |
 | `GET`, `DELETE` | `/api/v1/projects/{id}/sharing` | its `{ links, members }` (`Sharing`); no longer share it with anyone |
 | `PUT`, `DELETE` | `/api/v1/projects/{id}/sharing/links/{access}` | make its link to `edit` or `view`, unless there is one; end that link |
 | `DELETE` | `/api/v1/projects/{id}/sharing/members/{user}` | remove one person, which ends the links too |

@@ -14,6 +14,7 @@ import * as Y from 'yjs'
 
 import { fingerprint } from '../../src/fs/fs'
 import { addsNothing } from '../../src/history/policy'
+import type { Access } from '../../src/fs/projects'
 import type { Snapshot } from '../../src/history/history'
 import { editTo, isDocumentName, normalise, textIn } from '../../src/live/text'
 import { applyInTime } from './apply-in-time'
@@ -21,7 +22,9 @@ import {
   checksum,
   decodeText,
   encodeText,
+  OnlyToView,
   ProjectGone,
+  TooMuch,
   type DocumentStore,
   type FileStore,
   type HistoryStore,
@@ -60,6 +63,13 @@ export const MAX_PARTS = 300_000
 
 /** How much of a document may wait to be stored: more than the longest paste. */
 const MAX_UNSTORED_BYTES = 10_000_000
+
+/**
+ * The most files that can be copied at once, and bytes in them (#986). Nobody else can change
+ * their owner's account until they are.
+ */
+const MAX_COPIED = 1000
+const MAX_COPIED_BYTES = 100_000_000
 
 /** How often to take in what something else keeps writing. */
 const MAX_TRIES = 4
@@ -149,9 +159,12 @@ export class Documents {
    */
   private readonly turn = takeTurns()
 
+  /** One copy at a time for each person, since each keeps a connection to the database. */
+  private readonly turnToCopy = takeTurns()
+
   constructor(
     private readonly stores: {
-      projects: Pick<Projects, 'create' | 'addFiles' | 'remove'>
+      projects: Pick<Projects, 'create' | 'addFiles' | 'remove' | 'roleOf'>
       files: Omit<FileStore, 'list'>
       documents: DocumentStore
       history: HistoryStore
@@ -176,8 +189,11 @@ export class Documents {
   /**
    * Saves a file, as `FileStore.write` does. If pages have it open, what differs
    * becomes an edit that they all see.
-   * @param author the id of who saves it
+   * @param author the id of who saves it. This fails, as all that follows, if they may not
+   *        edit the project any more when its turn comes.
    * @returns whether it was saved, which it then is in the database too
+   * @throws ProjectGone
+   * @throws OnlyToView
    */
   write(
     file: FileName,
@@ -185,7 +201,8 @@ export class Documents {
     expected?: string,
     author?: string,
   ): Promise<boolean> {
-    return this.turn(file.projectId, () => this.writeNow(file, bytes, expected, author))
+    return this.turnToEdit(file.projectId, author, () =>
+      this.writeNow(file, bytes, expected, author))
   }
 
   private async writeNow(
@@ -245,7 +262,7 @@ export class Documents {
     author: string,
   ): Promise<RecordOutcome> {
     const { projectId, name } = file
-    return this.turn(projectId, async () => {
+    return this.turnToEdit(projectId, author, async () => {
       const open = await this.loadedOf(file)
       if (open === undefined) {
         return this.stores.history.record(projectId, name, contents, now, isForced, [author])
@@ -259,7 +276,7 @@ export class Documents {
    * @param author the id of who does, as for `remove` and `addFiles`
    */
   rename(file: FileName, to: string, author?: string): Promise<boolean> {
-    return this.turn(file.projectId, async () => {
+    return this.turnToEdit(file.projectId, author, async () => {
       const open = await this.loadedOf(file)
       const replaced = await this.loadedOf({ ...file, name: to })
       // The version stays only if `file` has no history to bring along.
@@ -284,7 +301,7 @@ export class Documents {
 
   /** Deletes a file, as `FileStore.remove` does, with its last text as a version. */
   remove(file: FileName, now: Date, author?: string): Promise<boolean> {
-    return this.turn(file.projectId, async () => {
+    return this.turnToEdit(file.projectId, author, async () => {
       const open = await this.loadedOf(file)
       if (open !== undefined) await this.save(open, 'forced')
 
@@ -297,58 +314,132 @@ export class Documents {
     })
   }
 
+  /**
+   * Does `action` when nothing else is done to the files of a project, unless `author` lost
+   * it while this waited (#993).
+   */
+  private turnToEdit<T>(
+    projectId: string,
+    author: string | undefined,
+    action: () => Promise<T>,
+  ): Promise<T> {
+    return this.turn(projectId, async () => {
+      await this.checkAccess(author, projectId, 'edit')
+      return action()
+    })
+  }
+
+  /**
+   * @param userId who wants to view or edit a project, if anyone is said to
+   * @throws ProjectGone if they have no part in it by now
+   * @throws OnlyToView if they want to edit it
+   */
+  private async checkAccess(
+    userId: string | undefined,
+    projectId: string,
+    wanted: Access,
+  ): Promise<void> {
+    if (userId === undefined) return
+    const role = await this.stores.projects.roleOf(userId, projectId)
+    if (role === undefined) throw new ProjectGone()
+    if (role === 'view' && wanted === 'edit') throw new OnlyToView()
+  }
+
   // ---------- whole projects ----------
 
   /**
-   * Makes a project, as `Projects.create` does.
+   * Makes a project, as `Projects.create` does. Its owner has to have a part in the one that
+   * the files are from, unless it is a lab's: then they have followed its link.
    * @returns its id, or why it was not made
+   * @throws ProjectGone
+   * @throws TooMuch
    */
   async createProject(
     project: Omit<NewProject, 'id'>,
     files?: Transfers,
   ): Promise<{ id: string } | Refused> {
     const id = randomUUID()
+    const { ownerId, labId } = project
     const create = () => this.stores.projects.create({ ...project, id }, files)
-    const refused = await (files === undefined ? create() : this.transfer(id, files, create))
+    const refused = files === undefined
+      ? await create()
+      : await this.transfer(id, files, ownerId, async () => {
+          if (labId === undefined) await this.checkAccess(ownerId, files.from, 'view')
+          return create()
+        })
     return refused ?? { id }
   }
 
-  /** Copies or moves files into a project, as `Projects.addFiles` does. */
+  /**
+   * Copies or moves files into a project, as `Projects.addFiles` does.
+   * @throws TooMuch
+   */
   addFiles(projectId: string, files: Transfers, author?: string): Promise<Refused | undefined> {
-    return this.transfer(projectId, files, async () => {
+    return this.transfer(projectId, files, author, async () => {
+      await this.checkAccess(author, files.from, 'view')
+      await this.checkAccess(author, projectId, 'edit')
       const refused = await this.stores.projects.addFiles(projectId, files)
       if (refused === undefined) await this.note(projectId, author)
       return refused
     })
   }
 
-  /** Has `work` copy or move files into the project `to`, with what was just typed. */
+  /**
+   * Has `work` copy or move files into the project `to`, with what was just typed. A copy
+   * does not hold up the project that it is from, which one may only view (#986).
+   */
   private transfer(
     to: string,
     { from, files }: Transfers,
+    person: string | undefined,
     work: () => Promise<Refused | undefined>,
   ): Promise<Refused | undefined> {
-    return this.turnOfBoth(from, to, async () => {
-      const moving: Loaded[] = []
-      for (const { name, isMoved } of files) {
-        const open = await this.loadedOf({ projectId: from, name })
-        if (open === undefined) continue
-        await this.save(open, isMoved ? 'forced' : 'due')
-        if (isMoved) moving.push(open)
+    const moved = files.filter(({ isMoved }) => isMoved)
+    const copied = files.filter(({ isMoved }) => !isMoved).map(({ name }) => name)
+    return this.turnToCopy(person ?? '', async () => {
+      if (
+        copied.length > MAX_COPIED ||
+        await this.stores.files.sizeOf(from, copied) > MAX_COPIED_BYTES
+      ) {
+        throw new TooMuch('At most 1,000 files can be copied at once, and 100 MB of them')
       }
+      await this.storeAllIn(from)
+      return this.turnOfBoth(moved.length === 0 ? to : from, to, async () => {
+        const moving: Loaded[] = []
+        for (const { name } of moved) {
+          const open = await this.loadedOf({ projectId: from, name })
+          if (open === undefined) continue
+          await this.save(open, 'forced')
+          moving.push(open)
+        }
 
-      const refused = await this.orAskAgain(moving, work())
-      if (refused !== undefined) return refused
-      for (const open of moving) this.end(open, `moved:${to}`)
-      if (files.some(({ isMoved }) => isMoved)) this.tellFilesChanged(from)
-      this.tellFilesChanged(to)
-      return undefined
+        const refused = await this.orAskAgain(moving, work())
+        if (refused !== undefined) return refused
+        for (const open of moving) this.end(open, `moved:${to}`)
+        if (moved.length > 0) this.tellFilesChanged(from)
+        this.tellFilesChanged(to)
+        return undefined
+      })
     })
   }
 
-  /** Deletes a project, as `Projects.remove` does. */
-  removeProject(projectId: string): Promise<boolean> {
-    return this.removing(projectId, () => this.stores.projects.remove(projectId))
+  /** Stores what was just typed into the files of a project. */
+  private async storeAllIn(projectId: string): Promise<void> {
+    const unstored = this.loadedIn(projectId).filter(({ id }) => !this.isStored(id))
+    await Promise.all(unstored.map(({ id }) => this.store(id)))
+  }
+
+  /**
+   * Deletes a project, as `Projects.remove` does.
+   * @param owner who asks for it. It can have become someone else's while this waited, as
+   *        that person's account was deleted.
+   * @throws ProjectGone if it is not theirs any more
+   */
+  removeProject(projectId: string, owner?: string): Promise<boolean> {
+    return this.removing(projectId, async () => {
+      await this.checkAccess(owner, projectId, 'edit')
+      return this.stores.projects.remove(projectId)
+    })
   }
 
   /**

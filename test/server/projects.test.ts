@@ -303,6 +303,29 @@ describe.each([
         expect(await filesIn(lab)).toEqual({ 'a.scm': 'one', 'b.scm': 'two' })
       })
 
+      test('is not changed by a request of someone who lost it meanwhile', async () => {
+        await join('edit')
+        const { projects } = stores
+        const roleOf = projects.roleOf.bind(projects)
+        const path = `/projects/${lab}/fs/files/a.scm`
+        const saveAs = async (change: () => Promise<unknown>) => {
+          // Once it is let in, and before it gets its turn.
+          vi.spyOn(projects, 'roleOf').mockImplementationOnce(async (...args) => {
+            const role = await roleOf(...args)
+            await change()
+            return role
+          })
+          return (await send('PUT', path, new TextEncoder().encode('two'), 'grace')).status
+        }
+        expect(await saveAs(async () => {
+          await sharing('DELETE', '/members/grace')
+          await join('view')
+        })).toBe(403)
+        await join('edit')
+        expect(await saveAs(() => sharing('DELETE', '/members/grace'))).toBe(404)
+        expect(await filesIn(lab)).toEqual({ 'a.scm': 'one' })
+      })
+
       test('gives up no file to those who may edit it', async () => {
         await join('edit')
         const from = { project: lab, folder: '', names: [], move: 'a.scm' }
@@ -449,6 +472,19 @@ describe.each([
         const add = await send('POST', `/projects/${home}/files`, { from: from({ names: ['data.csv'] }) })
         expect(add.status).toBe(409)
         expect(await filesIn(home)).toMatchObject({ 'data.csv': '1,2' })
+      })
+
+      test('takes at most 1,000 of them at once', async () => {
+        const names = Array.from({ length: 1000 }, (_, i) => `${i.toString()}.scm`)
+        const from = await scratch()
+        const copy = (names: string[]) =>
+          send('POST', '/projects', { name: 'Copy', from: { project: from, folder: '', names } })
+        const { status, body } = await copy([...names, 'one more.scm'])
+        expect([status, body]).toEqual(
+          [413, { error: 'At most 1,000 files can be copied at once, and 100 MB of them' }])
+        expect((await copy(names)).status).toBe(404)
+        await Promise.all(names.map((name) => save(from, name, name)))
+        expect((await copy(names)).status).toBe(200)
       })
 
       test('needs to be told which', async () => {

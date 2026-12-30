@@ -110,6 +110,10 @@ Such a change gives the database a new version: see "Changing the tables" in `do
 - Files only ever move out of one's own Scratch, into a new project, and take their history along.
   Everything else copies, and a copy starts without a history.
   Both go through `Documents`, which does all of it or nothing, along with making the project if that is new.
+- At most 1,000 files are copied at once, and 100 MB of them, also as someone starts from a lab. One person copies one thing at a time.
+  Each copy keeps a connection to the database, and has whoever deletes their account wait.
+  Before a copy the database stores what was just typed. The copy itself does not hold up the project that it is from, which one may only view (#986).
+  Moving a file does, but that is always one's own Scratch.
 - When a project gets other files, other names for them, or other people, every page that has a file of it open is told (`project-changed`), and asks for what it shows.
 
 **A project is shared by a link** (#903).
@@ -132,7 +136,8 @@ Its owner makes one to edit it, one to view it, or both, and whoever joins by on
 - A change is in the database first, and then each page of whom it is about is checked again, and has its file closed if it may do more or less than before.
   The page asks for the file again, and so learns what it may do now.
   A document can take a while to load, so a page is also checked once it is connected, or someone removed meanwhile would get in.
-  A request that is under way as someone is removed can still be answered, or save its file.
+  A request that is under way as someone is removed can still be answered.
+  One that changes the files, or deletes the project, waits for its turn there, and then has to be allowed to them still (#993).
 - When an owner's account is deleted, a project goes to the member who may edit it and joined first (`giveUpProjects`), and is deleted if there is none.
   That is done by another process (`user-delete`), so a page of theirs that is open stays until its session is checked, within 30 seconds.
 
