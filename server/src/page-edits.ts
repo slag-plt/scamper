@@ -33,8 +33,13 @@ interface Range {
  * @returns whether `document` may take `update`: it holds nothing but text as an
  *          editor has it, and not too much. Anything else would stay in the document
  *          for good, and stop the editor of everyone who opens it.
+ * @param mayTypeAs tells whether whoever sends it may bring something new by the page `id`
  */
-export function isAllowed(document: Y.Doc, update: Uint8Array): boolean {
+export function isAllowed(
+  document: Y.Doc,
+  update: Uint8Array,
+  mayTypeAs: (id: number) => boolean = () => true,
+): boolean {
   if (!isPlain(update)) return false
   const { structs, ds } = Y.decodeUpdate(update)
   if (!structs.every(isInText)) return false
@@ -45,8 +50,11 @@ export function isAllowed(document: Y.Doc, update: Uint8Array): boolean {
     added.set(client, added.get(client) ?? [])
     added.get(client)?.push(struct)
   }
+  const isNew = (client: number, parts: Part[]) =>
+    parts.some((part) => endOf(part) > Y.getState(document.store, client))
   return (
     [...added.values()].every((parts) => areInOrder(parts.map(rangeOf))) &&
+    [...added].every(([client, parts]) => !isNew(client, parts) || mayTypeAs(client)) &&
     [...ds.clients.keys()].every((client) => client < MAX_NUMBER) &&
     [...ds.clients.values()].every(areInOrder) &&
     lengthWith(document, added, ds.clients) <= MAX_LENGTH

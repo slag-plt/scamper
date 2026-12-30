@@ -20,6 +20,7 @@ import {
   createLiveChannel,
   LIVE_PATH,
   LIVE_SERVER_OPTIONS,
+  MAX_SOCKETS,
   type LiveChannel,
   type LiveUser,
 } from '../../server/src/live'
@@ -209,6 +210,52 @@ describe('a request that no browser makes', () => {
     await beats(1)
     answer()
     await once(connect(), 'open')
+  })
+})
+
+describe('a socket that the server closes', () => {
+  /** @returns after how long the server lets go of a client that does not answer */
+  async function timeToEnd(open: () => Promise<void>): Promise<number> {
+    const socket = askByHand()
+    socket.resume()
+    await once(socket, 'data')
+    await open()
+    const from = Date.now()
+    await once(socket, 'end')
+    socket.destroy()
+    return Date.now() - from
+  }
+
+  test('is gone a second later, whatever its page does', async () => {
+    expect(await timeToEnd(async () => {
+      userOf = () => Promise.resolve('signedOut')
+      await live.checkPagesOf('user-1')
+    })).toBeLessThan(1500)
+    // That one was refused.
+    expect(await timeToEnd(() => Promise.resolve())).toBeLessThan(1500)
+  })
+})
+
+describe('one person', () => {
+  test('has only so many sockets', async () => {
+    userOf = ({ cookie = '' }) => Promise.resolve({ id: cookie, name: cookie })
+    const open = (cookie: string) => connect({ headers: { cookie } })
+    const theirs = Array.from({ length: MAX_SOCKETS }, () => open('ada'))
+    await Promise.all(theirs.map((page) => once(page, 'open')))
+    expect(await closeCode(open('ada'))).toBe(CLOSED.unavailable)
+    expect(theirs.every(({ readyState }) => readyState === WebSocket.OPEN)).toBe(true)
+
+    const ben = open('ben')
+    await once(ben, 'open')
+    await beats(2)
+    expect(ben.readyState).toBe(WebSocket.OPEN)
+
+    theirs[0].close()
+    await once(theirs[0], 'close')
+    const again = open('ada')
+    await once(again, 'open')
+    await beats(2)
+    expect(again.readyState).toBe(WebSocket.OPEN)
   })
 })
 
