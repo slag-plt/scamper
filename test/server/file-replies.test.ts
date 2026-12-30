@@ -6,7 +6,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-import { freePort, startServer } from './server-process'
+import { freePort, scratchIn, startServer } from './server-process'
 
 let server: ChildProcess
 let api: string
@@ -20,7 +20,8 @@ afterAll(() => { server.kill('SIGKILL') })
 
 test('a file is a download, and never a page', async () => {
   const PAGE = '<script>alert(document.cookie)</script>'
-  const saved = await fetch(`${api}/fs/files/page.html`, {
+  const scratch = await scratchIn(api)
+  const saved = await fetch(`${scratch}/fs/files/page.html`, {
     method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: PAGE,
   })
   expect(saved.ok).toBe(true)
@@ -29,7 +30,7 @@ test('a file is a download, and never a page', async () => {
   const root = `${api}/admin/accounts/${accounts[0].id}/projects`
   const { projects } = await (await fetch(root)).json() as { projects: { id: string }[] }
   for (const address of [
-    `${api}/fs/files/page.html`,
+    `${scratch}/fs/files/page.html`,
     `${root}/${projects[0].id}/fs/files/page.html`,
   ]) {
     const response = await fetch(address)

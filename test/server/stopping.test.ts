@@ -9,12 +9,13 @@ import { Agent, request } from 'node:http'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { WebSocket } from 'ws'
 
-import { freePort, startServer } from './server-process'
+import { freePort, scratchIn, startServer } from './server-process'
 
 let port: number
 let server: ChildProcess
 
 const url = (path: string) => `http://127.0.0.1:${port.toString()}/api/v1/${path}`
+const fileUrl = async () => `${await scratchIn(url('').slice(0, -1))}/fs/files/a.scm`
 
 beforeEach(async () => {
   port = await freePort()
@@ -35,8 +36,8 @@ test('a server that is stopped ends cleanly', async () => {
  * Saves a file over a connection that is kept, as Caddy does, taking a while.
  * @returns whether the server answered
  */
-async function slowSave(agent: Agent): Promise<boolean> {
-  const save = request(url('fs/files/a.scm'), {
+async function slowSave(address: string, agent: Agent): Promise<boolean> {
+  const save = request(address, {
     method: 'PUT',
     agent,
     headers: { 'Content-Type': 'application/octet-stream' },
@@ -54,10 +55,11 @@ async function slowSave(agent: Agent): Promise<boolean> {
 }
 
 test('a server that is stopped does not wait for connections that are kept busy', async () => {
+  const address = await fileUrl()
   const clients = [0, 1, 2, 3].map(async () => {
     const agent = new Agent({ keepAlive: true, maxSockets: 1 })
     let saves = 0
-    while (await slowSave(agent)) saves++
+    while (await slowSave(address, agent)) saves++
     agent.destroy()
     return saves
   })
@@ -79,7 +81,7 @@ test('a server that is stopped tells the pages that are connected', async () => 
 })
 
 test('a server that is stopped finishes the save it is in the middle of', async () => {
-  const save = request(url('fs/files/a.scm'), {
+  const save = request(await fileUrl(), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/octet-stream', Expect: '100-continue' },
   })

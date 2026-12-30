@@ -9,6 +9,7 @@ import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import * as FS from '../../../src/fs'
 import { fingerprint } from '../../../src/fs/fs'
 import { initialize } from '../../../src/scamper'
+import { SCRATCH, SCRATCH_PROJECT } from '../../stubs/file-server'
 import { LiveServer } from '../../stubs/live-server'
 import { FakeLocks } from '../../stubs/locks'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
@@ -51,7 +52,7 @@ let unmount: () => void
 
 function start() {
   FS.setBackend(session.isSignedIn
-    ? FS.serverBackend(server.url)
+    ? FS.serverBackend(server.url, SCRATCH_PROJECT)
     : FS.localBackend(inBrowser))
   const ide = mount(IdeApp, { attachTo: document.body })
   unmount = () => { ide.unmount() }
@@ -158,7 +159,7 @@ test('what another tab remembers is not forgotten', async () => {
   const stored = readStoredConfig()
   if (stored === null) throw new Error('Nothing is stored')
   writeStoredConfig({ ...stored, lastVersionAccessed: '999.0.0' })
-  const project = 'scamper.project.scratch'
+  const project = `scamper.project.${SCRATCH}`
   localStorage.setItem(project, JSON.stringify({ recentFiles: ['hw.scm'] }))
   getByRole(document.body, 'button', { name: 'Open lab.scm' }).click()
   await vi.waitFor(() => {

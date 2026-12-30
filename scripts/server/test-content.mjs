@@ -47,7 +47,6 @@ async function signIn(email) {
         cookie,
         origin: process.env.ORIGIN ?? '',
         'content-type': isFile ? 'application/octet-stream' : 'application/json',
-        'scamper-client': 'test-server',
       },
       body: isFile ? new Uint8Array(body) : JSON.stringify(body),
     })

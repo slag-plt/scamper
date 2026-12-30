@@ -12,6 +12,7 @@ import {
 import { FlatFileHistory } from '../../src/history/flat-file'
 import { ServerHistory } from '../../src/history/server'
 import ServerFileSystem from '../../src/fs/server'
+import { SCRATCH_PROJECT } from '../stubs/file-server'
 import { MockFileSystem } from '../stubs/mock-file-system'
 import { NotSignedInError } from '../../src/fs/session'
 import { initializeBackend } from '../../src/app/web/server-session'
@@ -29,7 +30,7 @@ describe('backend pairing', () => {
   })
 
   test('a server file system gets the server history', () => {
-    const backend = serverBackend('/api/v1')
+    const backend = serverBackend('/api/v1', SCRATCH_PROJECT)
     expect(backend.fs).toBeInstanceOf(ServerFileSystem)
     expect(backend.history).toBeInstanceOf(ServerHistory)
   })
@@ -45,16 +46,13 @@ describe('backend pairing', () => {
       const project = {
         id: 'a/b', name: 'lab', owner: 'Ada', role: 'owner', others: [], isScratch: false,
       } satisfies OpenProject
-      for (const backend of [serverBackend('/api/v1/'), serverBackend('/api/v1', project)]) {
-        await backend.fs.getFileList()
-        await backend.history.list()
-      }
+      const backend = serverBackend('/api/v1/', project)
+      await backend.fs.getFileList()
+      await backend.history.list()
       const urls = fetchMock.mock.calls.map(([target]) =>
         target instanceof Request ? target.url : String(target),
       )
       expect(urls).toEqual([
-        '/api/v1/fs/files',
-        '/api/v1/history/files',
         '/api/v1/projects/a%2Fb/fs/files',
         '/api/v1/projects/a%2Fb/history/files',
       ])
@@ -126,7 +124,7 @@ describe('a session that has ended', () => {
 
   test('is told apart from a failure by the file system', async () => {
     refuse()
-    const { fs } = serverBackend('/api/v1')
+    const { fs } = serverBackend('/api/v1', SCRATCH_PROJECT)
     await expect(fs.getFileList()).rejects.toThrow(NotSignedInError)
     await expect(fs.loadFile('hello.scm')).rejects.toThrow(NotSignedInError)
     await expect(fs.saveFile('hello.scm', 'x')).rejects.toThrow(NotSignedInError)
@@ -134,7 +132,7 @@ describe('a session that has ended', () => {
 
   test('is told apart from a failure by the history', async () => {
     refuse()
-    const { history } = serverBackend('/api/v1')
+    const { history } = serverBackend('/api/v1', SCRATCH_PROJECT)
     await expect(history.list()).rejects.toThrow(NotSignedInError)
     await expect(history.index('hello.scm')).rejects.toThrow(NotSignedInError)
     // read() treats 404 as "no such snapshot", so it needs its own 401 check

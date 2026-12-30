@@ -6,7 +6,9 @@ import { beforeAll, beforeEach, expect, test } from 'vitest'
 import {
   allSaved, isSaved, openFile, shows, signIn, startWith, textOf, type,
 } from './scamper'
-import { ask, putFile, SCAMPER_URL, student } from './server'
+import {
+  ask, PROJECTS_URL, putFile, removeFiles, SCAMPER_URL, scratchOf, student,
+} from './server'
 
 const STUDENT = student(1)
 const TEXT = '; one\n; two\n; three'
@@ -46,15 +48,12 @@ test('typing goes on where it was while the file is moved', async () => {
   const letters = 'abcdefghijklmnopqrstuvwxyz'.repeat(2)
   const typing = type(here, 1, letters)
   await expect.poll(() => textOf(here)).toContain('def')
-  const moved = await there.request.post(`${SCAMPER_URL}/api/v1/fs/rename`, {
-    headers: { 'Scamper-Client': 'e2e' },
-    data: { from: 'lab.scm', to: 'moved/lab.scm' },
-  })
-  expect(moved.ok()).toBe(true)
+  await ask(there, 'POST', `${PROJECTS_URL}/${await scratchOf(there)}/fs/rename`,
+    { from: 'lab.scm', to: 'moved/lab.scm' })
   await typing
   await isSaved(here)
   expect(await textOf(here)).toBe(`; one${letters}\n; two\n; three`)
-  await there.request.delete(`${SCAMPER_URL}/api/v1/fs/files/moved%2Flab.scm`)
+  await removeFiles(there, 'moved/lab.scm')
 })
 
 test('two tabs of one browser are like two computers, except for who is signed in', async () => {

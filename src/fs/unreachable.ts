@@ -51,8 +51,9 @@ const UNREACHABLE_STATUSES = new Set([502, 503, 504])
 export const ANSWER_TIMEOUT_MS = 5000
 
 /**
- * The header that says which version of Scamper a request comes from. Releases
- * up to 4.11.0 send none, which is how the server can tell them apart (#902).
+ * The header that says which version of Scamper a request comes from. Releases up to
+ * 4.11.0 send none. No server goes by it yet, but one may have to tell versions apart that
+ * are open by then (#902).
  */
 export const CLIENT_HEADER = 'Scamper-Client'
 

@@ -133,7 +133,7 @@ class Person {
     const saved = await fetch(`${API}/projects/${project}/fs/files/lab.scm`, {
       method: 'PUT',
       headers: {
-        cookie: this.cookie, 'Content-Type': 'application/octet-stream', 'Scamper-Client': 'load',
+        cookie: this.cookie, Origin: origin, 'Content-Type': 'application/octet-stream',
       },
       body: PROGRAM,
     })

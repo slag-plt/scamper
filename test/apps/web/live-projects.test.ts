@@ -7,7 +7,7 @@ import {
   UnsavedEdits,
   type Edits,
 } from '../../../src/app/web/unsaved-edits'
-import { serverBackend, type Backend } from '../../../src/fs'
+import type { Backend } from '../../../src/fs'
 import { fingerprint } from '../../../src/fs/fs'
 import type { Access } from '../../../src/fs/projects'
 import { ServerProjects } from '../../../src/fs/server-projects'
@@ -420,12 +420,4 @@ test('edits that cannot be set aside stay where they were', () => {
     .mockImplementationOnce(() => { throw new Error('quota') }).mockImplementation(setItem)
   unsaved.setAside()
   expect(new UnsavedEdits(USER, '2').earlier()).toMatchObject([{ contents: 'mine' }])
-})
-
-test('a page of a release without projects shows the files of Scratch', async () => {
-  const page = new Page(serverBackend(server.url))
-  await page.session.switchTo('lab.scm', () => undefined)
-  page.type('two')
-  await page.file.pin()
-  expect(await filesIn(SCRATCH)).toEqual({ 'lab.scm': 'two' })
 })

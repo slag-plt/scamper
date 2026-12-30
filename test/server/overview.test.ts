@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 
 import type { Overview } from '../../src/fs/admin'
 import { connectPage } from './live-page'
-import { freePort, startServer } from './server-process'
+import { freePort, scratchIn, startServer } from './server-process'
 
 let port: number
 let server: ChildProcess
@@ -25,10 +25,11 @@ test('the overview counts who has a file open', async () => {
     const response = await fetch(`${origin}/api/v1/admin/overview`)
     return (await response.json() as Overview).people
   }
-  await fetch(`${origin}/api/v1/fs/files/a.scm`, {
+  const scratch = await scratchIn(`${origin}/api/v1`)
+  await fetch(`${scratch}/fs/files/a.scm`, {
     method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: '(+ 1 2)',
   })
-  const opened = await fetch(`${origin}/api/v1/documents`, {
+  const opened = await fetch(`${scratch}/documents`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'a.scm' }),
@@ -36,7 +37,7 @@ test('the overview counts who has a file open', async () => {
   const { docId } = await opened.json() as { docId: string }
   expect(await people()).toBe(0)
 
-  const page = connectPage(docId, port, { origin })
+  const page = connectPage(docId, port, { origin }, `?project=${scratch.split('/').at(-1)}`)
   await expect.poll(people).toBe(1)
   page.provider.destroy()
   await expect.poll(people).toBe(0)

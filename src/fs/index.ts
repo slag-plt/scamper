@@ -28,10 +28,9 @@ export function localBackend(fs: FS, project?: OpenProject): Backend {
  *          one row per snapshot in the server's database, rather than `.history`
  *          blobs written back into the storage the server itself provides.
  * @param baseUrl the API root the deployment advertises, e.g. `/api/v1`
- * @param project the one that has the files, or undefined for the Scratch project of
- *        whoever is signed in
+ * @param project the one that has the files
  */
-export function serverBackend(baseUrl: string, project?: OpenProject): Backend {
+export function serverBackend(baseUrl: string, project: OpenProject): Backend {
   const url = projectUrl(baseUrl, project)
   return {
     fs: ServerFileSystem.create(url),
@@ -42,9 +41,8 @@ export function serverBackend(baseUrl: string, project?: OpenProject): Backend {
 }
 
 /** @returns the address that the files of `project` are below, as `serverBackend` has it */
-export function projectUrl(baseUrl: string, project?: Pick<OpenProject, 'id'>): string {
-  const root = baseUrl.replace(/\/+$/, '')
-  return project === undefined ? root : `${root}/projects/${encodeURIComponent(project.id)}`
+export function projectUrl(baseUrl: string, { id }: Pick<OpenProject, 'id'>): string {
+  return `${baseUrl.replace(/\/+$/, '')}/projects/${encodeURIComponent(id)}`
 }
 
 /** Initializes the global backend to the browser's Scratch project, unless there is one. */

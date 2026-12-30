@@ -35,7 +35,7 @@ const said = ({ actor, kind, subject, name, detail }: LogEntry): Said =>
 const send = (userId: string, method: string, path: string, body?: unknown) => {
   const { pathname, searchParams } = new URL(API_ROOT + path, ORIGIN)
   return route({
-    method, path: pathname, query: searchParams, body, client: 'test', isFromSite: true,
+    method, path: pathname, query: searchParams, body, isFromSite: true,
     now: new Date(), userId,
   }, stores)
 }

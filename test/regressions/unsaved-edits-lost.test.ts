@@ -6,7 +6,7 @@ import * as Connectivity from '../../src/app/web/connectivity'
 import { UnsavedEdits } from '../../src/app/web/unsaved-edits'
 import * as FS from '../../src/fs'
 import { initialize } from '../../src/scamper'
-import { SCRATCH, USER } from '../stubs/file-server'
+import { SCRATCH, SCRATCH_PROJECT, USER } from '../stubs/file-server'
 import { LiveServer } from '../stubs/live-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../stubs/memory-storage'
 import { MockFileSystem } from '../stubs/mock-file-system'
@@ -77,7 +77,7 @@ async function files() {
 async function visit(user: string | null = 'ada', theirs?: MockFileSystem) {
   leave()
   session.user = user
-  FS.setBackend(theirs ? FS.localBackend(theirs) : FS.serverBackend(server.url))
+  FS.setBackend(theirs ? FS.localBackend(theirs) : FS.serverBackend(server.url, SCRATCH_PROJECT))
   const ide = mount(IdeApp, { attachTo: document.body })
   leave = () => {
     ide.unmount()

@@ -123,8 +123,8 @@ export class LiveDocument implements OpenFile {
   others: readonly Person[] = []
   readonly docId: string
   private filename: string
-  /** The id of the project that has the file. Without one it is the account's Scratch. */
-  private readonly project: string | undefined
+  /** The id of the project that has the file. */
+  private readonly project: string
   private readonly provider: HocuspocusProvider
   private readonly options: LiveOptions
   /** The edits made here that are not in the database yet, as far as is known. */
@@ -160,12 +160,12 @@ export class LiveDocument implements OpenFile {
 
   /**
    * @param docId what the server calls the document of the file
-   * @param project the id of the project that `socket` is for, if not of Scratch
+   * @param project the id of the project that `socket` is for
    */
   constructor(
     name: string,
     docId: string,
-    project: string | undefined,
+    project: string,
     socket: LiveSocket,
     options: LiveOptions,
   ) {

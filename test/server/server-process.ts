@@ -2,6 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer, type AddressInfo } from 'node:net'
 
+import type { ProjectEntry } from '../../src/fs/projects'
+
 /** @returns a port that nothing listens on */
 export async function freePort(): Promise<number> {
   const probe = createServer().listen(0)
@@ -28,4 +30,17 @@ export async function startServer(
     server.on('exit', () => { reject(new Error('The server ended before it listened')) })
   })
   return server
+}
+
+/**
+ * Asks a started server where the Scratch project of someone is.
+ * @param api the address of its API
+ * @param headers those that say who asks, on a server with accounts
+ */
+export async function scratchIn(api: string, headers: Record<string, string> = {}): Promise<string> {
+  const { projects } = await (await fetch(`${api}/projects`, { headers })).json() as
+    { projects: ProjectEntry[] }
+  const scratch = projects.find(({ isScratch }) => isScratch)
+  if (scratch === undefined) throw new Error('The server lists no Scratch project')
+  return `${api}/projects/${scratch.id}`
 }

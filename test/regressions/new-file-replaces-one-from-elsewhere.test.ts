@@ -7,7 +7,7 @@ import * as FS from '../../src/fs'
 import { ServerFileSystem } from '../../src/fs/server'
 import { ServerHistory } from '../../src/history/server'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
+import { SCRATCH, SCRATCH_URL, USER, answer } from '../stubs/file-server'
 import { initialize } from '../../src/scamper'
 
 // Regression for issue #887: whatever makes a file asked whether its name was
@@ -48,8 +48,8 @@ beforeEach(async () => {
     answer(stores, input, init))
   await write('lab.scm', 'lab')
   FS.setBackend({
-    fs: ServerFileSystem.create(BASE_URL),
-    history: ServerHistory.create(BASE_URL),
+    fs: ServerFileSystem.create(SCRATCH_URL),
+    history: ServerHistory.create(SCRATCH_URL),
   })
   const ide = mount(IdeApp, { attachTo: document.body })
   unmount = () => { ide.unmount() }
@@ -131,10 +131,10 @@ test.each(naming)('%s ignores spaces around the name', async (_, item) => {
 
 // The question about the history of a deleted file can stay open for long.
 test.each(naming)('%s notices a file made while it asks something', async (_, item) => {
-  const history = ServerHistory.create(BASE_URL)
+  const history = ServerHistory.create(SCRATCH_URL)
   await write('old.scm', 'old')
   await history.record('old.scm', 'old', new Date(), { force: true })
-  await ServerFileSystem.create(BASE_URL).deleteFile('old.scm')
+  await ServerFileSystem.create(SCRATCH_URL).deleteFile('old.scm')
   await click('button', 'Actions for lab.scm')
   await click('menuitem', item)
   await enterName('old.scm')
@@ -196,7 +196,7 @@ test('recovering a deleted file keeps one that was made again elsewhere', async 
   await click('button', 'Recover this version')
 
   expect(await onServer('lab.scm')).toBe('lab')
-  const history = ServerHistory.create(BASE_URL)
+  const history = ServerHistory.create(SCRATCH_URL)
   const { snapshots } = await history.index('lab.scm')
   const versions = await Promise.all(
     snapshots.map(({ id }) => history.read('lab.scm', id)))

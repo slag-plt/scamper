@@ -101,7 +101,8 @@ export default defineConfig(({ mode, command }) => ({
       ? {
           proxy: {
             [API_PREFIX]: {
-              target: `http://localhost:${devServerPort}`,
+              // Where a server without sign-in listens.
+              target: `http://127.0.0.1:${devServerPort}`,
               // Keep the browser's Host header: the back end sees the request
               // as same-origin, which is what it will be in production.
               changeOrigin: false,

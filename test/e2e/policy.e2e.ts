@@ -5,13 +5,13 @@ import { expect, test } from 'vitest'
 import {
   createFile, dismiss, isLoaded, newComputer, onComputerWithDisk, signIn, startWith, type,
 } from './scamper'
-import { putFile, SCAMPER_URL, student } from './server'
+import { fileUrl, putFile, SCAMPER_URL, student } from './server'
 
 /** Each tries to run JavaScript in its own way. */
-const PROGRAM = `(import html)
+const programWith = (scriptUrl: string) => `(import html)
 (tag "img" (list (pair "src" "x:") (pair "onerror" "window.ran = 'a handler'")))
 (tag "script" "window.ran = 'a script'")
-(tag "script" (list (pair "src" "/api/v1/fs/files/script.js")))
+(tag "script" (list (pair "src" "${scriptUrl}")))
 (tag "iframe" (list (pair "srcdoc" "<script>parent.ran = 'a page in the page'</script>")))
 (tag "iframe" (list (pair "src" "javascript:parent.ran = 'an address'")))
 (string-append "all of it" " is there")
@@ -25,8 +25,9 @@ const PAGES = [
 test('a program cannot run JavaScript', async () => {
   const page = await signIn(student(1))
   await putFile(page, 'script.js', "window.ran = 'a file'")
-  await putFile(page, 'policy.scm', PROGRAM)
-  await startWith(page, 'policy.scm', PROGRAM)
+  const program = programWith(await fileUrl(page, 'script.js'))
+  await putFile(page, 'policy.scm', program)
+  await startWith(page, 'policy.scm', program)
   await page.getByText('all of it is there').waitFor()
   // Whatever runs does so when it is loaded, at the latest.
   await page.waitForTimeout(1000)

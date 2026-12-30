@@ -4,6 +4,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http'
+import { isIP } from 'node:net'
 import { pipeline } from 'node:stream/promises'
 import { toNodeHandler } from 'better-auth/node'
 
@@ -104,14 +105,33 @@ async function userOf(req: IncomingMessage): Promise<string | null> {
 }
 
 /**
+ * @returns whether `host` names a computer rather than a website. Any website can have its
+ *          own name lead to the computer of whoever visits it, and would be of the same
+ *          origin as a server there.
+ */
+function isOfComputer(host = ''): boolean {
+  if (!URL.canParse(`http://${host}`)) return false
+  const { hostname } = new URL(`http://${host}`)
+  return hostname === 'localhost' || isIP(hostname.replace(/^\[|\]$/g, '')) !== 0
+}
+
+/**
  * @returns whether a page of this site sends these `headers`, as for signing in. A server
  *          without accounts believes only the pages that it is asked for with: otherwise any
  *          website could reach one on the computer of whoever visits it.
  */
 async function isFromSite({ origin = '', host }: IncomingHttpHeaders): Promise<boolean> {
   return auth === null
-    ? URL.canParse(origin) && new URL(origin).host === host
+    ? isOfComputer(host) && URL.canParse(origin) && new URL(origin).host === host
     : (await auth.$context).isTrustedOrigin(origin)
+}
+
+/** @returns whether a page of this site sends a request, or undefined if it does not say */
+async function comesFromSite(headers: IncomingHttpHeaders): Promise<boolean | undefined> {
+  if (headers.origin !== undefined) return isFromSite(headers)
+  // What a browser says instead with a request that is only to read something.
+  const isElsewhere = ['same-site', 'cross-site'].includes(String(headers['sec-fetch-site']))
+  return isElsewhere ? false : undefined
 }
 
 /** @returns whose session `headers` carry, for a live socket */
@@ -158,6 +178,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       `http://${req.headers.host ?? 'localhost'}`,
     )
     const method = req.method ?? 'GET'
+
+    if (auth === null && !isOfComputer(req.headers.host)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        error: 'Without sign-in, this server answers only to localhost or an IP address',
+      }))
+      return
+    }
 
     // Nothing is served cross-origin -- the static site and this server share a
     // host (see README) -- so no reply carries CORS headers and a preflight is
@@ -218,8 +246,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         query: url.searchParams,
         body: read.body,
         ifMatch: req.headers['if-match'],
-        client: req.headers['scamper-client']?.toString(),
-        isFromSite: await isFromSite(req.headers),
+        isFromSite: await comesFromSite(req.headers),
         now: new Date(),
         userId: read.userId,
       },
@@ -280,7 +307,8 @@ process.on('unhandledRejection', (error) => {
 // In the container, where Docker starts it again.
 if (process.env.NODE_ENV === 'production') endIfStuck()
 
-server.listen(PORT, () => {
+// Without sign-in, whoever reaches the server may do everything.
+server.listen(PORT, auth === null ? '127.0.0.1' : undefined, () => {
   console.log(
     `Scamper server listening on http://localhost:${PORT.toString()}${API_ROOT}`,
   )

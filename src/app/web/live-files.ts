@@ -30,7 +30,8 @@ export class MissingCodeError extends Error {
 /** The files of a project on the server, edited live over one socket (#902). */
 export class LiveFiles {
   private readonly serverUrl: string
-  private readonly backend: Backend
+  /** The id of the project that has the files. */
+  private readonly project: string
   private readonly onSignedOut: () => void
   private readonly onCutOff: (isCutOff: boolean) => void
   private socket: LiveSocket | null = null
@@ -43,18 +44,19 @@ export class LiveFiles {
 
   /**
    * @param serverUrl the API's address, which may be only a path
-   * @param backend has the project that they are in, if not the account's Scratch
+   * @param backend has the project that they are in
    * @param onSignedOut called when the session has ended. Nothing is live after that.
    * @param onCutOff called when {@link isCutOff} has changed
    */
   constructor(
     serverUrl: string,
-    backend: Backend,
+    { project }: Backend,
     onSignedOut: () => void = () => undefined,
     onCutOff: (isCutOff: boolean) => void = () => undefined,
   ) {
     this.serverUrl = serverUrl.replace(/\/+$/, '')
-    this.backend = backend
+    if (project === undefined) throw new Error('Only the files of a project are edited live.')
+    this.project = project.id
     this.onSignedOut = onSignedOut
     this.onCutOff = onCutOff
     // Not only for the first file: by then there can be a new release, without it.
@@ -71,7 +73,7 @@ export class LiveFiles {
     options: LiveOptions = {},
   ): Promise<LiveDocument | 'cut-off' | 'not-a-document'> {
     for (let tries = 0; tries < MAX_TRIES; tries++) {
-      const answer = await documentOf(this.serverUrl, this.backend.project, name)
+      const answer = await documentOf(this.serverUrl, this.project, name)
       if (answer === undefined) throw new Error('There is no such file any more.')
       if (answer === 'not-a-document') return answer
       const { probe } = this
@@ -116,9 +118,9 @@ export class LiveFiles {
     const client = await import('./live-document').catch(() => {
       throw new MissingCodeError()
     })
-    const project = this.backend.project?.id
     if (this.socket === null) {
-      this.socket = client.openSocket(liveUrl(this.serverUrl, { project }), this.onSignedOut)
+      const url = liveUrl(this.serverUrl, { project: this.project })
+      this.socket = client.openSocket(url, this.onSignedOut)
       // Once the server says something. Some networks only seem to let a socket through.
       this.socket.on('connect', () => {
         this.misses = 0
@@ -126,7 +128,7 @@ export class LiveFiles {
       })
       this.looking = setInterval(() => void this.look(), LOOK_MS)
     }
-    return new client.LiveDocument(name, docId, project, this.socket, options)
+    return new client.LiveDocument(name, docId, this.project, this.socket, options)
   }
 
   /**
@@ -193,29 +195,28 @@ export class LiveFiles {
  */
 export function liveUrl(
   serverUrl: string,
-  shows: { project: string | undefined } | { lab: string },
+  shows: { project: string } | { lab: string },
 ): string {
   const url = new URL(`${serverUrl}/live`, window.location.href)
   url.protocol = url.protocol.replace('http', 'ws')
   // Where the server looks for it, since a WebSocket takes no headers.
   const account = getAccount()
   if (account !== null) url.searchParams.set('account', account)
-  for (const [what, id] of Object.entries(shows)) {
-    if (id !== undefined) url.searchParams.set(what, id)
-  }
+  for (const [what, id] of Object.entries(shows)) url.searchParams.set(what, id)
   return url.href
 }
 
 /**
  * Asks for the id of a file's document, which is made if it has none yet.
+ * @param project the id of the project that has the file
  * @returns it, or why there is none, or undefined if there is no such file
  */
 export async function documentOf(
   serverUrl: string,
-  project: { id: string } | undefined,
+  project: string,
   name: string,
 ): Promise<{ docId: string } | 'not-a-document' | undefined> {
-  const response = await fetchServer(`${projectUrl(serverUrl, project)}/documents`, {
+  const response = await fetchServer(`${projectUrl(serverUrl, { id: project })}/documents`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },

@@ -15,7 +15,7 @@ import { NotSignedInError } from '../../../src/fs/session'
 import { editTo } from '../../../src/live/text'
 import { MAX_LENGTH } from '../../../server/src/documents'
 import { required } from '../../dom'
-import { SCRATCH, USER } from '../../stubs/file-server'
+import { SCRATCH, SCRATCH_PROJECT, USER } from '../../stubs/file-server'
 import { blockSockets, delaySockets, LiveServer, noteCutOff } from '../../stubs/live-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
@@ -32,7 +32,7 @@ class Page {
   readonly session: FileSession
   readonly unsaved = new UnsavedEdits(USER, `visit ${pages.length}`)
 
-  constructor(project?: OpenProject) {
+  constructor(project: OpenProject = SCRATCH_PROJECT) {
     const backend = serverBackend(server.url, project)
     this.live = new LiveFiles(
       server.url,
@@ -109,7 +109,7 @@ class Page {
   async bringBack() {
     const outcomes = []
     for (const edits of this.unsaved.earlier()) {
-      outcomes.push(await bringBack(serverBackend(server.url), this.live, edits))
+      outcomes.push(await bringBack(serverBackend(server.url, SCRATCH_PROJECT), this.live, edits))
       this.unsaved.drop(edits.key)
     }
     return outcomes

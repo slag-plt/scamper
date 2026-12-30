@@ -7,6 +7,7 @@ import * as Connectivity from '../../../src/app/web/connectivity'
 import { LiveFiles, MissingCodeError } from '../../../src/app/web/live-files'
 import { setBackend, serverBackend } from '../../../src/fs'
 import { initialize } from '../../../src/scamper'
+import { SCRATCH_PROJECT } from '../../stubs/file-server'
 import { LiveServer } from '../../stubs/live-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
 
@@ -52,13 +53,13 @@ afterEach(async () => {
 })
 
 test('a file is not opened if the code to edit it live cannot be loaded', async () => {
-  const live = new LiveFiles(server.url, serverBackend(server.url))
+  const live = new LiveFiles(server.url, serverBackend(server.url, SCRATCH_PROJECT))
   await expect(live.open('lab.scm')).rejects.toThrow(MissingCodeError)
   expect(live.isCutOff).toBe(false)
 })
 
 test('then Scamper offers to load the page again', async () => {
-  setBackend(serverBackend(server.url))
+  setBackend(serverBackend(server.url, SCRATCH_PROJECT))
   const ide = mount(IdeApp, { attachTo: document.body })
   for (const [button, times] of [['Not Now', 0], ['Reload', 1]] as const) {
     ;(await findByRole(document.body, 'button', { name: 'Open lab.scm' })).click()
