@@ -96,6 +96,10 @@ export interface Watcher {
   onEnded(why: Ended): void
 }
 
+/** Whether a store adds a version to the history, from no to yes. */
+const VERSIONS = ['none', 'due', 'forced'] as const
+type Version = (typeof VERSIONS)[number]
+
 /** A document in memory. */
 interface Loaded extends FileName {
   id: string
@@ -120,6 +124,8 @@ interface Loaded extends FileName {
    * empty for a file of a project that is in none.
    */
   unnoted: Map<string, { at: Date; place: string | null }>
+  /** A store that was asked for and has not begun. */
+  waiting?: { version: Version; isDone: Promise<void> }
 }
 
 /** What Yjs calls the origin of an edit, for one made by saving a whole file. */
@@ -479,15 +485,34 @@ export class Documents {
    * @param version 'due' adds a version to the history if it is time for one, 'forced'
    *        does unless nothing has changed since the last, and 'none' does not
    */
-  async store(docId: string, version: 'due' | 'forced' | 'none' = 'due'): Promise<void> {
+  async store(docId: string, version: Version = 'due'): Promise<void> {
     const open = this.loaded.get(docId)
-    if (open !== undefined) await this.turn(open.projectId, () => this.save(open, version))
+    if (open === undefined) return
+    // One that has not begun does this too, however often a page asks.
+    const { waiting } = open
+    if (waiting !== undefined) {
+      if (VERSIONS.indexOf(version) > VERSIONS.indexOf(waiting.version)) waiting.version = version
+      return waiting.isDone
+    }
+    const isDone = this.turn(open.projectId, async () => {
+      const { version: asked = version } = open.waiting ?? {}
+      open.waiting = undefined
+      await this.save(open, asked)
+    })
+    open.waiting = { version, isDone }
+    return isDone
   }
 
   /** @returns whether the database has every edit of a document, or it is not loaded */
   isStored(docId: string): boolean {
     const open = this.loaded.get(docId)
     return open === undefined || open.edits === open.editsStored
+  }
+
+  /** @returns whether the newest version of a file is known to be what its document holds */
+  isKept(docId: string): boolean {
+    const { head, document } = this.loaded.get(docId) ?? {}
+    return document !== undefined && head?.contents === textIn(document).toJSON()
   }
 
   /** @returns whether a document may get an edit of so many bytes before it is stored */
@@ -570,7 +595,7 @@ export class Documents {
   }
 
   /** @returns false if the document is over, and nothing was saved */
-  private async save(open: Loaded, version: 'due' | 'forced' | 'none' = 'due'): Promise<boolean> {
+  private async save(open: Loaded, version: Version = 'due'): Promise<boolean> {
     if (this.loaded.get(open.id) !== open) return false
     if (open.edits !== open.editsStored && !(await this.saveText(open))) {
       this.end(open, 'replaced')
@@ -817,8 +842,17 @@ function placeOf({ delta, target }: Y.YTextEvent): string | null {
 }
 
 /** @returns in how many parts Yjs keeps `document` */
-const partsOf = ({ store }: Y.Doc) =>
+export const partsOf = ({ store }: Y.Doc) =>
   [...store.clients.values()].reduce((count, { length }) => count + length, 0)
+
+/** @returns about how many milliseconds the server works to load `document`, and to store it */
+export function workOn(document: Y.Doc) {
+  const [parts, length] = [partsOf(document), textIn(document).length]
+  return { toLoad: parts / 600 + length / 25_000, toStore: parts / 4000 + length / 25_000 }
+}
+
+/** The most that takes to load, as documents have at most so many parts, and so long a text. */
+export const MAX_TO_LOAD = MAX_PARTS / 600 + MAX_LENGTH / 25_000
 
 /** @returns a copy of `document` that also has the edits in `update` */
 function copyWith(document: Y.Doc, update: Uint8Array): Y.Doc {

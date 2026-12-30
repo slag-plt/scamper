@@ -739,6 +739,23 @@ describe.each([
         }
       })
 
+      test('is stored once, however often that is asked for before it begins', async () => {
+        await put('a.scm', 'one')
+        const { type, store } = await open('a.scm')
+        const save = vi.spyOn(storage.documents, 'save')
+        const record = vi.spyOn(storage.history, 'record')
+        type('two')
+        await Promise.all([store(), store('forced'), store(), store()])
+        expect(save).toHaveBeenCalledOnce()
+        expect(record).toHaveBeenCalledOnce()
+        // The first asked for no version so soon, but the second did.
+        type('three')
+        await Promise.all([store(), store('forced'), store()])
+        expect(save).toHaveBeenCalledTimes(2)
+        expect(record).toHaveBeenCalledTimes(2)
+        expect(await versions('a.scm')).toEqual(['three', 'two'])
+      })
+
       test('stays open when it is renamed', async () => {
         await put('a.scm', 'one')
         const { type, store, events } = await open('a.scm')

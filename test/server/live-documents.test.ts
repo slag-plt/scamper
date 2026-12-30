@@ -7,6 +7,9 @@
 import { once } from 'node:events'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { HocuspocusProvider } from '@hocuspocus/provider'
+import { Document } from '@hocuspocus/server'
+import * as encoding from 'lib0/encoding'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from 'y-protocols/awareness'
@@ -16,14 +19,22 @@ import type { Access } from '../../src/fs/projects'
 import { MERGE_WINDOW_MS } from '../../src/history/policy'
 import type { Presence } from '../../src/live/person'
 import { TEXT_NAME, textIn } from '../../src/live/text'
-import { MAX_LENGTH } from '../../server/src/documents'
+import { MAX_LENGTH, MAX_TO_LOAD, workOn } from '../../server/src/documents'
+import { FairShare } from '../../server/src/fair-share'
 import {
   createLiveChannel,
   LIVE_PATH,
   LIVE_SERVER_OPTIONS,
   type LiveChannel,
 } from '../../server/src/live'
-import { createLiveDocuments, type LiveDocuments } from '../../server/src/live-documents'
+import {
+  createLiveDocuments,
+  MAX_ALIKE,
+  MAX_OPEN,
+  MAX_PARTS_OPEN,
+  type LiveDocuments,
+} from '../../server/src/live-documents'
+import { LiveTraffic } from '../../server/src/live-traffic'
 import { memoryStores } from '../../server/src/store'
 import { connectPage, toldStored, type LivePage } from './live-page'
 import { farApart, madeEdit } from './made-edits'
@@ -42,6 +53,7 @@ let documents: LiveDocuments
 let live: LiveChannel
 let port = 0
 let pages: LivePage[]
+let isSignedOut = false
 
 /**
  * Starts a server with the files there are, at the same address as the last.
@@ -52,7 +64,8 @@ async function start(beatMs?: number) {
   documents = createLiveDocuments(stores, RETRY_MS)
   live = createLiveChannel(server, {
     isTrusted: ({ origin }) => Promise.resolve(origin === ORIGIN),
-    userOf: ({ cookie = '' }) => Promise.resolve({ id: cookie, name: `${cookie} Lovelace` }),
+    userOf: ({ cookie = '' }) =>
+      Promise.resolve(isSignedOut ? 'signedOut' : { id: cookie, name: `${cookie} Lovelace` }),
     documents,
     beatMs,
   })
@@ -71,6 +84,7 @@ async function stop() {
 beforeEach(async () => {
   pages = []
   port = 0
+  isSignedOut = false
   stores = memoryStores()
   // As every request for a file does.
   await stores.projects.scratchOf(ADA)
@@ -207,6 +221,25 @@ describe('pinning', () => {
     }
     // The first was due, and the next is a minute later.
     expect((await stores.history.index(SCRATCH, 'a.scm')).snapshots).toHaveLength(1)
+  })
+
+  test('again is answered without the database, until there is something new', async () => {
+    await put('a.scm', 'one')
+    const page = await open('a.scm')
+    const record = vi.spyOn(stores.history, 'record')
+    const pin = async (n: number) => {
+      page.send({ is: 'store', n, version: 'forced' })
+      await vi.waitFor(() => { expect(page.said).toContainEqual({ is: 'answer', n, isStored: true }) })
+    }
+    page.type('two')
+    await pin(1)
+    expect(record).toHaveBeenCalledOnce()
+    await pin(2)
+    await pin(3)
+    expect(record).toHaveBeenCalledOnce()
+    page.type('three')
+    await pin(4)
+    expect(record).toHaveBeenCalledTimes(2)
   })
 
   test('that adds no version still says that the text is stored', async () => {
@@ -758,6 +791,35 @@ describe('a page that watches a lab', () => {
     })
   })
 
+  // A lab can have hundreds of files, and the page asks again for those that take too long.
+  test('has all files opened at once, and none of it is counted as work for them', async () => {
+    const spend = vi.spyOn(FairShare.prototype, 'spend')
+    const prof = await watch()
+    await save('two')
+    await allRead('two', prof)
+    await toldStored(prof)
+    const spent = spend.mock.calls.map(([, ms]) => ms)
+    expect(spent.reduce((sum, ms) => sum + ms, 0)).toBe(0)
+    // Nor much meanwhile, or hundreds of files would wait for each other.
+    expect(Math.max(...spent)).toBeLessThan(1)
+  })
+
+  test('is counted as work for whoever may not watch the lab', async () => {
+    const spend = vi.spyOn(FairShare.prototype, 'spend')
+    const grace = await askToWatch(GRACE)
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
+    expect(spend.mock.calls.reduce((sum, [, ms]) => sum + ms, 0)).toBeGreaterThan(0)
+  })
+
+  // In turns, no file would be there until all are, and the page gives up after some seconds.
+  test('does not have to wait its turn for each thing that it asks', async () => {
+    const opened = vi.spyOn(LiveTraffic.prototype, 'open')
+    await watch()
+    expect(opened.mock.lastCall?.at(-1)).toBe(false)
+    await openIn(project, 'a.scm')
+    expect(opened.mock.lastCall?.at(-1)).toBe(true)
+  })
+
   test('is not among the people who have a file open', async () => {
     const pages = [await openIn(project, 'a.scm'), await openIn(project, 'a.scm')]
     await watch()
@@ -1144,6 +1206,453 @@ describe('the people who have a file open', () => {
   })
 })
 
+describe('what was typed on the page of someone else', () => {
+  let lab: string
+
+  beforeEach(async () => {
+    lab = await makeLab()
+    await stores.documents.write({ projectId: lab, name: 'a.scm' }, new TextEncoder().encode('one'))
+    await stores.shares.addLink(lab, 'edit')
+    const { links } = await stores.shares.sharingOf(lab)
+    await stores.shares.follow(GRACE, links.edit ?? '')
+  })
+
+  /** @returns an edit of `page` that adds `text`, made elsewhere as if on `author` */
+  function asIfOn(author: LivePage, page: LivePage, text: string): Uint8Array {
+    const { document } = page.provider
+    const copy = new Y.Doc()
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(document))
+    copy.clientID = author.provider.document.clientID
+    textIn(copy).insert(0, text)
+    return Y.encodeStateAsUpdate(copy, Y.encodeStateVector(document))
+  }
+
+  test('is not taken from anyone else once she is here, though she has typed nothing', async () => {
+    const [ada, grace] = [await openIn(lab, 'a.scm'), await openIn(lab, 'a.scm', GRACE)]
+    // The pages of the IDE say so once they have the text.
+    ada.provider.setAwarenessField('edits', 0)
+    // By this answer the server has got all that she sent before.
+    ada.send({ is: 'store', n: 1, version: 'due' })
+    await vi.waitFor(() => { expect(ada.said).toContainEqual({ is: 'answer', n: 1, isStored: true }) })
+    await vi.waitFor(() => { expect([...grace.heardOf]).toContain(ada.provider.document.clientID) })
+    vi.spyOn(console, 'error').mockReturnValue()
+    sendEdit(grace, asIfOn(ada, grace, 'INTRUDER '))
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['refused']) })
+    expect(ada.text()).toBe('one')
+  })
+
+  /** Has the server end with an edit that it could not store. */
+  async function loseUnstored() {
+    const id = await idOf('a.scm', lab)
+    await stop()
+    stores.documents.letGo(id)
+    expect(await stored('a.scm', lab)).toBe('one')
+  }
+
+  // Or all that she types without a connection would be taken for what is there already.
+  test('is not taken from anyone else, also while she has no connection', async () => {
+    const [ada, grace] = [await openIn(lab, 'a.scm'), await openIn(lab, 'a.scm', GRACE)]
+    ada.provider.setAwarenessField('edits', 0)
+    ada.type('two')
+    await allRead('two', grace)
+    ada.provider.configuration.websocketProvider.disconnect()
+    await vi.waitFor(() => { expect(ada.provider.isSynced).toBe(false) })
+    ada.type('two and three')
+
+    vi.spyOn(console, 'error').mockReturnValue()
+    sendEdit(grace, asIfOn(ada, grace, 'INTRUDER '))
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['refused']) })
+    void ada.provider.configuration.websocketProvider.connect()
+    await toldStored(ada)
+    expect(await stored('a.scm', lab)).toBe('two and three')
+  })
+
+  test('is not taken from anyone else after the file has moved away and back', async () => {
+    const ada = await openIn(lab, 'a.scm')
+    ada.provider.setAwarenessField('edits', 0)
+    ada.type('two')
+    await toldStored(ada)
+    ada.provider.configuration.websocketProvider.disconnect()
+    ada.type('two and three')
+    const before = await openIn(lab, 'a.scm', GRACE)
+    const files = [{ name: 'a.scm', as: 'a.scm', isMoved: true }]
+    const id = await idOf('a.scm', lab)
+    await stores.documents.addFiles(SCRATCH, { from: lab, files })
+    await vi.waitFor(() => { expect(before.closed).toEqual([`moved:${SCRATCH}`]) })
+    await stores.documents.addFiles(lab, { from: SCRATCH, files })
+    expect(await idOf('a.scm', lab)).toBe(id)
+
+    const grace = await openIn(lab, 'a.scm', GRACE)
+    vi.spyOn(console, 'error').mockReturnValue()
+    sendEdit(grace, asIfOn(ada, grace, 'INTRUDER '))
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['refused']) })
+    void ada.provider.configuration.websocketProvider.connect()
+    await toldStored(ada)
+    expect(await stored('a.scm', lab)).toBe('two and three')
+  })
+
+  test('is taken from her other pages', async () => {
+    const [ada, alsoAda] = [await openIn(lab, 'a.scm'), await openIn(lab, 'a.scm')]
+    ada.type('two')
+    await allRead('two', alsoAda)
+    sendEdit(alsoAda, asIfOn(ada, alsoAda, 'also '))
+    await vi.waitFor(async () => { expect(await stored('a.scm', lab)).toBe('also two') })
+    expect(alsoAda.closed).toEqual([])
+  })
+
+  test('is brought back by anyone if the server ended before it was stored', async () => {
+    const [ada, grace] = [await openIn(lab, 'a.scm'), await openIn(lab, 'a.scm', GRACE)]
+    vi.spyOn(console, 'error').mockReturnValue()
+    const save = vi.spyOn(stores.documentStore, 'save').mockRejectedValue(new Error('away'))
+    ada.type('two')
+    await allRead('two', grace)
+    ada.provider.destroy()
+    await loseUnstored()
+    save.mockRestore()
+    await start()
+    await toldStored(grace)
+    expect(await stored('a.scm', lab)).toBe('two')
+  })
+
+  test('stays hers if someone else brings it back', async () => {
+    const [ada, grace] = [await openIn(lab, 'a.scm'), await openIn(lab, 'a.scm', GRACE)]
+    vi.spyOn(console, 'error').mockReturnValue()
+    const save = vi.spyOn(stores.documentStore, 'save').mockRejectedValue(new Error('away'))
+    ada.type('two')
+    await allRead('two', grace)
+    ada.provider.configuration.websocketProvider.disconnect()
+    ada.type('two and three')
+    await loseUnstored()
+    save.mockRestore()
+    await start()
+    await toldStored(grace)
+    void ada.provider.configuration.websocketProvider.connect()
+    await toldStored(ada)
+    expect(ada.closed).not.toContain('refused')
+    expect(await stored('a.scm', lab)).toBe('two and three')
+  })
+
+  // As a page does with what it kept in the browser, whoever typed that.
+  test.each([
+    ['the server ended', async () => { await loseUnstored(); await start() }],
+    ['the server let go of the file', async () => {
+      stores.documents.letGo(await idOf('a.scm', lab))
+      // It is out of memory once it is tried again to store it.
+      await new Promise((resolve) => setTimeout(resolve, 3 * RETRY_MS))
+    }],
+  ])('stays hers if a page that was loaded again brings it back after %s', async (_, lose) => {
+    const [ada, grace] = [await openIn(lab, 'a.scm'), await openIn(lab, 'a.scm', GRACE)]
+    for (const { provider } of [ada, grace]) provider.setAwarenessField('edits', 0)
+    vi.spyOn(console, 'error').mockReturnValue()
+    const save = vi.spyOn(stores.documentStore, 'save').mockRejectedValue(new Error('away'))
+    ada.type('two')
+    await allRead('two', grace)
+    ada.provider.configuration.websocketProvider.disconnect()
+    ada.type('two and three')
+    const kept = Y.encodeStateAsUpdate(grace.provider.document)
+    grace.provider.destroy()
+    await vi.waitFor(() => { expect(documents.peopleHere()).toBe(0) })
+    await lose()
+    save.mockRestore()
+
+    const again = await openIn(lab, 'a.scm', GRACE)
+    expect(again.text()).toBe('one')
+    again.provider.setAwarenessField('edits', 0)
+    sendEdit(again, kept)
+    await vi.waitFor(async () => { expect(await stored('a.scm', lab)).toBe('two') })
+    void ada.provider.configuration.websocketProvider.connect()
+    await toldStored(ada)
+    expect([...ada.closed, ...again.closed]).not.toContain('refused')
+    expect(await stored('a.scm', lab)).toBe('two and three')
+  })
+
+  test('is brought back by anyone if the server let go of the file', async () => {
+    const [ada, grace] = [await openIn(lab, 'a.scm'), await openIn(lab, 'a.scm', GRACE)]
+    ada.type('two')
+    await allRead('two', grace)
+    ada.provider.destroy()
+    stores.documents.letGo(grace.provider.configuration.name)
+    await vi.waitFor(() => { expect(grace.closed).toEqual(['replaced']) })
+    expect(await stored('a.scm', lab)).toBe('one')
+    void grace.provider.authenticate()
+    await toldStored(grace)
+    expect(await stored('a.scm', lab)).toBe('two')
+  })
+})
+
+describe('one person', () => {
+  /** Has `count` more connections of `user` to a file on one page. */
+  const connectTimes = (id: string, count: number, user = ADA) =>
+    Array.from({ length: count }, () => connect(id, user))
+
+  const allSynced = (all: LivePage[]) => vi.waitFor(() => {
+    expect(all.every(({ provider }) => provider.synced)).toBe(true)
+  }, { timeout: 15_000 })
+
+  test('has the same file open only so often', async () => {
+    await put('a.scm', 'one')
+    const id = await idOf('a.scm')
+    const pages = connectTimes(id, MAX_ALIKE)
+    await allSynced(pages)
+    const [more] = connectTimes(id, 1)
+    await vi.waitFor(() => { expect(more.closed).toEqual(['unavailable']) })
+    pages[0].type('two')
+    await allRead('two', ...pages)
+    expect(pages.flatMap(({ closed }) => closed)).toEqual([])
+  })
+
+  test('has only so many files open at once', async () => {
+    const ids = await Promise.all(
+      Array.from({ length: MAX_OPEN / 5 + 1 }, async (_, i) => {
+        await put(`${i}.scm`, 'one')
+        return idOf(`${i}.scm`)
+      }))
+    // On as many sockets as five pages have.
+    const sockets = Array.from({ length: 5 }, () => connect(ids[0]))
+    await allSynced(sockets)
+    const on = (page: LivePage, id: string) => {
+      const closed = vi.fn()
+      const provider = new HocuspocusProvider({
+        name: id,
+        websocketProvider: page.provider.configuration.websocketProvider,
+        onAuthenticationFailed: closed,
+        onClose: closed,
+      })
+      provider.attach()
+      return { provider, closed }
+    }
+    const most = sockets.flatMap((page) => ids.slice(1, MAX_OPEN / 5).map((id) => on(page, id)))
+    await vi.waitFor(() => {
+      expect(most.every(({ provider }) => provider.synced)).toBe(true)
+    }, { timeout: 5000 })
+    const more = on(sockets[0], ids[MAX_OPEN / 5])
+    await vi.waitFor(() => { expect(more.closed).toHaveBeenCalled() })
+    expect(most.filter(({ closed }) => closed.mock.calls.length > 0)).toEqual([])
+    for (const { provider } of [...most, more]) provider.destroy()
+  }, 15_000)
+
+  test('is asked about once, however often they have a file open', async () => {
+    const lab = await makeLab()
+    await stores.documents.write({ projectId: lab, name: 'a.scm' }, new TextEncoder().encode('one'))
+    const pages = await Promise.all(Array.from({ length: 5 }, () => openIn(lab, 'a.scm')))
+    const asked = vi.spyOn(stores.projects, 'roleOf')
+    await stores.documents.accessChanged(lab)
+    expect(asked).toHaveBeenCalledOnce()
+    pages[0].type('two')
+    await allRead('two', ...pages)
+  })
+
+  test('is asked about after the one before, also between pages of the same one', async () => {
+    const lab = await makeLab()
+    await stores.documents.write({ projectId: lab, name: 'a.scm' }, new TextEncoder().encode('one'))
+    await stores.shares.addLink(lab, 'edit')
+    const { links } = await stores.shares.sharingOf(lab)
+    const others = [GRACE, 'user-hart', 'user-ben']
+    for (const user of others) {
+      await stores.shares.follow(user, links.edit ?? '')
+      await openIn(lab, 'a.scm', user)
+      await openIn(lab, 'a.scm')
+    }
+    let [asking, most] = [0, 0]
+    vi.spyOn(stores.projects, 'roleOf').mockImplementation(async () => {
+      most = Math.max(most, ++asking)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      asking--
+      return 'edit'
+    })
+    await stores.documents.accessChanged(lab)
+    expect(most).toBe(1)
+  })
+
+  test('has only a few files loaded at once, and all of them in the end', async () => {
+    const ids = await Promise.all(Array.from({ length: 12 }, async (_, i) => {
+      await put(`${i}.scm`, 'one')
+      return idOf(`${i}.scm`)
+    }))
+    const load = stores.documents.load.bind(stores.documents)
+    let [loading, most] = [0, 0]
+    vi.spyOn(stores.documents, 'load').mockImplementation(async (...asked) => {
+      most = Math.max(most, ++loading)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await load(...asked)
+      loading--
+    })
+    const pages = ids.map((id) => connect(id))
+    await allSynced(pages)
+    // Each could be as large as any may be, for all that is known by then.
+    expect(most).toBeGreaterThan(1)
+    expect(most).toBeLessThan(6)
+    expect(pages.flatMap(({ closed }) => closed)).toEqual([])
+  })
+
+  test('has only so much open at once, as long as the files are large', async () => {
+    // Or these would wait for some seconds in the end.
+    vi.spyOn(FairShare.prototype, 'waitFor').mockReturnValue(0)
+    // Typed backwards, so that Yjs has a part for each character.
+    const large = new Y.Doc()
+    const count = MAX_PARTS_OPEN * 0.3
+    large.transact(() => {
+      for (let i = 0; i < count; i++) textIn(large).insert(0, 'x')
+    })
+    const edit = Y.encodeStateAsUpdate(large)
+    const ids = ['0.scm', '1.scm', '2.scm', '3.scm']
+    for (const id of ids) {
+      await put(id, 'x'.repeat(count))
+      await stores.documentStore.create(SCRATCH, id, id, edit)
+    }
+    await put('small.scm', '')
+    const small = await open('small.scm')
+    const pages = ids.slice(0, 3).map((id) => connect(id))
+    await allSynced(pages)
+    const more = connect(ids[3])
+    await vi.waitFor(() => { expect(more.closed).toEqual(['unavailable']) }, { timeout: 15_000 })
+    more.provider.destroy()
+
+    // Nor does one become as large, but nothing is lost of it.
+    sendEdit(small, edit)
+    await vi.waitFor(() => { expect(small.closed).toEqual(['unavailable']) }, { timeout: 15_000 })
+    await vi.waitFor(async () => { expect((await stored('small.scm'))?.length).toBe(count) })
+    expect(pages.flatMap(({ closed }) => closed)).toEqual([])
+    pages[0].provider.destroy()
+    await vi.waitFor(() => {
+      expect(stores.documents.statusOf(ids[0])).toBeUndefined()
+    }, { timeout: 15_000 })
+    void small.provider.authenticate()
+    await vi.waitFor(() => { expect(small.provider.synced).toBe(true) }, { timeout: 15_000 })
+  }, 60_000)
+})
+
+describe('what a page asks for', () => {
+  test('is work that is counted for whoever has it open', async () => {
+    const text = 'x'.repeat(250_000)
+    await put('a.scm', text)
+    const spend = vi.spyOn(FairShare.prototype, 'spend')
+    const spent = () => spend.mock.calls.filter(([id]) => id === ADA).map(([, ms]) => ms)
+    const page = await open('a.scm')
+    const work = () => workOn(page.provider.document)
+    await toldStored(page)
+    expect(spent()).toContain(work().toLoad)
+    // Nothing is new yet.
+    expect(spent()).not.toContain(work().toStore)
+
+    // An edit, and the store that it makes necessary.
+    spend.mockClear()
+    page.type(`${text}y`)
+    await vi.waitFor(() => { expect(spent()).toHaveLength(2) })
+    expect(spent()[0]).toBe(work().toStore)
+    expect(spent()[1]).toBeGreaterThan(0)
+    // Another, which is stored together with that.
+    page.type(`${text}yz`)
+    await vi.waitFor(() => { expect(spent()).toHaveLength(3) })
+  })
+
+  test('is more work the more pages have it open, which are told of it', async () => {
+    await put('a.scm', '')
+    const page = await open('a.scm')
+    await toldStored(page)
+    const spend = vi.spyOn(FairShare.prototype, 'spend')
+    vi.spyOn(Document.prototype, 'getConnectionsCount').mockReturnValue(100_000)
+    page.provider.setAwarenessField('edits', 1)
+    await vi.waitFor(() => { expect(spend).toHaveBeenCalled() })
+    expect(spend.mock.lastCall?.[1]).toBeGreaterThan(500)
+  })
+
+  test('counts as the most it can be only until that is known', async () => {
+    await put('a.scm', 'one')
+    const id = await idOf('a.scm')
+    const spend = vi.spyOn(FairShare.prototype, 'spend')
+    const sum = () => spend.mock.calls.reduce((all, [, ms]) => all + ms, 0)
+    const [page, refused] = [connect(id), connect(id, ADA, 'other')]
+    await vi.waitFor(() => { expect(page.provider.synced).toBe(true) })
+    await vi.waitFor(() => { expect(refused.closed).toHaveLength(1) })
+    await toldStored(page)
+    expect(Math.max(...spend.mock.calls.map(([, ms]) => ms))).toBeGreaterThan(MAX_TO_LOAD)
+    expect(sum()).toBeGreaterThan(1)
+    expect(sum()).toBeLessThan(100)
+  })
+
+  test('counts as that no longer if the page goes away, or nobody can load the file', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    await put('a.scm', 'one')
+    const id = await idOf('a.scm')
+    const spend = vi.spyOn(FairShare.prototype, 'spend')
+    const sum = () => spend.mock.calls.reduce((all, [, ms]) => all + ms, 0)
+    let fail: () => void = () => undefined
+    const loading = vi.spyOn(stores.documents, 'load').mockImplementation(() =>
+      new Promise((_, reject) => { fail = () => { reject(new Error('away')) } }))
+    const [gone, ...others] = [connect(id), connect(id), connect(id)]
+    await vi.waitFor(() => { expect(spend).toHaveBeenCalledTimes(3) })
+    await vi.waitFor(() => { expect(loading).toHaveBeenCalled() })
+    gone.provider.configuration.websocketProvider.destroy()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    // Or someone could have any number of files loaded by coming and going.
+    expect(sum()).toBeGreaterThan(3 * MAX_TO_LOAD)
+    fail()
+    await vi.waitFor(() => { expect(others.map(({ closed }) => closed.length)).toEqual([1, 1]) })
+    await vi.waitFor(() => { expect(sum()).toBeLessThan(10) })
+    expect(sum()).toBeGreaterThan(0)
+  })
+
+  // It would be among the people who have the file open until the server ends.
+  test.each(['page goes away', 'session ends'])(
+    'is not kept if the %s while the file is loading', async (what) => {
+      await put('a.scm', 'one')
+      const id = await idOf('a.scm')
+      const load = stores.documents.load.bind(stores.documents)
+      let goOn: () => void = () => undefined
+      const mayGoOn = new Promise<void>((resolve) => { goOn = resolve })
+      const loading = vi.spyOn(stores.documents, 'load').mockImplementation(async (...asked) => {
+        await mayGoOn
+        await load(...asked)
+      })
+      const page = connect(id)
+      await vi.waitFor(() => { expect(loading).toHaveBeenCalled() })
+      const closed = vi.fn()
+      page.provider.configuration.websocketProvider.webSocket?.addEventListener('close', closed)
+      if (what === 'session ends') {
+        isSignedOut = true
+        await live.checkPagesOf(ADA)
+      } else {
+        page.provider.destroy()
+      }
+      await vi.waitFor(() => { expect(closed).toHaveBeenCalled() })
+      page.provider.destroy()
+      // Which the server is told of a little later.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      goOn()
+      await loading.mock.results[0].value
+      await vi.waitFor(() => { expect(stores.documents.statusOf(id)).toBeUndefined() })
+      expect(documents.peopleHere()).toBe(0)
+    })
+
+  test('is all done before it is taken for closed', async () => {
+    await put('a.scm', '')
+    const page = await open('a.scm')
+    for (let n = 1; n <= 30; n++) page.type('x'.repeat(n))
+    page.provider.destroy()
+    await vi.waitFor(() => { expect(documents.peopleHere()).toBe(0) })
+    await vi.waitFor(async () => { expect(await stored('a.scm')).toBe('x'.repeat(30)) })
+  })
+})
+
+describe('a page whose session has ended', () => {
+  // As a program can that does not close when it is told to.
+  test('has nothing more taken from it, though it stays', async () => {
+    await put('a.scm', 'one')
+    const page = await open('a.scm')
+    const { webSocket } = page.provider.configuration.websocketProvider
+    const socket = webSocket as unknown as WebSocket
+    socket.pause()
+    isSignedOut = true
+    await live.checkPagesOf(ADA)
+    page.type('two')
+    socket.resume()
+    await once(socket, 'close')
+    await vi.waitFor(() => { expect(documents.peopleHere()).toBe(0) })
+    expect(await stored('a.scm')).toBe('one')
+  })
+})
+
 /** Has a page send `update`, whatever it has itself. */
 function sendEdit({ provider: { document } }: LivePage, update: Uint8Array) {
   document.transact((transaction) => {
@@ -1262,6 +1771,62 @@ describe('a page that sends what is not text', () => {
     there.type('two')
     await toldStored(there)
     expect((await open('a.scm')).text()).toBe('two')
+  })
+
+  /** @returns a socket of Ada's that has nothing open yet, and why it is closed */
+  async function socketOf() {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}${LIVE_PATH}`, {
+      origin: ORIGIN, headers: { cookie: ADA },
+    })
+    const isClosed = vi.fn()
+    socket.on('close', isClosed)
+    await once(socket, 'open')
+    return { socket, isClosed }
+  }
+
+  /** @returns a message about the document `name`, with `length` bytes in it */
+  function messageAbout(name: string, length: number): Uint8Array {
+    const encoder = encoding.createEncoder()
+    encoding.writeVarString(encoder, name)
+    encoding.writeVarUint(encoder, 0)
+    encoding.writeVarUint8Array(encoder, new Uint8Array(length))
+    return encoding.toUint8Array(encoder)
+  }
+
+  test('has its socket closed if the name of the file is long that it asks for', async () => {
+    const [good, long] = [await socketOf(), await socketOf()]
+    good.socket.send(messageAbout(`${'a'.repeat(100)}\0${'b'.repeat(50)}`, 1))
+    long.socket.send(messageAbout(`a\0${'b'.repeat(500)}`, 1))
+    await vi.waitFor(() => { expect(long.isClosed).toHaveBeenCalled() })
+    expect(good.isClosed).not.toHaveBeenCalled()
+    good.socket.close()
+  })
+
+  // Hocuspocus keeps some of it, such as the version of the page, for as long as a file is open.
+  test('has its socket closed if anything is long that is not an edit', async () => {
+    const ask = (version: string) => {
+      const encoder = encoding.createEncoder()
+      encoding.writeVarString(encoder, 'a')
+      for (const kind of [2, 0]) encoding.writeVarUint(encoder, kind)
+      for (const text of ['', version]) encoding.writeVarString(encoder, text)
+      return encoding.toUint8Array(encoder)
+    }
+    const [good, long] = [await socketOf(), await socketOf()]
+    good.socket.send(ask('a'.repeat(1000)))
+    long.socket.send(ask('a'.repeat(20_000)))
+    await vi.waitFor(() => { expect(long.isClosed).toHaveBeenCalled() })
+    expect(good.isClosed).not.toHaveBeenCalled()
+    good.socket.close()
+  })
+
+  test('has its socket closed if it sends much about a file that it has not opened', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    const { socket, isClosed } = await socketOf()
+    socket.send(messageAbout('a', 600_000))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(isClosed).not.toHaveBeenCalled()
+    socket.send(messageAbout('b', 600_000))
+    await vi.waitFor(() => { expect(isClosed).toHaveBeenCalled() })
   })
 
   test('nonsense closes at most its own socket', async () => {
@@ -1475,6 +2040,7 @@ describe('a page that shows a project', () => {
     })
     letGo()
     void page.provider.authenticate()
+    await allRead('one', page)
     page.type('two')
     await toldStored(page)
     expect(await stored('a.scm')).toBe('two')

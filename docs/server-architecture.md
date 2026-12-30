@@ -230,6 +230,26 @@ Yjs applies an edit in one go, and the server does nothing else meanwhile, so on
   Its pages open the file again, and edits made offline before that go the way of those to a file that was replaced.
 - `server/src/watchdog.ts` ends the server in production if it is stuck for half a minute, for whatever reason.
 
+**One person cannot use up the server** (#982).
+All live editing is done by one process, one thing after the other, so what one page asks for is time that the others wait.
+
+- `server/src/fair-share.ts` keeps count of how long the server works for each person: two seconds at once, and a tenth of its time from then on.
+  Whoever is over that waits. Nothing of theirs is refused.
+  To open a file counts as if it were the largest there can be, until it is known how long that took. So a few open at once, and the others after them.
+  Nothing counts of what a page does that only watches a lab, since that opens hundreds.
+- `server/src/live-traffic.ts` takes the messages of all pages in turns, and none from a page that has not read its last answers.
+  It ends the connection of whoever has more than 32 MB waiting, either way.
+- Someone may have 50 connections (`live.ts`), 100 files open to edit, 2000 to watch in labs, and the same one 20 times (`live-documents.ts`).
+  All that is open to edit may have a million parts together, of which one file has at most 300,000.
+  A page beyond that is told that the server is not available, and tries again.
+- As soon as a session ends, nothing more is taken from its pages, whether or not they close (#998).
+
+**Nobody types under the id of someone else's page** (#983).
+Yjs tells the pages of a document apart by a number that each of them makes up, and believes whoever uses it.
+`server/src/page-ids.ts` remembers who used each first, so that nobody can hide someone else's cursor, or have what they type without a connection taken for old.
+That page brings all that was typed there when it connects, and from then on nobody else may add to it.
+Until then anyone may bring back what a server had not stored when it ended, whoever typed it.
+
 ## Where the client half lives
 
 - `src/fs/config.ts` reads the site-root `/config.json` that names the server.
