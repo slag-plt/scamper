@@ -276,14 +276,14 @@ describe('rest parameters', () => {
     const out = new LoggingChannel(false, false)
     const cls = U.mkCls(['x', 'y'], [U.mkVar('z')], 'f', undefined, 'z')
     const fiber = makeTestFiber([U.mkDisp([cls, U.mkLit(1), U.mkAp(1)])])
-    expect(() => { stepFiberToOutput(fiber, out) }).toThrow(/Arity mismatch/)
+    expect(() => { stepFiberToOutput(fiber, out) }).toThrow(/^expected (at least )?\d arguments?, received \d$/)
   })
 
   test('ap - arity mismatch when fewer than required args, no rest param', () => {
     const out = new LoggingChannel(false, false)
     const cls = U.mkCls(['x', 'y'], [U.mkVar('x')], 'f')
     const fiber = makeTestFiber([U.mkDisp([cls, U.mkLit(1), U.mkAp(1)])])
-    expect(() => { stepFiberToOutput(fiber, out) }).toThrow(/Arity mismatch/)
+    expect(() => { stepFiberToOutput(fiber, out) }).toThrow(/^expected (at least )?\d arguments?, received \d$/)
   })
 
   test('ap - arity mismatch when more args than fixed params, no rest param', () => {
@@ -292,7 +292,7 @@ describe('rest parameters', () => {
     const fiber = makeTestFiber([
       U.mkDisp([cls, U.mkLit(1), U.mkLit(2), U.mkAp(2)]),
     ])
-    expect(() => { stepFiberToOutput(fiber, out) }).toThrow(/Arity mismatch/)
+    expect(() => { stepFiberToOutput(fiber, out) }).toThrow(/^expected (at least )?\d arguments?, received \d$/)
   })
 })
 

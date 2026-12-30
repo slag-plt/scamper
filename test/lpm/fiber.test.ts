@@ -25,7 +25,7 @@ describe('Fiber', () => {
     }
     expect(() => {
       fiber.pushFrame(frame)
-    }).toThrow(/Max call stack depth/)
+    }).toThrow(/^f kept calling itself until 10,000 calls were generated/)
   })
 
   test('stepFrame guards against missing or empty frames', () => {

@@ -166,8 +166,8 @@ function clampCallStackDepth(depth: number): number {
 }
 
 /**
- * How deep a recursion may go before the machine reports `Max call stack depth
- * exceeded` (issue #477).
+ * How deep a recursion may go before the machine stops it with an error (issue
+ * #477).
  *
  * Named for the stack rather than the recursion, as the machine, its error, and
  * the pane's own label all are: what this sets is a fiber's maxCallStackDepth.

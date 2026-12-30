@@ -43,8 +43,8 @@ eq?
 (eqv? 1)
 (eq? 1)
 `, { stripRanges: true })).toEqual([
-      'Runtime error: (eqv?) Arity mismatch in function call: expected 2 arguments, got 1',
-      'Runtime error: (eq?) Arity mismatch in function call: expected 2 arguments, got 1',
+      'Runtime error: (eqv?) expected 2 arguments, received 1',
+      'Runtime error: (eq?) expected 2 arguments, received 1',
     ])
   })
 })

@@ -60,7 +60,7 @@ describe('#683: an internal `##...##` name is never the blamed procedure', () =>
     )
     expect(out).toHaveLength(1)
     expect(out[0]).toContain(
-      'Arity mismatch in function call: expected at most 2 arguments, got 3',
+      'expected at most 2 arguments, received 3',
     )
     expect(out[0]).not.toContain('##')
   })
@@ -71,7 +71,7 @@ describe('#683: an internal `##...##` name is never the blamed procedure', () =>
     expect(
       await runProgram('(substring "alphabetical" 1 2 3)', { stripRanges: true }),
     ).toEqual([
-      'Runtime error: (substring) Arity mismatch in function call: expected at most 3 arguments, got 4',
+      'Runtime error: (substring) expected at most 3 arguments, received 4',
     ])
   })
 })

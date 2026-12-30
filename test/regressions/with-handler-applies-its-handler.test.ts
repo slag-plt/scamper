@@ -23,7 +23,7 @@ beforeEach(async () => {
 
 const run = (src: string) => runWithRanges(src, { stripRanges: true })
 
-const ARITY = 'Arity mismatch in function call: expected 0 arguments, got 1'
+const ARITY = 'expected 0 arguments, received 1'
 
 describe('#848: a handler that fails as soon as it is called', () => {
   test('is one error, and the program goes on', async () => {

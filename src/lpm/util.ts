@@ -861,3 +861,18 @@ const ordinalWords = [
 export function ordinal(index: number): string {
   return ordinalWords[index] ?? `${(index + 1).toString()}th`
 }
+
+/**
+ * The name to blame in an error, or nothing when the only candidate is an
+ * internal `##...##` spelling -- one the reader denies a student outright
+ * (#532), so naming it describes their mistake with a word they cannot type.
+ *
+ * The test is load-bearing rather than defensive: codegen stamps every lambda
+ * with the placeholder `##anonymous##`, which a define then replaces with the
+ * Scamper spelling, and loading a library renames each native to its Scamper
+ * binding -- so runtime.scm's internal primitives are `##...##`-named at
+ * runtime (#683). A lambda the student never named has no name at all, which
+ * is why `undefined` is a case here too.
+ */
+export const reportable = (name: string | undefined): string | undefined =>
+  name !== undefined && !name.startsWith('##') ? name : undefined

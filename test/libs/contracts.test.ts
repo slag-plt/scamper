@@ -137,7 +137,7 @@ const CONTRACT_VIOLATION =
 // make tier 1 below file a contract's own arity error as a native's, which is
 // the one distinction this pattern exists to draw.
 const ARITY_VIOLATION =
-  /Arity mismatch in function call: expected (?:at (?:most|least) )?\d+ arguments?, got \d+/
+  /expected (?:at (?:most|least) )?\d+ arguments?, received \d+/
 
 const isContractFailure = (line: string): boolean =>
   CONTRACT_VIOLATION.test(line) ||

@@ -6,7 +6,7 @@ import { Frame } from '../frame'
 import { Range } from '../range'
 import { compileContract, resolveNative } from '../native-contract'
 import MessageRenderer from '../renderers/message'
-import { isClosure, isJsFunction, isList, letScopeNames, listToVector, mkClosure, pMatch, popRequired, vectorToList } from '../util'
+import { isClosure, isJsFunction, isList, letScopeNames, listToVector, mkClosure, pMatch, popRequired, reportable, vectorToList } from '../util'
 
 /* Definition */
 type OpHandler<T extends Ops['tag']> = (
@@ -121,22 +121,6 @@ export const ClsHandler: OpHandler<'cls'> = (op, currFrame) => {
   )
   return minorStep
 }
-
-/**
- * The name to blame in an error, or nothing when the only candidate is an
- * internal `##...##` spelling -- one the reader denies a student outright
- * (#532), so naming it describes their mistake with a word they cannot type.
- *
- * The test is load-bearing rather than defensive, with a reason of its own at
- * each of the two call sites below: codegen stamps every lambda with the
- * placeholder `##anonymous##`, which a define then replaces with the Scamper
- * spelling, and loading a library renames each native to its Scamper
- * binding -- so runtime.scm's internal primitives are `##...##`-named at
- * runtime (#683). A lambda the student never named has no name at all, which
- * is why `undefined` is a case here too.
- */
-const reportable = (name: string | undefined): string | undefined =>
-  name !== undefined && !name.startsWith('##') ? name : undefined
 
 /**
  * Checks a call to a contract wrapper natively (see native-contract.ts).
@@ -389,6 +373,7 @@ function applyCall(
       // file; any other closure runs its own file's code (see Frame.modName).
       fn.origin === 'builtin' ? siteModName : fn.modName,
     )
+    newFrame.callModName = siteModName
     // The calls follow the call site: library code keeps its caller's.
     if (fn.origin !== 'builtin') {
       newFrame.call = call

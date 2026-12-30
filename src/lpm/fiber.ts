@@ -8,7 +8,7 @@ import {
   StmtExpHandler,
 } from './handlers/stmt-handlers'
 import { Frame } from './frame'
-import { ICE, ScamperError } from './error'
+import { ICE, ScamperError, tooManyCallsMsg } from './error'
 import { defaultMaxCallStackDepth } from './limits'
 import { Range } from './range'
 import {
@@ -26,7 +26,7 @@ import {
   PushHandlerHandler,
   VarHandler,
 } from './handlers/op-handlers'
-import { mkAp } from './util'
+import { mkAp, reportable } from './util'
 import { builtinLibs } from './builtin-registry.js'
 import type { FiberTraceStepper } from './raiser.js'
 
@@ -315,12 +315,38 @@ export class Fiber {
 
   pushFrame(frame: Frame) {
     if (this.frames.length >= this._maxCallStackDepth) {
-      throw new ScamperError(
-        'Runtime',
-        `Max call stack depth ${this._maxCallStackDepth.toString()} exceeded!`,
-      )
+      throw this.tooManyCalls(frame)
     }
     this.frames.push(frame)
+  }
+
+  /**
+   * @param last the call there is no more room for
+   * @returns the error that says so. It is about the student's function that has the most
+   *   calls waiting, as the last one can be of any function that it uses, such as `map`.
+   */
+  private tooManyCalls(last: Frame): ScamperError {
+    const waiting = new Map<string, Frame[]>()
+    for (const frame of [...this.frames, last]) {
+      const name = frame.origin === 'builtin' ? undefined : reportable(frame.name)
+      if (name === undefined) continue
+      const calls = waiting.get(name)
+      if (calls === undefined) waiting.set(name, [frame])
+      else calls.push(frame)
+    }
+    // One call alone is not of a function that calls itself.
+    let most: Frame[] = []
+    for (const calls of waiting.values()) {
+      if (calls.length > Math.max(1, most.length)) most = calls
+    }
+    const call = most.at(-1)
+    const { callModName, callRange } = call ?? last
+    return new ScamperError(
+      'Runtime',
+      tooManyCallsMsg(call?.name, this._maxCallStackDepth),
+      callModName,
+      callRange,
+    )
   }
 
   popFrame() {

@@ -46,6 +46,8 @@ export class Frame {
   // synthetic per-statement frame beginProcessingBlk creates, which has no
   // caller of its own.
   callRange: Range
+  // The file `callRange` is in, as in ScamperError.modName.
+  callModName?: string
   // The call this frame is running, for an error to show with its arguments.
   // For library code it is the student's call that reached it, the one at
   // `callRange`, and `caller` is the call of the student's function that one

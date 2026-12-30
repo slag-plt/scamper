@@ -718,7 +718,7 @@ describe('rest parameters', () => {
   function expectFailedExec(fiber: Fiber) {
     expect(() => {
       stepFiberToOutput(fiber, out)
-    }).toThrow(/Arity mismatch/)
+    }).toThrow(/^expected .* arguments?, received/)
   }
 
   describe('ap w/ rest param', () => {
