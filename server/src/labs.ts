@@ -10,7 +10,7 @@ import type { ProjectEntry } from '../../src/fs/projects'
 import type { Documents } from './documents'
 import { noteAbout, type Log, type LoggedEvent } from './event-log'
 import { newSecret } from './shares'
-import type { FileStore, LabStore, Projects, Transfers } from './stores'
+import { TooMuch, type FileStore, type LabStore, type Projects, type Transfers } from './stores'
 
 /** How often to try to start a project, if others get in the way. */
 const MAX_TRIES = 3
@@ -162,6 +162,7 @@ export class Labs {
    * files of its starter as they are now.
    * @returns that project, or the one that they started before; undefined if the link
    *          leads nowhere
+   * @throws TooMuch if the starter is too large to copy
    */
   async start(userId: string, token: string): Promise<{ id: string } | undefined> {
     let problem: unknown
@@ -183,6 +184,7 @@ export class Labs {
         // The instructor has just renamed or deleted a file.
         problem = new Error('The files of the lab keep changing')
       } catch (error) {
+        if (error instanceof TooMuch) throw error
         problem = error
       }
     }

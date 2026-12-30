@@ -639,6 +639,12 @@ export class MemoryFileStore implements FileStore {
     return Promise.resolve(this.filesOf(projectId).has(name))
   }
 
+  sizeOf(projectId: string, names: string[]): Promise<number> {
+    const files = this.filesOf(projectId)
+    return Promise.resolve(
+      names.reduce((sum, name) => sum + (files.get(name)?.contents.length ?? 0), 0))
+  }
+
   write(
     projectId: string,
     name: string,

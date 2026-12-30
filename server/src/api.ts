@@ -12,7 +12,9 @@ import {
   type ApiResponse,
 } from './replies'
 import {
+  OnlyToView,
   ProjectGone,
+  TooMuch,
   type Projects,
   type Refused,
   type Stores,
@@ -175,8 +177,10 @@ export async function route(
   } catch (error) {
     // As for an address that ends in a lone `%`.
     if (error instanceof URIError) return badRequest('That is no address')
+    if (error instanceof OnlyToView) return notAllowed('view')
+    if (error instanceof TooMuch) return { status: 413, body: { error: error.message } }
     if (!(error instanceof ProjectGone)) throw error
-    return { status: 404, body: { error: 'The project was deleted meanwhile' } }
+    return { status: 404, body: { error: 'That project is not there any more' } }
   }
 }
 
@@ -244,7 +248,7 @@ async function routeProjects(
       if (method !== 'PATCH' && method !== 'DELETE') return methodNotAllowed(method)
       if (role !== 'owner') return notAllowed(role)
       if (method === 'DELETE') {
-        if (await shares.removeProject(id)) return { status: 204 }
+        if (await shares.removeProject(id, userId)) return { status: 204 }
         const { members } = await shares.sharingOf(id)
         return members.length > 0
           ? { status: 409, body: { error: 'Others have this project' } }
@@ -339,7 +343,8 @@ function filesIn(body: unknown): ProjectFiles | 'malformed' | undefined {
   const { names, move } = (from ?? {}) as { names?: unknown; move?: unknown }
   const isGood =
     project !== undefined && folder !== undefined &&
-    Array.isArray(names) && names.every((name) => typeof name === 'string') &&
+    Array.isArray(names) &&
+    names.every((name) => typeof name === 'string') &&
     (move === undefined || typeof move === 'string')
   return isGood ? { project, folder, names, move } : 'malformed'
 }
@@ -359,7 +364,6 @@ async function transfersOf(
     isMoved,
   })
   const files = names.map((name) => transfer(name, false))
-  // Last, so that what is typed into it meanwhile has the best chance to come along.
   if (move !== undefined) files.push(transfer(move, true))
   return { from: project, files }
 }

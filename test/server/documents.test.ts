@@ -23,6 +23,8 @@ import {
 } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
 import {
+  OnlyToView,
+  TooMuch,
   ProjectGone,
   type DocumentStore,
   type FileStore,
@@ -858,6 +860,8 @@ describe.each([
         // Who has an account in this database.
         const [one, two] = [`owner of ${ADA}`, `owner of ${GRACE}`]
 
+        beforeEach(() => { vi.spyOn(storage.projects, 'roleOf').mockResolvedValue('edit') })
+
         /** @returns the text of each version and who edited it, newest first */
         async function authors() {
           const { snapshots } = await storage.history.index(ADA, 'a.scm')
@@ -1097,6 +1101,126 @@ describe.each([
       expect(move).not.toHaveBeenCalled()
       finish()
       expect(await moved).toBeUndefined()
+    })
+
+    // Which one may only view, so that would stop those who edit it (#986).
+    test('copying files does not wait for a save in the project that they are from', async () => {
+      await put('a.scm', 'one')
+      const { type } = await open('a.scm')
+      const finish = saveSlowly(ADA)
+      const copy = (as: string) =>
+        server.addFiles(GRACE, { from: ADA, files: [{ name: 'a.scm', as, isMoved: false }] })
+      expect(await copy('a.scm')).toBeUndefined()
+      // But for what was just typed, which no other way leads to.
+      type('two')
+      const copied = copy('b.scm')
+      finish()
+      expect(await copied).toBeUndefined()
+      expect(decode(await storage.files.read(GRACE, 'b.scm'))).toBe('two')
+    })
+
+    test('nor does saving wait for those who copy', async () => {
+      await put('a.scm', 'one')
+      vi.spyOn(storage.projects, 'create').mockReturnValue(new Promise(() => { /* never */ }))
+      vi.spyOn(storage.projects, 'roleOf').mockResolvedValue('view')
+      const files = { from: ADA, files: [{ name: 'a.scm', as: 'a.scm', isMoved: false }] }
+      void server.createProject({ ownerId: 'grace', name: 'Copy' }, files)
+      await aWhile()
+      expect(await server.write({ projectId: ADA, name: 'a.scm' }, bytes('two'))).toBe(true)
+    })
+
+    test('each person copies one thing at a time', async () => {
+      const create = vi.spyOn(storage.projects, 'create')
+        .mockReturnValueOnce(new Promise(() => { /* never */ }))
+      vi.spyOn(storage.projects, 'roleOf').mockResolvedValue('view')
+      const copy = (ownerId: string) =>
+        server.createProject({ ownerId, name: 'Copy' }, { from: ADA, files: [] })
+      void copy(`owner of ${ADA}`)
+      void copy(`owner of ${ADA}`)
+      await aWhile()
+      expect(create).toHaveBeenCalledTimes(1)
+      void copy(`owner of ${GRACE}`)
+      await aWhile()
+      expect(create).toHaveBeenCalledTimes(2)
+    })
+
+    // The API has asked before, but a turn can take a while to come (#993).
+    describe.each([
+      ['is removed', undefined, ProjectGone], ['may only view the project', 'view', OnlyToView],
+    ] as const)('whoever %s while they wait for their turn', (_, role, error) => {
+      const file = { projectId: ADA, name: 'a.scm' }
+      const files = { from: GRACE, files: [{ name: 'c.scm', as: 'c.scm', isMoved: false }] }
+
+      test.each([
+        ['save', () => server.write(file, bytes('two'), undefined, 'ben')],
+        ['add a version', () => server.record(file, 'two', new Date(), true, 'ben')],
+        ['rename', () => server.rename(file, 'b.scm', 'ben')],
+        ['delete', () => server.remove(file, new Date(), 'ben')],
+        ['add files', () => server.addFiles(ADA, files, 'ben')],
+      ])('does not %s', async (_, change) => {
+        await put('a.scm', 'one')
+        await storage.files.write(GRACE, 'c.scm', bytes('three'))
+        const roleOf = vi.spyOn(storage.projects, 'roleOf').mockResolvedValue('edit')
+        const finish = saveSlowly(ADA)
+        const changed = change()
+        await aWhile()
+        roleOf.mockImplementation((_, projectId) =>
+          Promise.resolve(projectId === ADA ? role : 'owner'))
+        finish()
+        await expect(changed).rejects.toThrow(error)
+        expect((await storage.files.list(ADA)).map(({ name }) => name)).toEqual(['a.scm'])
+        expect(await stored('a.scm')).toBe('one')
+        expect(await storage.history.list(ADA)).toEqual([])
+      })
+    })
+
+    test('nobody copies from a project that they are removed from, but from a lab', async () => {
+      const roleOf = vi.spyOn(storage.projects, 'roleOf').mockResolvedValue(undefined)
+      const create = vi.spyOn(storage.projects, 'create').mockResolvedValue(undefined)
+      const project = { ownerId: 'ben', name: 'Copy' }
+      const files = { from: ADA, files: [] }
+      await expect(server.createProject(project, files)).rejects.toThrow(ProjectGone)
+      await expect(server.addFiles(GRACE, files, 'ben')).rejects.toThrow(ProjectGone)
+      expect(create).not.toHaveBeenCalled()
+      expect(roleOf.mock.calls).toEqual([['ben', ADA], ['ben', ADA]])
+      expect(await server.createProject({ ...project, labId: 'lab' }, files))
+        .toHaveProperty('id')
+    })
+
+    // As when that person's account is deleted, and someone else has the project then.
+    test('nobody deletes a project that went on to someone else while they waited', async () => {
+      const remove = vi.spyOn(storage.projects, 'remove')
+      const roleOf = vi.spyOn(storage.projects, 'roleOf').mockResolvedValue('owner')
+      const finish = saveSlowly(ADA)
+      const removed = server.removeProject(ADA, 'ada')
+      await aWhile()
+      roleOf.mockImplementation((id) => Promise.resolve(id === 'ada' ? undefined : 'owner'))
+      finish()
+      await expect(removed).rejects.toThrow(ProjectGone)
+      expect(remove).not.toHaveBeenCalled()
+    })
+
+    // Whoever asks, a student who starts from a lab included.
+    test('what is too much to copy at once is refused, and what is just not is copied', async () => {
+      vi.spyOn(storage.projects, 'create').mockResolvedValue(undefined)
+      const size = vi.spyOn(storage.files, 'sizeOf').mockResolvedValue(100_000_000)
+      const copy = (count: number, isMoved = false) => server.createProject(
+        { ownerId: 'ada', name: 'Copy', labId: 'lab' },
+        { from: ADA, files: Array.from({ length: count }, (_, i) => i.toString())
+          .map((name) => ({ name, as: name, isMoved })) })
+      expect(await copy(1000)).toHaveProperty('id')
+      await expect(copy(1001)).rejects.toThrow('At most 1,000 files')
+      size.mockResolvedValue(100_000_001)
+      await expect(copy(1)).rejects.toThrow(TooMuch)
+    })
+
+    test('the size of files is that of all their contents', async () => {
+      await storage.files.write(ADA, 'a.scm', bytes('one'))
+      await storage.files.write(ADA, 'b.scm', bytes('é'))
+      await storage.files.write(ADA, 'c.scm', bytes('three'))
+      expect(await storage.files.sizeOf(ADA, ['a.scm', 'b.scm', 'none.scm'])).toBe(5)
+      expect(await storage.files.sizeOf(ADA, ['none.scm'])).toBe(0)
+      expect(await storage.files.sizeOf(ADA, [])).toBe(0)
     })
 
     test('deleting a project waits for a save in it', async () => {

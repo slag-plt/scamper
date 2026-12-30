@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- At most 1,000 files, or 100 MB of them, can be copied at once.
 - If your browser blocks cookies, signing in now tells you so instead of seeming to do nothing.
 - When you sign in, your program now stops and all panels are hidden until you are done, so that no program can see your password.
 - Signing in, or making a file or a project, no longer fails once in a while for no reason after a few quiet seconds.

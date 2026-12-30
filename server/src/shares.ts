@@ -56,14 +56,15 @@ export class Shares {
   /**
    * Deletes a project for good, but not one that others have. The log only has it if they
    * could, by a link or through a lab.
+   * @param owner who asks for it
    * @returns whether it did
    */
-  async removeProject(projectId: string): Promise<boolean> {
+  async removeProject(projectId: string, owner: string): Promise<boolean> {
     const project = await this.projects.infoOf(projectId)
     const { links } = await this.store.sharingOf(projectId)
     const isShared = Object.keys(links).length > 0 || (await this.labs.isInLab(projectId))
     const labs = await this.labs.startingFrom(projectId)
-    if (!(await this.documents.removeProject(projectId))) return false
+    if (!(await this.documents.removeProject(projectId, owner))) return false
     if (isShared) await noteAbout(this.log, project, { kind: 'project-deleted' })
     for (const lab of labs) await noteAbout(this.log, lab, { kind: 'lab-starter-removed' })
     return true
