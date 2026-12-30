@@ -56,6 +56,13 @@ for _ in $(seq 1 60); do
     echo "That is BETTER_AUTH_URL in .env. It must match the origin you browse from,"
     echo "port included, or signing in fails with \"Invalid origin\". On this machine,"
     echo "the site also answers at http://127.0.0.1:${PORT}/"
+    if [[ "$(env_value WEB_PORT 8080)" != *:* ]] \
+         && [ -z "$(env_value SCAMPER_TRUSTED_PROXIES '')" ]; then
+      echo
+      echo "Whoever reaches port ${PORT} from a private address can say that it is somebody else"
+      echo "who signs in, and guess more passwords than others. See WEB_PORT and"
+      echo "SCAMPER_TRUSTED_PROXIES in .env.example."
+    fi
     exit 0
   fi
   printf '.'

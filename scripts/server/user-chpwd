@@ -5,12 +5,13 @@
 # Ending the sessions is the point as much as the new password is: the reason to
 # change one is usually that someone else might know the old one.
 #
-# A password is generated when none is given. It is shown once.
+# It is made up and shown once, unless this is to ask for one.
 #
-#   scripts/server/user-chpwd ada@example.edu [password]
+#   scripts/server/user-chpwd ada@example.edu
+#   scripts/server/user-chpwd ada@example.edu --password
 
 source "$(dirname "$0")/lib.sh"
 
-[ $# -ge 1 ] || usage "$0 <email> [password]"
+[ $# -eq 1 ] || [ "$#${2:-}" = 2--password ] || usage "$0 <email> [--password]"
 
-admin chpwd "$@"
+admin ${2:+--password} chpwd "$1"

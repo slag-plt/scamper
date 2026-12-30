@@ -67,7 +67,7 @@ const ADDRESS =
   /^(?:[a-z0-9_'+-]+\.)*[a-z0-9_'+-]*[a-z0-9_+-]@(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/i
 
 /** As in the database. */
-const MAX_ADDRESS_LENGTH = 255
+export const MAX_ADDRESS_LENGTH = 255
 
 /** Names stand in tables, and beside a cursor. */
 const MAX_NAME_LENGTH = 100
@@ -200,7 +200,7 @@ export async function createAccount(
 /** Sets what a password is compared with, also for an account that never had one. */
 async function setHash(auth: Auth, userId: string, password: string): Promise<void> {
   const { internalAdapter } = await auth.$context
-  try {
+  await withoutQuery(async () => {
     if ((await internalAdapter.findCredentialAccount(userId)) !== null) {
       await internalAdapter.updatePassword(userId, password)
     } else {
@@ -208,9 +208,18 @@ async function setHash(auth: Auth, userId: string, password: string): Promise<vo
         userId, providerId: CREDENTIAL_PROVIDER, accountId: userId, password,
       })
     }
+  })
+}
+
+/**
+ * @returns what `work` does, which sets a password
+ * @throws only the message of what it throws: the error of the database also has the query,
+ *         with the hash, and is written to the server's log
+ */
+export async function withoutQuery<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
   } catch (error) {
-    // Only its message: the error of the database also has the query, with the hash, and
-    // is written to the server's log.
     // eslint-disable-next-line preserve-caught-error
     throw new Error(`Could not set a password: ${error instanceof Error ? error.message : ''}`)
   }
@@ -307,12 +316,10 @@ export async function changeAddress(
 export type AccountRole = 'instructor' | 'administrator'
 
 /**
- * Says whether an account may run labs (#904), or administer the server (#920). Whoever may
- * not is signed out everywhere, so that a page of theirs gets nothing more to show.
+ * Says whether an account may run labs (#904), or administer the server (#920).
  * @returns whether that is new
  */
 export async function setRole(
-  auth: Auth,
   sql: SqlPool,
   id: string,
   role: AccountRole,
@@ -324,7 +331,6 @@ export async function setRole(
       : `DELETE FROM ${role}s WHERE user_id = ?`,
     [id],
   )
-  if (!isOne) await endSessions(auth, id)
   return affectedRows > 0
 }
 

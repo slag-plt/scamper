@@ -10,8 +10,8 @@ export type Group = (typeof GROUPS)[number]
 
 /**
  * What each kind belongs to, and what someone did, which comes after who it was. In brackets
- * is what the entry has, where `access` is a `detail` that is "edit" or "view". Another kind
- * only needs a line here.
+ * is what the entry has, where `access` is a `detail` that is "edit" or "view", and `wrong` one
+ * that says how many wrong passwords there were. Another kind only needs a line here.
  */
 const SENTENCES: Record<EventKind, readonly [Group, string]> = {
   'link-made': ['Sharing', 'made a link to {name}, to {access}'],
@@ -51,6 +51,7 @@ const SENTENCES: Record<EventKind, readonly [Group, string]> = {
   'took-files': ['Accounts', 'downloaded all files of {subject}'],
 
   'signed-in': ['Sign-ins', 'signed in'],
+  'sign-in-failed': ['Sign-ins', 'typed {wrong} for {subject}'],
 
   'database-dumped': ['Administration', 'made a backup of the database'],
   'database-copied': ['Administration', 'took a copy of the database'],
@@ -77,10 +78,10 @@ export function sentenceOf(entry: LogEntry): Piece[] {
     name: called(name),
     detail: called(detail),
     access: detail ?? '',
+    wrong: detail === '1' ? 'a wrong password' : `${detail ?? 'many'} wrong passwords in a row`,
   }
-  const who = actor === 'script'
-    ? 'Someone on the server'
-    : actor ?? 'Someone whose account is deleted'
+  const unknown = kind === 'sign-in-failed' ? 'Someone' : 'Someone whose account is deleted'
+  const who = actor === 'script' ? 'Someone on the server' : actor ?? unknown
   // Every other part is what was in brackets.
   const pieces = sentence.split(/\{(\w+)\}/).map((part, i) => i % 2 === 0 ? part : parts[part])
   return [who, ' ', ...pieces]

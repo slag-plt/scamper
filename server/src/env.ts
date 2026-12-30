@@ -44,6 +44,11 @@ export function authBaseUrl(): string {
   )
 }
 
+export const isHttps = (origin: string) => /^https:/i.test(origin)
+
+/** An origin at which browsers also keep a `Secure` cookie without HTTPS. */
+const ON_THIS_COMPUTER = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i
+
 /**
  * Further origins that Scamper is used at, beyond `BETTER_AUTH_URL`, comma-separated.
  *
@@ -52,10 +57,26 @@ export function authBaseUrl(): string {
  * reached from Vite's port (`npm run dev -- --mode server`).
  *
  * @returns the extra origins, or an empty list if none are configured
+ * @throws if one of them does not go with `BETTER_AUTH_URL`, whose protocol decides how the
+ *         session cookie is sent at all of them (#1008). With HTTP it also goes over the network
+ *         where anyone can read it, and with HTTPS a browser keeps none at an HTTP address.
  */
 export function extraTrustedOrigins(): string[] {
-  return (process.env.SCAMPER_TRUSTED_ORIGINS ?? '')
+  const origins = (process.env.SCAMPER_TRUSTED_ORIGINS ?? '')
     .split(',')
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0)
+
+  const base = authBaseUrl()
+  const other = origins.find((origin) =>
+    isHttps(origin) !== isHttps(base) && !(isHttps(base) && ON_THIS_COMPUTER.test(origin)))
+  if (other !== undefined) {
+    throw new Error(
+      `BETTER_AUTH_URL is ${base}, but SCAMPER_TRUSTED_ORIGINS has ${other}. ` +
+        'Both have to be https://, or both http://. ' +
+        'If people use the https:// address, it belongs in BETTER_AUTH_URL, ' +
+        'and no http:// one beside it.',
+    )
+  }
+  return origins
 }

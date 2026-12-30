@@ -24,7 +24,7 @@ case "${SCAMPER_STACK:-}" in
     # the images or the ports of another stack.
     unset SCAMPER_TAG SCAMPER_TRUSTED_ORIGINS WEB_PORT SERVER_PORT TEST_ADDRESS TEST_NAME \
       BETTER_AUTH_URL BETTER_AUTH_SECRET MARIADB_DATABASE MARIADB_USER MARIADB_PASSWORD \
-      MARIADB_ROOT_PASSWORD COMPOSE_PROFILES ;;
+      MARIADB_ROOT_PASSWORD COMPOSE_PROFILES SCAMPER_TRUSTED_PROXIES ;;
   *)
     echo "SCAMPER_STACK can only be \"test\", and not \"${SCAMPER_STACK}\"." >&2
     exit 1 ;;
@@ -299,12 +299,24 @@ REFUSED="${STACK}/.sync.refused"
 # sits on compose's private network with no published port. `-T` keeps this
 # usable in a pipe and from a script.
 #
-# stdin is closed on purpose. `exec` forwards it to the container, and admin.ts
-# never reads it -- so without this, a command run before a prompt eats the
-# answer that prompt was about to read, and user-delete's confirmation sees EOF.
+# With --password before the command it asks for a password, or reads a line, and passes that
+# on. It is never an argument, which everyone else on this machine could see in the list of
+# processes. And it comes first, since an older server would take it for the password at the end.
+#
+# Otherwise stdin is closed on purpose. `exec` forwards it to the container, so without
+# this, a command run before a prompt eats the answer that prompt was about to read, and
+# user-delete's confirmation sees EOF.
 admin() {
   require_server
-  compose exec -T server node_modules/.bin/tsx server/src/admin.ts "$@" < /dev/null
+  local typed=''
+  if [ "$1" = --password ]; then
+    # As it is typed, spaces around it included. It fails without a line break at the end,
+    # but has the password.
+    IFS= read -rsp 'Password: ' typed || true
+    if [ -t 0 ]; then echo >&2; fi
+  fi
+  compose exec -T server node_modules/.bin/tsx server/src/admin.ts "$@" \
+    < <(printf '%s' "${typed}")
 }
 
 # Asks before something irreversible. Answers other than the exact word are a

@@ -1400,7 +1400,7 @@ describe('signing in and out', () => {
     button('Change password…').click()
     const dialog = await findByRole(document.body, 'dialog', { name: 'Change your password' })
     for (const label of [/^Current password/, /^New password \(/, /^New password again/]) {
-      fireEvent.input(getByLabelText(dialog, label), { target: { value: PASSWORD } })
+      fireEvent.input(getByLabelText(dialog, label), { target: { value: `${PASSWORD}, longer` } })
     }
     getByRole(dialog, 'button', { name: 'Change Password' }).click()
   }

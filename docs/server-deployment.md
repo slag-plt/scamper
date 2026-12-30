@@ -79,12 +79,14 @@ Five values matter:
 | `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | letters and digits only — they go into a connection URL as-is |
 | `BETTER_AUTH_SECRET` | `openssl rand -base64 32` |
 | `BETTER_AUTH_URL` | **the origin a browser will show**, scheme and port included |
-| `WEB_PORT` | the port the platform forwards public traffic to |
+| `WEB_PORT` | the port the platform forwards public traffic to, with `127.0.0.1:` in front if that is on the same machine ([TLS](#tls)) |
 | `SCAMPER_TAG` | which images to follow — `release`, `latest`, or a version to pin |
 
 `BETTER_AUTH_URL` is again the common source of trouble.
 If it does not match the address bar exactly, sign-in fails with `Invalid origin`, and nobody can change anything there.
 If people reach the server by more than one address, the others go into `SCAMPER_TRUSTED_ORIGINS`, separated by commas.
+All of them have to be `https://` if `BETTER_AUTH_URL` is, and `http://` if that is, since it decides how the session cookie is sent.
+With a mix the server does not start, and `server-up` leaves the old one running.
 If the platform terminates TLS and forwards to the container, the browser sees `https://`, so this must say `https://` too, even though Caddy serves plain HTTP inside.
 
 `WEB_PORT` is whatever the host forwards public traffic to, usually `80`.
@@ -94,9 +96,20 @@ If the platform terminates TLS and forwards to the container, the browser sees `
 
 The root `Caddyfile` binds `:80` and does not request a certificate, which is correct when the platform in front terminates TLS, the common case on a managed host.
 
-That platform has to say whose request it passes on, in `X-Forwarded-For`, and Caddy believes it only if it connects from a private address.
-If it does not, the whole site counts as one address, and BetterAuth refuses further sign-ins from an address after 100 without a 10-second pause.
-The `ipAddress` column of the `session` table shows which addresses it sees.
+That platform has to say whose request it passes on, in `X-Forwarded-For`.
+Wrong passwords are counted by that address (see "Accounts" in [server.md](server.md)), and BetterAuth refuses further sign-ins from one after 100 without a 10-second pause.
+If the platform does not say it, the whole site counts as one address.
+The `ipAddress` column of the `session` table shows which addresses the server sees.
+
+Nobody else should be able to say it, or they could guess passwords from as many addresses as they like (#992).
+That depends on where TLS is terminated:
+
+- **On the same machine:** set `WEB_PORT=127.0.0.1:8080`, with the port that you use, so that nothing else reaches Caddy.
+  Leave `SCAMPER_TRUSTED_PROXIES` out: Docker shows these connections with an address of its own, a private one, which Caddy believes.
+- **On another machine:** set `SCAMPER_TRUSTED_PROXIES` to its address, or to several with spaces in between.
+  A firewall that lets only that machine reach `WEB_PORT` is better still, since without one people can sign in there without HTTPS.
+
+With neither, Caddy believes whoever connects from a private address, and `server-up` says so each time.
 
 The platform also has to pass WebSockets on, and leave them open.
 Without them, nobody can edit any file, only look at it, run it and download it.

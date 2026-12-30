@@ -254,10 +254,10 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
       return [listed?.endsWith('\tinstructor'), info.includes('instructor: yes')]
     })
     const [ada, hart] = ['ada@example.edu', 'hart@example.edu']
-    admin('create', hart, 'Hart', 'rehearsal-password')
+    const password = /password: (\S+)/.exec(admin('create', hart, 'Hart'))?.[1]
     await start()
     const signedIn = await send('POST', '/auth/sign-in/email',
-      JSON.stringify({ email: hart, password: 'rehearsal-password' }))
+      JSON.stringify({ email: hart, password }))
     expect(signedIn.status).toBe(200)
     expect(isInstructor(ada, hart)).toEqual([[false, false], [false, false]])
 
@@ -271,6 +271,10 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     expect(isInstructor(ada, hart)).toEqual([[false, false], [true, true]])
     expect((await send('GET', '/v1/projects')).status).toBe(401)
     expect(admin('info', hart)).toContain('1 session(s)')
+    // Which changes nothing for someone who may not anyway (#996).
+    await signInAgain()
+    expect(admin('instructor', ada, 'off')).toBe('ada@example.edu may not run labs.\n')
+    expect((await send('GET', '/v1/projects')).status).toBe(200)
 
     expect(() => admin('instructor', ada)).toThrow('on or off')
     expect(() => admin('instructor', 'nobody@example.edu', 'on')).toThrow('There is no account')

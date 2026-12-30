@@ -127,9 +127,9 @@ export class MemoryLog implements Log {
     }
   }
 
-  private personWith(id: string | undefined): LogPerson | null {
+  private personWith(id: string | null | undefined): LogPerson | null {
     const account = this.people.get(id ?? '')
-    return id === undefined || account === undefined
+    return id == null || account === undefined
       ? null
       : { id, name: account.name, email: account.email }
   }

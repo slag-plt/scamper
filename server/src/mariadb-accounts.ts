@@ -23,6 +23,7 @@ import {
 } from './accounts'
 import type { Auth } from './auth'
 import type { Log } from './event-log'
+import { PasswordTries } from './password-tries'
 import { fromSql } from './sql'
 import type { Accounts } from './stores'
 
@@ -51,6 +52,8 @@ const UNKNOWN_PAGES: OpenPages = {
 
 /** The accounts in the database (#920). Those tables are BetterAuth's, and only read here. */
 export class MariaDbAccounts implements Accounts {
+  private readonly tries = new PasswordTries()
+
   constructor(
     private readonly sql: SqlPool,
     private readonly auth: Auth,
@@ -58,14 +61,21 @@ export class MariaDbAccounts implements Accounts {
     private readonly pages = UNKNOWN_PAGES,
   ) {}
 
-  async isAdministrator(userId: string): Promise<boolean> {
+  isAdministrator(userId: string): Promise<boolean> {
+    return this.hasRole(userId, 'administrator')
+  }
+
+  private async hasRole(id: string, role: AccountRole): Promise<boolean> {
     const [rows] = await this.sql.query<RowDataPacket[]>(
-      'SELECT 1 FROM administrators WHERE user_id = ?', [userId])
+      `SELECT 1 FROM ${role}s WHERE user_id = ?`, [id])
     return rows.length > 0
   }
 
-  hasPassword(id: string, password: string): Promise<boolean> {
-    return hasPassword(this.auth, id, password)
+  async hasPassword(id: string, password: string): Promise<boolean> {
+    this.tries.begin(id)
+    const isRight = await hasPassword(this.auth, id, password)
+    if (isRight) this.tries.wasRight(id)
+    return isRight
   }
 
   list(): Promise<AccountEntry[]> {
@@ -186,22 +196,33 @@ export class MariaDbAccounts implements Accounts {
     return password
   }
 
-  setInstructor(id: string, isOne: boolean, by: string | undefined): Promise<void> {
-    return this.setRole(id, 'instructor', isOne, by)
+  async setInstructor(id: string, isOne: boolean, by: string | undefined): Promise<void> {
+    await this.setRole(id, 'instructor', isOne, by)
   }
 
-  /** Says whether someone may run labs, or administer the server, which only a script does. */
+  /**
+   * Says whether someone may run labs, or administer the server, which only a script does.
+   * Whoever may not any more is signed out everywhere, so that a page of theirs gets nothing
+   * more to show. But an administrator stays one without running labs, and another one could
+   * not sign them out either. The files of students that they have open close at the next
+   * check, within half a minute.
+   * @returns whether they were signed out
+   */
   async setRole(
     id: string,
     role: AccountRole,
     isOne: boolean,
     by: string | undefined,
-  ): Promise<void> {
-    const isNew = await setRole(this.auth, this.sql, id, role, isOne)
-    if (!isOne) await this.pages.signedOut(id)
-    if (!isNew) return
-    await this.log.note(
-      { kind: `${role}-${isOne ? 'made' : 'ended'}`, actorId: by, subjectId: id })
+  ): Promise<boolean> {
+    const isSignedOut = !isOne && await this.hasRole(id, role) &&
+      (role === 'administrator' || !(await this.isAdministrator(id)))
+    // First, so that it is done again the next time if anything fails.
+    if (isSignedOut) await this.endSessions(id)
+    if (await setRole(this.sql, id, role, isOne)) {
+      await this.log.note(
+        { kind: `${role}-${isOne ? 'made' : 'ended'}`, actorId: by, subjectId: id })
+    }
+    return isSignedOut
   }
 
   async signOut(id: string, by: string | undefined): Promise<void> {

@@ -183,7 +183,7 @@ scripts/server/user-info ada@example.edu    # who they are, and how much they ha
 scripts/server/user-rename ada@example.edu "Ada Lovelace"   # the shown name, which they can change too
 scripts/server/user-chemail ada@example.edu ada.l@example.edu   # what they sign in with
 scripts/server/user-chpwd ada@example.edu   # new password, ends all sessions
-scripts/server/user-instructor ada@example.edu on   # may run labs; off ends all sessions
+scripts/server/user-instructor ada@example.edu on   # may run labs, or not any more
 scripts/server/user-admin ada@example.edu on        # may administer the server; likewise
 scripts/server/user-delete ada@example.edu  # and their files, irreversibly
 ```
@@ -197,17 +197,30 @@ npm run account -- chpwd  ada@example.edu
 npm run account -- list
 ```
 
-A password is generated when not given, from an alphabet omitting `0`/`O` and `1`/`l`/`I`.
+A password is generated, from an alphabet omitting `0`/`O` and `1`/`l`/`I`.
 **It is shown once.**
+With `--password` at the end, `user-add` and `user-chpwd` ask for one instead, or read it from a line of their input.
+It is never an argument, since everyone on the same machine can see those (#1000).
 Passwords are stored hashed, so a lost one is replaced rather than recovered; `reset` does that, and also ends that person's sessions.
 
 `user-instructor` says who may run labs (#904), in which an instructor sees the projects that students start from a link.
 Teaching assistants need it too.
 Switching it off keeps the labs that someone made, and shows them none of their students' work.
-It also ends their sessions, whether or not they were an instructor.
+It also ends the sessions of whoever was an instructor, unless they are an administrator (#996).
 
 These commands run against the database, not the running server.
 So a page that has a file open learns only within 30 seconds that its session has ended, or that its project is gone.
+
+**Guessing a password** is slowed down, and locks nobody out (#990).
+After ten wrong ones in a row someone has to wait a second before the next try, then two, and so on up to a minute.
+The right one ends that, and so do ten minutes without a try.
+These are counted for each address that signs in to an account, so nobody can keep a person out from somewhere else.
+From the same address someone can, for as long as they go on guessing: once the wait is over, it is whoever tries first who gets to.
+A campus network often has a single address, so the person tries from another network then, such as that of a phone.
+An address without an account is treated the same, so that nobody learns which there are.
+Changing one's password, and copying the database, count the wrong ones of whoever is signed in, wherever they are.
+`server/src/password-tries.ts` keeps this in memory, so a restart forgets it.
+Without Docker, something in front of the server has to set `X-Forwarded-For`, or everyone counts as one address.
 
 `server/src/accounts.ts` has what the scripts and the page of administrators do with accounts.
 It writes through BetterAuth's own internals — its hasher, its adapter — so the rows are exactly the ones a sign-up would have written, and signing in cannot tell the difference.
@@ -248,7 +261,7 @@ Signing out everywhere keeps the password, so it stops nobody who signs in at th
 No administrator's account can be deleted, signed out, or given a new password or address there, by themselves or by another one.
 Only the scripts do that, so that nobody who gets into the page can shut out the others.
 They change their own password like everyone else.
-Whether they run labs can be changed there, and ending that signs them out like anyone else, but they can sign in again.
+Whether they run labs can be changed there, and that signs none of them out.
 
 **Adding a class** takes one line per person, with their address, a comma or a tab, and their name, or the name first.
 Two columns of a spreadsheet can be pasted, or of a CSV file, in which names with a comma are in quotes.
@@ -281,8 +294,10 @@ The server keeps in memory when that was, so it notes the next look after a rest
 Whatever is in a file, the server never has a browser show it as a page: each is an `application/octet-stream`, to be downloaded, with `nosniff`.
 
 **The log** is the table `events`, which has for a year what people did with sharing, labs and accounts, whose files administrators looked at, and each sign-in.
+Of wrong passwords it has the first, the tenth, the hundredth and so on that come from one address in a row, if there is such an account.
+Nobody can tell who typed those, so the entry names only the account.
 What a script does is in it too, as done on the server.
-It never has what is in a file, nor a link, a password, or whether someone tried and failed.
+It never has what is in a file, nor a link or a password, also not a wrong one.
 `EventKind` in `src/fs/admin.ts` has everything that is noted, and `shares.ts`, `labs.ts`, `mariadb-accounts.ts`, `account-projects.ts` and `auth.ts` note it, once it is done, and a change only if it changed something.
 `admin-routes.ts` notes a copy of the database as it begins, since a part of one is enough to know much, and `server-dump` notes each dump.
 If an entry cannot be written, whatever was done still stands, and the server's output says so.
@@ -379,7 +394,7 @@ A request gets a 403 if its `Origin` is none that the server knows (`BETTER_AUTH
 | `GET`, `DELETE` | `/api/v1/admin/accounts/{id}` | its `AccountDetail`; delete it, but no administrator's (409) |
 | `PATCH`  | `/api/v1/admin/accounts/{id}`     | `{ name }`                                  |
 | `POST`   | `/api/v1/admin/accounts/{id}/password` | its new `{ password }`, which ends its sessions; not for an administrator (409) |
-| `PUT`, `DELETE` | `/api/v1/admin/accounts/{id}/instructor` | say that they may run labs; or not, which ends their sessions |
+| `PUT`, `DELETE` | `/api/v1/admin/accounts/{id}/instructor` | say that they may run labs; or not, which ends their sessions, unless they administer the server |
 | `PUT`    | `/api/v1/admin/accounts/{id}/email` | `{ email }`: what they sign in with from now on; not for an administrator (409), nor one that is taken (409) |
 | `DELETE` | `/api/v1/admin/accounts/{id}/sessions` | sign them out everywhere, but no administrator (409) |
 | `GET`    | `/api/v1/admin/accounts/{id}/projects` | `{ projects: AccountProject[] }`: those that they own, the last changed first |

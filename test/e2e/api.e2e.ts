@@ -36,7 +36,8 @@ describe.concurrent('the server', () => {
       Number(await askDatabase(`SELECT COUNT(*) FROM session WHERE ipAddress = '${address}'`))
     const before = await sessions()
     const { request } = await personWithoutPage()
-    expect(await atOnce(30, () => signInWith(request, STUDENT, STUDENT, address))).toEqual([200])
+    const names = Array.from({ length: 30 }, (_, i) => `user${1 + i % 16}`)
+    expect(await atOnce(30, (i) => signInWith(request, names[i], names[i], address))).toEqual([200])
     expect(await sessions()).toBe(before + 30)
   })
 

@@ -110,7 +110,8 @@ ACCOUNTS+=(instructor admin)
 # All at once, which takes two seconds rather than twenty.
 WORK=()
 for account in "${ACCOUNTS[@]}"; do
-  admin create "${account}@example.edu" "${account}" "${account}" > /dev/null & WORK+=($!)
+  admin --password create "${account}@example.edu" "${account}" \
+    <<< "${account}" > /dev/null & WORK+=($!)
 done
 for each in "${WORK[@]}"; do wait "${each}"; done
 admin instructor instructor@example.edu on > /dev/null

@@ -574,8 +574,20 @@ describe('the page of an account', () => {
     await vi.waitFor(() => { expect(facts().Role).toBe('Instructor') })
     await press('End Running Labs…')
     expect(await startOf('Should <b>Ben</b> not run labs any more?')).toBe('Cancel')
-    await answer('Should <b>Ben</b> not run labs any more?', 'End Running Labs')
+    expect(await answer('Should <b>Ben</b> not run labs any more?', 'End Running Labs'))
+      .toContain('are signed out everywhere')
     await vi.waitFor(() => { expect(facts().Role).toBe('None') })
+    await says('<b>Ben</b> may not run labs any more, and is signed out.')
+  })
+
+  test('says that an administrator stays signed in without running labs', async () => {
+    site.stores.accounts.administrators.add('ben')
+    site.stores.projects.instructors.add('ben')
+    await openAccount('ben', 'Ben Ito')
+    await press('End Running Labs…')
+    expect(await answer('Should Ben Ito not run labs any more?', 'End Running Labs'))
+      .not.toContain('signed out')
+    await says('Ben Ito may not run labs any more.')
   })
 
   test('changes the address that they sign in with, unless it is taken', async () => {

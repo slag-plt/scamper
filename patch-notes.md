@@ -51,6 +51,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - Export All as Zip now keeps files in other text encodings, such as one saved by an older spreadsheet, exactly as they are.
 - If you are signed in and the server does not answer when you reload Scamper, it now says so and keeps trying, instead of showing the files that are only in your browser.
 - If you are signed in, you can now have Scamper open in several tabs at once, even on the same file.
+- After ten wrong passwords in a row you now wait a little before each further try, and everyone signs in once more after this update.
 - You can now change your password, and the name that others see: choose Your Account in the File menu, or click your name at the top of the Projects page.
 - If you are signed in and the connection fails for a moment while Scamper opens, it now tries once more before it shows the files that are only in your browser.
 - Losing the connection no longer interrupts your typing, and a message that opens while you type is not closed by the next space or Enter.

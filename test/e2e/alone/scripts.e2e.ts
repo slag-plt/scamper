@@ -61,6 +61,9 @@ test('accounts are made, with a password that is printed, and given more to do',
   await script('user-instructor', ['new@example.edu', 'on'])
   await script('user-admin', ['new@example.edu', 'on'])
   expect(await canRunLabsAndAdminister()).toEqual([true, true])
+  await expect(script('user-chpwd', ['new@example.edu', 'as an argument'])).rejects.toThrow('Usage')
+  await script('user-chpwd', ['new@example.edu', '--password'], ' my own \n')
+  await personWithoutPage('new', ' my own ')
 })
 
 test('doc-check finds a broken document', async () => {

@@ -54,7 +54,9 @@ export async function routeAdmin(
     }
 
     case 'database/copy':
-      return method === 'POST' ? copyDatabase(request, stores) : methodNotAllowed(method)
+      return method === 'POST'
+        ? unlessProblem(() => copyDatabase(request, stores))
+        : methodNotAllowed(method)
 
     case 'notice':
       return routeNotice(request, stores)
@@ -74,6 +76,7 @@ const overviewOf = async ({ census, peopleHere }: Stores): Promise<Overview> => 
 /**
  * Answers with a copy of the whole database, for an administrator who types their password
  * once more. So nobody gets one who only finds their page open.
+ * @throws AccountProblem if they have to wait first, after too many wrong ones
  */
 async function copyDatabase(
   { body, userId }: AdminRequest,

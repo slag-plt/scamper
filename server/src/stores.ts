@@ -499,6 +499,10 @@ export interface DocumentStore {
 export interface Accounts {
   isAdministrator(userId: string): Promise<boolean>
 
+  /**
+   * @returns whether that is their password
+   * @throws AccountProblem if they have to wait first, after too many wrong ones
+   */
   hasPassword(id: string, password: string): Promise<boolean>
 
   /** @returns every account, the oldest first */
@@ -540,7 +544,10 @@ export interface Accounts {
   /** Gives someone a new password, and signs them out everywhere. @returns that */
   resetPassword(id: string, by: string | undefined): Promise<string>
 
-  /** Says whether someone may run labs. Whoever may not is signed out everywhere. */
+  /**
+   * Says whether someone may run labs. Whoever may not any more is signed out everywhere,
+   * unless they are an administrator.
+   */
   setInstructor(id: string, isOne: boolean, by: string | undefined): Promise<void>
 
   signOut(id: string, by: string | undefined): Promise<void>
