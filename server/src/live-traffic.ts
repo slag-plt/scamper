@@ -13,6 +13,9 @@ const MAX_WAITING_BYTES = 32 * 1024 * 1024
 /** What a message takes in memory besides its bytes, about. */
 const MESSAGE_BYTES = 500
 
+/** What each part of an unfinished message does, about. One can be a single byte. */
+const PART_BYTES = 200
+
 /** How much of what they are sent may wait, since their pages do not read it. */
 const MAX_UNREAD_BYTES = 32 * 1024 * 1024
 
@@ -23,7 +26,7 @@ const MAX_UNREAD_BYTES = 32 * 1024 * 1024
 const MAX_UNREAD_TO_ASK = 1024 * 1024
 
 interface Person {
-  /** How many bytes wait that they sent, on all of their sockets. */
+  /** How many bytes what they sent takes while it waits, on all of their sockets. */
   waiting: number
   sockets: Set<WebSocket>
 }
@@ -81,8 +84,8 @@ export class LiveTraffic {
 
     // Before the socket gets it, and makes a message of it.
     stream.prependListener('data', ({ length }: Buffer) => {
-      unfinished += length
-      person.waiting += length
+      unfinished += length + PART_BYTES
+      person.waiting += length + PART_BYTES
       if (person.waiting <= MAX_WAITING_BYTES) return
       clear()
       socket.terminate()
