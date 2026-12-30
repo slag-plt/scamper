@@ -32,6 +32,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - In your account, File History now has each file as it was before the first edit, and no longer names whoever made that edit for all of the text.
 - At most 1,000 files, or 100 MB of them, can be copied at once.
 - If your browser blocks cookies, signing in now tells you so instead of seeming to do nothing.
+- With no file open, Scamper now offers to start a new program, open an example or upload a file, and it tells you when your files are saved only in this browser.
 - When you sign in, your program now stops and all panels are hidden until you are done, so that no program can see your password.
 - When your program runs again, the output now stays where you had scrolled to, and a screen reader says how many results and errors there were.
 - Signing in, or making a file or a project, no longer fails once in a while for no reason after a few quiet seconds.

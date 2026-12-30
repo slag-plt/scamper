@@ -421,8 +421,8 @@ describe('CodeMirror', () => {
       await settle()
       const content = () =>
         required(host.querySelector<HTMLElement>('.cm-content'), "CodeMirror's content")
-      const before = rect(content()).height
-      expect(before).toBeGreaterThan(0)
+      const before = content()
+      expect(rect(before).height).toBeGreaterThan(0)
 
       // Share a slot with the output, then show the other tab, then come back.
       panels.dock('output')
@@ -436,8 +436,8 @@ describe('CodeMirror', () => {
 
       const after = rect(content()).height
       expect(after).toBeGreaterThan(0)
-      // And the document survived the round trip rather than being remounted.
-      expect(content().textContent).toContain('sidebar')
+      // And the editor survived the round trip rather than being remounted.
+      expect(content()).toBe(before)
     } finally {
       wrapper.unmount()
     }

@@ -2,7 +2,6 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import type * as Y from 'yjs'
 import { useEditorRegistration } from '../../src/app/web/composables/editor-context'
-import { noLoadedFileText } from '../../src/app/web/codemirror/codemirror'
 import { makeMockCodeMirrorEditorAdapter } from './mock-code-mirror-editor-adapter'
 import { mockEditorHandle } from './mock-editor-handle'
 import { fileKindOf } from '../../src/fs/fs'
@@ -73,7 +72,7 @@ const adapter = makeMockCodeMirrorEditorAdapter(
     initializeDummyDoc() {
       loaded.value = false
       bindTo(null)
-      src.value = noLoadedFileText
+      src.value = ''
       isScamper.value = true
     },
     replaceDoc(nextSrc: string) {

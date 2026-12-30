@@ -3,7 +3,6 @@ import { findByRole, fireEvent, getByRole, waitFor } from '@testing-library/dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import IdeApp from '../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../src/fs'
-import { noLoadedFileText } from '../../src/app/web/codemirror/codemirror'
 import { mockEditorHandle } from '../stubs/mock-editor-handle'
 import { initialize } from '../../src/scamper'
 
@@ -90,14 +89,13 @@ describe('IDE does not overwrite open file after editor reset (HMR split-brain)'
         throw new Error('mock editor adapter not registered')
       }
       adapter.initializeDummyDoc()
-      expect(adapter.getDoc()).toBe(noLoadedFileText)
+      expect(adapter.getDoc()).toBe('')
 
       // Autosave tick while in split-brain state.
       await vi.advanceTimersByTimeAsync(3000)
       await flushPromises()
 
       expect(await fs.loadFile(FILENAME)).toBe(REAL_CONTENT)
-      expect(await fs.loadFile(FILENAME)).not.toBe(noLoadedFileText)
     } finally {
       wrapper.unmount()
     }
