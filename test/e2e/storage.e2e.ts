@@ -1,12 +1,12 @@
 // Where files are kept: on the server for whoever is signed in, and otherwise in the
 // browser, or only in the page if the browser keeps none.
 
-import type { BrowserContext, Page } from 'playwright'
+import type { Page } from 'playwright'
 import { expect, test } from 'vitest'
 
 import {
   BROWSER, createFile, createProject, dismiss, isLoaded, isSaved, newComputer,
-  onComputerWithDisk, openFile, pickFor, projectShown, shows, signInByHand, start, type,
+  onComputerWithDisk, openFile, openIde, pickFor, projectShown, shows, signInByHand, start, type,
 } from './scamper'
 import {
   personWithoutPage, putFile, removeFiles, SCAMPER_URL, scratchOf, signInWith, storedIn, student,
@@ -36,15 +36,6 @@ const filesInBrowser = (page: Page): Promise<Record<string, string>> =>
 /** Waits until the browser has a file, which the page does not say. */
 const isInBrowser = (page: Page, name: string, text: string) =>
   expect.poll(() => filesInBrowser(page)).toMatchObject({ [name]: text })
-
-/** @returns a page with the IDE, for someone who is not signed in */
-async function openIde(computer: BrowserContext): Promise<Page> {
-  const page = await computer.newPage()
-  await page.goto(SCAMPER_URL)
-  await isLoaded(page)
-  await dismiss(page)
-  return page
-}
 
 test('files of whoever is signed in are on the server, and none is in the browser', () =>
   onComputerWithDisk(async (computer) => {

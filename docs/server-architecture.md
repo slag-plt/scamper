@@ -92,6 +92,8 @@ Each tab holds a lock (`navigator.locks`) with the name of its entry in `localSt
 
 **Several tabs are several pages, as on several computers** (#903).
 Only files in the browser need `single-instance.ts`, which lets one tab run.
+Whoever opens a second one can go on there: that tab asks the first to save and close everything, and then takes the lock from it (`src/app/web/composables/use-one-tab.ts`).
+A tab that cannot save keeps the lock, and one that does not answer within three seconds loses it, and closes its file without saving.
 Tabs of one browser share more than two computers do, though:
 the settings in `ide-config.ts`, of which each tab changes only what it means to change, and the session.
 So when someone signs in or out in one tab, the others start again (`src/app/web/account-change.ts`).

@@ -22,11 +22,42 @@ const LOCK_NAME = 'scamper-single-instance'
 let release: (() => void) | null = null
 
 /**
- * Acquires the single-instance lock, held until {@link releaseLock} or until
- * the tab goes away. Acquiring when already held is a no-op.
+ * Asks for the lock, which is held until {@link releaseLock}, until the tab goes away, or
+ * until another tab takes it.
+ * @param onLost called if another tab does
+ * @returns whether this tab has it now
+ */
+function request(options: LockOptions, onLost?: () => void): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let own: (() => void) | null = null
+    navigator.locks.request(LOCK_NAME, options, (lock) => {
+      resolve(lock !== null)
+      if (lock === null) return
+      // The lock is held for as long as this callback's promise is pending, so
+      // leave it unsettled until releaseLock() resolves it.
+      return new Promise<void>((done) => {
+        own = () => {
+          release = null
+          done()
+        }
+        release = own
+      })
+    }).catch(() => {
+      // Another tab took it, or this one no longer waits for it.
+      resolve(false)
+      if (own === null || release !== own) return
+      release = null
+      onLost?.()
+    })
+  })
+}
+
+/**
+ * Acquires the single-instance lock if it is free. Acquiring when already held is a no-op.
+ * @param onLost called if another tab takes it later
  * @returns true if this tab may run, false if another live tab holds the lock
  */
-export function acquireLock(): Promise<boolean> {
+export function acquireLock(onLost?: () => void): Promise<boolean> {
   if (release !== null) {
     return Promise.resolve(true)
   }
@@ -36,23 +67,21 @@ export function acquireLock(): Promise<boolean> {
   if (!('locks' in navigator)) {
     return Promise.resolve(true)
   }
-  return new Promise<boolean>((resolve) => {
-    void navigator.locks.request(LOCK_NAME, { ifAvailable: true }, (lock) => {
-      if (lock === null) {
-        resolve(false)
-        return
-      }
-      resolve(true)
-      // The lock is held for as long as this callback's promise is pending, so
-      // leave it unsettled until releaseLock() resolves it.
-      return new Promise<void>((done) => {
-        release = () => {
-          release = null
-          done()
-        }
-      })
-    })
-  })
+  return request({ ifAvailable: true }, onLost)
+}
+
+/**
+ * Waits until the lock is free, as once the tab that holds it is closed, and acquires it.
+ * @param signal ends the wait
+ * @returns whether this tab has it, rather than having ended the wait
+ */
+export function waitForLock(signal: AbortSignal, onLost: () => void): Promise<boolean> {
+  return request({ signal }, onLost)
+}
+
+/** Takes the lock from whichever tab holds it, and from those that wait for it. */
+export async function takeLock(onLost: () => void): Promise<void> {
+  await request({ steal: true }, onLost)
 }
 
 /** Releases the lock, if held. */

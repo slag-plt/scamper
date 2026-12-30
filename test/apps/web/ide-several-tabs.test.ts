@@ -43,7 +43,7 @@ vi.mock('../../../src/app/web/server-session', () => ({
 
 await initialize()
 
-const REFUSED = 'Another instance of Scamper is open'
+const REFUSED = 'Scamper is open in another tab'
 
 let server: LiveServer
 let locks: FakeLocks
@@ -88,12 +88,13 @@ test('with files in the browser, only one tab can be open', async () => {
   session.isSignedIn = false
   const close = locks.hold('scamper-single-instance')
   start()
-  await vi.waitFor(() => { expect(document.body.textContent).toContain(REFUSED) })
-  unmount()
-  document.body.innerHTML = ''
+  await findByRole(document.body, 'dialog', { name: REFUSED })
+  // Nothing goes on behind it, and it goes on by itself once the other tab is closed.
+  await flushPromises()
+  expect(document.querySelector<HTMLElement>('.loading')?.style.display).toBe('')
   close()
-  start()
   await isReady()
+  expect(queryByRole(document.body, 'dialog')).toBeNull()
 })
 
 test('a page that comes back shows what another tab did meanwhile', async () => {
@@ -128,7 +129,8 @@ test('a page that comes back while another tab is open adds nothing to the histo
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
   await vi.advanceTimersByTimeAsync(10_000)
   vi.useRealTimers()
-  expect(document.body.textContent).toContain(REFUSED)
+  expect(queryByRole(document.body, 'dialog', { name: 'You are using Scamper in another tab' }))
+    .not.toBeNull()
   const { snapshots } = await history.index('lab.scm')
   expect(await history.read('lab.scm', snapshots[0].id)).toBe('"new"')
 })

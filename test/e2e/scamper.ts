@@ -109,6 +109,15 @@ export async function start(page: Page, query = '', once?: string): Promise<void
   if (!hasSeen) await dialog.waitFor()
 }
 
+/** @returns a page with the IDE, for someone who is not signed in */
+export async function openIde(computer: BrowserContext, tab?: Page): Promise<Page> {
+  const page = tab ?? await computer.newPage()
+  await page.goto(SCAMPER_URL)
+  await isLoaded(page)
+  await dismiss(page)
+  return page
+}
+
 /** Waits until the IDE has the files. */
 export const isLoaded = (page: Page) => page.locator('.loading').waitFor({ state: 'hidden' })
 
