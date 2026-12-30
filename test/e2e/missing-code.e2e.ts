@@ -7,7 +7,7 @@ import { signIn, start } from './scamper'
 import { SCAMPER_URL, student } from './server'
 
 const message = (page: Page) =>
-  page.getByRole('alert').filter({ hasText: 'A part of Scamper could not be loaded' })
+  page.getByRole('alert').filter({ hasText: /^Scamper could not be loaded because/ })
 
 /** Every page needs this one before it can start. WebKit does not ask for it again by itself. */
 const VUE = '**/assets/runtime-dom*.js'

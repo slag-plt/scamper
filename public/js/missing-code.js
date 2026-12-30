@@ -32,8 +32,8 @@
     message.className = 'startup-message'
     message.setAttribute('role', 'alert')
     message.append(
-      'A part of Scamper could not be loaded, since the connection broke or there is a new ' +
-        'version. Reload the page to try again. ',
+      'Scamper could not be loaded because the connection dropped or there is a new version. ' +
+        'Reload the page to try again. ',
       choices,
     )
     app.replaceChildren(message)
