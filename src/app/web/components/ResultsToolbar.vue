@@ -13,12 +13,19 @@ import {
  * pointing at a mode nothing starts any more.
  */
 defineProps<{
-  isDirty: boolean
+  /** Whether to say that this is the output, which a tab or a title bar can do too. */
+  hasTitle?: boolean
+  /** Whether the output is that of the code as it was before. */
+  isStale: boolean
 }>()
 </script>
 
 <template>
   <div class="results-toolbar">
+    <div class="results-title">
+      <span v-if="hasTitle">Output</span>
+      <em v-if="isStale">(from previous changes)</em>
+    </div>
     <div>
       <button
         type="button"
@@ -34,9 +41,6 @@ defineProps<{
         :aria-checked="showSourceWithOutput"
         @click="toggleShowSourceWithOutput()"
       ></button>
-    </div>
-    <div v-if="isDirty" class="results-status">
-      <em>(Warning: results out of sync with updated code)</em>
     </div>
   </div>
 </template>
@@ -61,13 +65,23 @@ defineProps<{
   gap: 0.25em;
 }
 
-.results-status {
+.results-title {
   min-width: 0;
-  font-size: 0.85em;
   color: var(--fg);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* As in the title bar of a window. */
+.results-title > span {
+  font-weight: 600;
+}
+
+.results-title > em {
+  min-width: 0;
+  font-size: 0.85em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* A toggle rather than a command, so it has to look pressed while it is on. */

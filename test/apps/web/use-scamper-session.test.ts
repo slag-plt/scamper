@@ -57,9 +57,11 @@ function makePane(): ResultsPaneType {
 function mountSession(
   options: Omit<ScamperSessionOptions, 'editor' | 'folder'> = {},
   pane: ResultsPaneType | null = makePane(),
+  getDoc?: () => string,
 ): ScamperSession {
   let session!: ScamperSession
-  const editor: EditorAccessor = () => makeMockCodeMirrorEditorAdapter()
+  const editor: EditorAccessor = () =>
+    ({ ...makeMockCodeMirrorEditorAdapter(), ...(getDoc && { getDoc }) })
 
   const Host = defineComponent({
     setup() {
@@ -213,7 +215,8 @@ describe('useScamperSession', () => {
       pane,
     )
     const error = new ScamperError('Runtime', 'boom')
-    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err }) => {
+    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err, onCompiled }) => {
+      onCompiled?.(true)
       err.report(error)
       return Promise.resolve(makeMockRun('task-1'))
     })
@@ -228,7 +231,8 @@ describe('useScamperSession', () => {
     const report = vi.spyOn(required(pane.display, 'a display'), 'report')
     const session = mountSession({ onError }, pane)
     const channels: ErrorChannel[] = []
-    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err }) => {
+    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err, onCompiled }) => {
+      onCompiled?.(true)
       channels.push(err)
       return Promise.resolve(makeMockRun(crypto.randomUUID()))
     })
@@ -259,6 +263,106 @@ describe('useScamperSession', () => {
     session.resetOutput()
     debug?.('late')
     expect(onProbe).toHaveBeenCalledExactlyOnceWith('in time')
+  })
+
+  describe('code that does not compile', () => {
+    const ERROR = new ScamperError('Parser', 'unfinished')
+
+    /** Stands in for `Scamper.execute`, for which a program compiles if `ok()` says so. */
+    function compileIf(ok: () => boolean) {
+      vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err, onCompiled }) => {
+        onCompiled?.(ok())
+        if (ok()) return Promise.resolve(makeMockRun(crypto.randomUUID()))
+        err.report(ERROR)
+        return Promise.resolve(null)
+      })
+    }
+
+    function mountWith(isProgram: () => boolean) {
+      const reset = vi.fn()
+      const pane = { ...makePane(), reset }
+      const onReset = vi.fn()
+      const onErrorsReset = vi.fn()
+      const report = vi.spyOn(required(pane.display, 'a display'), 'report')
+      compileIf(isProgram)
+      const session = mountSession({ onReset, onErrorsReset }, pane)
+      return { session, reset, onReset, onErrorsReset, report }
+    }
+
+    test('leaves the output of the last program, if that was asked for', async () => {
+      let ok = true
+      const { session, reset, onReset, onErrorsReset, report } = mountWith(() => ok)
+      await session.execute({ keepsOutput: true })
+      ok = false
+      await session.execute({ keepsOutput: true })
+      await session.execute({ keepsOutput: true })
+
+      expect(reset).toHaveBeenCalledOnce()
+      expect(onReset).toHaveBeenCalledOnce()
+      // Those of the last program are about code that has changed.
+      expect(onErrorsReset).toHaveBeenCalledTimes(3)
+      expect(report).not.toHaveBeenCalled()
+      expect(session.problems.value).toEqual([ERROR])
+
+      ok = true
+      await session.execute({ keepsOutput: true })
+      expect(reset).toHaveBeenCalledTimes(2)
+      expect(session.problems.value).toEqual([])
+    })
+
+    test('takes it away for someone who asked for a run', async () => {
+      let ok = true
+      const { session, reset, report } = mountWith(() => ok)
+      await session.execute()
+      ok = false
+      await session.execute()
+
+      expect(reset).toHaveBeenCalledTimes(2)
+      expect(report).toHaveBeenCalledExactlyOnceWith(ERROR)
+      expect(session.problems.value).toEqual([])
+    })
+
+    test('does not keep the errors of earlier such code', async () => {
+      const { session, reset, report } = mountWith(() => false)
+      await session.execute({ keepsOutput: true })
+      await session.execute({ keepsOutput: true })
+
+      expect(reset).toHaveBeenCalledTimes(2)
+      expect(report).toHaveBeenCalledTimes(2)
+      expect(session.problems.value).toEqual([])
+    })
+
+    test('says nothing once the run is stopped, or its file left', async () => {
+      const { session, report } = mountWith(() => true)
+      await session.execute({ keepsOutput: true })
+      const onCompiling = vi.fn()
+      vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err, onCompiled }) => {
+        onCompiling()
+        if (onCompiled?.(false) === true) err.report(ERROR)
+        return Promise.resolve(null)
+      })
+      onCompiling.mockImplementationOnce(session.resetOutput)
+      await session.execute({ keepsOutput: true })
+      onCompiling.mockImplementationOnce(session.stopRun)
+      await session.execute({ keepsOutput: true })
+      expect(onCompiling).toHaveBeenCalledTimes(2)
+      expect(report).not.toHaveBeenCalled()
+      expect(session.problems.value).toEqual([])
+    })
+  })
+
+  test('of two runs at once, only the newer one is shown', async () => {
+    const pane = makePane()
+    const send = vi.spyOn(required(pane.display, 'a display'), 'send')
+    const onRunScheduled = vi.fn()
+    let text = '"older"'
+    const session = mountSession({ onRunScheduled }, pane, () => text)
+    const older = session.execute({ keepsOutput: true })
+    text = '"newer"'
+    await Promise.all([older, session.execute()])
+    await vi.waitFor(() => { expect(session.currentRun.value).toBeNull() })
+    expect(send.mock.calls.map(([value]) => value)).toEqual(['newer'])
+    expect(onRunScheduled).toHaveBeenCalledExactlyOnceWith('"newer"')
   })
 
   test('execute sets currentRun from returned handle', async () => {

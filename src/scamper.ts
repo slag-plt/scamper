@@ -47,6 +47,12 @@ interface DisplayExecutionConfig extends ExecutionConfig {
   stepping?: boolean
   /** Where `probe` prints; nowhere if omitted. */
   debug?: DebugOutput
+  /**
+   * Called once it is known whether `src` compiles, before anything goes to `out` or
+   * `err`, so that what they showed until now can make room, or stay.
+   * @returns whether to go on. If not, nothing runs and nothing is reported.
+   */
+  onCompiled?: (isProgram: boolean) => boolean
 }
 
 /**
@@ -540,8 +546,9 @@ export default class Scamper {
    * Compiles and runs `src` as this Scamper instance's main program.
    *
    * @returns the scheduled run, or null when a fatal parse error left no
-   *          program (its diagnostics go to `err`). A program with no
-   *          statements is a no-op, and comes back already finished.
+   *          program (its diagnostics go to `err`), or `onCompiled` did not want
+   *          it. A program with no statements is a no-op, and comes back already
+   *          finished.
    */
   public async execute({
     src,
@@ -551,9 +558,11 @@ export default class Scamper {
     isTracing,
     stepping,
     debug,
+    onCompiled,
   }: DisplayExecutionConfig): Promise<DisplayRequest | null> {
     // compile src to LPM ops
     const { prog, diagnostics } = await compile(src, { folder })
+    if (onCompiled?.(prog !== undefined) === false) return null
     diagnostics.forEach((d) => {
       err.report(diagnosticToError(d))
     })

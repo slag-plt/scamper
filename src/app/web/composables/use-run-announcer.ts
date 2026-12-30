@@ -47,7 +47,7 @@ export function useRunAnnouncer(totalSends: () => number) {
   return {
     said,
     say,
-    /** To be called as the output is taken away for a run. */
+    /** To be called as a run begins, before its first result or error. */
     begin() {
       sendsBefore = totalSends()
       errors = []

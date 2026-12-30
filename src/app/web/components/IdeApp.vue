@@ -360,10 +360,10 @@ const session = provideScamperSession(resultsRef, {
     if (isEditorLoaded()) editor().addRuntimeError(src, e)
   },
   onProbe: debugConsole.print,
-  onReset: () => {
+  onReset: debugConsole.clear,
+  onErrorsReset: () => {
     announcer.begin()
     editor().clearRuntimeErrors()
-    debugConsole.clear()
   },
 })
 
@@ -400,7 +400,7 @@ const live = useLiveEvaluation({
   run: async () => {
     isLiveRunStarting = true
     try {
-      await session.execute()
+      await session.execute({ keepsOutput: true })
       // Held until the reveal watcher has seen this run, since that is what
       // the flag is there to tell it.
       await nextTick()
@@ -3479,10 +3479,13 @@ onUnmounted(() => {
                 @upload="handlePickUpload()"
               />
             </PanelFrame>
-            <PanelFrame id="output" title="Output">
+            <PanelFrame id="output" v-slot="{ isNamed }" title="Output">
               <ResultsPane
                 ref="resultsRef"
                 :is-dirty="isDirty"
+                :is-run-coming="liveStatus === 'pending'"
+                :problems="session.problems.value"
+                :has-title="!isNamed"
                 @mark-error="handleMarkError"
                 @go-to-error="handleGoToCode"
               />

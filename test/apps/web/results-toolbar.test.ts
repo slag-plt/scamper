@@ -8,7 +8,7 @@ import {
   showSourceWithOutput,
 } from '../../../src/app/web/output-prefs'
 
-const NOOP_PROPS = { isDirty: false }
+const NOOP_PROPS = { isStale: false }
 
 describe('ResultsToolbar', () => {
   afterEach(() => {
@@ -56,5 +56,15 @@ describe('ResultsToolbar', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  test.each([
+    [{ hasTitle: true, isStale: false }, 'Output'],
+    [{ hasTitle: true, isStale: true }, 'Output(from previous changes)'],
+    // A tab or a title bar has the name then.
+    [{ hasTitle: false, isStale: false }, ''],
+    [{ hasTitle: false, isStale: true }, '(from previous changes)'],
+  ])('its title for %o is "%s"', (props, title) => {
+    expect(mount(ResultsToolbar, { props }).text()).toBe(title)
   })
 })

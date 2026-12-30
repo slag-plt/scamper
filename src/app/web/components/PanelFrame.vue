@@ -42,6 +42,9 @@ const isFloating = computed(() => placement.value.kind === 'floating')
 
 const isShown = computed(() => panels.isShown(props.id))
 
+/** Whether its tab or its title bar says what it is called. */
+const isNamed = computed(() => isTabbed.value || isFloating.value)
+
 /** Which slot's grid area to occupy; null while floating. */
 const slot = computed(() =>
   placement.value.kind === 'docked' ? placement.value.slot : null,
@@ -94,9 +97,9 @@ const style = computed(() =>
 /**
  * Whether this panel draws its own title bar.
  *
- * Only when floating. A docked panel is labelled by its tab, or -- when it is
- * alone in its slot -- needs no label at all, which is what keeps the default
- * arrangement free of chrome over the code.
+ * Only when floating. A docked panel is labelled by its tab. When it is alone in its slot
+ * it gets no label here, which is what keeps the default arrangement free of chrome over
+ * the code: the output has one among its own controls (see `isNamed`).
  */
 const hasBar = computed(() => isFloating.value)
 
@@ -367,7 +370,7 @@ watch(isShown, (shown) => {
       ></button>
     </div>
     <div class="window-body">
-      <slot></slot>
+      <slot :is-named="isNamed"></slot>
     </div>
     <template v-if="isFloating">
       <div

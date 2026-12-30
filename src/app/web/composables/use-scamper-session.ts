@@ -4,6 +4,7 @@ import {
   type InjectionKey,
   provide,
   ref,
+  shallowRef,
   type ShallowRef,
 } from 'vue'
 import Scamper, { type DisplayRequest } from '../../../scamper'
@@ -31,14 +32,21 @@ export interface ScamperSessionOptions {
   onError?: (src: string, e: ScamperError) => void
   /** Called with the text of each value that the program probes. */
   onProbe?: (text: string) => void
-  /** Called when the output, errors included, is taken away. */
+  /** Called when the output is taken away. */
   onReset?: () => void
+  /**
+   * Called when what is known of the errors in the code is out of date: with
+   * `onReset`, and when a run keeps the output but has errors of its own.
+   */
+  onErrorsReset?: () => void
 }
 
 /** @param pane where a run's output goes; null until the pane has mounted. */
 function createScamperSession(
   pane: ShallowRef<ResultsPaneType | null>,
-  { editor, folder, onRunScheduled, onRunSettled, onError, onProbe, onReset }: ScamperSessionOptions,
+  {
+    editor, folder, onRunScheduled, onRunSettled, onError, onProbe, onReset, onErrorsReset,
+  }: ScamperSessionOptions,
 ) {
   const activeRun = ref<DisplayRequest | null>(null)
   const scamper = Scamper.getInstance()
@@ -55,14 +63,34 @@ function createScamperSession(
   // what the output shows now.
   let resets = 0
 
+  // The newest attempt to run something. An older one can still be compiling, and is
+  // dropped then, as is one that was stopped or whose file is no longer open.
+  let attempts = 0
+
+  // Whether the output is that of a program, and not of code that did not compile.
+  let isOfProgram = false
+
+  /** Why the code does not compile, while the output of an earlier program is kept. */
+  const problems = shallowRef<readonly ScamperError[]>([])
+
   /** @param options.keepsPlace whether the output stays scrolled, as the same file runs again */
-  function resetOutput(options?: { keepsPlace?: boolean }) {
+  function clearOutput(options?: { keepsPlace?: boolean }) {
     resets++
+    isOfProgram = false
+    problems.value = []
     pane.value?.reset(options)
     onReset?.()
+    onErrorsReset?.()
+  }
+
+  /** Empties the output, as for another file. */
+  function resetOutput() {
+    attempts++
+    clearOutput()
   }
 
   const cancelRun = () => {
+    attempts++
     const run = activeRun.value
     if (!run) return
     scamper.cancel(run.id)
@@ -82,26 +110,47 @@ function createScamperSession(
     if (lastRun !== null) scamper.cancel(lastRun.id)
   }
 
+  /**
+   * Runs the program in the editor.
+   * @param options.keepsOutput whether what the last program showed stays if this one
+   *        does not compile. Its errors are the `problems` then.
+   */
   const execute = async ({
     tracing = false,
     stepping = false,
-  }: { tracing?: boolean; stepping?: boolean } = {}) => {
+    keepsOutput = false,
+  }: { tracing?: boolean; stepping?: boolean; keepsOutput?: boolean } = {}) => {
     const ch = display()
     if (!ch) return
 
     cancelRun()
-    resetOutput({ keepsPlace: true })
 
     const src = editor().getDoc()
-    const startedAt = resets
+    const attempt = attempts
+    let startedAt = resets
+    let isKept = false
     const run = await scamper.execute({
       src,
       folder: folder(),
       out: ch,
+      onCompiled: (isProgram) => {
+        if (attempt !== attempts) return false
+        isKept = !isProgram && keepsOutput && isOfProgram
+        if (isKept) {
+          problems.value = []
+          onErrorsReset?.()
+        } else {
+          clearOutput({ keepsPlace: true })
+          startedAt = resets
+          isOfProgram = isProgram
+        }
+        return true
+      },
       err: {
         report: (e) => {
           if (resets !== startedAt) return
-          ch.report(e)
+          if (isKept) problems.value = [...problems.value, e]
+          else ch.report(e)
           onError?.(src, e)
         },
       },
@@ -111,6 +160,7 @@ function createScamperSession(
         if (resets === startedAt) onProbe?.(text)
       },
     })
+    if (attempt !== attempts) return
     if (!run) {
       activeRun.value = null
       pane.value?.settle()
@@ -159,6 +209,7 @@ function createScamperSession(
   return {
     currentRun,
     isTracing,
+    problems,
     resetOutput,
     stopRun,
     stopEverything,

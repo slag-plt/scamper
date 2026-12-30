@@ -99,12 +99,16 @@ export function useLiveEvaluation(
    */
   const liveRunId: Ref<string | null> = ref(null)
 
-  function clearIdle() {
-    pending.value = false
+  function clearTimer() {
     if (idleId !== null) {
       clearTimeout(idleId)
       idleId = null
     }
+  }
+
+  function clearIdle() {
+    clearTimer()
+    pending.value = false
   }
 
   function clearWatchdog() {
@@ -138,12 +142,21 @@ export function useLiveEvaluation(
    * supersedes it.
    */
   async function runNow() {
-    clearIdle()
+    clearTimer()
     // Re-checked here, not just when scheduling: the delay is long enough for
     // the file to have been closed, or a step to have started, in between.
-    if (!liveEvaluation.value || !hooks.canRun()) return
+    if (!liveEvaluation.value || !hooks.canRun()) {
+      pending.value = false
+      return
+    }
     const started = generation
-    await hooks.run()
+    try {
+      await hooks.run()
+    } finally {
+      // Only now, or the output would seem out of date for a moment. An edit made
+      // meanwhile has the next run coming.
+      if (started === generation) pending.value = idleId !== null
+    }
     // Cancelled while the run was being scheduled -- the file was switched, or
     // the feature turned off. Claiming it now would undo that, and the
     // watchdog would later stop it in live evaluation's name.
