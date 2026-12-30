@@ -33,7 +33,7 @@ const MIN_WIDTH = 240
 const MIN_HEIGHT = 120
 
 const root = ref<HTMLElement | null>(null)
-// Provisional until `mounted` measures the dock; see `applyDefaultGeometry`.
+// Provisional until `place` measures the dock.
 const geometry = ref<Geometry>({ x: 0, y: 0, w: 420, h: 320 })
 const isDragging = ref(false)
 
@@ -112,12 +112,12 @@ function minimizeSelf() {
 
 // ---------- staying inside the dock ----------
 
-/** @returns the dock's content box, or null before mount. */
+/** @returns the dock's content box, or null while it is not on the page. */
 function bounds(): { w: number; h: number } | null {
   const parent = root.value?.parentElement
-  return parent === null || parent === undefined
-    ? null
-    : { w: parent.clientWidth, h: parent.clientHeight }
+  return parent?.isConnected
+    ? { w: parent.clientWidth, h: parent.clientHeight }
+    : null
 }
 
 /**
@@ -266,22 +266,33 @@ function startResize(event: PointerEvent, dir: Direction) {
 // ---------- lifecycle ----------
 
 let observer: ResizeObserver | null = null
+let isPlaced = false
 
-onMounted(() => {
+/**
+ * Keeps it in the dock, after putting it where it was before, or where it starts out. It
+ * can open while the dock is not on the page, and has no place until it is.
+ */
+function place() {
+  if (bounds() === null) return
   const stored = panels.layout.value.geometry[props.id]
-  if (stored === null) {
+  if (isPlaced) {
+    geometry.value = clamp(geometry.value)
+  } else if (stored === null) {
     applyDefaultGeometry()
     store()
   } else {
     geometry.value = clamp(stored)
   }
+  isPlaced = true
+}
+
+onMounted(() => {
+  place()
   // Resizing the browser, or opening the file drawer, shrinks the dock under
   // the window; without this it would be left hanging outside it.
   const parent = root.value?.parentElement
   if (parent) {
-    observer = new ResizeObserver(() => {
-      geometry.value = clamp(geometry.value)
-    })
+    observer = new ResizeObserver(place)
     observer.observe(parent)
   }
 })

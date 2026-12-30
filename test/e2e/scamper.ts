@@ -73,23 +73,35 @@ export async function signInByHand(page: Page, name: string, password = name): P
   await dialog.getByRole('button', { name: 'Sign in' }).click()
 }
 
-/** Opens Scamper on `page`, for someone who is signed in, and waits until it has the files. */
-export async function start(page: Page, query = ''): Promise<void> {
+/**
+ * Opens Scamper on `page`, for someone who is signed in, and waits until it has the files.
+ *
+ * @param once the name of a dialog that it has to show as well, but only the first time
+ */
+export async function start(page: Page, query = '', once?: string): Promise<void> {
   // Chromium drops what it is loading when a network of this computer comes or goes, as
   // one does with each container that is started.
   const dropped = new Set<string>()
   const onFailure = (request: Request) => {
     if (request.failure()?.errorText === 'net::ERR_NETWORK_CHANGED') dropped.add(request.url())
   }
+  const dialog = page.getByRole('dialog', { name: once })
+  let hasSeen = once === undefined
   page.on('requestfailed', onFailure)
   do {
     dropped.clear()
     await page.goto(`${SCAMPER_URL}/${query}`)
       .catch((error: unknown) => { if (dropped.size === 0) throw error })
+    if (!hasSeen) {
+      // Even a page that lacks something can show it, and then the next one does not.
+      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined)
+      hasSeen = await dialog.isVisible()
+    }
   } while (dropped.size > 0)
   page.off('requestfailed', onFailure)
   await page.getByRole('button', { name: 'Sign out' }).waitFor()
   await isLoaded(page)
+  if (!hasSeen) await dialog.waitFor()
 }
 
 /** Waits until the IDE has the files. */

@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { defineComponent, h, nextTick, ref, type Ref } from 'vue'
+import { defineComponent, h, KeepAlive, nextTick, ref, type Ref } from 'vue'
 import PanelDock from '../../../src/app/web/components/PanelDock.vue'
 import PanelFrame from '../../../src/app/web/components/PanelFrame.vue'
 import CodeMirrorEditor from '../../../src/app/web/components/CodeMirrorEditor.vue'
@@ -47,14 +47,19 @@ let host: HTMLDivElement
 interface Harness {
   wrapper: ReturnType<typeof mount>
   size: Ref<{ w: number; h: number }>
+  /** Whether the dock is on the page, which it is not while someone signs in. */
+  isOn: Ref<boolean>
+  hasTrace: Ref<boolean>
 }
 
 /**
  * Mounts the dock inside a box of a known size, which is the whole point of
  * running here: the frames measure their parent, so it has to have one.
  */
-function mountDock(withEditor = false): Harness {
+function mountDock(withEditor = false, withTrace = true): Harness {
   const size = ref({ w: DOCK_W, h: DOCK_H })
+  const isOn = ref(true)
+  const hasTrace = ref(withTrace)
   const present = ref<readonly PanelId[]>(['editor', 'output', 'trace'])
   const Host = defineComponent({
     setup() {
@@ -71,7 +76,7 @@ function mountDock(withEditor = false): Harness {
               flexDirection: 'column',
             },
           },
-          h(
+          h(KeepAlive, () => isOn.value ? h(
             PanelDock,
             { labels: LABELS, closeable: ['trace'], style: 'flex: 1; min-height: 0' },
             () => [
@@ -83,15 +88,17 @@ function mountDock(withEditor = false): Harness {
               h(PanelFrame, { id: 'output', title: 'Output' }, () =>
                 h('p', { style: 'margin:0' }, 'the output'),
               ),
-              h(PanelFrame, { id: 'trace', title: 'Step', closeable: true }, () =>
-                h('p', { style: 'margin:0' }, 'the trace'),
-              ),
+              hasTrace.value
+                ? h(PanelFrame, { id: 'trace', title: 'Step', closeable: true }, () =>
+                    h('p', { style: 'margin:0' }, 'the trace'),
+                  )
+                : null,
             ],
-          ),
+          ) : []),
         )
     },
   })
-  return { wrapper: mount(Host, { attachTo: host }), size }
+  return { wrapper: mount(Host, { attachTo: host }), size, isOn, hasTrace }
 }
 
 // These three throw rather than hand back a null a caller has to defend
@@ -191,6 +198,31 @@ describe('the splitter', () => {
       wrapper.unmount()
     }
   })
+})
+
+// One can open while someone signs in, from a program that they stepped through just before.
+test('a panel that opens while the dock is off the page has its place afterwards', async () => {
+  const first = mountDock()
+  await settle()
+  const place = rect(frame('trace'))
+  expect(place.x).toBeGreaterThan(100)
+  first.wrapper.unmount()
+  localStorage.clear()
+
+  const { wrapper, isOn, hasTrace } = mountDock(false, false)
+  try {
+    await settle()
+    isOn.value = false
+    await settle()
+    hasTrace.value = true
+    await settle()
+    expect(panels.layout.value.geometry.trace).toBeNull()
+    isOn.value = true
+    await settle()
+    expect(rect(frame('trace'))).toEqual(place)
+  } finally {
+    wrapper.unmount()
+  }
 })
 
 // A closed panel keeps its place, so A can be holding one -- the values, here --

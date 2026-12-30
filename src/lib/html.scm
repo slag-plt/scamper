@@ -58,6 +58,6 @@
 
 ;;; (on-keydown! fn) -> void?
 ;;;  fn : procedure?
-;;; Calls `fn` whenever a key is pressed while the page is focused. `fn` takes a single argument, the key pressed by the user as a string.
+;;; Calls `fn` whenever a key is pressed while the page is focused, except in a dialog or a password field. `fn` takes a single argument, the key pressed by the user as a string.
 ;;; @category html, mutation, predicates, element?
 (define-export on-keydown! (js-var "html_onKeydown"))

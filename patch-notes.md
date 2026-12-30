@@ -28,6 +28,7 @@ Order does not matter within an entry. See docs/releasing.md.
 # next
 
 - If your browser blocks cookies, signing in now tells you so instead of seeming to do nothing.
+- When you sign in, your program now stops and all panels are hidden until you are done, so that no program can see your password.
 - Signing in, or making a file or a project, no longer fails once in a while for no reason after a few quiet seconds.
 - If you are signed in on a network that lets Scamper load but blocks its live connection, you can still read, run and download your files but not edit them, and the file drawer says so.
 - In Chrome and Edge, a letter typed on a line too wide for the editor no longer lands in the wrong place now and then.

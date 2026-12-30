@@ -68,6 +68,14 @@ function createScamperSession(
     activeRun.value = null
   }
 
+  let lastRun: DisplayRequest | null = null
+
+  /** Stops the run, and what it left listening if it has ended by itself. */
+  const stopEverything = () => {
+    stopRun()
+    if (lastRun !== null) scamper.cancel(lastRun.id)
+  }
+
   const execute = async ({
     tracing = false,
     stepping = false,
@@ -107,6 +115,7 @@ function createScamperSession(
     }
 
     activeRun.value = run
+    lastRun = run
     const runId = run.id
     void run.done.then((env) => {
       // Guarded so a run that a newer one superseded says nothing: what
@@ -144,6 +153,7 @@ function createScamperSession(
     isTracing,
     resetOutput,
     stopRun,
+    stopEverything,
     execute,
     step,
     stepStmt,

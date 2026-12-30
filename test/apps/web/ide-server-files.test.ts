@@ -382,6 +382,26 @@ describe('a file that is edited live', () => {
     const dialog = await findByRole(document.body, 'dialog', { name: /Sign in/ })
     expect(dialog.textContent).toContain('Your session ended')
   })
+
+  // What else goes on then is in `ide-in-memory.test.ts`.
+  test('stops the program before it asks', async () => {
+    type('(import html)\n(on-keydown! (lambda (key) (error key)))')
+    getByRole(document.body, 'button', { name: 'Run' }).click()
+    const results = getByRole(document.body, 'status', { name: 'Results' })
+    const press = async (key: string) => {
+      fireEvent.keyDown(document.body, { key })
+      await flushPromises()
+    }
+    await vi.waitFor(async () => {
+      await press('before')
+      expect(results.textContent).toContain('before')
+    })
+    server.user = 'signedOut'
+    await findByRole(document.body, 'dialog', { name: /Sign in/ })
+    await press('after')
+    expect(results.textContent).not.toContain('after')
+    expect(results.isConnected).toBe(false)
+  })
 })
 
 test('a file that cannot be edited is shown, with an offer to download it', async () => {

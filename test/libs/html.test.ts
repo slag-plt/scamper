@@ -20,6 +20,14 @@ import * as L from '../../src/lpm/index.js'
 // instead. (#545 made the printed form match what `toString` has always said;
 // before it, the same element came out '[Blob: {}]' here.)
 
+test('no program makes a meta element, which is for the whole page', async () => {
+  for (const name of ['meta', 'META']) {
+    expect(await runProgram(`(import html) (tag "${name}")`)).toEqual([
+      expect.stringContaining('a program cannot make a meta element'),
+    ])
+  }
+})
+
 describe('element?', () => {
   test('is true for any HTML element', async () => {
     expect(await runProgram(`

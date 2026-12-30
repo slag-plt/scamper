@@ -68,8 +68,7 @@ test('nothing is lost that both type meanwhile', async () => {
 
 test('edits are saved that a page could not send before it was closed', async () => {
   await typeAndLeave(' kept')
-  await start(here)
-  await here.getByRole('dialog', { name: 'Your changes are saved' }).waitFor()
+  await start(here, '', 'Your changes are saved')
   await dismiss(here)
   await openFile(here, 'lab.scm')
   await allSaved([here, there], 'lab.scm', '; one kept\n; two\n; three')
@@ -80,8 +79,7 @@ test('they go to a copy if the file was changed meanwhile', async () => {
   await type(there, 3, ' typed there')
   const others = '; one\n; two\n; three typed there'
   await expect.poll(() => storedIn(there, 'lab.scm'), { timeout: 60_000 }).toBe(others)
-  await start(here)
-  await here.getByRole('dialog', { name: 'Changed in two places' }).waitFor()
+  await start(here, '', 'Changed in two places')
   expect(await storedIn(there, COPY)).toBe('; one kept\n; two\n; three')
   expect(await storedIn(there, 'lab.scm')).toBe(others)
 })
