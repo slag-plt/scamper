@@ -126,6 +126,7 @@ Also do so after stopping a run half way, which can leave it without its API or 
 | `admin` (#920) | an administrator who adds someone, looks at their files, and deletes their account |
 | `log` (#920) | what an administrator finds in the log after two people shared a project |
 | `policy` | a program that tries to run JavaScript, which the policy in the `Caddyfile` keeps it from |
+| `missing-code` | each page while a part of its code does not arrive |
 | `api` | what the server answers whatever the browser, so it runs once and needs none |
 | `alone/server-killed` (#902) | the server is killed while a student types |
 | `alone/notice` (#920) | the notice for everyone |

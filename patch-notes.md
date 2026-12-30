@@ -35,6 +35,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - With no file open, Scamper now offers to start a new program, open an example or upload a file, and it tells you when your files are saved only in this browser.
 - When you sign in, your program now stops and all panels are hidden until you are done, so that no program can see your password.
 - When your program runs again, the output now stays where you had scrolled to, and a screen reader says how many results and errors there were.
+- If Scamper cannot be loaded, as when your connection drops for a moment, it now says so and lets you reload, instead of staying blank.
 - Signing in, or making a file or a project, no longer fails once in a while for no reason after a few quiet seconds.
 - If you are signed in on a network that lets Scamper load but blocks its live connection, you can still read, run and download your files but not edit them, and the file drawer says so.
 - In Chrome and Edge, a letter typed on a line too wide for the editor no longer lands in the wrong place now and then.
