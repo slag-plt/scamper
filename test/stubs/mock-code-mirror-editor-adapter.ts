@@ -1,4 +1,4 @@
-import { mkLoc, noRange } from '../../src/lpm'
+import { noRange } from '../../src/lpm'
 import type { CodeMirrorEditorAdapter } from '../../src/app/web/composables/codemirror-editor-adapter'
 
 /** Records which editing commands a test drove, in order. */
@@ -30,7 +30,6 @@ export function makeMockCodeMirrorEditorAdapter(
     replaceDoc: () => {
       /* noop */
     },
-    getCursorLoc: () => mkLoc(0, 0, 0),
     selectRange: () => {
       /* noop; a test that cares overrides this */
     },

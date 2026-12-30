@@ -232,11 +232,8 @@ const contentAreaRef = ref<HTMLElement | null>(null)
 const isCompact = ref(false)
 const isLoading = ref(true)
 const loadingContent = ref('Loading Scamper...')
-const cursorStatus = ref<CursorStatus>({ line: 1, column: 1, path: [] })
-// Whether there is a statement to step. The status bar already tracks the form
-// the cursor is inside, and an empty path means it is inside none -- a blank
-// line, or the space between two statements.
-const canStep = computed(() => cursorStatus.value.path.length > 0)
+const cursorStatus = ref<CursorStatus>({ line: 1, column: 1, path: [], statement: null })
+const canStep = computed(() => cursorStatus.value.statement !== null)
 const patchNotesToShow = ref<PatchNote[]>([])
 const showPatchNotes = ref(false)
 /** Whether the preferences pane is showing (#497). */
@@ -577,20 +574,21 @@ function restoreWindow(id: PanelId) {
 }
 
 /**
- * Opens the trace window on the statement the cursor is in.
+ * Opens the trace window on the statement at the cursor.
  *
  * The whole program runs to get there -- the statement usually leans on what
  * the ones before it defined -- but only its own reductions are kept.
  */
 async function handleStepStatement() {
-  if (isCollectingTrace.value || !isEditorLoaded()) return
+  const { statement } = cursorStatus.value
+  if (isCollectingTrace.value || !isEditorLoaded() || statement === null) return
   if (!(await requireServer('Stepping a statement'))) return
   isCollectingTrace.value = true
   try {
     const collected = await Scamper.getInstance().traceStatement({
       src: editor().getDoc(),
       folder: openFolder(),
-      cursorLoc: editor().getCursorLoc(),
+      cursorLoc: statement,
       err: new SimpleErrorChannel(),
       maxSteps: traceStepLimit.value,
     })
@@ -598,8 +596,8 @@ async function handleStepStatement() {
       await modalAlert({
         title: 'Nothing to step',
         message:
-          'Put the cursor inside a statement to step through it. If the ' +
-          'program does not compile, fix that first.',
+          'The program does not compile yet. Fix that first, then step through ' +
+          'this statement.',
       })
       return
     }

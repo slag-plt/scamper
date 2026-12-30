@@ -29,6 +29,10 @@ const navigationKeymap = keymap.of([
 const SCAMPER_DOC_URI = 'inmemory://main.scm'
 const SCAMPER_LANGUAGE_ID = 'scheme'
 
+// What can be typed with the list of names still open: the rest of a name, which can have
+// a hyphen, `?` or `!` in it. After a dot, the names are those of a module.
+const REST_OF_NAME = /^[^\s()[\]{}'";&.]*$/
+
 let client: LSPClient | undefined
 let server: ScamperLanguageServer | undefined
 
@@ -48,7 +52,7 @@ function getClient(): LSPClient {
       // pulls these into the editor.
       extensions: [
         hoverTooltips(),
-        serverCompletion(),
+        serverCompletion({ validFor: REST_OF_NAME }),
         signatureHelp(),
         serverDiagnostics(),
         occurrenceHighlighter(),
