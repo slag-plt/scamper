@@ -67,9 +67,6 @@ import {
   type CursorStatus,
 } from './enclosing-form'
 
-export const noLoadedFileText =
-  '; Create and/or load a file from the left-hand sidebar!'
-
 /**
  * Compartments for the preferences in editor-prefs. They are reconfigured live
  * while a file is open; a file opened afterwards gets the same values through
@@ -275,18 +272,22 @@ export function mkDiffEditorState(doc: string, original: string): EditorState {
   })
 }
 
+/** An editor without a file, which something else covers, so nobody gets into it. */
 export function mkNoFileEditorState(
   onCursorChange?: (status: CursorStatus) => void,
 ): EditorState {
   return EditorState.create({
-    doc: noLoadedFileText,
-    extensions: mkExtensions({
-      dirtyAction: () => {
-        /* empty */
-      },
-      onCursorChange,
-      isReadOnly: true,
-      mode: scamperMode,
-    }),
+    extensions: [
+      mkExtensions({
+        dirtyAction: () => {
+          /* empty */
+        },
+        onCursorChange,
+        isReadOnly: true,
+        mode: scamperMode,
+      }),
+      EditorView.editable.of(false),
+      EditorView.contentAttributes.of({ 'aria-hidden': 'true' }),
+    ],
   })
 }

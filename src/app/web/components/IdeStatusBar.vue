@@ -12,18 +12,22 @@ defineProps<{
   readOnly?: boolean
   /** True for a file that is a text rather than a program, so that Run is off. */
   isText?: boolean
+  /** True if the editor has no file, and so no cursor. */
+  isEmpty?: boolean
 }>()
 </script>
 
 <template>
   <div class="ide-statusbar">
     <span v-if="readOnly" class="read-only">Read-only</span>
-    <span class="pos">Ln {{ line }}, Col {{ column }}:</span>
-    <span v-if="isText">not a program, as its name does not end in .scm</span>
-    <span v-else-if="path.length === 0" class="muted">top level</span>
-    <template v-for="(form, i) in path" :key="i">
-      <span v-if="i > 0" class="sep" aria-hidden="true">›</span>
-      <span class="crumb">{{ form }}</span>
+    <template v-if="!isEmpty">
+      <span class="pos">Ln {{ line }}, Col {{ column }}:</span>
+      <span v-if="isText">not a program, as its name does not end in .scm</span>
+      <span v-else-if="path.length === 0" class="muted">top level</span>
+      <template v-for="(form, i) in path" :key="i">
+        <span v-if="i > 0" class="sep" aria-hidden="true">›</span>
+        <span class="crumb">{{ form }}</span>
+      </template>
     </template>
   </div>
 </template>
@@ -39,6 +43,8 @@ defineProps<{
     Menlo, Consolas, Monaco, "Liberation Mono", "Lucida Console", monospace;
   font-size: 0.8em;
   line-height: 1.4;
+  /* Also while it is empty, so that nothing moves as a file opens. */
+  min-height: 1.4em;
   white-space: nowrap;
   overflow-x: auto;
 }

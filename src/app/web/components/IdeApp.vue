@@ -43,6 +43,8 @@ import NoticeBar from '../../shared/NoticeBar.vue'
 import ResultsPane from './ResultsPane.vue'
 import CodeMirrorEditor from './CodeMirrorEditor.vue'
 import IdeStatusBar from './IdeStatusBar.vue'
+import StartHere from './StartHere.vue'
+import example from '../example.scm?raw'
 import type { CursorStatus } from '../codemirror/enclosing-form'
 import { provideEditor } from '../composables/editor-context'
 import type { ResultsPaneType } from '../composables/use-results-pane'
@@ -1719,8 +1721,10 @@ async function switchToFile(
         if (find === undefined) editor().selectRange(end, end)
         else selectText(find)
         // Loading takes a while on a slow connection. Someone who has moved on
-        // by then, say to the search field, would type over the selection.
-        if (document.activeElement === focused) moveToEditor()
+        // by then, say to the search field, would type over the selection. What had
+        // the focus can also be gone, as the buttons are that are here without a file.
+        const { activeElement } = document
+        if (activeElement === focused || activeElement === document.body) moveToEditor()
       }
     }
   } catch (e) {
@@ -2036,15 +2040,18 @@ async function handleCreate(folder = '') {
     })
     return
   }
+  // A Scheme comment only makes sense in a Scheme file; anything else starts
+  // empty rather than with a stray semicolon (#385). The lines after it are for the
+  // program, which would otherwise start within the comment.
+  await makeFile(
+    filename, fileKindOf(filename) === 'scamper' ? `; ${baseName(filename)}\n\n` : '')
+}
+
+/** Saves `contents` as a new file and opens it, at its end. */
+async function makeFile(filename: string, contents: string) {
   try {
     if (await refuseTakenName(filename)) return
-    // A Scheme comment only makes sense in a Scheme file; anything else starts
-    // empty rather than with a stray semicolon (#385). The lines after it are for the
-    // program, which would otherwise start within the comment.
-    await fs?.saveFile(
-      filename,
-      fileKindOf(filename) === 'scamper' ? `; ${baseName(filename)}\n\n` : '',
-    )
+    await fs?.saveFile(filename, contents)
   } catch (e) {
     // Often just a name that the file system does not take, such as a very long
     // one.
@@ -2052,6 +2059,17 @@ async function handleCreate(folder = '') {
     return
   }
   await switchToFile(filename, { startsAtEnd: true })
+}
+
+/** Opens a small program to change, which is a file like any other. */
+async function handleOpenExample() {
+  const filename = 'example.scm'
+  if (files.value.some(({ name }) => name === filename)) {
+    // From an earlier time, maybe with changes.
+    await switchToFile(filename, { startsAtEnd: true })
+    return
+  }
+  if (await requireServer('Creating a file')) await makeFile(filename, example)
 }
 
 /** @param parent the folder to make it in */
@@ -3297,6 +3315,7 @@ onUnmounted(() => {
         :is-busy="isChangingFolder"
         :is-view-only="isViewOnly"
         :is-in-memory="isInMemory"
+        :is-in-browser="!filesOnServer && !isInMemory"
         :current-file="currentFile"
         :has-server="hasServer"
         :can-sign-in="canSignIn"
@@ -3405,6 +3424,15 @@ onUnmounted(() => {
                 @dirty="makeDirty"
                 @cursor-change="handleCursorChange"
                 @save="handleSave"
+              />
+              <StartHere
+                v-if="currentFile === null"
+                :has-files="files.length > 0"
+                :is-view-only="isViewOnly"
+                :is-out-of-reach="files.length === 0 && connection === 'offline'"
+                @create="handleCreate()"
+                @open-example="handleOpenExample"
+                @upload="handlePickUpload()"
               />
             </PanelFrame>
             <PanelFrame id="output" title="Output">
@@ -3526,6 +3554,7 @@ onUnmounted(() => {
         :path="cursorStatus.path"
         :read-only="isCurrentFileReadOnly"
         :is-text="currentFile !== null && fileKindOf(currentFile) === 'text'"
+        :is-empty="currentFile === null || binaryFile !== null"
       />
     </main>
   </div>

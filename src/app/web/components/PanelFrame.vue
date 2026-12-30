@@ -465,6 +465,8 @@ watch(isShown, (shown) => {
 }
 
 .window-body {
+  /* For what covers all of a panel, and nothing beside it. */
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;

@@ -22,6 +22,8 @@ const props = defineProps<{
   isViewOnly?: boolean
   /** Whether the files are gone once this page is (#915). */
   isInMemory?: boolean
+  /** Whether the files are only in this browser, rather than on a server. */
+  isInBrowser?: boolean
   currentFile?: string | null
   /** Whether this deployment has a file server at all; hides the account block. */
   hasServer?: boolean
@@ -445,6 +447,13 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
         </DrawerRow>
       </template>
     </div>
+    <!-- Someone who uses several computers would look for them on the others. -->
+    <div v-if="isInBrowser" class="sidebar-kept">
+      Your files are saved only in this browser, on this computer.
+      <button v-if="files?.length" type="button" class="account-action" @click="archive?.()">
+        Download all files
+      </button>
+    </div>
     <PopupMenu
       v-if="menuFor !== null"
       :x="menuPos.x"
@@ -537,6 +546,12 @@ function toggleMenu(item: DrawerItem, event: MouseEvent) {
 .sidebar-notice {
   padding: var(--space-xs) var(--space-md);
   border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+
+.sidebar-kept {
+  padding: var(--space-sm) var(--space-md);
+  border-top: 1px solid var(--border);
   font-size: var(--text-sm);
 }
 
