@@ -28,7 +28,8 @@ const outputPaneRef = shallowRef<OutputPaneType | null>(null)
 const display = computed(() => outputPaneRef.value?.display)
 
 defineExpose({
-  reset: () => outputPaneRef.value?.reset(),
+  reset: (options?: { keepsPlace?: boolean }) => outputPaneRef.value?.reset(options),
+  settle: () => outputPaneRef.value?.settle(),
   scrollToBottom: () => outputPaneRef.value?.scrollToBottom(),
   display,
 })

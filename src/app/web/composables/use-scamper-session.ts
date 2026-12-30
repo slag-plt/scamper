@@ -55,17 +55,23 @@ function createScamperSession(
   // what the output shows now.
   let resets = 0
 
-  function resetOutput() {
+  /** @param options.keepsPlace whether the output stays scrolled, as the same file runs again */
+  function resetOutput(options?: { keepsPlace?: boolean }) {
     resets++
-    pane.value?.reset()
+    pane.value?.reset(options)
     onReset?.()
   }
 
-  const stopRun = () => {
+  const cancelRun = () => {
     const run = activeRun.value
     if (!run) return
     scamper.cancel(run.id)
     activeRun.value = null
+  }
+
+  const stopRun = () => {
+    cancelRun()
+    pane.value?.settle()
   }
 
   let lastRun: DisplayRequest | null = null
@@ -83,8 +89,8 @@ function createScamperSession(
     const ch = display()
     if (!ch) return
 
-    stopRun()
-    resetOutput()
+    cancelRun()
+    resetOutput({ keepsPlace: true })
 
     const src = editor().getDoc()
     const startedAt = resets
@@ -107,6 +113,7 @@ function createScamperSession(
     })
     if (!run) {
       activeRun.value = null
+      pane.value?.settle()
       onRunScheduled?.(src)
       // The program did not compile, so there is nothing left of the last run
       // to keep on screen.
@@ -122,6 +129,7 @@ function createScamperSession(
       // listens is about the file as it is now.
       if (activeRun.value?.id !== runId) return
       activeRun.value = null
+      pane.value?.settle()
       onRunSettled?.(src, env)
     })
     onRunScheduled?.(src)

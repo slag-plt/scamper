@@ -12,7 +12,10 @@ import { ErrorChannel, OutputChannel } from '../../../lpm'
  * resultsRef.value.display), not a ComputedRef instance.
  */
 export interface ResultsPaneType {
-  reset(): void
+  /** @param options.keepsPlace whether to stay scrolled, as the same file runs again */
+  reset(options?: { keepsPlace?: boolean }): void
+  /** Says that the run is over which that was for. */
+  settle(): void
   scrollToBottom(): void
   readonly display: (OutputChannel & ErrorChannel) | undefined
 }

@@ -57,6 +57,7 @@ import { useSyntaxTree } from '../composables/use-syntax-tree'
 import { useValues } from '../composables/use-values'
 import { useDebugConsole } from '../composables/use-debug-console'
 import { useEnvironment } from '../composables/use-environment'
+import { useRunAnnouncer } from '../composables/use-run-announcer'
 import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
 import { useOffPage } from '../composables/use-off-page'
 import { providePanels } from '../composables/use-panels'
@@ -333,12 +334,18 @@ function openFolder(): string {
   return folderOf(currentFile.value ?? '')
 }
 
+const announcer = useRunAnnouncer(() => resultsRef.value?.display?.totalSends ?? 0)
+const { said } = announcer
+// Of the last run, which can be over before whoever started it goes on.
+let isRunAutomatic = false
+
 const session = provideScamperSession(resultsRef, {
   editor,
   folder: openFolder,
   onRunScheduled: (src) => {
     // An edit made while the program was being compiled is not in the output.
     isDirty.value = editor().getDoc() !== src
+    isRunAutomatic = isLiveRunStarting
   },
   // Examples are checked once the run they are about is over (issue #374), so
   // they inherit live evaluation's "a moment after you stop typing" rather
@@ -348,13 +355,16 @@ const session = provideScamperSession(resultsRef, {
     // A program that does not compile leaves the last drawing up: mid-edit,
     // live evaluation meets one at almost every keystroke.
     if (env !== undefined) environment.record(env)
+    announcer.end(env !== undefined, isRunAutomatic)
   },
   onError: (src, e) => {
+    announcer.noteError(e)
     // Closing the IDE stops the program, which is an error too.
     if (isEditorLoaded()) editor().addRuntimeError(src, e)
   },
   onProbe: debugConsole.print,
   onReset: () => {
+    announcer.begin()
     editor().clearRuntimeErrors()
     debugConsole.clear()
   },
@@ -416,6 +426,7 @@ const live = useLiveEvaluation({
     !isCollectingTrace.value &&
     isEditorLoaded(),
   reportTimeout: (limitMs) => {
+    announcer.say(`Stopped after ${(limitMs / 1000).toString()} seconds`)
     resultsRef.value?.display?.report(
       new ScamperError(
         'Runtime',
@@ -1727,6 +1738,7 @@ async function switchToFile(
   values.close()
 
   session.resetOutput()
+  announcer.forget()
   // The last run was of the file that has gone, as its output was.
   environment.forget()
   debugConsole.forget()
@@ -2515,6 +2527,7 @@ function closeOpenFile() {
   changeConfig({ lastOpenedFilename: null })
   stopRuns()
   session.resetOutput()
+  announcer.forget()
   // Its ranges were into the file that has gone.
   syntaxTree.close()
   values.close()
@@ -3503,6 +3516,10 @@ onUnmounted(() => {
           </button>
         </div>
       </div>
+      <!-- With a new element each time, or the same words would not be said again. -->
+      <p class="sr-only" aria-live="polite">
+        <span :key="said.times">{{ said.text }}</span>
+      </p>
       <IdeStatusBar
         :line="cursorStatus.line"
         :column="cursorStatus.column"
