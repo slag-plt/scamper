@@ -10,6 +10,8 @@ defineProps<{
   path: string[]
   /** True for a file shown rather than edited -- see isHiddenName (#178). */
   readOnly?: boolean
+  /** True for a file that is a text rather than a program, so that Run is off. */
+  isText?: boolean
 }>()
 </script>
 
@@ -17,7 +19,8 @@ defineProps<{
   <div class="ide-statusbar">
     <span v-if="readOnly" class="read-only">Read-only</span>
     <span class="pos">Ln {{ line }}, Col {{ column }}:</span>
-    <span v-if="path.length === 0" class="muted">top level</span>
+    <span v-if="isText">not a program, as its name does not end in .scm</span>
+    <span v-else-if="path.length === 0" class="muted">top level</span>
     <template v-for="(form, i) in path" :key="i">
       <span v-if="i > 0" class="sep" aria-hidden="true">›</span>
       <span class="crumb">{{ form }}</span>

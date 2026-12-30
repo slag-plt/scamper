@@ -1,4 +1,5 @@
 import { baseName, folderOf, nameIn } from '../../fs/fs'
+import { splitName } from './file-names'
 
 /** The marker added to a name that is already in use. */
 const SUFFIX = 'from this browser'
@@ -14,10 +15,8 @@ const SUFFIX = 'from this browser'
 export function uniqueName(name: string, taken: ReadonlySet<string>): string {
   if (!taken.has(name)) return name
 
-  const base = baseName(name)
-  const dot = base.lastIndexOf('.')
-  const stem = nameIn(folderOf(name), dot <= 0 ? base : base.slice(0, dot))
-  const extension = dot <= 0 ? '' : base.slice(dot)
+  const [base, extension] = splitName(baseName(name))
+  const stem = nameIn(folderOf(name), base)
 
   const first = `${stem} (${SUFFIX})${extension}`
   if (!taken.has(first)) return first

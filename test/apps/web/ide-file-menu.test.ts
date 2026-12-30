@@ -156,6 +156,49 @@ describe('IDE file menu', () => {
     }
   })
 
+  // A file without .scm does not run, and nothing said so.
+  describe.each([
+    ['renaming', /^Rename/, 'Rename file', 'open'],
+    ['duplicating', /^Duplicate/, 'Duplicate file', 'open-copy'],
+  ])('the suffix when %s', (_, item, title, stem) => {
+    test.each([
+      ['stays if none is typed', 'lab1', 'lab1.scm'],
+      ['can be another one', 'lab1.txt', 'lab1.txt'],
+    ])('%s', async (_case, typed, name) => {
+      const wrapper = await mountIdeWith('open.scm')
+      try {
+        await fileMenu('open.scm', item)
+        const prompt = await findByRole(document.body, 'dialog', { name: title })
+        const input = getByRole<HTMLInputElement>(prompt, 'textbox')
+        await flushPromises()
+        // Typing replaces only what is before it.
+        expect([input.selectionStart, input.selectionEnd]).toEqual([0, stem.length])
+        fireEvent.input(input, { target: { value: typed } })
+        getByRole(prompt, 'button', { name: 'OK' }).click()
+        await flushPromises()
+        expect(await fs.loadFile(name)).toBe('(display "open")')
+      } finally {
+        wrapper.unmount()
+      }
+    })
+  })
+
+  test('says why a file that is not a program does not run', async () => {
+    await fs.saveFile('notes', 'Hello')
+    const wrapper = await mountIdeWith('open.scm')
+    try {
+      const why = 'its name does not end in .scm'
+      expect(document.body.textContent).not.toContain(why)
+      getByRole(document.body, 'button', { name: 'Open notes' }).click()
+      await vi.waitFor(() => { expect(document.body.textContent).toContain(why) })
+      const run = getByRole(document.body, 'button', { name: /^(Auto)?run$/i })
+      expect(run).toBeDisabled()
+      expect(run.parentElement?.title).toContain('ends in .scm')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('deletes from the menu, leaving the other file alone', async () => {
     const wrapper = await mountIdeWith('open.scm')
     try {
