@@ -49,6 +49,7 @@ function makePane(): ResultsPaneType {
   return {
     display: ch,
     reset: vi.fn(),
+    settle: vi.fn(),
     scrollToBottom: vi.fn(),
   }
 }

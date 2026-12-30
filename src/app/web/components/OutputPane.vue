@@ -10,7 +10,7 @@ import { showSourceWithOutput } from '../output-prefs'
 import { formatMode } from '../editor-prefs'
 
 const scrollEl = ref<HTMLDivElement | null>(null)
-const { reset, blocks, virtualizer, display, scrollToBottom } =
+const { reset, settle, height, blocks, virtualizer, display, scrollToBottom } =
   useOutputPane(scrollEl)
 provideRenderOptions()
 const setColumns = provideColumns()
@@ -37,7 +37,7 @@ watch(
   { flush: 'post' },
 )
 
-defineExpose({ display, reset, scrollToBottom })
+defineExpose({ display, reset, settle, scrollToBottom })
 </script>
 
 <template>
@@ -45,7 +45,7 @@ defineExpose({ display, reset, scrollToBottom })
     <div
       :style="{
         position: 'relative',
-        height: virtualizer.getTotalSize() + 'px',
+        height: height + 'px',
         width: '100%',
       }"
     >

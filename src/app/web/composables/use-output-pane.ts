@@ -1,4 +1,4 @@
-import { markRaw, shallowRef, triggerRef } from 'vue'
+import { computed, markRaw, ref, shallowRef, triggerRef } from 'vue'
 import type { Ref } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { DisplayCallbacks, TraceBlock, VueDisplay } from '../../../lpm/output/vue'
@@ -20,10 +20,18 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
   })
 
   /**
+   * What the height was before the run that is going on, or 0. The pane keeps it until the
+   * run is over: a pane that gets lower than where it is scrolled to goes back to the top.
+   */
+  const heldHeight = ref(0)
+  const height = computed(() => Math.max(heldHeight.value, virtualizer.value.getTotalSize()))
+
+  /**
    * display / batching logic
    */
   let buffer: TraceBlock[] = []
   let isFlushing = false
+  let isSettled = true
   let sectionStack: string[] = []
 
   function scheduleFlush() {
@@ -40,6 +48,7 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
           // manually trigger reactivity b/c we mutated shallow ref
           triggerRef(blocks)
         }
+        if (isSettled) heldHeight.value = 0
         isFlushing = false
       })
     }
@@ -85,10 +94,20 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
     },
   }
 
-  function reset(): void {
+  /** @param options.keepsPlace whether the same is about to be shown again, more or less */
+  function reset({ keepsPlace = false }: { keepsPlace?: boolean } = {}): void {
+    // The last run can have been stopped before it had shown everything again.
+    heldHeight.value = keepsPlace ? height.value : 0
+    isSettled = !keepsPlace
     blocks.value = []
     sectionStack = []
     buffer = []
+  }
+
+  /** Says that everything has been shown again, for now. */
+  function settle(): void {
+    isSettled = true
+    scheduleFlush()
   }
 
   function scrollToBottom(): void {
@@ -102,6 +121,8 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
   return {
     displayInput,
     reset,
+    settle,
+    height,
     virtualizer,
     blocks,
     display,
@@ -111,5 +132,5 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
 
 export type OutputPaneType = Pick<
   ReturnType<typeof useOutputPane>,
-  'display' | 'reset' | 'scrollToBottom'
+  'display' | 'reset' | 'settle' | 'scrollToBottom'
 >

@@ -17,11 +17,15 @@ function reset(): void {
   values.value = []
 }
 
+function settle(): void {
+  /* no-op */
+}
+
 function scrollToBottom(): void {
   /* no-op */
 }
 
-defineExpose({ display, reset, scrollToBottom })
+defineExpose({ display, reset, settle, scrollToBottom })
 </script>
 
 <template>
