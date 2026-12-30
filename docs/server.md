@@ -410,6 +410,9 @@ A request gets a 403 if its `Origin` is none that the server knows (`BETTER_AUTH
 | *        | `/api/auth/*`                     | BetterAuth: `sign-in/email`, `sign-out`, `get-session`, `update-user` for one's name, and `change-password`. Its other routes answer 404 (`server/src/auth.ts`) |
 
 The contents of a file may have 8 MB, any other body 1 MB, and one below `/api/auth` 16 KB; a larger one gets a 413.
+JSON with more than 20,000 values gets one too, since each can take far more memory than it has bytes.
+Of each person, 20 requests are answered at once.
+Up to 500 more wait until one of those is done, unread, since each can keep 8 MB in memory for as long as someone takes to send or to read them; any beyond that get a 429 (`server/src/at-once.ts`).
 Without a session, nothing that is sent is kept, whatever the answer, except by the routes below `/api/auth` (`server/src/request-body.ts`).
 
 `{project}` is `/api/v1/projects/{id}`, for the project that the files are in.

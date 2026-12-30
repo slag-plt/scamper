@@ -191,6 +191,19 @@ describe('messages', () => {
     expect(socket.terminate).not.toHaveBeenCalled()
   })
 
+  test('that arrive in very many parts count for more than their bytes', async () => {
+    const { socket } = open('ada')
+    for (let i = 0; i < 100_000; i++) socket.begin(1, 1)
+    expect(socket.terminate).not.toHaveBeenCalled()
+    // Which is over with the message.
+    socket.say(1, 1)
+    await vi.waitFor(() => { expect(handled).toHaveLength(1) })
+    for (let i = 0; i < 100_000; i++) socket.begin(1, 1)
+    expect(socket.terminate).not.toHaveBeenCalled()
+    for (let i = 0; i < 100_000; i++) socket.begin(1, 1)
+    expect(socket.terminate).toHaveBeenCalled()
+  })
+
   test('end the socket with the most to read if one person has too much', () => {
     const [some, most, ben] = [open('ada'), open('ada'), open('ben')]
     most.send(new Uint8Array(20 * MB))

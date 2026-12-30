@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises'
 import { toNodeHandler } from 'better-auth/node'
 
 import { API_ROOT, route } from './api'
+import { AtOnce, type TakeTurn } from './at-once'
 import { authHandlerOf, createAuth, type Auth } from './auth'
 import { keepClean } from './clean-log'
 import { DatabaseCopies } from './database-copies'
@@ -149,6 +150,8 @@ async function liveUserOf(headers: IncomingHttpHeaders): Promise<LiveUser> {
   return user ?? noUser
 }
 
+const atOnce = new AtOnce()
+
 /** Ends what can take long, once the server stops. */
 const stopping = new AbortController()
 
@@ -161,7 +164,7 @@ const server = createServer(LIVE_SERVER_OPTIONS, (req, res) => {
   // handler -- a dropped database connection, anything BetterAuth throws --
   // becomes an unhandled rejection, which ends the process and takes every
   // other in-flight request with it.
-  void handle(req, res).catch((error: unknown) => {
+  void atOnce.during(req, res, (takeTurn) => handle(req, res, takeTurn)).catch((error: unknown) => {
     console.error('Request failed:', error)
     if (!res.headersSent) {
       res.writeHead(500, { 'Content-Type': 'application/json' })
@@ -172,7 +175,11 @@ const server = createServer(LIVE_SERVER_OPTIONS, (req, res) => {
   })
 })
 
-async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handle(
+  req: IncomingMessage,
+  res: ServerResponse,
+  takeTurn: TakeTurn,
+): Promise<void> {
   {
     // For an ordinary request `req.url` is a path plus query rather than an
     // absolute URL, so the parser needs a base it otherwise makes no use of.
@@ -233,7 +240,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     // connection until the client gave up on it.
     const isHealth = url.pathname === `${API_ROOT}/health`
     const read = await readRequest(
-      req, url.pathname, isHealth ? () => Promise.resolve(null) : userOf)
+      req, url.pathname, isHealth ? () => Promise.resolve(null) : userOf, takeTurn)
+    if (read === 'too many') {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Too many requests at once' }))
+      return
+    }
     if (read === 'too large') {
       res.writeHead(413, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'Request body too large' }))
