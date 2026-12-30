@@ -101,8 +101,8 @@ services:
       DATABASE_URL: mysql://${MARIADB_USER:-scamper}:${MARIADB_PASSWORD}@db:3306/${MARIADB_DATABASE:-scamper}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL in .env}
-      # Optional, and empty in a real deployment. Lets one server accept
-      # sign-ins from Vite's dev origin as well as its own.
+      # Optional: further origins that Scamper is used at, such as that of
+      # Vite's dev server.
       SCAMPER_TRUSTED_ORIGINS: ${SCAMPER_TRUSTED_ORIGINS:-}
       PORT: 3000
     ports:

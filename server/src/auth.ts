@@ -48,9 +48,8 @@ const MAX_BODY_BYTES = 16 * 1024
  * proxies `/api` here (see docker-compose.yml) -- so the session cookie needs
  * no cross-site handling: `SameSite=Lax` and same-origin are the defaults, and
  * they are correct here. Splitting the two across hosts would mean CORS,
- * `SameSite=None`, an Origin check on the file routes to replace the CSRF
- * protection `Lax` provides for free, and exposure to browsers restricting
- * third-party cookies. Serving both from one origin avoids all of it.
+ * `SameSite=None`, and exposure to browsers restricting third-party cookies.
+ * Serving both from one origin avoids all of it.
  */
 export function createAuth(...settings: Parameters<typeof authOptions>) {
   return betterAuth(authOptions(...settings))
@@ -70,7 +69,7 @@ export function authOptions(
   return {
     // Which origins may create a session. BetterAuth defaults this to
     // `[baseURL]`, and refuses anything else with "Invalid origin" -- correct,
-    // and the first thing to check when sign-in alone fails. `extraOrigins`
+    // and the first thing to check when sign-in fails. `extraOrigins`
     // exists so a server can be reached both through the compose stack and
     // through Vite's dev proxy without editing configuration between them.
     trustedOrigins: [baseURL, ...extraOrigins],

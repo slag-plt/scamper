@@ -31,7 +31,7 @@ const MAX_FILES_AT_ONCE = 1000
 /** What Hocuspocus is told about a socket: whose page it is, and what that shows. */
 interface Context {
   user: User
-  /** The id of a project, or undefined for the Scratch project of `user`. */
+  /** The id of the project that the page shows. It is let in to no file if it does not say. */
   projectId: string | undefined
   /**
    * The id of a lab (#904), if the page watches the files of its projects instead. Nobody
@@ -276,8 +276,7 @@ export function createLiveDocuments(
     const role = await projects.roleOf(user.id, isIn)
     if (role === undefined) throw new DocumentEnded('replaced')
     // Or this page would go on with a file that is not in its project any more.
-    const shown = projectId ?? (await projects.scratchOf(user.id))
-    if (isIn !== shown) throw new DocumentEnded(`moved:${isIn}`)
+    if (isIn !== projectId) throw new DocumentEnded(`moved:${isIn}`)
     return role === 'view'
   }
 

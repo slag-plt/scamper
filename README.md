@@ -74,8 +74,8 @@ Two things bite here:
   `scripts/server/web-update`, which swaps just that container and leaves the
   API and database running.
 - **`BETTER_AUTH_URL` must match the origin in your address bar, port and all.**
-  Otherwise sign-in — and only sign-in — fails with `Invalid origin`. It is
-  `http://localhost:8080` for the stack itself; `server-up` prints the current
+  Otherwise sign-in fails with `Invalid origin`, and nobody can change anything
+  there. It is `http://localhost:8080` for the stack itself; `server-up` prints the current
   value. `SCAMPER_TRUSTED_ORIGINS` allows others, which is how the front end can
   also be run from Vite (`npm run dev -- --mode server`) against this same stack.
 
@@ -126,9 +126,9 @@ includes. A `scamper-embed.js` beside it imports that one, so the
 working. See [`docs/embedding.md`](docs/embedding.md).
 
 **A server on a different origin from the front end is not supported**, and that
-is deliberate: it would mean CORS, `SameSite=None` cookies, a new CSRF check on
-the file routes, and exposure to browsers restricting third-party cookies. Use
-the full-stack deployment below, which serves both from one origin.
+is deliberate: it would mean CORS, `SameSite=None` cookies, and exposure to
+browsers restricting third-party cookies. Use the full-stack deployment below,
+which serves both from one origin.
 
 ### Full stack, with Docker
 

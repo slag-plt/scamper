@@ -4,7 +4,7 @@ import { ServerHistory } from '../../src/history/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { MERGE_WINDOW_MS, MAX_SNAPSHOTS_ON_SERVER } from '../../src/history/policy'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
+import { SCRATCH, SCRATCH_URL, USER, answer } from '../stubs/file-server'
 
 // The server-backed history, driven against the real routing layer through a
 // stubbed fetch, so these check the actual contract -- paths, encodings, status
@@ -23,7 +23,7 @@ function at(ms: number): Date {
 
 let stores: ReturnType<typeof memoryStores>
 
-const files = () => ServerFileSystem.create(BASE_URL)
+const files = () => ServerFileSystem.create(SCRATCH_URL)
 
 let seen: { method: string; path: string }[]
 /** What the fake server's clock reads; the server stamps snapshots with it. */
@@ -71,7 +71,7 @@ async function record(
 
 describe('recording', () => {
   test('records the first save', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     const result = await record(history, 'hello.scm', '(display 1)', START)
 
     expect(result.recorded).toBe(true)
@@ -80,7 +80,7 @@ describe('recording', () => {
   })
 
   test('ignores a save that changed nothing', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'hello.scm', 'same', START)
     const result = await record(
       history,
@@ -93,7 +93,7 @@ describe('recording', () => {
   })
 
   test('folds edits inside the merge window into the open snapshot', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'hello.scm', 'first', START)
     const result = await record(
       history,
@@ -107,7 +107,7 @@ describe('recording', () => {
   })
 
   test('opens a new snapshot once the window has passed', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'hello.scm', 'first', START)
     await record(history, 'hello.scm', 'second', at(MERGE_WINDOW_MS))
 
@@ -118,7 +118,7 @@ describe('recording', () => {
   })
 
   test('forcing records inside the window', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'hello.scm', 'first', START)
     const result = await record(history, 'hello.scm', 'second', at(1_000), {
       force: true,
@@ -128,7 +128,7 @@ describe('recording', () => {
   })
 
   test('drops the oldest past the cap', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     for (let i = 0; i <= MAX_SNAPSHOTS_ON_SERVER; i++) {
       await record(history, 'hello.scm', `edit ${i.toString()}`, at(i * MERGE_WINDOW_MS))
     }
@@ -145,7 +145,7 @@ describe('recording', () => {
   })
 
   test('keeps no history of internal files', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     const result = await record(history, '.scamper.config', '{}', START)
 
     expect(result.recorded).toBe(false)
@@ -156,7 +156,7 @@ describe('recording', () => {
     // A history spans a student's machines. If a laptop running ten minutes
     // fast set the timestamps, its snapshots would sort above ones taken later
     // elsewhere, and the timeline would match neither machine.
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     serverNow = START
     const clientClock = new Date(START.getTime() + 10 * 60_000)
 
@@ -168,7 +168,7 @@ describe('recording', () => {
 
 describe('browsing moves no more than it must', () => {
   test('listing carries names and deletion marks, never contents', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'hello.scm', 'a'.repeat(5_000), START)
     await record(history, 'gone.scm', 'b'.repeat(5_000), START)
     serverNow = at(1_000)
@@ -181,7 +181,7 @@ describe('browsing moves no more than it must', () => {
   })
 
   test('the index carries times and authors, never contents', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     for (let i = 0; i < 5; i++) {
       await record(history, 'hello.scm', `edit ${i.toString()}`, at(i * MERGE_WINDOW_MS))
     }
@@ -194,7 +194,7 @@ describe('browsing moves no more than it must', () => {
   })
 
   test('one version is fetched at a time, by id', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'hello.scm', 'first', START)
     await record(history, 'hello.scm', 'second', at(MERGE_WINDOW_MS))
 
@@ -206,7 +206,7 @@ describe('browsing moves no more than it must', () => {
   })
 
   test('whether a version has some contents is one question, however many there are', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     const name = 'my program (v2).scm'
     for (let i = 0; i < 5; i++) {
       await record(history, name, `edit ${i.toString()}`, at(i * MERGE_WINDOW_MS))
@@ -222,7 +222,7 @@ describe('browsing moves no more than it must', () => {
   test('a snapshot that aged out reads as null rather than throwing', async () => {
     // The list a version was picked from is always a moment old, so this is an
     // ordinary outcome the browser has to render, not a failure.
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'hello.scm', 'x', START)
 
     expect(await history.read('hello.scm', '9999')).toBeNull()
@@ -232,7 +232,7 @@ describe('browsing moves no more than it must', () => {
 // Which is done to the file, and takes the history along.
 describe('renaming and deleting', () => {
   test('a rename carries the history to the new name', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'old.scm', 'x', START)
     await files().renameFile('old.scm', 'new.scm')
 
@@ -242,7 +242,7 @@ describe('renaming and deleting', () => {
   })
 
   test('a deleted file keeps its history, marked', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'hello.scm', 'x', START)
     serverNow = at(1_000)
     await files().deleteFile('hello.scm')
@@ -255,7 +255,7 @@ describe('renaming and deleting', () => {
   test('a later save clears the mark, even when it adds no snapshot', async () => {
     // Recreating a deleted file with its original contents: the save itself
     // adds nothing, but the history is no longer of a deleted file.
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await record(history, 'hello.scm', 'x', START)
     serverNow = at(1_000)
     await files().deleteFile('hello.scm')
@@ -267,7 +267,7 @@ describe('renaming and deleting', () => {
   })
 
   test('a file with no history leaves none behind when deleted', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     await files().saveFile('hello.scm', 'x')
     await files().deleteFile('hello.scm')
 
@@ -282,7 +282,7 @@ describe('failures surface rather than corrupt', () => {
     vi.stubGlobal('fetch', () =>
       Promise.reject(new TypeError('Failed to fetch')),
     )
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
 
     await expect(history.list()).rejects.toThrow(ServerUnreachableError)
   })
@@ -296,7 +296,7 @@ describe('failures surface rather than corrupt', () => {
         json: () => Promise.resolve({ nonsense: true }),
       } as Response),
     )
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
 
     await expect(history.list()).rejects.toThrow(/malformed/)
     await expect(history.has('hello.scm', 'x')).rejects.toThrow(/did not say/)
@@ -305,12 +305,12 @@ describe('failures surface rather than corrupt', () => {
   test('a version from a server that names no authors has none', async () => {
     const snapshot = { id: '1', time: START.toISOString() }
     vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ snapshots: [snapshot] })))
-    const { snapshots } = await ServerHistory.create(BASE_URL).index('hello.scm')
+    const { snapshots } = await ServerHistory.create(SCRATCH_URL).index('hello.scm')
     expect(snapshots).toEqual([{ ...snapshot, authors: [] }])
   })
 
   test('a name with spaces and parens round-trips', async () => {
-    const history = ServerHistory.create(BASE_URL)
+    const history = ServerHistory.create(SCRATCH_URL)
     const name = 'my program (v2).scm'
     await record(history, name, 'x', START)
 
@@ -320,9 +320,9 @@ describe('failures surface rather than corrupt', () => {
   })
 
   test('a trailing slash on the base URL does not double up', async () => {
-    const history = ServerHistory.create(`${BASE_URL}/`)
+    const history = ServerHistory.create(`${SCRATCH_URL}/`)
     await history.list()
 
-    expect(seen[0].path).toBe('/api/v1/history/files')
+    expect(seen[0].path).toBe(new URL(`${SCRATCH_URL}/history/files`).pathname)
   })
 })

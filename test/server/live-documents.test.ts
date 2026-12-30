@@ -109,10 +109,10 @@ async function idOf(name: string, projectId = SCRATCH): Promise<string> {
 
 /**
  * Asks for a document as a page of `user`, without waiting for it.
- * @param project that the page shows, or undefined for one that does not say
+ * @param project that the page shows, or null for one that does not say
  */
-function connect(id: string, user = ADA, project?: string): LivePage {
-  const query = project === undefined ? '' : `?project=${project}`
+function connect(id: string, user = ADA, project: string | null = SCRATCH): LivePage {
+  const query = project === null ? '' : `?project=${project}`
   const page = connectPage(id, port, { origin: ORIGIN, headers: { cookie: user } }, query)
   pages.push(page)
   return page
@@ -245,7 +245,7 @@ describe('pinning', () => {
 
 describe('a file does not open', () => {
   /** @returns why not, for a page of `user` */
-  async function refusal(id: string, user = ADA, project?: string): Promise<string> {
+  async function refusal(id: string, user = ADA, project?: string | null): Promise<string> {
     const page = connect(id, user, project)
     await vi.waitFor(() => { expect(page.closed).not.toEqual([]) })
     expect(page.text()).toBe('')
@@ -272,6 +272,8 @@ describe('a file does not open', () => {
     const id = await idOf('a.scm')
     const lab = await makeLab()
     expect(await refusal(id, ADA, lab)).toBe(`moved:${SCRATCH}`)
+    // Nor on one that does not say.
+    expect(await refusal(id, ADA, null)).toBe(`moved:${SCRATCH}`)
     // Nor is anyone else told where it is.
     expect(await refusal(id, GRACE, lab)).toBe('replaced')
     expect(await refusal(id, GRACE, SCRATCH)).toBe('replaced')

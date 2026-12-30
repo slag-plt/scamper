@@ -3,7 +3,8 @@ import { buffer } from 'node:stream/consumers'
 
 import { route, type Stores } from '../../server/src/api'
 import { memoryStores } from '../../server/src/store'
-import { CLIENT_HEADER } from '../../src/fs/unreachable'
+import { projectUrl } from '../../src/fs'
+import type { OpenProject } from '../../src/fs/backend'
 
 /** The API root the client under test is created with. */
 export const BASE_URL = 'https://files.example/api/v1'
@@ -13,6 +14,14 @@ export const USER = 'user-1'
 
 /** Their project, which has the files that they see. */
 export const SCRATCH = await memoryStores().projects.scratchOf(USER)
+
+/** What a page knows of it. */
+export const SCRATCH_PROJECT: OpenProject = {
+  id: SCRATCH, name: 'Scratch', owner: USER, role: 'owner', others: [], isScratch: true,
+}
+
+/** Where its files are, for a client that is created without a backend. */
+export const SCRATCH_URL = projectUrl(BASE_URL, SCRATCH_PROJECT)
 
 /**
  * Answers one `fetch` with the server's own routes, so that a test of the client
@@ -33,6 +42,8 @@ export async function answer(
         ? init.body
         : undefined
   const headers = new Headers(init.headers)
+  // A page lists the projects first, which makes this one.
+  await stores.projects.scratchOf(USER)
   const reply = await route(
     {
       method: init.method ?? 'GET',
@@ -40,7 +51,6 @@ export async function answer(
       query: new URL(input.toString()).searchParams,
       body,
       ifMatch: headers.get('If-Match') ?? undefined,
-      client: headers.get(CLIENT_HEADER) ?? undefined,
       // Which a browser says by itself.
       isFromSite: true,
       now,

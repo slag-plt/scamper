@@ -7,7 +7,7 @@ import { beforeAll, beforeEach, expect, test } from 'vitest'
 import {
   allSaved, dismiss, openFile, saveState, signIn, start, startWith, type,
 } from '../scamper'
-import { FILES_URL, putFile, SCAMPER_URL, script, storedIn, student } from '../server'
+import { putFile, removeFiles, SCAMPER_URL, script, storedIn, student } from '../server'
 
 const STUDENT = student(1)
 const TEXT = '; one\n; two\n; three'
@@ -26,7 +26,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  await here.request.delete(`${FILES_URL}/${encodeURIComponent(COPY)}`)
+  await removeFiles(here, COPY)
   await putFile(here, 'lab.scm', TEXT)
   await Promise.all([here, there].map((page) => startWith(page, 'lab.scm', TEXT)))
 })

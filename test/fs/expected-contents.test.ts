@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { FileChangedError, fingerprint, type FS } from '../../src/fs/fs'
 import { ServerFileSystem } from '../../src/fs/server'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL } from '../stubs/file-server'
+import { SCRATCH_URL, answer } from '../stubs/file-server'
 import { MockFileSystem } from '../stubs/mock-file-system'
 
 // A save that says what it expects to replace (#884), against the server, and
@@ -16,7 +16,7 @@ const fileSystems: Record<string, () => Promise<FS>> = {
     const stores = memoryStores()
     vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
       answer(stores, input, init))
-    return Promise.resolve(ServerFileSystem.create(BASE_URL))
+    return Promise.resolve(ServerFileSystem.create(SCRATCH_URL))
   },
 }
 

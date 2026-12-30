@@ -1,6 +1,5 @@
 import { version } from '../package.json'
 import type { Access, ProjectFiles, Role } from '../../src/fs/projects'
-import { isDocumentName } from '../../src/live/text'
 import { routeAdmin } from './admin-routes'
 import type { FileName } from './documents'
 import { routeLabs } from './lab-routes'
@@ -14,7 +13,6 @@ import {
 } from './replies'
 import {
   ProjectGone,
-  type HistoryStore,
   type Projects,
   type Refused,
   type Stores,
@@ -25,11 +23,9 @@ import {
 /**
  * The prefix every route lives under.
  *
- * Scamper's front end deploys to a versioned directory per release (see
- * `scripts/deploy`) and old releases stay reachable at their URLs indefinitely,
- * so one server always serves many client versions at once. Namespacing from
- * the first commit means a breaking change can ship as `/api/v2` alongside
- * `/api/v1` instead of stranding clients that will never be rebuilt.
+ * A page that is open while the server is updated goes on with the release that it has.
+ * With a version in every address, a breaking change can ship as `/api/v2` alongside
+ * `/api/v1` instead of stranding those pages.
  */
 export const API_ROOT = '/api/v1'
 
@@ -42,8 +38,7 @@ const LABS_ROOT = `${API_ROOT}/labs`
 /** What only administrators do. See `admin-routes.ts`. */
 const ADMIN_ROOT = `${API_ROOT}/admin`
 
-// What each project has, below its own address. Below `API_ROOT` itself, these are of
-// the Scratch project of whoever asks, for pages from before projects and for scripts.
+// What each project has, below its own address.
 
 /** Where the file-system routes live, mirroring the `FS` interface. */
 const FS_ROOT = '/fs'
@@ -66,20 +61,12 @@ export interface ApiRequest {
   body?: unknown
   /**
    * The `If-Match` header: the quoted fingerprint of the text that a save may
-   * replace (#884). A client from before that sends none, and replaces anything.
+   * replace (#884). One without it replaces anything.
    */
   ifMatch?: string
   /**
-   * The `Scamper-Client` header: the version of Scamper that is asking, or
-   * undefined for 4.11.0 and older, and for a script that does not say (#902).
-   * Only whether it is there tells: what is on main before the next release
-   * also calls itself 4.11.0.
-   */
-  client?: string
-  /**
-   * Whether it comes from a page of this site, by its `Origin` header. Anything else that
-   * the browser has open can only be another page on a host beside this one, for which it
-   * sends the cookie along too.
+   * Whether it comes from a page of this site, or undefined if it does not say. Browsers
+   * do, and scripts do not.
    */
   isFromSite?: boolean
   /**
@@ -158,6 +145,14 @@ export async function route(
     }
   }
 
+  // The browser sends the cookie along from any page on a host beside this one (#985).
+  if (request.isFromSite === false) {
+    return {
+      status: 403,
+      body: { error: 'This server answers only to pages at the addresses that it knows' },
+    }
+  }
+
   try {
     if (path === PROJECTS_ROOT || path.startsWith(`${PROJECTS_ROOT}/`)) {
       return await routeProjects(request, userId, stores)
@@ -170,9 +165,13 @@ export async function route(
       return await routeAdmin(
         { ...request, userId, path: path.slice(ADMIN_ROOT.length) }, stores)
     }
-    const scratch = await stores.projects.scratchOf(userId)
-    return await routeFiles(
-      { ...request, userId, path: path.slice(API_ROOT.length) }, scratch, 'owner', stores)
+    // Where releases up to 4.11.0 have their files. Their pages show no message of the
+    // server's, but at this one they offer to sign in again, and both doing so and declining
+    // load the page again, which is a new one then.
+    if (path.startsWith(`${API_ROOT}${FS_ROOT}/`) || path.startsWith(`${API_ROOT}${HISTORY_ROOT}/`)) {
+      return { status: 401, body: { error: 'This page is too old. Load it again.' } }
+    }
+    return { status: 404, body: { error: `No such endpoint: ${path}` } }
   } catch (error) {
     // As for an address that ends in a lone `%`.
     if (error instanceof URIError) return badRequest('That is no address')
@@ -483,11 +482,6 @@ async function routeFile(
       }
 
       const bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
-      if (await isFromOldPage(request, file, stores)) {
-        await keepVersion(file, bytes, request, stores.history)
-        return { status: 401, body: { error: 'This page is too old to save with. Reload it.' } }
-      }
-
       const expected = ifMatch?.replaceAll('"', '')
       const saved = await documents.write(file, bytes, expected, userId)
       return saved
@@ -503,47 +497,6 @@ async function routeFile(
     default:
       return methodNotAllowed(method)
   }
-}
-
-/**
- * @returns whether this saves over a file as Scamper 4.11.0 does and older ones,
- *          without saying over what. Such a page saves its text every 3 seconds,
- *          also when it was left open since last week.
- *
- * That would undo what everyone else types. The answer for it is 401, since these pages
- * show no message of the server's: they then offer to sign in again, and both doing so
- * and declining reload the page, into a version that knows better.
- */
-async function isFromOldPage(
-  { client, ifMatch }: ApiRequest,
-  file: FileName,
-  { documents }: Stores,
-): Promise<boolean> {
-  return (
-    client === undefined &&
-    ifMatch === undefined &&
-    isDocumentName(file.name) &&
-    (await documents.read(file)) !== undefined
-  )
-}
-
-/** Adds what was not saved to the history of `file`, once, unless it is not text. */
-async function keepVersion(
-  { projectId, name }: FileName,
-  bytes: Uint8Array,
-  { now, userId }: SignedInRequest,
-  history: HistoryStore,
-): Promise<void> {
-  let contents: string
-  try {
-    contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  } catch {
-    return
-  }
-  // Any version, not only the newest: this text comes again and again, and would
-  // push all the others out.
-  if (await history.has(projectId, name, contents)) return
-  await history.record(projectId, name, contents, now, true, [userId])
 }
 
 /**

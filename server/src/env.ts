@@ -45,16 +45,11 @@ export function authBaseUrl(): string {
 }
 
 /**
- * Further origins allowed to sign in, beyond `BETTER_AUTH_URL`.
+ * Further origins that Scamper is used at, beyond `BETTER_AUTH_URL`, comma-separated.
  *
- * One server is commonly reached two ways while it is being worked on -- the
- * compose stack on its own port, and `npm run dev -- --mode server` proxying to
- * it from Vite's -- and BetterAuth refuses any origin it was not told about,
- * with a bare "Invalid origin". Without this, switching between them means
- * editing `.env` and recreating the container.
- *
- * Comma-separated, and empty in a real deployment: every entry is somewhere a
- * session may be created from.
+ * Nobody can sign in at any other, and the server does nothing that a page there asks for
+ * (#985). A server can have several addresses, and while it is being worked on, it is also
+ * reached from Vite's port (`npm run dev -- --mode server`).
  *
  * @returns the extra origins, or an empty list if none are configured
  */

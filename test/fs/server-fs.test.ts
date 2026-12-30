@@ -4,7 +4,7 @@ import { ServerFileSystem } from '../../src/fs/server'
 import { ServerUnreachableError } from '../../src/fs/unreachable'
 import { serverBackend } from '../../src/fs'
 import { memoryStores } from '../../server/src/store'
-import { answer, BASE_URL, SCRATCH, USER } from '../stubs/file-server'
+import { BASE_URL, SCRATCH, SCRATCH_PROJECT, SCRATCH_URL, USER, answer } from '../stubs/file-server'
 
 /** One request the client made, as the fake server saw it. */
 interface Seen {
@@ -53,16 +53,14 @@ afterEach(() => {
 
 describe('ServerFileSystem', () => {
   test('saves and loads a file', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
 
     await fs.saveFile('hello.scm', '(+ 1 2)')
     expect(await fs.loadFile('hello.scm')).toBe('(+ 1 2)')
   })
 
-  // The server tells a release from before #902 by its not doing this, so a
-  // request that left it out would be taken for one.
   test('says on every request which version of Scamper it is', async () => {
-    const { fs, history } = serverBackend(BASE_URL)
+    const { fs, history } = serverBackend(BASE_URL, SCRATCH_PROJECT)
     await fs.saveFile('a.scm', 'one')
     await fs.saveFile('a.scm', 'two', 'one')
     await fs.loadFile('a.scm')
@@ -83,7 +81,7 @@ describe('ServerFileSystem', () => {
   })
 
   test('says on every request whose files the page shows, if there are accounts', async () => {
-    const { fs, history } = serverBackend(BASE_URL)
+    const { fs, history } = serverBackend(BASE_URL, SCRATCH_PROJECT)
     await fs.saveFile('a.scm', 'one')
     setAccount('ada')
     await fs.loadFile('a.scm')
@@ -94,7 +92,7 @@ describe('ServerFileSystem', () => {
   })
 
   test('lists what the server holds, previews included', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.saveFile('hello.scm', 'one\ntwo')
 
     expect(await fs.getFileList()).toEqual([
@@ -103,7 +101,7 @@ describe('ServerFileSystem', () => {
   })
 
   test('deletes a file', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.saveFile('a.scm', 'x')
     await fs.deleteFile('a.scm')
 
@@ -111,7 +109,7 @@ describe('ServerFileSystem', () => {
   })
 
   test('renames in one request rather than copy-then-delete', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.saveFile('old.scm', 'x')
     seen = []
 
@@ -124,21 +122,21 @@ describe('ServerFileSystem', () => {
   })
 
   test('a trailing slash on the base URL does not double up', async () => {
-    const fs = ServerFileSystem.create(`${BASE_URL}/`)
+    const fs = ServerFileSystem.create(`${SCRATCH_URL}/`)
     await fs.getFileList()
 
-    expect(seen[0].path).toBe('/api/v1/fs/files')
+    expect(seen[0].path).toBe(new URL(`${SCRATCH_URL}/fs/files`).pathname)
   })
 
   test('sends credentials so the session cookie rides along', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.getFileList()
 
     expect(seen[0].credentials).toBe('include')
   })
 
   test('a name with spaces and parens round-trips', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     const name = 'my program (v2).scm'
 
     await fs.saveFile(name, 'x')
@@ -148,7 +146,7 @@ describe('ServerFileSystem', () => {
 
   // #570: a folder is a part of the name, which stays one segment of the path.
   test('keeps a file in a folder, and its history when it moves', async () => {
-    const { fs, history: saves } = serverBackend(BASE_URL)
+    const { fs, history: saves } = serverBackend(BASE_URL, SCRATCH_PROJECT)
     await fs.saveFile('labs/week 1/lab1.scm', 'x')
     await saves.record('labs/week 1/lab1.scm', 'x', new Date(), { force: true })
     expect(await fs.loadFile('labs/week 1/lab1.scm')).toBe('x')
@@ -165,7 +163,7 @@ describe('ServerFileSystem', () => {
 })
 
 test('refuses a new file with the name of a folder, or in a file (#570)', async () => {
-  const fs = ServerFileSystem.create(BASE_URL)
+  const fs = ServerFileSystem.create(SCRATCH_URL)
   await fs.saveFile('labs/lab1.scm', '1')
   // Not known before the first listing, and then the server takes the file.
   await fs.getFileList()
@@ -182,7 +180,7 @@ describe('fileExists stays off the network', () => {
   // loop. A request per call would make an ordinary loop visibly slow.
 
   test('a warm cache answers without any request', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.saveFile('a.scm', 'x')
     await fs.fileExists('a.scm')
     seen = []
@@ -196,7 +194,7 @@ describe('fileExists stays off the network', () => {
   })
 
   test('concurrent cold lookups collapse into one request', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await stores.files.write(SCRATCH, 'a.scm', bytes('x'))
 
     const answers = await Promise.all([
@@ -210,7 +208,7 @@ describe('fileExists stays off the network', () => {
   })
 
   test('a file saved through this instance is visible immediately', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.fileExists('anything')
     seen = []
 
@@ -223,7 +221,7 @@ describe('fileExists stays off the network', () => {
   })
 
   test('a file deleted through this instance disappears immediately', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.saveFile('a.scm', 'x')
     await fs.fileExists('a.scm')
 
@@ -232,7 +230,7 @@ describe('fileExists stays off the network', () => {
   })
 
   test('a rename moves the name in the cache both ways', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.saveFile('old.scm', 'x')
     await fs.fileExists('old.scm')
 
@@ -243,7 +241,7 @@ describe('fileExists stays off the network', () => {
   })
 
   test('another device\'s change shows up at the next listing', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.fileExists('elsewhere.scm')
 
     // Something outside this tab writes a file.
@@ -257,7 +255,7 @@ describe('fileExists stays off the network', () => {
 
 describe('failures surface rather than corrupt', () => {
   test('a missing file throws instead of returning an error page', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
 
     await expect(fs.loadFile('ghost.scm')).rejects.toThrow(/404/)
   })
@@ -269,7 +267,7 @@ describe('failures surface rather than corrupt', () => {
     vi.stubGlobal('fetch', () =>
       Promise.reject(new TypeError('Failed to fetch')),
     )
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
 
     await expect(fs.getFileList()).rejects.toThrow(ServerUnreachableError)
   })
@@ -283,7 +281,7 @@ describe('failures surface rather than corrupt', () => {
         json: () => Promise.resolve({ nonsense: true }),
       } as Response),
     )
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
 
     await expect(fs.getFileList()).rejects.toThrow(/malformed/)
   })
@@ -311,7 +309,7 @@ describe('failures surface rather than corrupt', () => {
     'a %i is treated as the server being out of reach',
     async (status) => {
       respondWithStatus(status)
-      const fs = ServerFileSystem.create(BASE_URL)
+      const fs = ServerFileSystem.create(SCRATCH_URL)
 
       await expect(fs.getFileList()).rejects.toThrow(ServerUnreachableError)
     },
@@ -322,7 +320,7 @@ describe('failures surface rather than corrupt', () => {
   // saying to check your connection.
   test('a 500 stays a fault rather than becoming an outage', async () => {
     respondWithStatus(500)
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
 
     await expect(fs.getFileList()).rejects.toThrow(/500/)
   })
@@ -330,7 +328,7 @@ describe('failures surface rather than corrupt', () => {
   // Others' changes have the IDE list the files at any time, such as while a program
   // makes some (#903).
   test('a listing on its way does not undo what was done here meanwhile', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     await fs.saveFile('old.scm', '')
     await fs.saveFile('from.scm', '')
     await fs.fileExists('old.scm')
@@ -356,7 +354,7 @@ describe('failures surface rather than corrupt', () => {
   })
 
   test('a failed cold lookup does not leave the cache poisoned', async () => {
-    const fs = ServerFileSystem.create(BASE_URL)
+    const fs = ServerFileSystem.create(SCRATCH_URL)
     vi.stubGlobal('fetch', () =>
       Promise.reject(new TypeError('Failed to fetch')),
     )

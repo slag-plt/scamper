@@ -24,14 +24,16 @@ See [Running the two halves together](#running-the-two-halves-together) for how 
 | `DATABASE_URL`             | `mysql://user:pass@host:3306/scamper` — where files are kept. `?ssl={}` after it asks for TLS, for a database on another machine |
 | `BETTER_AUTH_SECRET`       | signs sessions; `openssl rand -base64 32`                       |
 | `BETTER_AUTH_URL`          | the origin Scamper is served from, **port included**            |
-| `SCAMPER_TRUSTED_ORIGINS`  | further origins allowed to sign in, comma-separated; empty in a real deployment |
+| `SCAMPER_TRUSTED_ORIGINS`  | further origins that Scamper is used at, comma-separated        |
 | `PORT`                     | defaults to 3000                                                |
 | `SCAMPER_STUB`             | `1` to run in memory with no sign-in — development only         |
 
 
-`BETTER_AUTH_URL` is the list of origins a session may be created from, so if it does not match the browser's address bar exactly, port included, **sign-in alone** fails with `Invalid origin` while everything else works.
+`BETTER_AUTH_URL` has to match the browser's address bar exactly, port included.
+Anywhere else sign-in fails with `Invalid origin`, and whoever has a session there already gets a 403 for every change, which includes opening a file of text.
 `server-up` prints the current value for this reason.
-`SCAMPER_TRUSTED_ORIGINS` adds further origins, so one stack can serve both its own origin and Vite's dev origin without edits.
+`SCAMPER_TRUSTED_ORIGINS` adds further origins, for a server that people reach by more than one address, or for Vite's dev server.
+To add one, write it as the browser shows it, such as `https://scamper.example.edu`, separate it from the others with a comma, and run `scripts/server/server-up`.
 
 Sign-in needs no configuration beyond the secret.
 Accounts are made by an administrator, with a script or on their page, and there is no identity provider or mail transport.
@@ -98,7 +100,7 @@ Each account has its own copy of three projects, from `samples/`: Showcase, Word
 | `web`     | Caddy: serves the built front end, proxies `/api` to `server`   |
 
 `web` is the only container a browser talks to.
-The app and its API share an origin, so the session cookie is first-party: no CORS, no `SameSite=None`, and no CSRF check to write.
+The app and its API share an origin, so the session cookie is first-party: no CORS, and no `SameSite=None`.
 The front end is built into an image here (`Dockerfile.web`) rather than deployed elsewhere and pointed at this API; see `docs/server-architecture.md`.
 
 `web` also answers `/config.json` with `{"serverUrl": "/api/v1"}`; see the root `Caddyfile`.
@@ -322,29 +324,29 @@ Whoever hides it (`NoticeBar.vue`) does not see it again in that browser, but do
 
 All of the page's routes are below `/api/v1/admin`, and answer 403 to anyone who is no administrator.
 The one check for that is at the top of `server/src/admin-routes.ts`.
-Beside it is one for the `Origin` of every request but a `GET`: it has to be that of `BETTER_AUTH_URL`, or one of `SCAMPER_TRUSTED_ORIGINS`.
-Otherwise a page on another host of the same domain could change accounts, since a browser sends the session cookie from there too (`SameSite=Lax`).
+Every request but a `GET` also has to say that it is from a page of Scamper's, while the other routes let one through that does not say.
 
 ## The API
 
 Every route mirrors one method of the `FS` interface, so the two stay in step.
 A filename is a single percent-encoded path segment.
 Everything below is scoped to the signed-in user, and answers 401 without a session (except `health`).
+A request gets a 403 if its `Origin` is none that the server knows (`BETTER_AUTH_URL`, `SCAMPER_TRUSTED_ORIGINS`), or if it has none and its `Sec-Fetch-Site` says that another site asks; a script need not send either.
 
 | Method   | Path                              | Meaning                                     |
 | -------- | --------------------------------- | ------------------------------------------- |
 | `GET`    | `/api/v1/health`                  | liveness (**503** if the database is away), and the `notice` for everyone if there is one (`src/fs/notice.ts`) |
-| `GET`    | `/api/v1/fs/files`                | `{ files: FileEntry[] }`, previews included |
-| `GET`    | `/api/v1/fs/files/{name}`         | the file's bytes, or 404                    |
-| `PUT`    | `/api/v1/fs/files/{name}`         | save the bytes sent, creating if needed     |
-| `DELETE` | `/api/v1/fs/files/{name}`         | delete, and mark its history; or 404        |
-| `POST`   | `/api/v1/fs/rename`               | `{ from, to }`, overwriting `to`; its history moves along |
-| `GET`    | `/api/v1/history/files`           | files with a history, and deletion marks    |
-| `GET`    | `/api/v1/history/files/{name}`    | snapshot **times**, newest first            |
-| `GET`    | `/api/v1/history/files/{name}/{id}` | one version's `{ contents }`, or 404      |
-| `POST`   | `/api/v1/history/files/{name}`    | record `{ contents, force }`                |
-| `POST`   | `/api/v1/history/files/{name}/has` | `{ contents }`: whether any version `{ has }` exactly these |
-| `POST`   | `/api/v1/documents`               | `{ name }`: the file's `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
+| `GET`    | `{project}/fs/files`              | `{ files: FileEntry[] }`, previews included |
+| `GET`    | `{project}/fs/files/{name}`       | the file's bytes, or 404                    |
+| `PUT`    | `{project}/fs/files/{name}`       | save the bytes sent, creating if needed     |
+| `DELETE` | `{project}/fs/files/{name}`       | delete, and mark its history; or 404        |
+| `POST`   | `{project}/fs/rename`             | `{ from, to }`, overwriting `to`; its history moves along |
+| `GET`    | `{project}/history/files`         | files with a history, and deletion marks    |
+| `GET`    | `{project}/history/files/{name}`  | snapshot **times**, newest first            |
+| `GET`    | `{project}/history/files/{name}/{id}` | one version's `{ contents }`, or 404      |
+| `POST`   | `{project}/history/files/{name}`  | record `{ contents, force }`                |
+| `POST`   | `{project}/history/files/{name}/has` | `{ contents }`: whether any version `{ has }` exactly these |
+| `POST`   | `{project}/documents`             | `{ name }`: the file's `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
 | `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |
 | `GET`    | `/api/v1/projects`                | `{ projects: ProjectEntry[] }`, the last changed first |
 | `POST`   | `/api/v1/projects`                | `{ name, from? }`: a new project's `{ id }`, with copies of the files in `from` (`ProjectFiles`); or 404 for one that is missing, and 409 for two of one name |
@@ -353,7 +355,6 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 | `DELETE` | `/api/v1/projects/{id}`           | delete it for good, with all that is in it; or 409 while others have it |
 | `PUT`, `DELETE` | `/api/v1/projects/{id}/archived` | put it out of the way in one's own list, or back |
 | `POST`   | `/api/v1/projects/{id}/files`     | `{ from }`: copy files into it; or 409 and the name that is `{ taken }` |
-| *        | `/api/v1/projects/{id}/fs/…`, `/history/…`, `/documents` | as above, for the files of that project |
 | `GET`, `DELETE` | `/api/v1/projects/{id}/sharing` | its `{ links, members }` (`Sharing`); no longer share it with anyone |
 | `PUT`, `DELETE` | `/api/v1/projects/{id}/sharing/links/{access}` | make its link to `edit` or `view`, unless there is one; end that link |
 | `DELETE` | `/api/v1/projects/{id}/sharing/members/{user}` | remove one person, which ends the links too |
@@ -393,7 +394,9 @@ Everything below is scoped to the signed-in user, and answers 401 without a sess
 The contents of a file may have 8 MB, any other body 1 MB, and one below `/api/auth` 16 KB; a larger one gets a 413.
 Without a session, nothing that is sent is kept, whatever the answer, except by the routes below `/api/auth` (`server/src/request-body.ts`).
 
-Without a project in the address, `fs`, `history` and `documents` are about the Scratch project of whoever asks.
+`{project}` is `/api/v1/projects/{id}`, for the project that the files are in.
+Releases up to 4.11.0 ask for files without one, and get a 401.
+A page of theirs with a file open then says that the session has ended, and once one signs in or declines, it loads again, as the release that the server has now.
 `src/fs/admin.ts` has the types for administrators.
 A project that one has no part in answers 404, as one that does not exist does, and 403 for what one's role in it does not allow.
 A Scratch project answers 403 to being renamed, archived, deleted or shared, and files move out of no other.
@@ -409,14 +412,10 @@ Whoever then follows a link to edit a partner's project of the same lab keeps th
 The listing carries each file's preview.
 A `PUT` with an `If-Match` header is refused with a 412 if the file holds other text than the client expects.
 The header is the `fingerprint` (`src/fs/fs.ts`) of that text, and without one the save replaces anything.
-Every request for files or history says which version of Scamper it comes from in a `Scamper-Client` header, which releases up to 4.11.0 do not send.
-A script that saves files should send one too, saying anything at all.
+Every request of the client says which version of Scamper it is, in a `Scamper-Client` header, which the server does not look at yet.
 A `Scamper-Account` header with the id of an account has a request answered with a 401 if the session is not that account's.
-A `PUT` over a file of text with neither header is refused, or a tab of such a release that was left open would undo what everyone else types.
-It gets a 401, at which those releases reload the page, and its text goes into the history.
 `rename` is one route rather than a copy-then-delete pair, so an interruption cannot leave a user with two copies or none.
 It and `DELETE` change the file and its history in one transaction.
-Releases up to 4.11.0 ask for the change to the history in a request of its own as well, and ignore that it is refused.
 
 The history routes do **not** mirror the file routes.
 Listing and indexing answer with times and deletion marks only; contents come one version at a time from `files/{name}/{id}`.
@@ -430,7 +429,7 @@ See `server/schema.sql` for the queries these stand in for.
 Pages edit a file together (#902).
 
 A page asks `POST /documents` for the id of the file's document, and opens that over its one socket, the live channel, with [Hocuspocus](https://tiptap.dev/docs/hocuspocus)'s client.
-The address of the socket ends in `?project={id}` if the page shows another project than Scratch.
+The address of the socket ends in `?project={id}`, for the project that the page shows.
 From then on it sends edits rather than the file, and gets everyone else's.
 Files cannot be edited where a socket does not get through; see "A file on the server can only be edited live" in `docs/server-architecture.md`.
 `src/live/messages.ts` lists what else the two tell each other, such as that the edits are stored.
@@ -461,7 +460,8 @@ The proxy makes a development checkout single-origin exactly as production is, s
 `SCAMPER_SERVER_PORT` moves this server (and the proxy that follows it) off 3000.
 
 By default `dev:memory` sets `SCAMPER_STUB=1`, so the back end runs in memory with no sign-in.
-Everything is lost when it stops, and everyone shares one namespace.
+Everything is lost when it stops, and there are no accounts, so whoever reaches it may do everything.
+So it listens to this computer only, and takes requests only for `localhost` or an IP address: any website could give its own name the address of this computer, and pass for a page of it.
 
 ### Developing against a real database
 
@@ -479,7 +479,7 @@ The third step is required: there is no sign-up, so without an account the IDE h
 
 :5173 must be an origin the server accepts a session from.
 `.env.example` puts it in `SCAMPER_TRUSTED_ORIGINS`, alongside `BETTER_AUTH_URL` pointing at the stack's own :8080.
-Without it, sign-in fails with `Invalid origin` while every other request succeeds.
+Without it, sign-in fails with `Invalid origin`, and a session from :8080 can only look at files, though the browser uses it at :5173 as well.
 
 Use `npm run dev` rather than `dev:memory` here: compose already runs the back end, and `dev:memory` would start a second one on the same port.
 

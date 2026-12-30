@@ -11,7 +11,6 @@ import type { ProjectEntry } from '../../src/fs/projects'
 
 export const SCAMPER_URL = process.env.SCAMPER_URL ?? ''
 const API = `${SCAMPER_URL}/api/v1`
-export const FILES_URL = `${API}/fs/files`
 export const PROJECTS_URL = `${API}/projects`
 export const LABS_URL = `${API}/labs`
 export const ADMIN_URL = `${API}/admin`
@@ -79,17 +78,20 @@ export async function ask<T>(
   return (answer.status() === 204 ? undefined : await answer.json()) as T
 }
 
-/** @returns the address of a file, which is in Scratch unless a project is given */
-export const fileUrl = (name: string, project?: string): string =>
-  (project === undefined ? FILES_URL : `${PROJECTS_URL}/${project}/fs/files`) +
-  `/${encodeURIComponent(name)}`
+/** @returns the address of the files in someone's Scratch, unless a project is given */
+export const filesUrl = async (person: Person, project?: string): Promise<string> =>
+  `${PROJECTS_URL}/${project ?? await scratchOf(person)}/fs/files`
+
+/** @returns the address of a file there */
+export const fileUrl = async (person: Person, name: string, project?: string): Promise<string> =>
+  `${await filesUrl(person, project)}/${encodeURIComponent(name)}`
 
 /** Saves something as a file. @returns the status of the answer */
 export async function save(
   { request }: Person, url: string, data: string | Buffer, headers: Record<string, string> = {},
 ): Promise<number> {
   const answer = await request.put(url, {
-    headers: { 'Content-Type': 'application/octet-stream', 'Scamper-Client': 'e2e', ...headers },
+    headers: { ...FROM_PAGE, 'Content-Type': 'application/octet-stream', ...headers },
     data,
   })
   return answer.status()
@@ -99,21 +101,21 @@ export async function save(
 export async function putFile(
   person: Person, name: string, data: string, project?: string,
 ): Promise<void> {
-  const url = fileUrl(name, project)
+  const url = await fileUrl(person, name, project)
   await person.request.delete(url)
   expect(await save(person, url, data)).toBe(204)
 }
 
 /** Deletes files of Scratch, if they are there. */
-export async function removeFiles({ request }: Person, ...names: string[]): Promise<void> {
-  for (const name of names) await request.delete(fileUrl(name))
+export async function removeFiles(person: Person, ...names: string[]): Promise<void> {
+  for (const name of names) await person.request.delete(await fileUrl(person, name))
 }
 
 /** @returns what the file `name` has in it, or null if there is none */
 export async function storedIn(
-  { request }: Person, name: string, project?: string,
+  person: Person, name: string, project?: string,
 ): Promise<string | null> {
-  const answer = await request.get(fileUrl(name, project))
+  const answer = await person.request.get(await fileUrl(person, name, project))
   return answer.ok() ? answer.text() : null
 }
 
@@ -159,7 +161,8 @@ export async function clear(person: Person): Promise<void> {
       await removeProject(person, id)
     }
   }
-  const { files } = await ask<{ files: { name: string }[] }>(person, 'GET', FILES_URL)
+  const { files } = await ask<{ files: { name: string }[] }>(
+    person, 'GET', await filesUrl(person))
   await removeFiles(person, ...files.map(({ name }) => name))
 }
 

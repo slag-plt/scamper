@@ -76,7 +76,7 @@ describe.each([
     }
 
     const send = (method: string, path: string, userId: string, body?: unknown) =>
-      route({ method, path: API_ROOT + path, body, client: 'test', now: new Date(), userId }, stores)
+      route({ method, path: API_ROOT + path, body, now: new Date(), userId }, stores)
 
     const start = async (userId: string) =>
       ((await ask('POST', '/labs/start', userId, { link })) as Started).id
@@ -238,7 +238,6 @@ describe.each([
         path: `${API_ROOT}${at()}/fs/files/a.scm`,
         body: Buffer.from('two'),
         ifMatch: '"0"',
-        client: 'test',
         now: new Date(),
         userId: 'ada',
       }, stores)],

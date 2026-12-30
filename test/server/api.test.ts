@@ -3,14 +3,17 @@ import { API_ROOT, route, type ApiResponse, type Stores } from '../../server/src
 import { fingerprint } from '../../src/fs/fs'
 import type { HistoryIndex } from '../../src/history/history'
 import { memoryStores } from '../../server/src/store'
+import { SCRATCH, USER } from '../stubs/file-server'
 
 let stores: ReturnType<typeof memoryStores>
 
-/** Every request in this file is signed in as the same user unless stated. */
-const USER = 'user-1'
+/** Where the files are of whoever every request here is signed in as, unless stated. */
+const PROJECT = `${API_ROOT}/projects/${SCRATCH}`
 
-beforeEach(() => {
+beforeEach(async () => {
   stores = memoryStores()
+  // As opening the page does.
+  await stores.projects.scratchOf(USER)
 })
 
 /** Issues one request against the current stores, as a page of this version does. */
@@ -21,7 +24,7 @@ function call(
   now = new Date('2026-08-07T14:00:00.000Z'),
   userId: string | null = USER,
 ): Promise<ApiResponse> {
-  return route({ method, path, body, now, userId, client: APP_VERSION }, stores)
+  return route({ method, path, body, now, userId }, stores)
 }
 
 /** Issues a request against a path below the file-system root. */
@@ -30,12 +33,12 @@ function fs(
   suffix: string,
   body?: unknown,
 ): Promise<ApiResponse> {
-  return call(method, `${API_ROOT}/fs${suffix}`, body)
+  return call(method, `${PROJECT}/fs${suffix}`, body)
 }
 
 /** Issues a request against a path below the history root. */
 function history(method: string, suffix: string, body?: unknown): Promise<ApiResponse> {
-  return call(method, `${API_ROOT}/history${suffix}`, body)
+  return call(method, `${PROJECT}/history${suffix}`, body)
 }
 
 /**
@@ -101,7 +104,7 @@ describe('api routing', () => {
         await route(
           {
             method: 'GET',
-            path: `${API_ROOT}/fs/files`,
+            path: `${PROJECT}/fs/files`,
             now: new Date(),
             userId: null,
           },
@@ -113,6 +116,19 @@ describe('api routing', () => {
 
   test('an unclaimed path is a 404', async () => {
     expect((await call('GET', `${API_ROOT}/nope`)).status).toBe(404)
+  })
+
+  // Their pages take that as a session that has ended, and load themselves again.
+  test('a page of 4.11.0 or older is told to load again', async () => {
+    await fs('PUT', '/files/a.scm', bytes('one'))
+    for (const [method, path] of [
+      ['GET', '/fs/files'], ['PUT', '/fs/files/a.scm'], ['DELETE', '/fs/files/a.scm'],
+      ['POST', '/fs/rename'], ['GET', '/history/files'], ['POST', '/history/files/a.scm'],
+    ]) {
+      const { status } = await call(method, API_ROOT + path, bytes('two'))
+      expect(status, `${method} ${path}`).toBe(401)
+    }
+    expect(textOf(await fs('GET', '/files/a.scm'))).toBe('one')
   })
 
   test('an unversioned path is not served', async () => {
@@ -216,7 +232,7 @@ describe('a save that expects some text', () => {
     route(
       {
         method: 'PUT',
-        path: `${API_ROOT}/fs/files/a.scm`,
+        path: `${PROJECT}/fs/files/a.scm`,
         body: bytes(contents),
         ifMatch,
         now: new Date(),
@@ -270,8 +286,7 @@ describe('rename', () => {
 
   })
 
-  // Releases up to 4.11.0 ask for the history separately too, and ignore the answer. By
-  // then, another computer may have saved a file under the old name again.
+  // By then, another computer may have saved a file under the old name again.
   test('and a later request to do so leaves every history alone', async () => {
     await fs('PUT', '/files/old.scm', bytes('x'))
     await history('POST', '/files/old.scm', { contents: 'x' })
@@ -385,20 +400,25 @@ describe('sessions', () => {
 
   test('every other route is refused without a session', async () => {
     const routes: [string, string][] = [
-      ['GET', `${API_ROOT}/fs/files`],
-      ['GET', `${API_ROOT}/fs/files/hello.scm`],
-      ['PUT', `${API_ROOT}/fs/files/hello.scm`],
-      ['DELETE', `${API_ROOT}/fs/files/hello.scm`],
-      ['POST', `${API_ROOT}/fs/rename`],
-      ['GET', `${API_ROOT}/history/files`],
-      ['GET', `${API_ROOT}/history/files/hello.scm`],
-      ['GET', `${API_ROOT}/history/files/hello.scm/1`],
-      ['POST', `${API_ROOT}/history/files/hello.scm`],
-      ['POST', `${API_ROOT}/history/files/hello.scm/has`],
+      ['GET', '/projects'],
+      ['GET', '/labs'],
+      ['GET', '/admin/overview'],
+      ...[`/projects/${SCRATCH}`, ''].flatMap((root): [string, string][] => [
+        ['GET', `${root}/fs/files`],
+        ['GET', `${root}/fs/files/hello.scm`],
+        ['PUT', `${root}/fs/files/hello.scm`],
+        ['DELETE', `${root}/fs/files/hello.scm`],
+        ['POST', `${root}/fs/rename`],
+        ['GET', `${root}/history/files`],
+        ['GET', `${root}/history/files/hello.scm`],
+        ['GET', `${root}/history/files/hello.scm/1`],
+        ['POST', `${root}/history/files/hello.scm`],
+        ['POST', `${root}/history/files/hello.scm/has`],
+      ]),
     ]
 
     for (const [method, path] of routes) {
-      const reply = await anonymous(method, path, { contents: 'x' })
+      const reply = await anonymous(method, API_ROOT + path, { contents: 'x' })
       // Compared as a labelled string so a failure names the route.
       expect(`${method} ${path} -> ${reply.status.toString()}`).toBe(
         `${method} ${path} -> 401`,
@@ -406,42 +426,17 @@ describe('sessions', () => {
     }
   })
 
-  test("one user cannot see or read another user's files", async () => {
-    await call('PUT', `${API_ROOT}/fs/files/hello.scm`, { contents: 'ada' })
-
-    const listed = await call(
-      'GET',
-      `${API_ROOT}/fs/files`,
-      undefined,
-      NOW,
-      'user-2',
-    )
-    expect(listed.body).toEqual({ files: [] })
-
-    const read = await call(
-      'GET',
-      `${API_ROOT}/fs/files/hello.scm`,
-      undefined,
-      NOW,
-      'user-2',
-    )
-    expect(read.status).toBe(404)
-  })
-
   test("a guessed snapshot id does not reach another user's history", async () => {
-    await call('POST', `${API_ROOT}/history/files/hello.scm`, {
-      contents: 'ada',
-    })
-    const { snapshots } = (
-      await call('GET', `${API_ROOT}/history/files/hello.scm`)
-    ).body as { snapshots: { id: string }[] }
+    await history('POST', '/files/hello.scm', { contents: 'ada' })
+    const { snapshots } = (await history('GET', '/files/hello.scm')).body as HistoryIndex
     expect(snapshots).toHaveLength(1)
 
     // Snapshot ids are sequential, so they are guessable by design; what stops
-    // a guess is that reading one is scoped to the asking user's history.
+    // a guess is that reading one is scoped to the files of one project.
+    const theirs = `${API_ROOT}/projects/${await stores.projects.scratchOf('user-2')}`
     const stolen = await call(
       'GET',
-      `${API_ROOT}/history/files/hello.scm/${snapshots[0].id}`,
+      `${theirs}/history/files/hello.scm/${snapshots[0].id}`,
       undefined,
       NOW,
       'user-2',
@@ -451,7 +446,7 @@ describe('sessions', () => {
     // Nor does asking for its contents tell anything.
     const asked = await call(
       'POST',
-      `${API_ROOT}/history/files/hello.scm/has`,
+      `${theirs}/history/files/hello.scm/has`,
       { contents: 'ada' },
       NOW,
       'user-2',
@@ -460,9 +455,45 @@ describe('sessions', () => {
   })
 })
 
+// The browser sends the cookie along from any host beside this one (#985).
+describe('a page of another site', () => {
+  const ask = (method: string, path: string, isFromSite: boolean | undefined, body?: unknown) =>
+    route({ method, path, body, isFromSite, now: new Date(), userId: USER }, stores)
+
+  test.each<[string, string, unknown]>([
+    ['PUT', `${PROJECT}/fs/files/a.scm`, bytes('two')],
+    ['DELETE', `${PROJECT}/fs/files/a.scm`, undefined],
+    ['POST', `${PROJECT}/fs/rename`, { from: 'a.scm', to: 'b.scm' }],
+    ['POST', `${PROJECT}/history/files/a.scm`, { contents: 'one', force: true }],
+    ['POST', `${API_ROOT}/projects`, { name: 'Lab' }],
+    ['POST', `${API_ROOT}/projects/join`, { link: 'x' }],
+    ['POST', `${API_ROOT}/labs`, { name: 'Lab' }],
+  ])('has nothing changed by %s %s', async (method, path, body) => {
+    const everything = async () => [
+      await call('GET', `${API_ROOT}/projects`), textOf(await fs('GET', '/files/a.scm')),
+      await fs('GET', '/files'), await history('GET', '/files'),
+    ]
+    await fs('PUT', '/files/a.scm', bytes('one'))
+    const before = await everything()
+    expect((await ask(method, path, false, body)).status).toBe(403)
+    expect(await everything()).toEqual(before)
+  })
+
+  // One of an administrator's is noted in the log, for instance.
+  test('gets no answer to what changes nothing either', async () => {
+    expect((await ask('GET', `${PROJECT}/fs/files`, false)).status).toBe(403)
+    expect((await ask('GET', `${PROJECT}/fs/files`, true)).status).toBe(200)
+  })
+
+  test('is not what a script is, which does not say where it is from', async () => {
+    const url = `${PROJECT}/fs/files/a.scm`
+    expect((await ask('PUT', url, undefined, bytes('by a script'))).status).toBe(204)
+  })
+})
+
 describe('opening a file to edit it live', () => {
   const open = (body: unknown, method = 'POST') =>
-    call(method, `${API_ROOT}/documents`, body)
+    call(method, `${PROJECT}/documents`, body)
 
   test('gives the id of its document, the same each time', async () => {
     await fs('PUT', '/files/a.scm', bytes('one'))

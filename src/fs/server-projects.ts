@@ -28,7 +28,7 @@ export class ServerProjects implements Projects {
   }
 
   private get root(): string {
-    return `${projectUrl(this.serverUrl)}/projects`
+    return `${this.serverUrl.replace(/\/+$/, '')}/projects`
   }
 
   private addressOf(id: string): string {
@@ -77,7 +77,9 @@ export class ServerProjects implements Projects {
   }
 
   async openScratch(): Promise<Backend> {
-    return serverBackend(this.serverUrl, (await this.list()).find((entry) => entry.isScratch))
+    const scratch = (await this.list()).find((entry) => entry.isScratch)
+    if (scratch === undefined) throw new Error('The server has no Scratch project for this account')
+    return serverBackend(this.serverUrl, scratch)
   }
 
   // ---------- sharing one's own ----------

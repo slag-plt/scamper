@@ -5,6 +5,7 @@ import { LiveFiles } from '../../src/app/web/live-files'
 import { serverBackend } from '../../src/fs'
 import { editTo } from '../../src/live/text'
 import { required } from '../dom'
+import { SCRATCH_PROJECT } from '../stubs/file-server'
 import { LiveServer } from '../stubs/live-server'
 
 // Regression for issue #884: a file left open on one computer was saved over the
@@ -16,8 +17,9 @@ let computers: Computer[]
 
 /** A computer with `lab.scm` open. */
 class Computer {
-  private readonly live = new LiveFiles(server.url, serverBackend(server.url))
-  readonly session = new FileSession(serverBackend(server.url), { liveFiles: this.live })
+  private readonly backend = serverBackend(server.url, SCRATCH_PROJECT)
+  private readonly live = new LiveFiles(server.url, this.backend)
+  readonly session = new FileSession(this.backend, { liveFiles: this.live })
 
   static async open(): Promise<Computer> {
     const computer = new Computer()

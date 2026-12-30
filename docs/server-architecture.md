@@ -15,13 +15,15 @@ In production the `web` container is what makes that true: Caddy serves the buil
 A split-origin deployment is unsupported.
 Serving this from a second origin requires an allowed-origin setting, `sameSite: 'none'` on the session cookie, and `trustedOrigins` in `server/src/auth.ts`.
 
-**`SameSite=Lax` is the only CSRF protection the file routes have.**
-Nothing checks `Origin` on `/api/v1/*`, because a cross-site request carries no cookie.
-Under `sameSite: 'none'`, any page a student visits could `PUT` or `DELETE` their files with their session attached, so an Origin allowlist has to be added in the same change.
-Two subdomains of one registrable domain are same-site and avoid this; only a genuinely different site needs it.
+**The server does nothing that a page of another site asks for**, though such a page can have the browser of someone who is signed in ask (CSRF).
 
-The WebSocket at `/api/v1/live` does check `Origin`.
-A page on another host of the same site does send the cookie, and unlike with a request, it could read what comes back.
+- `SameSite=Lax` has the browser leave out the cookie for a page of a different site, but not for one on another host of the same domain.
+- So the server answers 403 to a request whose `Origin` it does not know (`BETTER_AUTH_URL` and `SCAMPER_TRUSTED_ORIGINS`, #985).
+  Browsers send it with every change, and `Sec-Fetch-Site`, which it goes by otherwise, with everything else.
+  A script, which has no cookie of anyone else's, need not send either.
+- The WebSocket at `/api/v1/live` checks the `Origin` as well, since a page there could also read what comes back.
+
+Another site may show Scamper in a frame, as course pages can, and what one does there is done by a page of Scamper's.
 
 ## Programs of other people
 
@@ -66,9 +68,10 @@ The ESLint rules above are *warnings*, since the repository uses `eslint-plugin-
 ## Constraints
 
 **Routes must stay versioned and backward-compatible.**
-`scripts/deploy` rsyncs each front-end release into its own directory (`scamper.cs.grinnell.edu/3.5.0/`) and `scripts/update-latest` only moves a redirect, so every past release stays reachable at its URL indefinitely.
-One server therefore serves many client versions at once, and already-deployed clients never update.
+A page that is open while the server is updated goes on with the release that it has, until it is loaded again.
 Ship a breaking change as `/api/v2` beside `/api/v1`.
+The one exception are the addresses of files without a project, which only releases up to 4.11.0 ask for.
+They were taken out (#1006) while no class used the server.
 
 **The server decides what goes into the history.**
 It does so by the same rules as the history of files in the browser: both use `src/history/policy.ts`.

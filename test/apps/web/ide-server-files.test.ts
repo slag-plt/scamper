@@ -9,7 +9,7 @@ import { liveEvaluation } from '../../../src/app/web/run-prefs'
 import * as FS from '../../../src/fs'
 import { initialize } from '../../../src/scamper'
 import { MAX_LENGTH } from '../../../server/src/documents'
-import { SCRATCH } from '../../stubs/file-server'
+import { SCRATCH, SCRATCH_PROJECT } from '../../stubs/file-server'
 import { blockSockets, LiveServer, noteCutOff } from '../../stubs/live-server'
 import { mockEditorHandle } from '../../stubs/mock-editor-handle'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
@@ -54,7 +54,7 @@ async function start(others: Record<string, Uint8Array> = {}, before = () => { /
   for (const [name, bytes] of Object.entries(others)) await server.put(name, bytes)
   await server.put('lab.scm', '(+ 1 2)')
   await server.put('other.scm', '"other"')
-  FS.setBackend(FS.serverBackend(server.url))
+  FS.setBackend(FS.serverBackend(server.url, SCRATCH_PROJECT))
   const ide = mount(IdeApp, { attachTo: document.body })
   unmount = () => { ide.unmount() }
   await findByRole(document.body, 'button', { name: 'Create file' })

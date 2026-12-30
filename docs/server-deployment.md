@@ -83,7 +83,8 @@ Five values matter:
 | `SCAMPER_TAG` | which images to follow — `release`, `latest`, or a version to pin |
 
 `BETTER_AUTH_URL` is again the common source of trouble.
-It is the list of origins a session may be created from, so if it does not match the address bar exactly, **sign-in alone** fails with `Invalid origin` while everything else works.
+If it does not match the address bar exactly, sign-in fails with `Invalid origin`, and nobody can change anything there.
+If people reach the server by more than one address, the others go into `SCAMPER_TRUSTED_ORIGINS`, separated by commas.
 If the platform terminates TLS and forwards to the container, the browser sees `https://`, so this must say `https://` too, even though Caddy serves plain HTTP inside.
 
 `WEB_PORT` is whatever the host forwards public traffic to, usually `80`.

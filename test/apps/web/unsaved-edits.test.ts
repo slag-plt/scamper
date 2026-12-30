@@ -4,7 +4,7 @@ import { fingerprint } from '../../../src/fs/fs'
 import ServerFileSystem from '../../../src/fs/server'
 import { FlatFileHistory, ServerHistory } from '../../../src/history'
 import { memoryStores } from '../../../server/src/store'
-import { answer, BASE_URL } from '../../stubs/file-server'
+import { SCRATCH_URL, answer } from '../../stubs/file-server'
 import { MockFileSystem } from '../../stubs/mock-file-system'
 import { FakeLocks } from '../../stubs/locks'
 import { installMemoryStorage, uninstallMemoryStorage } from '../../stubs/memory-storage'
@@ -178,7 +178,7 @@ describe('bringBack', () => {
     const fetched = vi.fn((input: string | URL, init?: RequestInit) => answer(stores, input, init))
     vi.stubGlobal('fetch', fetched)
     try {
-      const [fs, history] = [ServerFileSystem.create(BASE_URL), ServerHistory.create(BASE_URL)]
+      const [fs, history] = [ServerFileSystem.create(SCRATCH_URL), ServerHistory.create(SCRATCH_URL)]
       for (const contents of ['one', 'three', 'four', 'five', 'six']) {
         await fs.saveFile('a.scm', contents)
         await history.record('a.scm', contents, new Date(), { force: true })

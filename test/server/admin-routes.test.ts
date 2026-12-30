@@ -146,9 +146,11 @@ describe.each([
     })
 
     const send = (
-      method: string, path: string, userId: string | null, body?: unknown, isFromSite = true,
+      method: string, path: string, userId: string | null, body?: unknown,
+      isFromSite: boolean | 'does not say' = true,
     ) => route({
-      method, path: API_ROOT + path, body, client: 'test', isFromSite, now: new Date(), userId,
+      method, path: API_ROOT + path, body, now: new Date(), userId,
+      isFromSite: isFromSite === 'does not say' ? undefined : isFromSite,
     }, stores)
 
     /** Asks for something as Root, which has to work. @returns the answer */
@@ -190,11 +192,11 @@ describe.each([
       })
 
       // An administrator who visits it sends their cookie along.
-      test.skipIf(method === 'GET')('refuses a page of another site', async () => {
+      test.skipIf(method === 'GET')('refuses anything but a page of this site', async () => {
         const before = [await listed(), await noted()]
-        const reply = await send(method, path, 'root', body, false)
-        expect(reply).toEqual(
-          { status: 403, body: { error: 'Only a page of this server can ask for that' } })
+        for (const isFromSite of [false, 'does not say'] as const) {
+          expect((await send(method, path, 'root', body, isFromSite)).status).toBe(403)
+        }
         expect([await listed(), await noted()]).toEqual(before)
         expect([signedOut, begun]).toEqual([[], []])
       })

@@ -8,7 +8,7 @@ import { activeModal, dismissModal } from '../../src/app/web/composables/use-mod
 import { UnsavedEdits } from '../../src/app/web/unsaved-edits'
 import * as FS from '../../src/fs'
 import { initialize } from '../../src/scamper'
-import { SCRATCH, USER } from '../stubs/file-server'
+import { SCRATCH, SCRATCH_PROJECT, USER } from '../stubs/file-server'
 import { LiveServer } from '../stubs/live-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../stubs/memory-storage'
 import { mockEditorHandle } from '../stubs/mock-editor-handle'
@@ -74,7 +74,7 @@ beforeEach(async () => {
   server = await LiveServer.start()
   await server.put('lab.scm', 'one')
   await server.put('other.scm', 'other')
-  FS.setBackend(FS.serverBackend(server.url))
+  FS.setBackend(FS.serverBackend(server.url, SCRATCH_PROJECT))
   const ide = mount(IdeApp, { attachTo: document.body })
   unmount = () => { ide.unmount() }
   ;(await button('Open lab.scm')).click()

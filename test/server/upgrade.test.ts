@@ -14,7 +14,7 @@ import * as Y from 'yjs'
 import { checkDocuments, type Condition } from '../../server/src/check-documents'
 import { connect } from '../../server/src/db'
 import type { AccountEntry } from '../../src/fs/admin'
-import type { HistoryIndex } from '../../src/history/history'
+import type { ProjectEntry } from '../../src/fs/projects'
 import { DATABASE_URL, makeDatabase } from './database'
 import { connectPage, toldStored, type LivePage } from './live-page'
 import { freePort, startServer } from './server-process'
@@ -32,6 +32,8 @@ let env: Record<string, string>
 let sql: SqlPool
 let server: ChildProcess | undefined
 let cookie: string
+/** The id of the project that has the files of whoever is signed in. */
+let scratch: string
 const pages: LivePage[] = []
 
 const origin = () => `http://localhost:${port}`
@@ -70,6 +72,9 @@ async function signInAs(email?: string, password?: string) {
   const signedIn = await signIn(email, password)
   expect(signedIn.status).toBe(200)
   cookie = signedIn.headers.getSetCookie().map((each) => each.split(';')[0]).join('; ')
+  const { projects } = await (await send('GET', '/v1/projects')).json() as
+    { projects: ProjectEntry[] }
+  scratch = projects.find(({ isScratch }) => isScratch)?.id ?? 'none'
 }
 
 /** Signs in as whose files these are. */
@@ -84,19 +89,21 @@ const run = (command: string, ...args: string[]) =>
 const admin = (...args: string[]) =>
   run('node', '--import', 'tsx', 'server/src/admin.ts', ...args)
 
-/** Saves a file as Scamper 4.11.0 does. */
+const pathOf = (name: string) => `/v1/projects/${scratch}/fs/files/${encodeURIComponent(name)}`
+
 const save = (name: string, contents: string) =>
-  send('PUT', `/v1/fs/files/${encodeURIComponent(name)}`, contents, 'application/octet-stream')
+  send('PUT', pathOf(name), contents, 'application/octet-stream')
 
-const read = async (name: string) =>
-  (await send('GET', `/v1/fs/files/${encodeURIComponent(name)}`)).text()
+const read = async (name: string) => (await send('GET', pathOf(name))).text()
 
-const openAs = (name: string) => send('POST', '/v1/documents', JSON.stringify({ name }))
+const openAs = (name: string) =>
+  send('POST', `/v1/projects/${scratch}/documents`, JSON.stringify({ name }))
 
 /** Opens a file live. */
 async function open(name: string): Promise<LivePage> {
   const { docId } = (await (await openAs(name)).json()) as { docId: string }
-  const page = connectPage(docId, port, { origin: origin(), headers: { cookie } })
+  const page = connectPage(
+    docId, port, { origin: origin(), headers: { cookie } }, `?project=${scratch}`)
   pages.push(page)
   await vi.waitFor(() => { expect(page.provider.synced).toBe(true) }, { timeout: 5000 })
   return page
@@ -202,20 +209,10 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
 
   test('is safe from a tab of 4.11.0 that was left open', async () => {
     const text = await read('lab.scm')
-    for (let i = 0; i < 3; i++) {
-      expect((await save('lab.scm', 'as it was last week')).status).toBe(401)
-    }
+    const old = '/v1/fs/files/lab.scm'
+    expect((await send('GET', old)).status).toBe(401)
+    expect((await send('PUT', old, 'last week', 'application/octet-stream')).status).toBe(401)
     expect(await read('lab.scm')).toBe(text)
-
-    const { snapshots } =
-      (await (await send('GET', '/v1/history/files/lab.scm')).json()) as HistoryIndex
-    const versions = await Promise.all(snapshots.map(async ({ id }) => {
-      const version = await send('GET', `/v1/history/files/lab.scm/${id}`)
-      return ((await version.json()) as { contents: string }).contents
-    }))
-    expect(versions.filter((version) => version === 'as it was last week')).toHaveLength(1)
-    // Those from before the upgrade are there too.
-    expect(versions).toContain('(import image)\n')
   })
 
   test('can go back, and forward again, with edits that a page has kept', async () => {
@@ -268,11 +265,11 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     expect(isInstructor(ada, hart)).toEqual([[false, false], [true, true]])
     admin('instructor', ada, 'on')
     expect(admin('instructor', ada, 'on')).toBe('ada@example.edu may run labs.\n')
-    expect((await send('GET', '/v1/fs/files')).status).toBe(200)
+    expect((await send('GET', '/v1/projects')).status).toBe(200)
 
     admin('instructor', ada, 'off')
     expect(isInstructor(ada, hart)).toEqual([[false, false], [true, true]])
-    expect((await send('GET', '/v1/fs/files')).status).toBe(401)
+    expect((await send('GET', '/v1/projects')).status).toBe(401)
     expect(admin('info', hart)).toContain('1 session(s)')
 
     expect(() => admin('instructor', ada)).toThrow('on or off')

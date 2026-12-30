@@ -41,7 +41,7 @@ describe.each([
 
     /** Asks for `path` as Ada. */
     const send = (method: string, path: string, body?: unknown, userId = 'ada') =>
-      route({ method, path: API_ROOT + path, body, client: 'test', now: new Date(), userId }, stores)
+      route({ method, path: API_ROOT + path, body, now: new Date(), userId }, stores)
 
     const listOf = async (userId = 'ada') =>
       ((await send('GET', '/projects', undefined, userId)).body as { projects: ProjectEntry[] })
@@ -122,12 +122,7 @@ describe.each([
       await save(lab, 'a.scm', 'in the lab')
       await save(await scratch(), 'a.scm', 'in Scratch')
       expect(await filesIn(lab)).toEqual({ 'a.scm': 'in the lab' })
-
-      // Without a project in the address, it is that of Scratch.
-      const old = await send('GET', '/fs/files/a.scm')
-      expect(new TextDecoder().decode(old.bytes)).toBe('in Scratch')
-      expect((await send('GET', '/fs/files')).body)
-        .toEqual((await send('GET', `/projects/${await scratch()}/fs/files`)).body)
+      expect(await filesIn(await scratch())).toEqual({ 'a.scm': 'in Scratch' })
     })
 
     test('has the history of its own files', async () => {
@@ -137,7 +132,8 @@ describe.each([
       const { snapshots } =
         (await send('GET', `/projects/${lab}${path}`)).body as HistoryIndex
       expect(snapshots).toHaveLength(1)
-      expect((await send('GET', path)).body).toEqual({ snapshots: [] })
+      expect((await send('GET', `/projects/${await scratch()}${path}`)).body)
+        .toEqual({ snapshots: [] })
     })
 
     test('opens a file of its own live', async () => {
@@ -147,7 +143,8 @@ describe.each([
       expect(opened.status).toBe(200)
       const { docId } = opened.body as { docId: string }
       expect(await stores.documents.projectOf(docId)).toBe(lab)
-      expect((await send('POST', '/documents', { name: 'a.scm' })).status).toBe(404)
+      const elsewhere = `/projects/${await scratch()}/documents`
+      expect((await send('POST', elsewhere, { name: 'a.scm' })).status).toBe(404)
     })
 
     test('is not there for anyone else', async () => {
@@ -352,7 +349,8 @@ describe.each([
         ({ project: home, folder: 'labs', names: ['labs/helper.scm', 'data.csv'], ...more })
 
       test('has them without their folder, and the one that moves is gone from Scratch', async () => {
-        await send('POST', '/history/files/labs%2Flab1.scm', { contents: 'before', force: true })
+        await send('POST', `/projects/${home}/history/files/labs%2Flab1.scm`,
+          { contents: 'before', force: true })
         const lab = await make('lab1', from({ move: 'labs/lab1.scm' }))
         expect(await filesIn(lab)).toEqual({
           'lab1.scm': 'the lab', 'helper.scm': 'a helper', 'data.csv': '1,2',

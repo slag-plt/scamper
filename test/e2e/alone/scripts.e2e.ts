@@ -11,11 +11,11 @@ import {
   ADMINISTRATOR,
   ask,
   askDatabase,
-  FILES_URL,
   fileUrl,
   inStack,
   LABS_URL,
   personWithoutPage,
+  PROJECTS_URL,
   putFile,
   save,
   SCAMPER_URL,
@@ -82,7 +82,7 @@ test('a dump is restored, and not one that was cut short', async () => {
   // Which looks like any other until its last line.
   const lines = (await readFile(join(folder, 'whole.sql'), 'utf-8')).trimEnd().split('\n')
   await writeFile(join(folder, 'cut.sql'), `${lines.slice(0, -1).join('\n')}\n`)
-  expect(await save(someone, fileUrl(FILE), 'after the dump')).toBe(204)
+  expect(await save(someone, await fileUrl(someone, FILE), 'after the dump')).toBe(204)
   await expect(restore('cut.sql')).rejects.toMatchObject({ code: 1 })
   expect(await storedIn(someone, FILE)).toBe('after the dump')
 
@@ -95,7 +95,7 @@ test('a dump is restored, and not one that was cut short', async () => {
   ]
   expect(modes, 'only for whoever made them').toEqual(['600', '700', '600'])
   // Nobody is signed in any more.
-  expect((await someone.request.get(FILES_URL)).status()).toBe(401)
+  expect((await someone.request.get(PROJECTS_URL)).status()).toBe(401)
   someone = await personWithoutPage(STUDENT)
   expect(await storedIn(someone, FILE)).toBe(TEXT)
   expect(await script('db-checks')).toBe(checks)
@@ -111,7 +111,7 @@ test('a copy that an administrator downloaded is restored', async () => {
   })
   expect(copy.status()).toBe(200)
   await writeFile(join(folder, 'copy.sql.gz'), await copy.body())
-  expect(await save(someone, fileUrl(FILE), 'after the copy')).toBe(204)
+  expect(await save(someone, await fileUrl(someone, FILE), 'after the copy')).toBe(204)
 
   await restore('copy.sql.gz')
   expect(await storedIn(await personWithoutPage(STUDENT), FILE)).toBe(TEXT)

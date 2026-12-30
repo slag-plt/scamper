@@ -69,7 +69,7 @@ export function useWatchedFile(group: () => Group, { socket, serverUrl }: LabCha
     }
     const name = isText ? edited : firstOf(await namesIn(id))
     if (name === undefined) return { why: 'No files' }
-    const answer = await documentOf(serverUrl, { id }, name)
+    const answer = await documentOf(serverUrl, id, name)
     // It is no text, or it was deleted just now.
     if (answer === undefined || answer === 'not-a-document') {
       return { why: `${name} cannot be shown.` }
@@ -115,7 +115,7 @@ export async function watchFile(
   name: string,
   signal: AbortSignal,
 ): Promise<WatchedFile | undefined> {
-  const found = await answered(documentOf(serverUrl, { id }, name))
+  const found = await answered(documentOf(serverUrl, id, name))
   if (signal.aborted || typeof found !== 'object') return undefined
   const file = new WatchedFile(found.docId, name, socket)
   // At once, and not only when it is open.

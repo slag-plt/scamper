@@ -5,7 +5,7 @@ import IdeApp from '../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../src/app/web/connectivity'
 import * as FS from '../../src/fs'
 import { initialize } from '../../src/scamper'
-import { SCRATCH } from '../stubs/file-server'
+import { SCRATCH, SCRATCH_PROJECT } from '../stubs/file-server'
 import { LiveServer } from '../stubs/live-server'
 import { installMemoryStorage, uninstallMemoryStorage } from '../stubs/memory-storage'
 
@@ -50,7 +50,7 @@ beforeEach(async () => {
   await server.put('lab.scm', 'lab')
   await server.put('other.scm', 'other')
   await server.put('picture.png', new Uint8Array([1]))
-  FS.setBackend(FS.serverBackend(server.url))
+  FS.setBackend(FS.serverBackend(server.url, SCRATCH_PROJECT))
   const ide = mount(IdeApp, { attachTo: document.body })
   unmount = () => { ide.unmount() }
   await findByRole(document.body, 'button', { name: 'Create file' })

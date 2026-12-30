@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, expect, test } from 'vitest'
 import {
   allSaved, comeBackTo, dismiss, isSaved, saveState, shows, signIn, startWith, textOf, type,
 } from './scamper'
-import { FILES_URL, putFile, storedIn, student } from './server'
+import { putFile, removeFiles, storedIn, student } from './server'
 
 const STUDENT = student(1)
 const TEXT = '; one\n; two\n; three'
@@ -40,7 +40,7 @@ beforeEach(async () => {
     open.clear()
   }
 
-  await there.request.delete(`${FILES_URL}/${encodeURIComponent(COPY)}`)
+  await removeFiles(there, COPY)
   await putFile(there, 'lab.scm', TEXT)
   await startWith(there, 'lab.scm', TEXT)
   return () => here.context().close()
@@ -92,7 +92,7 @@ test.each([
   const edit = ` at ${Date.now()}, before it was ${how}`
   await type(here, 1, edit)
   const mine = `; one${edit}\n; two\n; three`
-  if (by === null) await there.request.delete(`${FILES_URL}/lab.scm`)
+  if (by === null) await removeFiles(there, 'lab.scm')
   else await putFile(there, 'lab.scm', by)
   block(false)
   await here.getByRole('dialog', { name: title }).waitFor()

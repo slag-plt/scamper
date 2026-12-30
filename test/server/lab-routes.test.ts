@@ -67,7 +67,7 @@ describe.each([
 
     /** Asks for `path` as Hart. */
     const send = (method: string, path: string, body?: unknown, userId = 'hart') =>
-      route({ method, path: API_ROOT + path, body, client: 'test', now: new Date(), userId }, stores)
+      route({ method, path: API_ROOT + path, body, now: new Date(), userId }, stores)
 
     /** @returns the status that `send` gets */
     const statusOf = async (...request: Parameters<typeof send>) => (await send(...request)).status
