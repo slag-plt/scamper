@@ -37,13 +37,13 @@ const display = computed(() => outputPaneRef.value?.display)
 
 const isKept = computed(() => props.problems.length > 0)
 
-// What is above the output pushes it down. Whoever has scrolled goes on seeing the same.
-const above = ref<HTMLElement | null>(null)
-let heightAbove = 0
+// An error in the header pushes the output down. Whoever has scrolled goes on seeing the same.
+const problemArea = ref<HTMLElement | null>(null)
+let problemHeight = 0
 watch(() => props.problems, () => {
-  const height = above.value?.offsetHeight ?? 0
-  outputPaneRef.value?.scrollBy(height - heightAbove)
-  heightAbove = height
+  const height = problemArea.value?.offsetHeight ?? 0
+  outputPaneRef.value?.scrollBy(height - problemHeight)
+  problemHeight = height
 }, { flush: 'post' })
 
 defineExpose({
@@ -55,9 +55,11 @@ defineExpose({
 </script>
 
 <template>
-  <ResultsToolbar :has-title="hasTitle" :is-stale="isKept || (isDirty && !isRunComing)" />
-  <div ref="above" class="above">
-    <CompileProblem v-if="isKept" :problems="problems" />
+  <div class="header">
+    <ResultsToolbar :has-title="hasTitle" :is-stale="isKept || (isDirty && !isRunComing)" />
+    <div ref="problemArea">
+      <CompileProblem v-if="isKept" :problems="problems" />
+    </div>
   </div>
   <div class="output-container">
     <OutputPane ref="outputPaneRef" :is-kept="isKept" />
@@ -65,8 +67,12 @@ defineExpose({
 </template>
 
 <style scoped>
-.above {
+/* Stays at the top as the output scrolls, and reads as chrome rather than as the first
+   result. */
+.header {
   flex-shrink: 0;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
 }
 
 .output-container {

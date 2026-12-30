@@ -46,17 +46,12 @@ defineProps<{
 </template>
 
 <style scoped>
-/* A strip, like the trace window's controls: it has to hold its height in the
-   window's flex column and read as chrome rather than as the first result. */
 .results-toolbar {
-  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5em;
   padding: 0.25em 0.5em;
-  background: var(--surface-muted);
-  border-bottom: 1px solid var(--border);
 }
 
 .results-toolbar > div {

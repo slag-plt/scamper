@@ -149,6 +149,17 @@ test('the output of the last program stays while the code does not compile', asy
   // Not even by what is above it now.
   expect(topOf('value 40')).toBeCloseTo(place, 0)
 
+  // The error is part of the header, wherever the output is scrolled to.
+  const problem = () => find('.problem').getBoundingClientRect()
+  const { top } = problem()
+  expect(top).toBeCloseTo(find('.results-toolbar').getBoundingClientRect().bottom, 0)
+  for (const at of [0, output().scrollHeight, 1200 + problem().height]) {
+    output().scrollTop = at
+    await frames(3)
+    expect(problem().top).toBe(top)
+    expect(output().getBoundingClientRect().top).toBeCloseTo(problem().bottom, 0)
+  }
+
   await userEvent.keyboard(' 1')
   await waitFor(() => { expect(said()).toMatch(/^Ran:/) })
   await frames(3)

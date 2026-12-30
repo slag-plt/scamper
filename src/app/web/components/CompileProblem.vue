@@ -3,8 +3,8 @@ import type { ScamperError } from '../../../lpm'
 import ErrorRenderer from '../../../lpm/renderers/vue/components/ErrorRenderer.vue'
 
 /**
- * Why the code does not compile, above the output of the last program that did. Only the
- * first error, since the others often follow from it, and the editor marks them all.
+ * Why the code does not compile, in the header of the output of the last program that did.
+ * Only the first error, since the others often follow from it, and the editor marks them all.
  */
 defineProps<{ problems: readonly ScamperError[] }>()
 </script>
@@ -20,13 +20,11 @@ defineProps<{ problems: readonly ScamperError[] }>()
 
 <style scoped>
 .problem {
-  padding: var(--space-xs);
+  padding: 0 var(--space-xs) var(--space-xs);
   /* Smaller than an error in the output: most of these are only about code that someone
      is still typing. */
   font-size: var(--text-sm);
-  background: var(--surface);
   color: var(--fg);
-  border-bottom: 1px solid var(--border);
 }
 
 .more {
