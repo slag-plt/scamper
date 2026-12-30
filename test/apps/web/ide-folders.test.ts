@@ -99,9 +99,10 @@ test.each(naming)('%s cannot have a slash in its name', async (_, ask) => {
 })
 
 test('a file cannot have the name of a folder', async () => {
+  await fs.saveFile('v1.0/a.scm', '')
   await pick('notes.txt', /^Rename/)
-  await enterName('labs')
-  expect(document.body.textContent).toContain('Folder labs already exists!')
+  await enterName('v1.0')
+  expect(document.body.textContent).toContain('Folder v1.0 already exists!')
   await click('button', 'OK')
 
   fireEvent.drop(getByRole(document.body, 'button', { name: 'Open notes.txt' }), {
@@ -109,7 +110,7 @@ test('a file cannot have the name of a folder', async () => {
   })
   await flushPromises()
   expect(document.body.textContent).toContain('Folder labs already exists!')
-  expect(await names()).toEqual(['labs/lab1.scm', 'notes.txt'])
+  expect(await names()).toEqual(['labs/lab1.scm', 'notes.txt', 'v1.0/a.scm'])
 })
 
 test('a renamed file and a copy stay in the folder', async () => {

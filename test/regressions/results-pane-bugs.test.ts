@@ -69,7 +69,7 @@ describe('consecutive runs replace results pane', () => {
         name: 'Source code',
       })
       await waitFor(() => {
-        expect(editor).toHaveValue('; regression.scm')
+        expect(editor).toHaveValue('; regression.scm\n\n')
       })
       fireEvent.input(editor, { target: { value: '1' } })
       await waitFor(() => {

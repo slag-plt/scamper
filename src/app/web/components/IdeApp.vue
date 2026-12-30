@@ -70,7 +70,7 @@ import { LiveFiles, MissingCodeError } from '../live-files'
 import * as FS from '../../../fs'
 import { BROWSER_SCRATCH, BrowserProjects } from '../../../fs/browser-projects'
 import { ServerProjects } from '../../../fs/server-projects'
-import { problemWithName } from '../file-names'
+import { problemWithName, splitName, withSuffix } from '../file-names'
 import {
   FOLDER_FILE,
   filesInside,
@@ -1676,10 +1676,11 @@ function stopRuns() {
  * Opens `filename`, unless the open file cannot be saved or `filename` cannot be
  * loaded. Then everything stays as it is (#886).
  * @param options.find text to go to in the file, once it is open
+ * @param options.startsAtEnd whether to go to the end of it, to write something there
  */
 async function switchToFile(
   filename: string,
-  { find }: { find?: string } = {},
+  { find, startsAtEnd = false }: { find?: string; startsAtEnd?: boolean } = {},
 ): Promise<void> {
   if (!fs || !fileSession) return
   const focused = document.activeElement
@@ -1702,8 +1703,10 @@ async function switchToFile(
         showInEditor(file, isAgain)
       })
       void offerDownload(filename)
-      if (find !== undefined) {
-        selectText(find)
+      if (find !== undefined || startsAtEnd) {
+        const end = editor().getDoc().length
+        if (find === undefined) editor().selectRange(end, end)
+        else selectText(find)
         // Loading takes a while on a slow connection. Someone who has moved on
         // by then, say to the search field, would type over the selection.
         if (document.activeElement === focused) moveToEditor()
@@ -2002,7 +2005,7 @@ async function handleCreate(folder = '') {
       `Enter a file name for your new program${folder && ` in ${folder}`}. ` +
       'Without a suffix, it gets .scm.',
     defaultValue: '.scm',
-    cursorAtStart: true,
+    selected: '',
   })
   if (typed === null) return
   // Typing the suffix in front of the one filled in leaves two of them.
@@ -2012,7 +2015,7 @@ async function handleCreate(folder = '') {
     return
   }
   if (await refuseBadName(name)) return
-  const filename = nameIn(folder, name.includes('.') ? name : `${name}.scm`)
+  const filename = nameIn(folder, withSuffix(name, '.scm'))
   if (isBinaryName(filename)) {
     // There is nothing sensible to put in an empty PNG, and the editor could
     // not open it afterwards. Uploading one is the way to get one (#385).
@@ -2024,10 +2027,11 @@ async function handleCreate(folder = '') {
   try {
     if (await refuseTakenName(filename)) return
     // A Scheme comment only makes sense in a Scheme file; anything else starts
-    // empty rather than with a stray semicolon (#385).
+    // empty rather than with a stray semicolon (#385). The lines after it are for the
+    // program, which would otherwise start within the comment.
     await fs?.saveFile(
       filename,
-      fileKindOf(filename) === 'scamper' ? `; ${baseName(filename)}` : '',
+      fileKindOf(filename) === 'scamper' ? `; ${baseName(filename)}\n\n` : '',
     )
   } catch (e) {
     // Often just a name that the file system does not take, such as a very long
@@ -2035,7 +2039,7 @@ async function handleCreate(folder = '') {
     reportError(e, `Could not create ${filename}`)
     return
   }
-  await switchToFile(filename)
+  await switchToFile(filename, { startsAtEnd: true })
 }
 
 /** @param parent the folder to make it in */
@@ -2169,6 +2173,24 @@ async function handleSave() {
 }
 
 /**
+ * Asks for another name for `source`, or for its copy. Typing replaces only what is
+ * before the suffix, and a name without one keeps that of `source`.
+ * @returns the name without its folder, or null if there is none or it is the same
+ */
+async function askForName(
+  source: string,
+  { title, message, suggested }: { title: string; message: string; suggested: string },
+): Promise<string | null> {
+  const [stem] = splitName(suggested)
+  const typed = await modalPrompt({ title, message, defaultValue: suggested, selected: stem })
+  const old = baseName(source)
+  // The database takes a name with a space after it for the one without.
+  const name = withSuffix(typed?.trim() ?? '', splitName(old)[1])
+  if (name === '' || name === old || (await refuseBadName(name))) return null
+  return name
+}
+
+/**
  * Asks before a rename destroys the recoverable history of a deleted file that
  * used to hold `name`.
  * @returns true if the rename should go ahead
@@ -2252,15 +2274,12 @@ async function moveFile(
 
 async function handleRename(from: string): Promise<string | undefined> {
   if (!(await requireServer('Renaming a file'))) return
-  const typed = await modalPrompt({
+  const newBase = await askForName(from, {
     title: 'Rename file',
     message: `Enter a new filename for ${from}`,
-    defaultValue: baseName(from),
+    suggested: baseName(from),
   })
-  // The database takes a name with a space after it for the one without.
-  const newBase = typed?.trim() ?? ''
-  if (newBase === '' || newBase === baseName(from)) return
-  if (await refuseBadName(newBase)) return
+  if (newBase === null) return
   const to = nameIn(folderOf(from), newBase)
   return inTurn(() => moveFile(from, to, `Could not rename ${from}`))
 }
@@ -2546,15 +2565,12 @@ async function copyFileTo(
 ) {
   if (!fs || !fileSession) return
   if (!(await requireServer(options.title))) return
-  const typed = await modalPrompt({
+  const newBase = await askForName(source, {
     title: options.title,
     message: `Enter a name for the copy of ${source}`,
-    defaultValue: suggestCopyName(baseName(source)),
+    suggested: suggestCopyName(baseName(source)),
   })
-  // As for a rename.
-  const newBase = typed?.trim() ?? ''
-  if (newBase === '' || newBase === baseName(source)) return
-  if (await refuseBadName(newBase)) return
+  if (newBase === null) return
   const newName = nameIn(folderOf(source), newBase)
   try {
     // Writing over a deleted file's name discards the history that made it
@@ -2585,10 +2601,8 @@ async function copyFileTo(
  * already free rather than on one that is taken.
  */
 function suggestCopyName(source: string): string {
-  const dot = source.lastIndexOf('.')
-  return dot <= 0
-    ? `${source}-copy`
-    : `${source.slice(0, dot)}-copy${source.slice(dot)}`
+  const [stem, suffix] = splitName(source)
+  return `${stem}-copy${suffix}`
 }
 
 function handleSaveAs() {
@@ -3494,6 +3508,7 @@ onUnmounted(() => {
         :column="cursorStatus.column"
         :path="cursorStatus.path"
         :read-only="isCurrentFileReadOnly"
+        :is-text="currentFile !== null && fileKindOf(currentFile) === 'text'"
       />
     </main>
   </div>

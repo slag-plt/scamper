@@ -96,6 +96,7 @@ const isBusy = computed(
 
 /** What the control is doing, for the tooltip over the whole of it. */
 const runTitle = computed(() => {
+  if (!props.canRun) return 'Open a file whose name ends in .scm to run it'
   if (props.liveStatus === 'off') return `Run (${appShortcut.run})`
   if (props.liveStatus === 'pending') return 'Live evaluation: about to run'
   if (props.liveStatus === 'running') return 'Live evaluation: running now'

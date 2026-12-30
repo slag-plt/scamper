@@ -83,6 +83,17 @@ describe('the suffix of a new file', () => {
     })
   })
 
+  test.each([
+    ['a program', 'lab.scm', '; lab.scm\n\n'],
+    ['a text', 'notes.txt', ''],
+  ])('%s starts with room to write in', async (_, name, contents) => {
+    await withPrompt(async (prompt, input) => {
+      fireEvent.input(input, { target: { value: name } })
+      await confirm(prompt)
+      expect(await fs.loadFile(name)).toBe(contents)
+    })
+  })
+
   test.each(['.scm', '', ' '])('is not enough for a name: "%s"', async (typed) => {
     await withPrompt(async (prompt, input) => {
       fireEvent.input(input, { target: { value: typed } })

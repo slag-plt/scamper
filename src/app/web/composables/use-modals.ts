@@ -37,7 +37,7 @@ export interface ModalRequest {
   defaultValue?: string
   placeholder?: string
   /** prompt only: see PromptOptions. */
-  cursorAtStart?: boolean
+  selected?: string
   /** choice only, and never empty. The first is chosen to begin with. */
   choices?: Choice[]
   resolve: (value: boolean | string | null | undefined) => void
@@ -139,8 +139,8 @@ export interface PromptOptions {
   title?: string
   defaultValue?: string
   placeholder?: string
-  /** Puts the cursor before `defaultValue`, which is otherwise selected. */
-  cursorAtStart?: boolean
+  /** The beginning of `defaultValue` that typing replaces, which is otherwise all of it. */
+  selected?: string
   confirmLabel?: string
   cancelLabel?: string
   /** Styles the confirm button as a destructive action. */
@@ -159,7 +159,7 @@ export function modalPrompt(opts: PromptOptions): Promise<string | null> {
       danger: opts.danger ?? false,
       defaultValue: opts.defaultValue,
       placeholder: opts.placeholder,
-      cursorAtStart: opts.cursorAtStart,
+      selected: opts.selected,
       resolve: (value) => {
         resolve(typeof value === 'string' ? value : null)
       },

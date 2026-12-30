@@ -111,9 +111,9 @@ const cases: [what: string, act: () => Promise<void>, then: string][] = [
     await answer('OK', 'labs')
     await answer('OK')
   }, 'Create folder'],
-  ['making a file in a folder', async () => {
+  ['not making a file in a folder', async () => {
     await pick('labs', 'New File…')
-    await answer('OK', 'c.scm')
+    await answer('Cancel')
   }, 'Actions for labs'],
   ['renaming a file', async () => {
     await pick('a.scm', 'Rename…')

@@ -55,7 +55,7 @@ test('files of whoever is signed in are on the server, and none is in the browse
     await createFile(page, 'mine.scm')
     await type(page, 1, ' and more')
     await isSaved(page)
-    expect(await storedIn(page, 'mine.scm')).toBe('; mine.scm and more')
+    expect(await storedIn(page, 'mine.scm')).toBe('; mine.scm and more\n\n')
     expect(await filesInBrowser(page)).toEqual({})
   }))
 
@@ -73,10 +73,10 @@ test.each([
     const page = await openIde(computer)
     await createFile(page, 'mine.scm')
     await type(page, 1, ' and more')
-    await isInBrowser(page, 'mine.scm', '; mine.scm and more')
+    await isInBrowser(page, 'mine.scm', '; mine.scm and more\n\n')
     await page.reload()
     await openFile(page, 'mine.scm')
-    await shows(page, '; mine.scm and more')
+    await shows(page, '; mine.scm and more\n\n')
   }))
 
 test('a site without a server is not asked for one', () =>
@@ -89,7 +89,7 @@ test('a site without a server is not asked for one', () =>
     })
     const page = await openIde(computer)
     await createFile(page, 'mine.scm')
-    await isInBrowser(page, 'mine.scm', '; mine.scm')
+    await isInBrowser(page, 'mine.scm', '; mine.scm\n\n')
     await page.goto(`${SCAMPER_URL}/projects.html`)
     await page.getByRole('link', { name: 'Scratch' }).click()
     await page.getByRole('button', { name: 'Open mine.scm' }).waitFor()
@@ -114,7 +114,7 @@ test('projects of a browser are left and found again', () =>
     await page.keyboard.press('Enter')
     await page.getByRole('link', { name: 'Lab 4' }).click()
     await openFile(page, 'lab.scm')
-    await shows(page, '; lab.scm and more')
+    await shows(page, '; lab.scm and more\n\n')
   }))
 
 test('projects of a browser are copied when one signs in', () =>
@@ -187,6 +187,6 @@ test('files that are only in the page are taken along when one signs in (#915)',
   await page.getByRole('button', { name: `Open ${COPY}` }).waitFor()
   expect(projectShown(page)).toBe(await scratchOf(account))
   expect(asked).toEqual(['beforeunload'])
-  expect(await storedIn(account, COPY)).toBe('; lab.scm from the page')
+  expect(await storedIn(account, COPY)).toBe('; lab.scm from the page\n\n')
   await computer.close()
 })

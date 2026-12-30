@@ -200,7 +200,7 @@ describe('in a folder', () => {
     await answer('OK', 'lab1')
     expect(await stored()).toEqual(['labs/.folder', 'labs/lab1.scm'])
     expect(rows()).toEqual(['Folder labs', 'Open labs/lab1.scm'])
-    expect(editorText()).toBe('; lab1.scm')
+    expect(editorText()).toBe('; lab1.scm\n\n')
   })
 
   test('Upload File puts it there', async () => {

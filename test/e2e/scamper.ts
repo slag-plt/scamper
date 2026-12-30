@@ -128,7 +128,7 @@ export async function createFile(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: 'Create file' }).click()
   await page.getByRole('dialog').getByRole('textbox').fill(name)
   await page.keyboard.press('Enter')
-  await shows(page, `; ${name}`)
+  await shows(page, `; ${name}\n\n`)
 }
 
 /** Makes a project on the page that lists them, which opens it. */
