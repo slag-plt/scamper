@@ -140,7 +140,7 @@ Its rows have to go with what they refer to (`ON DELETE CASCADE`), or let go of 
    A new database goes through no steps.
 3. Make a dump of a database of the version before, and have the tests upgrade it, as `test/server/migrate-projects.test.ts` does.
    One of them compares the result with a new database, which finds what the step forgets.
-   Use `mariadb-dump --ignore-table-data=scamper.session scamper` in the database's container.
+   Use `mariadb-dump --hex-blob --ignore-table-data=scamper.session scamper` in the database's container.
    What `server-dump` makes also names the database, so the tests would restore it over that one.
 4. See that `scripts/server/db-checks` and `db-census` can read both versions.
    They come from main, and the database from the last release.
@@ -363,6 +363,7 @@ A request gets a 403 if its `Origin` is none that the server knows (`BETTER_AUTH
 | `GET`    | `{project}/history/files/{name}`  | snapshot **times**, newest first            |
 | `GET`    | `{project}/history/files/{name}/{id}` | one version's `{ contents }`, or 404      |
 | `POST`   | `{project}/history/files/{name}`  | record `{ contents, force }`                |
+| `DELETE` | `{project}/history/files/{name}`  | delete the history of a deleted file for good; only for the owner |
 | `POST`   | `{project}/history/files/{name}/has` | `{ contents }`: whether any version `{ has }` exactly these |
 | `POST`   | `{project}/documents`             | `{ name }`: the file's `{ docId }` to edit it live; 404; or 409 and a `{ reason }` |
 | `GET`    | `/api/v1/live`                    | a WebSocket, for live editing (below)       |

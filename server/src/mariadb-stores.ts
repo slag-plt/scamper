@@ -26,6 +26,7 @@ import type { Auth } from './auth'
 import { Documents } from './documents'
 import { EventLog } from './event-log'
 import { Labs } from './labs'
+import { MIN_BYTES, type Usage } from './limits'
 import { MariaDbAccounts, type OpenPages } from './mariadb-accounts'
 import { MariaDbLabStore, RUNS_LAB } from './mariadb-labs'
 import { MariaDbNotices } from './notices'
@@ -61,15 +62,6 @@ import {
   type Transfers,
   type Unshared,
 } from './stores'
-
-/**
- * How many leading bytes of a file a listing reads to build its preview.
- *
- * Generous next to the five lines `previewOf` keeps, so a file with long lines
- * still has something to show, and small enough that a listing of fifty files
- * is kilobytes rather than megabytes.
- */
-const PREVIEW_BYTES = 1000
 
 /**
  * @returns `bytes` as a Buffer, for binding as a query parameter.
@@ -262,6 +254,24 @@ export class MariaDbProjects implements Projects {
     const [rows] = await this.sql.query<RowDataPacket[]>(
       'SELECT owner_id AS ownerId, name FROM projects WHERE id = ?', [projectId])
     return rows.at(0) as Owned | undefined
+  }
+
+  async usageOf(ownerId: string): Promise<Usage> {
+    const sumOf = (table: string, joined: string) =>
+      `(SELECT COALESCE(SUM(GREATEST(${table}.size, ${MIN_BYTES})), 0)
+          FROM projects ${joined} WHERE owner_id = ?)`
+    const [[usage]] = await this.sql.query<RowDataPacket[]>(
+      `SELECT (SELECT COUNT(*) FROM projects WHERE owner_id = ?) AS projects,
+              ${sumOf('files', 'JOIN files ON files.project_id = projects.id')} +
+              ${sumOf('documents',
+                `JOIN files ON files.project_id = projects.id
+                 JOIN documents ON file_id = files.id`)} +
+              ${sumOf('snapshots',
+                `JOIN histories ON histories.project_id = projects.id
+                 JOIN snapshots ON history_id = histories.id`)} AS bytes`,
+      [ownerId, ownerId, ownerId, ownerId],
+    )
+    return { projects: Number(usage.projects), bytes: Number(usage.bytes) }
   }
 
   /** @returns those of the projects that `ids` selects that `userId` has a part in */
@@ -492,20 +502,23 @@ export class MariaDbFileStore implements FileStore {
   constructor(private readonly sql: SqlPool) {}
 
   async list(projectId: string): Promise<FileEntry[]> {
-    // Only the opening bytes, not the whole file. A listing runs on every file
-    // switch, and previews are five lines: pulling megabytes of image out of
-    // the database to throw away was already wasteful for text and became
-    // untenable once files could be binary (#385).
+    // Only how each file begins, in a column of its own: the database would read all of the
+    // contents to cut that off (#988).
     const [rows] = await this.sql.query<RowDataPacket[]>(
-      `SELECT name, LEFT(contents, ${PREVIEW_BYTES.toString()}) AS contents
-         FROM files WHERE project_id = ? ORDER BY name`,
+      'SELECT name, preview FROM files WHERE project_id = ? ORDER BY name',
       [projectId],
     )
     return rows.map((row) => ({
       name: row.name as string,
-      preview: previewOf(row.name as string, toBytes(row.contents)),
+      preview: previewOf(row.name as string, toBytes(row.preview)),
       isDirectory: false,
     }))
+  }
+
+  async names(projectId: string): Promise<string[]> {
+    const [rows] = await this.sql.query<RowDataPacket[]>(
+      'SELECT name FROM files WHERE project_id = ? ORDER BY name', [projectId])
+    return rows.map(({ name }) => name as string)
   }
 
   async read(projectId: string, name: string): Promise<Uint8Array | undefined> {
@@ -519,7 +532,7 @@ export class MariaDbFileStore implements FileStore {
   async sizeOf(projectId: string, names: string[]): Promise<number> {
     if (names.length === 0) return 0
     const [[{ size }]] = await this.sql.query<RowDataPacket[]>(
-      'SELECT SUM(OCTET_LENGTH(contents)) AS size FROM files WHERE project_id = ? AND name IN (?)',
+      'SELECT SUM(size) AS size FROM files WHERE project_id = ? AND name IN (?)',
       [projectId, names],
     )
     return Number(size ?? 0)
@@ -1040,10 +1053,18 @@ export class MariaDbHistoryStore implements HistoryStore {
     // By checksum, since the column would call two texts that differ in case equal.
     const [rows] = await this.sql.query<RowDataPacket[]>(
       `SELECT 1 FROM snapshots JOIN histories ON histories.id = history_id
-        WHERE project_id = ? AND filename = ? AND SHA2(contents, 256) = ? LIMIT 1`,
+        WHERE project_id = ? AND filename = ? AND checksum = UNHEX(?) LIMIT 1`,
       [projectId, filename, checksum(encodeText(contents))],
     )
     return rows.length > 0
+  }
+
+  async forget(projectId: string, filename: string): Promise<boolean> {
+    const [result] = await retrying(() =>
+      this.sql.query<ResultSetHeader>(
+        'DELETE FROM histories WHERE project_id = ? AND filename = ?', [projectId, filename]),
+    )
+    return result.affectedRows > 0
   }
 
   /** @returns the history row's id for `filename`, creating the row if absent. */

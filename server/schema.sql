@@ -1,6 +1,6 @@
 -- The MariaDB schema behind the server's storage, of this version:
 --
--- Version 2
+-- Version 3
 --
 -- Raise it with every change to a table that is here already, and say in
 -- server/src/migrations.ts how an older database gets there. A new table needs neither.
@@ -91,10 +91,15 @@ CREATE TABLE IF NOT EXISTS files (
   -- files are simply their UTF-8 bytes.
   contents   LONGBLOB     NOT NULL,
   updated_at DATETIME(3)  NOT NULL,
+  -- MariaDB works these out as it writes the contents. A list has the beginning of each
+  -- file, and an account can store only so much, neither of which is worth reading them (#988).
+  preview    VARBINARY(1000) AS (LEFT(contents, 1000)) STORED,
+  size       INT UNSIGNED    AS (OCTET_LENGTH(contents)) STORED,
 
   -- Every file operation is scoped to one project and one name, which is exactly
   -- the FS interface: load, save, delete, rename, and exists all key on it.
   UNIQUE KEY uniq_project_name (project_id, name),
+  KEY idx_file_size (project_id, size),
   CONSTRAINT fk_file_project FOREIGN KEY (project_id) REFERENCES projects (id)
     ON DELETE CASCADE
 );
@@ -114,8 +119,12 @@ CREATE TABLE IF NOT EXISTS documents (
   -- The same instant as `files.updated_at`, unless something else has written the
   -- file since.
   stored_at DATETIME(3) NOT NULL,
+  -- As in `files`.
+  size      INT UNSIGNED AS (OCTET_LENGTH(state)) STORED,
 
   UNIQUE KEY uniq_doc (doc_id),
+  -- Or adding the sizes up would read every small `state`, which is kept beside them.
+  KEY idx_doc_size (file_id, size),
   CONSTRAINT fk_doc_file FOREIGN KEY (file_id) REFERENCES files (id)
     ON DELETE CASCADE
 );
@@ -144,11 +153,10 @@ CREATE TABLE IF NOT EXISTS histories (
 --   index   SELECT id, taken_at FROM snapshots WHERE history_id = ?
 --             ORDER BY taken_at DESC, id DESC
 --   read    SELECT contents FROM snapshots WHERE id = ? AND history_id = ?
---   has     SELECT 1 FROM snapshots WHERE history_id = ? AND SHA2(contents, 256) = ?
+--   has     SELECT 1 FROM snapshots WHERE history_id = ? AND checksum = ?
 --   record  trim to one less than MAX_SNAPSHOTS_ON_SERVER, then INSERT
 --
--- Only `read` and `has` touch `contents`, and only `read` sends any of it, that of the one
--- version being shown.
+-- Only `read` touches `contents`, that of the one version being shown.
 CREATE TABLE IF NOT EXISTS snapshots (
   id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   history_id BIGINT UNSIGNED NOT NULL,
@@ -159,12 +167,17 @@ CREATE TABLE IF NOT EXISTS snapshots (
   -- that, has MariaDB validate UTF-8 on insert, and leaves FULLTEXT indexing
   -- available if searching a history is ever wanted.
   contents   LONGTEXT        NOT NULL,
+  -- As in `files`. To find a version by what is in it, without hashing all of them (#984).
+  checksum   BINARY(32)      AS (UNHEX(SHA2(contents, 256))) STORED,
+  size       INT UNSIGNED    AS (OCTET_LENGTH(contents)) STORED,
 
   CONSTRAINT fk_snap_hist FOREIGN KEY (history_id) REFERENCES histories (id)
     ON DELETE CASCADE,
   -- Newest-first is the only order anything asks for. `id` breaks ties, since
   -- two forced saves can land in the same millisecond.
-  KEY idx_hist_time (history_id, taken_at DESC, id DESC)
+  KEY idx_hist_time (history_id, taken_at DESC, id DESC),
+  -- With the size, to add those up from this alone.
+  KEY idx_hist_checksum (history_id, checksum, size)
 );
 
 -- Who edited the file since the version before (#903). None for versions from before this

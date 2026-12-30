@@ -1,5 +1,5 @@
 import type * as FS from '../../fs'
-import { fingerprint } from '../../fs/fs'
+import { fingerprint, NoRoomError } from '../../fs/fs'
 import type { History } from '../../history'
 import { movedTo, type Moved } from '../../live/messages'
 import { saveKeepingBoth } from './keep-both'
@@ -194,7 +194,7 @@ interface BroughtToProject extends BroughtBack {
 
 /**
  * Saves `edits` as {@link bringBack} does, in the project that has their file. If that
- * cannot be edited any more, they go to a file in Scratch.
+ * cannot be edited any more, or has no room, they go to a file in Scratch.
  * @param here the project that the page shows
  */
 export async function bringBackToProject(
@@ -213,12 +213,13 @@ export async function bringBackToProject(
   const elsewhere = ({ project }: FS.Backend) =>
     project?.id === shown?.id ? undefined : project
 
-  if (found === undefined || found.project?.role === 'view') {
+  const rescue = async (): Promise<BroughtToProject> => {
     const scratch = await projects.openScratch()
     // Whatever has the same name there is another file, and has a history of its own.
     const saved = await save(scratch, edits.filename, edits.contents, [])
     return { ...saved, isRescued: true, project: elsewhere(scratch) }
   }
+  if (found === undefined || found.project?.role === 'view') return rescue()
 
   const liveFiles = isHere ? here.liveFiles : liveFilesOf(found)
   try {
@@ -229,6 +230,10 @@ export async function bringBackToProject(
       return await bringBackToProject(here, projects, { ...edits, project })
     }
     return { ...saved, isRescued: false, project: elsewhere(found) }
+  } catch (e) {
+    // Which can be the account of someone else.
+    if (e instanceof NoRoomError) return await rescue()
+    throw e
   } finally {
     if (liveFiles !== here.liveFiles) liveFiles?.close()
   }
@@ -287,6 +292,10 @@ async function addTo(
     const outcome = file.addEarlier(update, contents)
     // To a copy even if somebody has emptied the file, which is a change like any other.
     if (outcome === 'changed') return await save(backend, file.name, contents, [], contents)
+    if (file.state !== 'saved' && file.access === 'view') {
+      // `bringBackToProject` has seen to projects that one can only look at.
+      throw new NoRoomError('The account with this project is full.')
+    }
     if (file.state !== 'saved' && !(await file.pin())) {
       if (file.hasEnded) return 'ended'
       throw new Error('The server cannot store them at the moment.')

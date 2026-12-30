@@ -1,5 +1,6 @@
 import {
   FileChangedError,
+  NoRoomError,
   fingerprint,
   refuseBinary,
   refuseNameClash,
@@ -114,7 +115,8 @@ export class ServerFileSystem implements FS {
 
     // Said to a student as it is, such as about a photo they upload.
     if (response.status === 413) {
-      throw new Error('The file is too large for the server.')
+      const said = (await response.json().catch(() => ({}))) as { error?: string }
+      throw new NoRoomError(said.error ?? 'The file is too large for the server.')
     }
 
     if (!response.ok) {

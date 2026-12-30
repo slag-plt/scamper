@@ -315,6 +315,42 @@ describe('IDE file history', () => {
     }
   })
 
+  test('deletes the history of a deleted file for good, after asking', async () => {
+    for (const name of ['hello.scm', 'other.scm']) {
+      await fs.saveFile(name, `"${name}"`)
+      await new FlatFileHistory(fs).record(name, `"${name}"`, new Date())
+    }
+    const wrapper = await mountIdeWith('hello.scm')
+    try {
+      await fileMenu('hello.scm', 'Delete')
+      const confirm = await findByRole(document.body, 'dialog', { name: 'Delete file' })
+      getByRole(confirm, 'button', { name: 'Delete' }).click()
+      await flushPromises()
+      getByRole(document.body, 'button', { name: 'File history' }).click()
+      const dialog = await findByRole(document.body, 'dialog', { name: 'File history' })
+      const picker = getByRole<HTMLSelectElement>(dialog, 'combobox')
+      const forGood = () => queryByRole(dialog, 'button', { name: 'Delete for good…' })
+      fireEvent.change(picker, { target: { value: 'other.scm' } })
+      await flushPromises()
+      expect(forGood()).toBeNull()
+      fireEvent.change(picker, { target: { value: 'hello.scm' } })
+      await flushPromises()
+
+      for (const [button, left] of [['Cancel', 1], ['Delete for Good', 0]] as const) {
+        forGood()?.click()
+        const question = await findByRole(document.body, 'dialog', { name: 'Delete for good' })
+        expect(question.textContent).toContain('every saved version of hello.scm')
+        getByRole(question, 'button', { name: button }).click()
+        await flushPromises()
+        expect((await loadHistory(fs, 'hello.scm')).snapshots).toHaveLength(left)
+      }
+      expect([...picker.options].map((o) => o.textContent.trim())).toEqual(['other.scm'])
+      expect((await loadHistory(fs, 'other.scm')).snapshots).toHaveLength(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   test('says so when no file has a history yet', async () => {
     await fs.saveFile('hello.scm', '(display 1)')
 

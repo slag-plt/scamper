@@ -114,6 +114,15 @@ Such a change gives the database a new version: see "Changing the tables" in `do
   Each copy keeps a connection to the database, and has whoever deletes their account wait.
   Before a copy the database stores what was just typed. The copy itself does not hold up the project that it is from, which one may only view (#986).
   Moving a file does, but that is always one's own Scratch.
+- Someone can own 500 projects, each with up to 1,000 files, and 250 MB in all of them (`limits.ts`, #989).
+  That counts every version in the histories, also those of deleted files, and the documents that files are edited through, each as at least 4 KB.
+  `Projects.usageOf` adds it up from the columns with the sizes, which takes a millisecond for most accounts.
+  `Documents` asks before it adds anything, once for all who ask at the same moment, and refuses with a 413 that says why. Such requests can go beyond the limit together.
+  What counts is whose project it is, and not who adds something to it.
+- Once an account is full, its files open only to view.
+  A file that is being edited then is stored first, with a version, so nothing that was typed is lost.
+  What is there can still be read, renamed and deleted. A deleted file leaves its history, which counts until its owner deletes that too, in File History.
+  Edits that a browser still has for such a file go to the student's own Scratch, or are offered as a download if that is full too.
 - When a project gets other files, other names for them, or other people, every page that has a file of it open is told (`project-changed`), and asks for what it shows.
 
 **A project is shared by a link** (#903).

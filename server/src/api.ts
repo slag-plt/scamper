@@ -409,7 +409,7 @@ async function routeFiles(
   if (role === 'view' && !isToView) return notAllowed(role)
 
   if (path.startsWith(`${HISTORY_ROOT}/`)) {
-    return routeHistory(request, projectId, stores)
+    return routeHistory(request, projectId, role, stores)
   }
 
   if (path === `${FS_ROOT}/files`) {
@@ -515,6 +515,7 @@ async function routeFile(
 async function routeHistory(
   { method, path, body, now, userId }: SignedInRequest,
   projectId: string,
+  role: Role,
   { history, documents }: Stores,
 ): Promise<ApiResponse> {
   if (path === `${HISTORY_ROOT}/files`) {
@@ -575,6 +576,13 @@ async function routeHistory(
         body: await documents.record({ projectId, name }, contents, now, force, userId),
       }
     }
+
+    // For good, and only of a file that is deleted itself.
+    case 'DELETE':
+      if (role !== 'owner') return notAllowed(role)
+      return (await documents.forget({ projectId, name }, userId))
+        ? { status: 204 }
+        : { status: 409, body: { error: 'That file has no history, or is not deleted' } }
 
     default:
       return methodNotAllowed(method)

@@ -19,7 +19,7 @@ export class Labs {
   constructor(
     private readonly store: LabStore,
     private readonly projects: Pick<Projects, 'infoOf'>,
-    private readonly files: Pick<FileStore, 'list'>,
+    private readonly files: Pick<FileStore, 'names'>,
     private readonly documents: Pick<Documents, 'createProject' | 'accessChanged'>,
     private readonly log: Pick<Log, 'note'>,
   ) {}
@@ -193,8 +193,8 @@ export class Labs {
   /** @returns all that is in the project `from`, or undefined if there is none */
   private async filesOf(from: string | null): Promise<Transfers | undefined> {
     if (from === null) return undefined
-    const files = await this.files.list(from)
-    return { from, files: files.map(({ name }) => ({ name, as: name, isMoved: false })) }
+    const names = await this.files.names(from)
+    return { from, files: names.map((name) => ({ name, as: name, isMoved: false })) }
   }
 
   // ---------- for those who have a project of one ----------

@@ -2,7 +2,7 @@
 // them no part in a project anywhere else, and what they look at is in the log.
 
 import type { AccountProject } from '../../src/fs/admin'
-import { isUserFile, type FileEntry } from '../../src/fs/fs'
+import { isHiddenName, type FileEntry } from '../../src/fs/fs'
 import type { FileName, Documents } from './documents'
 import type { Log } from './event-log'
 import type { Labs } from './labs'
@@ -21,7 +21,7 @@ export class AccountProjects {
       projects: Pick<Projects, 'find' | 'list'>
       shares: Pick<Shares, 'sharingOf'>
       labs: Pick<Labs, 'addTo'>
-      files: Pick<FileStore, 'list'>
+      files: Pick<FileStore, 'list' | 'names'>
       documents: Pick<Documents, 'read'>
       log: Pick<Log, 'note'>
     },
@@ -33,7 +33,7 @@ export class AccountProjects {
     const own = (await projects.list(ownerId)).filter(({ role }) => role === 'owner')
     return Promise.all((await labs.addTo(own)).map(async (project) => ({
       ...project,
-      files: (await files.list(project.id)).filter(isUserFile).length,
+      files: (await files.names(project.id)).filter((name) => !isHiddenName(name)).length,
       // Without the links, which are all that it takes to get in.
       members: (await shares.sharingOf(project.id)).members,
     })))

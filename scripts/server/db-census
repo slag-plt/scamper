@@ -73,7 +73,9 @@ SELECT COUNT(DISTINCT place) AS projects_with_files,
        SUM(is_file) AS files,
        ROUND(SUM(size) / 1e6, 1) AS mb_of_files,
        ROUND(SUM(versions) / 1e6, 1) AS mb_of_versions,
-       ROUND(SUM(document) / 1e6, 1) AS mb_of_documents
+       ROUND(SUM(document) / 1e6, 1) AS mb_of_documents,
+       -- As the limit counts them, each as at least 4 KB: see server/src/limits.ts.
+       ROUND(SUM(GREATEST(size + versions + document, 4096)) / 1e6, 1) AS mb_counted
   FROM (SELECT ${OWNER} AS owner, ${BY} AS place, 1 AS is_file, LENGTH(contents) AS size,
                0 AS versions, 0 AS document
           FROM files ${IN_PROJECTS}
@@ -81,7 +83,7 @@ SELECT COUNT(DISTINCT place) AS projects_with_files,
         SELECT ${OWNER}, ${BY}, 0, 0, LENGTH(contents), 0
           FROM snapshots JOIN histories ON histories.id = history_id ${IN_PROJECTS}
         ${DOCUMENTS}) AS stored
- GROUP BY owner ORDER BY SUM(size + versions + document) DESC LIMIT 10;
+ GROUP BY owner ORDER BY mb_counted DESC LIMIT 10;
 
 SELECT MAX(files) AS most_files_in_one_${BY%_id}
   FROM (SELECT COUNT(*) AS files FROM files GROUP BY ${BY}) AS each_one;

@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- An account can now hold up to 500 projects, 1,000 files in each of them, and 250 MB in all with the earlier versions of your files, and Scamper tells you when there is no more room and how to make some.
 - In your account, File History now has each file as it was before the first edit, and no longer names whoever made that edit for all of the text.
 - At most 1,000 files, or 100 MB of them, can be copied at once.
 - If your browser blocks cookies, signing in now tells you so instead of seeming to do nothing.

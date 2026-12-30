@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { API_ROOT, route, type ApiResponse, type Stores } from '../../server/src/api'
 import { fingerprint } from '../../src/fs/fs'
 import type { HistoryIndex } from '../../src/history/history'
@@ -124,6 +124,7 @@ describe('api routing', () => {
     for (const [method, path] of [
       ['GET', '/fs/files'], ['PUT', '/fs/files/a.scm'], ['DELETE', '/fs/files/a.scm'],
       ['POST', '/fs/rename'], ['GET', '/history/files'], ['POST', '/history/files/a.scm'],
+      ['DELETE', '/history/files/a.scm'],
     ]) {
       const { status } = await call(method, API_ROOT + path, bytes('two'))
       expect(status, `${method} ${path}`).toBe(401)
@@ -211,6 +212,27 @@ describe('file routes', () => {
     })
   })
 
+  test('its history can be deleted too, once it is, and by its owner', async () => {
+    const forget = (user = USER) =>
+      call('DELETE', `${PROJECT}/history/files/a.scm`, undefined, undefined, user)
+    const listed = async () => ((await history('GET', '/files')).body as { files: object[] }).files
+    await fs('PUT', '/files/a.scm', bytes('x'))
+    expect((await forget()).status).toBe(409)
+    await fs('DELETE', '/files/a.scm')
+
+    const role = vi.spyOn(stores.projects, 'roleOf')
+    for (const [other, status] of [['edit', 403], ['instructor', 403], ['view', 403]] as const) {
+      role.mockResolvedValue(other)
+      expect((await forget('user-2')).status, other).toBe(status)
+    }
+    role.mockRestore()
+    expect(await listed()).toHaveLength(1)
+
+    expect((await forget()).status).toBe(204)
+    expect(await listed()).toEqual([])
+    expect((await forget()).status).toBe(409)
+  })
+
   test('deleting a missing file is a 404', async () => {
     expect((await fs('DELETE', '/files/ghost.scm')).status).toBe(404)
   })
@@ -294,7 +316,7 @@ describe('rename', () => {
     await history('POST', '/files/old.scm', { contents: 'typed there' })
 
     expect((await history('POST', '/rename', { from: 'old.scm', to: 'new.scm' })).status).toBe(404)
-    expect((await history('DELETE', '/files/new.scm')).status).toBe(405)
+    expect((await history('DELETE', '/files/new.scm')).status).toBe(409)
     expect((await history('GET', '/files')).body).toEqual({
       files: [{ filename: 'new.scm' }, { filename: 'old.scm' }],
     })

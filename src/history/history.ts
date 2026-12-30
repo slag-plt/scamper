@@ -116,6 +116,9 @@ export interface History {
    * deleting shouldn't leave litter behind.
    */
   markDeleted(filename: string, now: Date): Promise<void>
+
+  /** Deletes the history of `filename`, which has to be deleted itself, for good. */
+  forget(filename: string): Promise<void>
 }
 
 const MONTHS = [

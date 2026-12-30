@@ -252,6 +252,15 @@ describe('renaming and deleting', () => {
     expect(index.snapshots).toHaveLength(1)
   })
 
+  test('the history of a deleted file can be deleted too', async () => {
+    const history = ServerHistory.create(SCRATCH_URL)
+    await record(history, 'hello (1).scm', 'x', START)
+    await expect(history.forget('hello (1).scm')).rejects.toThrow('409')
+    await files().deleteFile('hello (1).scm')
+    await history.forget('hello (1).scm')
+    expect(await history.list()).toEqual([])
+  })
+
   test('a later save clears the mark, even when it adds no snapshot', async () => {
     // Recreating a deleted file with its original contents: the save itself
     // adds nothing, but the history is no longer of a deleted file.

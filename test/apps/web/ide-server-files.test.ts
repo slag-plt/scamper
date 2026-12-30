@@ -6,7 +6,9 @@ import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as Connectivity from '../../../src/app/web/connectivity'
 import { LiveFiles } from '../../../src/app/web/live-files'
 import { liveEvaluation } from '../../../src/app/web/run-prefs'
+import { UnsavedEdits } from '../../../src/app/web/unsaved-edits'
 import * as FS from '../../../src/fs'
+import { setAccount } from '../../../src/fs/account'
 import { initialize } from '../../../src/scamper'
 import { MAX_LENGTH } from '../../../server/src/documents'
 import { SCRATCH, SCRATCH_PROJECT } from '../../stubs/file-server'
@@ -419,6 +421,45 @@ test('a file that cannot be edited is shown, with an offer to download it', asyn
   expect(new Uint8Array(await blobs[0].arrayBuffer())).toEqual(bytes)
   expect(document.body.textContent).toContain('Read-only')
 })
+
+test('a file in a full account is shown, with how to make room', async () => {
+  await start()
+  await isEditable()
+  vi.spyOn(server.stores.projects, 'usageOf').mockResolvedValue({ projects: 1, bytes: 1e12 })
+  type('(+ 1 3)')
+  // What is typed until then is saved.
+  await isStored({ 'lab.scm': '(+ 1 3)' })
+  const dialog = await findByRole(
+    document.body, 'dialog', { name: 'lab.scm cannot be edited now' }, { timeout: 5000 })
+  expect(dialog.textContent).toContain('deleting projects')
+  await answer('lab.scm cannot be edited now', 'OK')
+  expect(isReadOnly()).toBe(true)
+  await shows('(+ 1 3)')
+}, 15_000)
+
+test('edits that there is no room for are offered as a download, and kept', async () => {
+  const unsaved = () => new UnsavedEdits('u1').earlier().map(({ contents }) => contents)
+  const blobs: Blob[] = []
+  vi.stubGlobal('URL', Object.assign(URL, {
+    createObjectURL: (blob: Blob) => { blobs.push(blob); return 'blob:x' },
+    revokeObjectURL: () => undefined,
+  }))
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue()
+  await start({}, () => {
+    setAccount('u1')
+    // Full as soon as it has its files.
+    vi.spyOn(server.stores.projects, 'usageOf').mockImplementation(async () =>
+      ({ projects: 1, bytes: 'other.scm' in await server.files() ? 1e12 : 0 }))
+    new UnsavedEdits('u1', '1').keep({ filename: 'lab.scm', contents: '"typed"', seen: [] })
+  })
+  const title = 'Could not save the changes to lab.scm'
+  const dialog = await findByRole(document.body, 'dialog', { name: title }, { timeout: 5000 })
+  expect(dialog.textContent).toContain('there is no room')
+  await answer(title, 'Download')
+  await vi.waitFor(() => { expect(blobs).toHaveLength(1) })
+  expect(await blobs[0].text()).toBe('"typed"')
+  expect(unsaved()).toEqual(['"typed"'])
+}, 15_000)
 
 /** Opens the history of `filename` on its oldest version, and @returns the dialog. */
 async function openHistory(filename: string) {

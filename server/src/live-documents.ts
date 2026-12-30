@@ -413,7 +413,7 @@ export function createLiveDocuments(
     if (role === undefined) throw new DocumentEnded('replaced')
     // Or this page would go on with a file that is not in its project any more.
     if (isIn !== projectId) throw new DocumentEnded(`moved:${isIn}`)
-    return role === 'view'
+    return role === 'view' || documents.isFull(isIn)
   }
 
   /**

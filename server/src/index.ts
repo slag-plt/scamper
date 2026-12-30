@@ -248,7 +248,7 @@ async function handle(
     }
     if (read === 'too large') {
       res.writeHead(413, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: 'Request body too large' }))
+      res.end(JSON.stringify({ error: 'That is too large for the server.' }))
       return
     }
 
