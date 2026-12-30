@@ -65,7 +65,7 @@ export function editsBetween(
   const [from, to] = [start, current.length - end]
   const insert = next.slice(start, next.length - end)
   if (from === to && insert === '') return []
-  if (Math.min(to - from, insert.length) > maxCompared) return [{ from, to, insert }]
+  if (Math.max(to - from, insert.length) > maxCompared) return [{ from, to, insert }]
 
   return diff(current.slice(from, to), insert, DIFF_LIMITS).map((change) => ({
     from: from + change.fromA,

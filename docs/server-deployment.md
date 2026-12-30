@@ -205,6 +205,9 @@ Only `--wipe` (`down -v`) removes it, and there is no undo; take a `server-dump`
 
 There is no deployment script; the compose file states how the server is started, restarted after a crash, and pointed at its database.
 
+The server also ends by itself once it has been stuck for half a minute, and says `The server is stuck, and ends.` in its log.
+Compose starts it again. A server that runs without Docker needs something else that does, such as systemd with `Restart=always`.
+
 ## Backups
 
 ```console

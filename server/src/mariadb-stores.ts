@@ -769,6 +769,7 @@ export class MariaDbDocumentStore implements DocumentStore {
     contents: Uint8Array,
     state: Uint8Array,
     expected: string,
+    newId = id,
   ): Promise<boolean> {
     const now = toSql(new Date())
     // One statement, so that it happens as a whole. And not an insert, so that it
@@ -777,9 +778,9 @@ export class MariaDbDocumentStore implements DocumentStore {
     const [result] = await retrying(() =>
       this.sql.execute<ResultSetHeader>(
         `UPDATE files JOIN documents ON file_id = files.id
-            SET contents = ?, updated_at = ?, state = ?, stored_at = ?
+            SET contents = ?, updated_at = ?, doc_id = ?, state = ?, stored_at = ?
           WHERE doc_id = ? AND SHA2(contents, 256) = ?`,
-        [toBuffer(contents), now, toBuffer(state), now, id, expected],
+        [toBuffer(contents), now, newId, toBuffer(state), now, id, expected],
       ),
     )
     return result.affectedRows > 0

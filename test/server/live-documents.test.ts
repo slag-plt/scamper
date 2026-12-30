@@ -26,6 +26,7 @@ import {
 import { createLiveDocuments, type LiveDocuments } from '../../server/src/live-documents'
 import { memoryStores } from '../../server/src/store'
 import { connectPage, toldStored, type LivePage } from './live-page'
+import { farApart, madeEdit } from './made-edits'
 import { ORIGIN } from './memory-auth'
 
 const ADA = 'user-ada'
@@ -356,6 +357,24 @@ describe('a file of a project that is shared', () => {
     await toldStored(ada)
     expect([ada.text(), await storedInLab()]).toEqual(['two, three', 'two, three'])
     expect(grace.closed).toEqual([])
+  })
+
+  test('is not checked for what they send, which it does not take', async () => {
+    await share('view')
+    const [ada, grace] = [await open(), await open(GRACE)]
+    sendEdit(grace, new Uint8Array([255, 255, 255]))
+    ada.type('two')
+    await allRead('two', grace)
+    expect(grace.closed).toEqual([])
+    expect(grace.provider.synced).toBe(true)
+  })
+
+  // Of what a page sends first, Hocuspocus reads all, to say whether it is there already.
+  test('is not open to one of them who brings what is not text', async () => {
+    await share('view')
+    const page = connect(await idInLab(), GRACE, lab)
+    page.provider.document.getMap('other').set('a', 1)
+    await vi.waitFor(() => { expect(page.closed).toEqual(['refused']) })
   })
 
   test('gets no version from whoever may only view it', async () => {
@@ -1123,6 +1142,13 @@ describe('the people who have a file open', () => {
   })
 })
 
+/** Has a page send `update`, whatever it has itself. */
+function sendEdit({ provider: { document } }: LivePage, update: Uint8Array) {
+  document.transact((transaction) => {
+    document.emit('update', [update, null, document, transaction])
+  })
+}
+
 // Each would stay in the document for good. The editor knows only text.
 describe('a page that sends what is not text', () => {
   const edits: [string, (document: Y.Doc) => void][] = [
@@ -1163,12 +1189,7 @@ describe('a page that sends what is not text', () => {
       textIn(other).insert(7, 'x'.repeat(100_000))
       // Deletions are kept apart from the rest.
       for (let at = 7; at < 1007; at++) textIn(other).delete(at, 1)
-      // Which has the page send it.
-      const { document } = page.provider
-      const update = Y.encodeStateAsUpdate(other, before)
-      document.transact((transaction) => {
-        document.emit('update', [update, null, document, transaction])
-      })
+      sendEdit(page, Y.encodeStateAsUpdate(other, before))
     }
     page.type('one, two')
     await vi.waitFor(async () => { expect(await stored('a.scm')).toBe('one, two') })
@@ -1189,6 +1210,56 @@ describe('a page that sends what is not text', () => {
     })
     await toldStored(page)
     expect(page.closed).toEqual([])
+  })
+
+  // It would take minutes, during which the server does nothing else (#978).
+  test('cannot keep the server busy, and the others go on', async () => {
+    const logged = vi.spyOn(console, 'error').mockReturnValue()
+    const count = 20_000
+    await put('a.txt', 'x'.repeat(count + 1))
+    const [here, there] = [await open('a.txt'), await open('a.txt')]
+    const start = performance.now()
+    const [typist] = here.provider.document.store.clients.keys()
+    sendEdit(here, farApart(typist, count))
+    await vi.waitFor(() => { expect(there.closed).toEqual(['replaced']) }, { timeout: 10_000 })
+    expect(performance.now() - start).toBeLessThan(10_000)
+    expect(here.closed).toEqual(['refused'])
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('Could not apply'), expect.anything())
+    expect(there.text()).toBe('x'.repeat(count + 1))
+
+    const again = await open('a.txt')
+    again.type('two')
+    await toldStored(again)
+    expect(await stored('a.txt')).toBe('two')
+  })
+
+  test('has each edit applied only once', async () => {
+    await put('a.scm', 'one')
+    const page = await open('a.scm')
+    const looked = vi.spyOn(Y.Item.prototype, 'getMissing')
+    sendEdit(page, madeEdit([[1, 0, [{ is: 'text', text: 'a' }]]]))
+    await vi.waitFor(async () => { expect(await stored('a.scm')).toContain('a') })
+    const atServer = looked.mock.calls.filter(([{ doc }]) => doc !== page.provider.document)
+    expect(atServer).toHaveLength(1)
+  })
+
+  test('has the file closed if there is no room for more', async () => {
+    await put('a.scm', 'one')
+    const page = await open('a.scm')
+    vi.spyOn(stores.documents, 'hasRoomFor').mockReturnValue(false)
+    page.type('two')
+    await vi.waitFor(() => { expect(page.closed).toEqual(['refused']) })
+    expect(await stored('a.scm')).toBe('one')
+  })
+
+  test('has the file closed also if that is what Yjs cannot apply', async () => {
+    await put('a.scm', 'one')
+    const [here, there] = [await open('a.scm'), await open('a.scm')]
+    sendEdit(here, madeEdit([[1, 0, [{ is: 'text', text: '' }]]]))
+    await vi.waitFor(() => { expect(here.closed).toEqual(['refused']) })
+    there.type('two')
+    await toldStored(there)
+    expect((await open('a.scm')).text()).toBe('two')
   })
 
   test('nonsense closes at most its own socket', async () => {

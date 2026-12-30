@@ -16,6 +16,7 @@ import { fingerprint } from '../../src/fs/fs'
 import { addsNothing } from '../../src/history/policy'
 import type { Snapshot } from '../../src/history/history'
 import { editTo, isDocumentName, normalise, textIn } from '../../src/live/text'
+import { applyInTime } from './apply-in-time'
 import {
   checksum,
   decodeText,
@@ -49,8 +50,16 @@ export const MAX_LENGTH = 2_000_000
  */
 const MAX_COMPARED = 20_000
 
-/** Worth looking into: Yjs needs one to three times the text for ordinary typing. */
-const LARGE_STATE_BYTES = 5_000_000
+/**
+ * How large a document may get, with what was deleted from it, and in how many parts. Then
+ * the file gets a new one, with nothing but its text. Ten hours of typing take 3.5 MB, in
+ * 170,000 parts, and the longest text 6 MB. The database takes 16 MB, the text included.
+ */
+const MAX_STATE_BYTES = 8_000_000
+export const MAX_PARTS = 300_000
+
+/** How much of a document may wait to be stored: more than the longest paste. */
+const MAX_UNSTORED_BYTES = 10_000_000
 
 /** How often to take in what something else keeps writing. */
 const MAX_TRIES = 4
@@ -98,6 +107,10 @@ interface Loaded extends FileName {
   /** Counts the edits, to tell whether all of them are stored. */
   edits: number
   editsStored: number
+  /** How much the edits since the last store take. */
+  unstoredBytes: number
+  /** Whether the file has a new document by now, as this one was too large. */
+  isTooLarge: boolean
   /** The newest version in the history, or null if that is not known. */
   head: Snapshot | null
   /** The ids of who edited it since then. */
@@ -421,9 +434,6 @@ export class Documents {
       const { name, contents, state, ...found } = await this.readUpToDate(docId)
       // Its file was moved while this waited, and this is not the turn of that project.
       if (found.projectId !== projectId) throw new DocumentEnded(`moved:${found.projectId}`)
-      if (state.length > LARGE_STATE_BYTES) {
-        console.warn(`Document ${docId} takes ${state.length} bytes`)
-      }
       Y.applyUpdate(document, state)
       const open: Loaded = {
         id: docId,
@@ -435,14 +445,17 @@ export class Documents {
         stored: describe(document),
         edits: 0,
         editsStored: 0,
+        unstoredBytes: 0,
+        isTooLarge: false,
         head: null,
         authors: new Set(),
         unnoted: new Map(),
       }
       const madeBy = (origin: unknown) =>
         origin instanceof Saving ? origin.author : authorOf(origin)
-      document.on('update', (_: Uint8Array, origin: unknown) => {
+      document.on('update', ({ length }: Uint8Array, origin: unknown) => {
         open.edits++
+        open.unstoredBytes += length
         const author = madeBy(origin)
         if (author !== undefined) open.authors.add(author)
       })
@@ -475,6 +488,21 @@ export class Documents {
   isStored(docId: string): boolean {
     const open = this.loaded.get(docId)
     return open === undefined || open.edits === open.editsStored
+  }
+
+  /** @returns whether a document may get an edit of so many bytes before it is stored */
+  hasRoomFor(docId: string, bytes: number): boolean {
+    const { unstoredBytes = 0 } = this.loaded.get(docId) ?? {}
+    return unstoredBytes + bytes <= MAX_UNSTORED_BYTES
+  }
+
+  /**
+   * Ends a document that is broken in memory. The pages that have it open load it again,
+   * as it was last stored, and still have what they edited since.
+   */
+  letGo(docId: string): void {
+    const open = this.loaded.get(docId)
+    if (open !== undefined) this.end(open, 'replaced')
   }
 
   /** Stores a document that nobody edits any more, with a version if it was edited. */
@@ -549,6 +577,13 @@ export class Documents {
       return false
     }
     await this.noteEdits(open)
+    // It can have been let go of meanwhile, and what it holds then is nobody's text.
+    if (this.loaded.get(open.id) !== open) return false
+    if (open.isTooLarge) {
+      // Who edited it would be forgotten with it.
+      await this.addVersion(open, 'forced').finally(() => { this.end(open, 'replaced') })
+      return true
+    }
     if (version !== 'none') await this.addVersion(open, version)
     return this.loaded.get(open.id) === open
   }
@@ -636,14 +671,22 @@ export class Documents {
     let expected = open.seen
 
     for (let tries = 1; tries <= MAX_TRIES; tries++) {
+      if (this.loaded.get(open.id) !== open) return false
       // All of this at once, since edits arrive during each wait.
-      const { edits } = open
+      const { edits, unstoredBytes } = open
       const document = foreign ? copyWith(open.document, foreign) : open.document
-      const contents = encodeText(textIn(document).toJSON())
+      const text = textIn(document).toJSON()
+      const contents = encodeText(text)
       const state = Y.encodeStateAsUpdate(document)
       const stored = describe(document)
 
-      if (await documents.save(open.id, contents, state, expected)) {
+      const isTooLarge = state.length > MAX_STATE_BYTES || partsOf(document) > MAX_PARTS
+      const isSaved = isTooLarge
+        ? await documents.save(open.id, contents, newState(text), expected, randomUUID())
+        : await documents.save(open.id, contents, state, expected)
+      if (isSaved) {
+        open.isTooLarge = isTooLarge
+        open.unstoredBytes -= unstoredBytes
         open.seen = checksum(contents)
         open.stored = stored
         open.editsStored = edits
@@ -743,7 +786,7 @@ export function revive(state: Uint8Array, bytes: Uint8Array) {
 
   const document = new Y.Doc()
   try {
-    Y.applyUpdate(document, state)
+    applyInTime(document, state)
   } catch (error) {
     console.error('Could not read a document:', error)
     return undefined
@@ -773,8 +816,12 @@ function placeOf({ delta, target }: Y.YTextEvent): string | null {
     : JSON.stringify(Y.createRelativePositionFromTypeIndex(target, end, -1))
 }
 
+/** @returns in how many parts Yjs keeps `document` */
+const partsOf = ({ store }: Y.Doc) =>
+  [...store.clients.values()].reduce((count, { length }) => count + length, 0)
+
 /** @returns a copy of `document` that also has the edits in `update` */
-export function copyWith(document: Y.Doc, update: Uint8Array): Y.Doc {
+function copyWith(document: Y.Doc, update: Uint8Array): Y.Doc {
   const copy = new Y.Doc()
   Y.applyUpdate(copy, Y.encodeStateAsUpdate(document))
   Y.applyUpdate(copy, update)

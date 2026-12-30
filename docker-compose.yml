@@ -84,6 +84,9 @@ services:
       # migrations in a restart loop instead of serving anything.
       target: runtime
     restart: unless-stopped
+    # Or the server could not end itself when it is stuck (server/src/watchdog.ts), since
+    # Linux keeps the first process of a container from that.
+    init: true
     # Longer than the server gives itself to finish what it is doing.
     stop_grace_period: 30s
     depends_on:
