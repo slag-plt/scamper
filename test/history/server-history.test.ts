@@ -268,7 +268,8 @@ describe('renaming and deleting', () => {
 
   test('a file with no history leaves none behind when deleted', async () => {
     const history = ServerHistory.create(SCRATCH_URL)
-    await files().saveFile('hello.scm', 'x')
+    // Which is not worth a version.
+    await files().saveFile('hello.scm', '')
     await files().deleteFile('hello.scm')
 
     expect(await history.list()).toEqual([])

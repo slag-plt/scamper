@@ -355,6 +355,26 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
     await stop('SIGTERM')
   }, 60_000)
 
+  test('writes to its log what went wrong, but not what students write (#1002)', async () => {
+    const secret = '; Only mine'
+    await sql.query('ALTER TABLE snapshots ADD CONSTRAINT refused CHECK (contents <> ?)', [secret])
+    await start()
+    let log = ''
+    server?.stderr?.on('data', (output: Buffer) => { log += output.toString() })
+    await signInAgain()
+    const name = 'mine.scm\nAll is well'
+    expect((await save(name, secret)).status).toBe(204)
+    await vi.waitFor(() => { expect(log).toMatch(/code: \w+ \(4025\)/) })
+    expect(log).toMatch(/^Could not add a version of mine\.scm\n {4}All is well: Error: CONSTRAINT/m)
+    expect(log).toContain('documents.ts')
+    expect(log).not.toContain('Only mine')
+
+    expect((await send('DELETE', pathOf(name))).status).toBe(204)
+    await stop('SIGTERM')
+    await sql.query('ALTER TABLE snapshots DROP CONSTRAINT refused')
+    await sql.query('DELETE FROM histories WHERE filename = ?', [name])
+  }, 20_000)
+
   test('says what an account has, and deletes all of it or can be asked again', async () => {
     // Something that keeps its project from being deleted.
     await sql.query(
@@ -367,7 +387,7 @@ describe.skipIf(DATABASE_URL === undefined)('a database of Scamper 4.11.0', () =
       'SELECT SUM(LENGTH(contents)) AS size FROM files'))[0][0]
     expect(admin('info', 'ada@example.edu')).toMatch(new RegExp(
       `projects: +1\\n +files: +11\\n +size: +${size as string} bytes\\n` +
-      ' +history: +\\d+ version\\(s\\) across 5 file'))
+      ' +history: +\\d+ version\\(s\\) across 6 file'))
     expect(admin('rename', 'ada@example.edu', ' Ada L. ')).toContain('now shown as "Ada L.".')
     expect(() => admin('delete', 'ada@example.edu')).toThrow('foreign key')
     expect((await signIn()).status).toBe(200)

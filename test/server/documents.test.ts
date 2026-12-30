@@ -482,7 +482,7 @@ describe.each([
         await server.store(file.docId)
         expect(file.events).toEqual(['stored', 'replaced'])
         expect(await stored('a.scm')).toBe(text)
-        expect(await versions('a.scm')).toEqual([text])
+        expect(await versions('a.scm')).toEqual([text, 'one'])
 
         const next = await open('a.scm')
         expect(next.docId).not.toBe(file.docId)
@@ -719,7 +719,7 @@ describe.each([
         type('three')
         await store()
         expect(await storage.files.read(ADA, 'a.scm')).toEqual(latin)
-        expect(await versions('a.scm')).toEqual(['two'])
+        expect(await versions('a.scm')).toEqual(['two', 'one'])
         expect(await server.open(file)).toBe('not-a-document')
       })
 
@@ -749,13 +749,14 @@ describe.each([
         type('two')
         await Promise.all([store(), store('forced'), store(), store()])
         expect(save).toHaveBeenCalledOnce()
-        expect(record).toHaveBeenCalledOnce()
+        // And what it held before, once.
+        expect(record.mock.calls.map(([, , contents]) => contents)).toEqual(['one', 'two'])
         // The first asked for no version so soon, but the second did.
         type('three')
         await Promise.all([store(), store('forced'), store()])
         expect(save).toHaveBeenCalledTimes(2)
-        expect(record).toHaveBeenCalledTimes(2)
-        expect(await versions('a.scm')).toEqual(['three', 'two'])
+        expect(record).toHaveBeenCalledTimes(3)
+        expect(await versions('a.scm')).toEqual(['three', 'two', 'one'])
       })
 
       test('stays open when it is renamed', async () => {
@@ -767,7 +768,7 @@ describe.each([
         expect(events).toEqual(['stored', 'renamed labs/b.scm'])
         expect(await stored('labs/b.scm')).toBe('two')
         expect(await stored('a.scm')).toBeUndefined()
-        expect(await versions('labs/b.scm')).toEqual(['two'])
+        expect(await versions('labs/b.scm')).toEqual(['two', 'one'])
         expect(await versions('a.scm')).toEqual([])
       })
 
@@ -818,7 +819,7 @@ describe.each([
         type('three')
         await store()
         expect(await stored('a.scm')).toBeUndefined()
-        expect(await versions('a.scm')).toEqual(['two'])
+        expect(await versions('a.scm')).toEqual(['two', 'one'])
         expect((await storage.history.index(ADA, 'a.scm')).deletedAt).toBeDefined()
         expect(await server.remove(file, new Date())).toBe(false)
       })
@@ -893,7 +894,7 @@ describe.each([
           // Which changes nothing.
           await server.write(file, bytes('abc'), undefined, one)
           await server.leave(docId)
-          expect(await authors()).toEqual([['abc', two], ['ab', one]])
+          expect(await authors()).toEqual([['abc', two], ['ab', one], ['a']])
         })
 
         test('also if someone else asks for the version', async () => {
@@ -907,13 +908,154 @@ describe.each([
           type('a', one)
           await record('a', two)
           type('ab', two)
-          // As it was before a moment ago, so what they typed is not in it.
+          // Which the file never held, so it is not by whoever has just typed.
           await record('b', one)
           await record('ab', one)
           expect(await authors()).toEqual([
-            ['ab', two], ['b', two], ['a', one],
-            ['nobody has edited it', two], ['nobody has it open', two],
+            ['ab', two], ['b', one], ['a', one],
+            // Which it held when it was opened, whatever that version says.
+            ['nobody has edited it', two], [''], ['nobody has it open', two],
           ])
+        })
+
+        test('also if they saved it while nobody had it open', async () => {
+          const file = { projectId: ADA, name: 'a.scm' }
+          // Which is not worth a version yet.
+          await server.write(file, bytes(''), undefined, one)
+          await server.write(file, bytes('a\r\n'), undefined, one)
+          await server.write(file, bytes('ab'), undefined, one)
+          await server.write(file, bytes('ab'), undefined, two)
+          // Not what is no text, or what was not saved.
+          await server.write(file, new Uint8Array([0xff]), undefined, two)
+          expect(await server.write(file, bytes('b'), 'something else', two)).toBe(false)
+          await server.write(file, bytes('ab'), undefined, two)
+          const { type, store } = await open('a.scm')
+          type('abc', two)
+          await store('forced')
+          expect(await authors()).toEqual([['abc', two], ['ab', one], ['a\n', one]])
+          // Nobody is to be named for it, but it did happen.
+          await server.write({ ...file, name: 'b.scm' }, bytes('b'))
+          expect(await versions('b.scm')).toEqual(['b'])
+        })
+
+        describe('but nobody for what it held before, however that got there:', () => {
+          const file = { projectId: ADA, name: 'a.scm' }
+
+          /** Has someone open the file and type, and asks who its text is said to be by. */
+          async function typeAfter() {
+            const { type, text, store } = await open('a.scm')
+            type(`${text()}, honest`, one)
+            await store('forced')
+            return authors()
+          }
+
+          test('by another name, of which there is no history', async () => {
+            await server.write({ ...file, name: '.x' }, bytes('planted'), undefined, two)
+            await server.rename({ ...file, name: '.x' }, 'a.scm', two)
+            expect(await typeAfter()).toEqual([['planted, honest', one], ['planted']])
+          })
+
+          test('as a copy', async () => {
+            await storage.files.write(GRACE, 'c.scm', bytes('planted'))
+            const files = [{ name: 'c.scm', as: 'a.scm', isMoved: false }]
+            await server.addFiles(ADA, { from: GRACE, files }, two)
+            expect(await typeAfter()).toEqual([['planted, honest', one], ['planted']])
+          })
+
+          test('before its document was let go of, or could not be renamed', async () => {
+            await server.write(file, bytes('older'), undefined, one)
+            const { docId, type, store } = await open('a.scm')
+            type('older, planted', two)
+            await store()
+            server.letGo(docId)
+            expect(await typeAfter()).toEqual(
+              [['older, planted, honest', one], ['older, planted'], ['older', one]])
+
+            const again = await open('a.scm')
+            again.type('planted again', two)
+            await again.store()
+            vi.spyOn(storage.files, 'rename').mockRejectedValueOnce(new Error('too long'))
+            await expect(server.rename(file, 'b.scm', two)).rejects.toThrow('too long')
+            // Who did that is known, since it was kept before.
+            expect((await typeAfter()).slice(0, 2)).toEqual(
+              [['planted again, honest', one], ['planted again', two]])
+          })
+
+          test('in place of another file, which has a history', async () => {
+            await storage.files.write(ADA, 'b.scm', bytes('planted'))
+            const { docId, type, store } = await open('b.scm')
+            await server.write(file, bytes('one'), undefined, one)
+            // Which it does not replace, as `b.scm` has none.
+            await server.rename({ ...file, name: 'b.scm' }, 'a.scm', two)
+            type('planted, honest', one)
+            await store('forced')
+            expect(await authors()).toEqual(
+              [['planted, honest', one], ['planted'], ['one', one]])
+            await server.leave(docId)
+          })
+
+          test('also if it was asked to be kept while the file had a hidden name', async () => {
+            await storage.files.write(ADA, 'a.scm', bytes('planted'))
+            const { type, store } = await open('a.scm')
+            await server.rename(file, '.x', two)
+            await server.record({ ...file, name: '.x' }, 'planted', new Date(), true, two)
+            await server.rename({ ...file, name: '.x' }, 'a.scm', two)
+            type('planted, honest', one)
+            await store('forced')
+            expect(await authors()).toEqual([['planted, honest', one], ['planted']])
+          })
+
+          test('nor is whoever types while it is added', async () => {
+            await storage.files.write(ADA, 'a.scm', bytes('planted'))
+            const { type, store } = await open('a.scm')
+            type('planted, honest', one)
+            const { history } = storage
+            const record = history.record.bind(history)
+            vi.spyOn(history, 'record').mockImplementationOnce((...args) => {
+              type('planted, honest?', two)
+              return record(...args)
+            })
+            await store('forced')
+            await store('forced')
+            expect(await authors()).toEqual(
+              [['planted, honest?', two], ['planted, honest', one], ['planted']])
+          })
+
+          test('nor for having emptied it, but not if it is new', async () => {
+            await server.write({ ...file, name: '.x' }, bytes(''), undefined, two)
+            await server.rename({ ...file, name: '.x' }, 'a.scm', two)
+            const { type, store } = await open('a.scm')
+            type('new', one)
+            await store('forced')
+            expect(await authors()).toEqual([['new', one]])
+            await storage.files.write(ADA, 'a.scm', bytes(''))
+            server.letGo((await open('a.scm')).docId)
+            expect(await typeAfter()).toEqual([[', honest', one], [''], ['new', one]])
+          })
+
+          test('also if that could not be added at first', async () => {
+            await storage.files.write(ADA, 'a.scm', bytes('planted'))
+            const { type, store } = await open('a.scm')
+            type('planted, honest', one)
+            vi.spyOn(storage.history, 'record').mockRejectedValueOnce(new Error('locked'))
+            await expect(store('forced')).rejects.toThrow('locked')
+            await store('forced')
+            expect(await authors()).toEqual([['planted, honest', one], ['planted']])
+          })
+        })
+
+        test('and a text once, whatever its line breaks are', async () => {
+          const file = { projectId: ADA, name: 'a.scm' }
+          await server.write(file, bytes('a\r\nb'), undefined, two)
+          await server.record(file, 'a\r\nb', new Date(), true, one)
+          expect(await authors()).toEqual([['a\nb', two]])
+        })
+
+        test('and who emptied it', async () => {
+          const file = { projectId: ADA, name: 'a.scm' }
+          await server.write(file, bytes('a'), undefined, one)
+          await server.write(file, bytes(''), undefined, two)
+          expect(await authors()).toEqual([['', two], ['a', one]])
         })
 
         test('and in the next one, who typed while it was added', async () => {
@@ -969,6 +1111,14 @@ describe.each([
         await expect(server.remove({ projectId: ADA, name: 'a.scm' }, new Date()))
           .rejects.toThrow('locked')
         expect(await stored('a.scm')).toBe('two')
+      })
+
+      test('does not get in the way of saving a file that nobody has open', async () => {
+        const logged = vi.spyOn(console, 'error').mockReturnValue()
+        vi.spyOn(storage.history, 'record').mockRejectedValue(new Error('locked'))
+        expect(await server.write({ projectId: ADA, name: 'a.scm' }, bytes('one'))).toBe(true)
+        expect(await stored('a.scm')).toBe('one')
+        expect(logged).toHaveBeenCalledOnce()
       })
 
       test('knows whether it has a text, to the letter', async () => {
@@ -1170,7 +1320,7 @@ describe.each([
         await expect(changed).rejects.toThrow(error)
         expect((await storage.files.list(ADA)).map(({ name }) => name)).toEqual(['a.scm'])
         expect(await stored('a.scm')).toBe('one')
-        expect(await storage.history.list(ADA)).toEqual([])
+        expect(await versions('a.scm')).toEqual([])
       })
     })
 

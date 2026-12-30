@@ -56,7 +56,7 @@ export function testProjects(start: () => Projects) {
     await lab.fs.saveFile('labs/lab.scm', 'in lab 3')
     expect(await filesOf(scratch)).toEqual({ 'labs/lab.scm': 'in Scratch' })
     expect(await filesOf(await open(id))).toEqual({ 'labs/lab.scm': 'in lab 3' })
-    expect(await versionsOf(lab, 'labs/lab.scm')).toEqual([])
+    expect(await versionsOf(lab, 'labs/lab.scm')).not.toContain('in Scratch')
   })
 
   test('one is found by its id, as it is in the list', async () => {

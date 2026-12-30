@@ -27,6 +27,7 @@ Order does not matter within an entry. See docs/releasing.md.
 
 # next
 
+- In your account, File History now has each file as it was before the first edit, and no longer names whoever made that edit for all of the text.
 - At most 1,000 files, or 100 MB of them, can be copied at once.
 - If your browser blocks cookies, signing in now tells you so instead of seeming to do nothing.
 - When you sign in, your program now stops and all panels are hidden until you are done, so that no program can see your password.

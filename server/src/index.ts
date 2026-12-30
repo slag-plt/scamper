@@ -10,6 +10,7 @@ import { toNodeHandler } from 'better-auth/node'
 
 import { API_ROOT, route } from './api'
 import { authHandlerOf, createAuth, type Auth } from './auth'
+import { keepClean } from './clean-log'
 import { DatabaseCopies } from './database-copies'
 import { applySchema, connect } from './db'
 import { authBaseUrl, authSecret, extraTrustedOrigins } from './env'
@@ -87,6 +88,8 @@ async function configure(
     auth,
   }
 }
+
+keepClean(console)
 
 const { stores, auth } = await configure((userId) => live.checkPagesOf(userId))
 const authHandler = auth === null ? null : toNodeHandler(authHandlerOf(auth))
