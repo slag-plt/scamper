@@ -86,6 +86,7 @@ export async function start(page: Page, query = '', once?: string): Promise<void
     if (request.failure()?.errorText === 'net::ERR_NETWORK_CHANGED') dropped.add(request.url())
   }
   const dialog = page.getByRole('dialog', { name: once })
+  const signOut = page.getByRole('button', { name: 'Sign out' })
   let hasSeen = once === undefined
   page.on('requestfailed', onFailure)
   do {
@@ -97,9 +98,13 @@ export async function start(page: Page, query = '', once?: string): Promise<void
       await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined)
       hasSeen = await dialog.isVisible()
     }
+    // The page asks for the standard library only once it has loaded, and stays blank
+    // without it.
+    await expect.poll(async () => dropped.size > 0 || await signOut.isVisible(), {
+      timeout: 30_000,
+    }).toBe(true)
   } while (dropped.size > 0)
   page.off('requestfailed', onFailure)
-  await page.getByRole('button', { name: 'Sign out' }).waitFor()
   await isLoaded(page)
   if (!hasSeen) await dialog.waitFor()
 }
