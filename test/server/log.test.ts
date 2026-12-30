@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { accountOf, createAccount, hasPassword } from '../../server/src/accounts'
 import { API_ROOT, route, type Stores } from '../../server/src/api'
 import type { Auth } from '../../server/src/auth'
-import { PART_LENGTH } from '../../server/src/event-log'
+import { MANY_ENTRIES, PART_LENGTH } from '../../server/src/event-log'
 import { mariaDbStores } from '../../server/src/mariadb-stores'
 import { memoryStores } from '../../server/src/store'
 import type { EventKind, LogEntry, LogPart } from '../../src/fs/admin'
@@ -375,6 +375,109 @@ describe.each([
       // Exactly as many as come at a time.
       const all = await olderThan(first.entries[PART_LENGTH / 2 - 1])
       expect([all.entries.length, all.hasMore]).toEqual([PART_LENGTH, false])
+    })
+
+    // The server without a database is only for trying things.
+    describe.runIf(isMariaDb)('of whoever adds very many entries', () => {
+      const AT = '2026-10-01T08:00:00.000Z'
+      const later = (minutes: number) =>
+        new Date(Date.parse(AT) + minutes * 60_000).toISOString()
+      const fill = async (actorId: string | undefined, count = MANY_ENTRIES, minutes = 0) => {
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date(later(minutes)) })
+        for (let i = 0; i < count; i++) {
+          await stores.log.note({ kind: 'link-made', actorId, name: i.toString() })
+        }
+      }
+      const count = async () => {
+        const [rows] = await sql.query('SELECT 1 FROM events')
+        return (rows as unknown[]).length
+      }
+      const newest = async () => {
+        const { entries: [entry] } = await list()
+        return [entry.at, ...said(entry)]
+      }
+
+      test('has all, up to a point', async () => {
+        await fill('ada', MANY_ENTRIES - 1)
+        await noteAt(later(1), 'link-made', 'ada')
+        expect(await count()).toBe(MANY_ENTRIES)
+      })
+
+      test('has one more of each kind from then on, with the last of it', async () => {
+        await fill('ada')
+        await stores.log.note({ kind: 'link-made', actorId: 'ada', name: 'Essay', detail: 'edit' })
+        await noteAt(later(10), 'member-removed', 'ada', 'hart')
+        await noteAt(later(20), 'member-removed', 'ada', 'ben')
+        expect(await newest()).toEqual([later(20), 'ada', 'member-removed', 'ben', null, null])
+        expect(await count()).toBe(MANY_ENTRIES + 2)
+
+        await noteAt(later(30), 'link-made', 'ada')
+        expect(await newest()).toEqual([later(30), 'ada', 'link-made', null, null, null])
+        expect(await count()).toBe(MANY_ENTRIES + 2)
+        // Others have nothing to do with it.
+        await noteAt(later(30), 'link-made', 'ben')
+        await noteAt(later(30), 'link-made', 'ben')
+        expect(await count()).toBe(MANY_ENTRIES + 4)
+      })
+
+      test('has all again once an hour has gone by', async () => {
+        await fill('ada')
+        await noteAt(later(5), 'left', 'ada', 'hart')
+        // That one is not an hour old, but there are not many any more.
+        await noteAt(later(61), 'left', 'ada', 'hart')
+        expect(await count()).toBe(MANY_ENTRIES + 2)
+        await fill('ada', MANY_ENTRIES, 66)
+        expect(await count()).toBe(2 * MANY_ENTRIES + 2)
+        // And now there are, but it is.
+        await noteAt(later(67), 'left', 'ada', 'ben')
+        expect(await newest()).toEqual([later(67), 'ada', 'left', 'ben', null, null])
+        expect(await count()).toBe(2 * MANY_ENTRIES + 3)
+      })
+
+      test('never has what they did before replaced', async () => {
+        await noteAt(AT, 'project-deleted', 'ada')
+        await fill('ada', MANY_ENTRIES - 1)
+        const before = await log()
+        for (const minutes of [1, 2]) await noteAt(later(minutes), 'project-deleted', 'ada', 'ben')
+        expect((await ask<LogPart>('root', 'GET', '/admin/log?kind=project-deleted')).entries
+          .map(({ at }) => at)).toEqual([later(2), AT])
+        expect(before).toHaveLength(MANY_ENTRIES)
+      })
+
+      test('stays that short, however many come at once', async () => {
+        await fill('ada')
+        await Promise.all(Array.from({ length: 200 }, (_, i) =>
+          stores.log.note({ kind: i % 2 === 0 ? 'link-made' : 'link-ended', actorId: 'ada' })))
+        expect(await count()).toBe(MANY_ENTRIES + 2)
+      })
+
+      test('stays that short if nobody can tell who it is, but only whom it is about', async () => {
+        const wrong = (subjectId: string, detail: string) =>
+          stores.log.note({ kind: 'sign-in-failed', actorId: null, subjectId, detail })
+        // Also of administrators, whom anyone can try to be.
+        for (const id of ['ada', 'root']) {
+          for (let i = 0; i < MANY_ENTRIES; i++) await noteAt(AT, 'joined', 'root', id)
+          for (let i = 0; i < MANY_ENTRIES + 5; i++) await wrong(id, i.toString())
+        }
+        await wrong('ben', '1')
+        // Nor does it count what others did that is about them.
+        const joined = 2 * MANY_ENTRIES
+        expect(await count()).toBe(joined + 2 * (MANY_ENTRIES + 1) + 1)
+        // Which does not count as something that they did.
+        await stores.log.note({ kind: 'joined', actorId: 'ada' })
+        await stores.log.note({ kind: 'joined', actorId: 'ada' })
+        expect(await count()).toBe(joined + 2 * (MANY_ENTRIES + 1) + 3)
+      })
+
+      test('has all that administrators and scripts do', async () => {
+        for (const actorId of ['root', undefined]) await fill(actorId, MANY_ENTRIES + 5)
+        // Also if it is about someone who has many.
+        await fill('ada')
+        for (let i = 0; i < 2; i++) {
+          await stores.log.note({ kind: 'signed-out', actorId: undefined, subjectId: 'ada' })
+        }
+        expect(await count()).toBe(2 * (MANY_ENTRIES + 5) + MANY_ENTRIES + 2)
+      })
     })
 
     test.each([

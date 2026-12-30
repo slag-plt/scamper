@@ -1,12 +1,13 @@
 // The log of what people did (#920), for administrators. The table `events` in
 // server/schema.sql says what an entry has.
 
-import type { RowDataPacket } from 'mysql2'
+import type { ResultSetHeader, RowDataPacket } from 'mysql2'
 import type { Pool as SqlPool } from 'mysql2/promise'
 
 import type { EventKind, LogEntry, LogPart, LogPerson, LogQuery } from '../../src/fs/admin'
-import { fromSql, toSql } from './sql'
+import { fromSql, retrying, toSql } from './sql'
 import type { Owned } from './stores'
+import { takeTurns } from './turns'
 
 /** What happened, for the log. Never what is in a file, nor a link. */
 export interface LoggedEvent {
@@ -53,23 +54,81 @@ export const NAMES_PEOPLE: EventKind[] =
 /** How many entries are listed at a time. */
 export const PART_LENGTH = 100
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = 24 * HOUR_MS
+
+/**
+ * How many entries there are of one person within an hour, before one more of each kind has
+ * the last of all that follow. Nobody does that much by hand, but a script could go on until
+ * the log is of no use (#997).
+ */
+export const MANY_ENTRIES = 100
 
 /** How long an entry is kept. */
 const KEPT_MS = 365 * DAY_MS
 
 export class EventLog implements Log {
+  /** One entry at a time for each person, or those at the same moment would not be counted. */
+  private readonly turn = takeTurns()
+  /**
+   * The ids of the entries that have the last of many, by the kind and the person. No other
+   * entry changes, or someone could have the log forget what they did before.
+   */
+  private readonly last = new Map<string, number>()
+
   constructor(private readonly sql: SqlPool) {}
 
-  async note({ kind, actorId, subjectId, name, detail }: LoggedEvent): Promise<void> {
+  note(event: LoggedEvent): Promise<void> {
+    const person = personBehind(event)
+    return person === undefined
+      ? this.noteNow(event)
+      : this.turn(person, () => this.noteNow(event, person))
+  }
+
+  /** @param person whose entries are counted, if anyone's are */
+  private async noteNow(event: LoggedEvent, person?: string): Promise<void> {
+    const { kind, actorId, subjectId, name, detail } = event
     try {
-      await this.sql.query(
+      const isOneOfMany = person !== undefined && await this.hasMany(event, person)
+      const which = `${kind} ${person ?? ''}`
+      if (isOneOfMany && await this.replace(this.last.get(which), event)) return
+      const [{ insertId }] = await this.sql.query<ResultSetHeader>(
         `INSERT INTO events (at, kind, actor_id, subject_id, by_script, name, detail)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [toSql(new Date()), kind, actorId, subjectId, actorId === undefined, name, detail])
+      if (isOneOfMany) this.last.set(which, insertId)
     } catch (error) {
       console.error(`Could not note "${kind}" of ${actorId ?? (actorId === null ? 'someone' : 'a script')} in the log:`, error)
     }
+  }
+
+  /**
+   * @returns whether there are many entries of `person` within the last hour. It never says so
+   *          of administrators, who may add a whole class, or delete one.
+   */
+  private async hasMany({ actorId }: LoggedEvent, person: string): Promise<boolean> {
+    const [many] = await this.sql.query<RowDataPacket[]>(
+      `SELECT 1 FROM events WHERE at > ? AND ${actorId === null
+        ? 'actor_id IS NULL AND subject_id = ?'
+        : 'actor_id = ? AND actor_id NOT IN (SELECT user_id FROM administrators)'}
+        LIMIT 1 OFFSET ?`,
+      [toSql(new Date(Date.now() - HOUR_MS)), person, MANY_ENTRIES - 1],
+    )
+    return many.length > 0
+  }
+
+  /** Has an entry say `event` instead. @returns false if it is not there, or an hour old */
+  private async replace(
+    id: number | undefined,
+    { subjectId, name, detail }: LoggedEvent,
+  ): Promise<boolean> {
+    if (id === undefined) return false
+    const now = new Date()
+    const [{ affectedRows }] = await retrying(() => this.sql.query<ResultSetHeader>(
+      'UPDATE events SET at = ?, subject_id = ?, name = ?, detail = ? WHERE id = ? AND at > ?',
+      [toSql(now), subjectId, name, detail, id, toSql(new Date(now.getTime() - HOUR_MS))],
+    ))
+    return affectedRows > 0
   }
 
   async list({ kinds, person, since, before }: LogQuery): Promise<LogPart> {
@@ -127,6 +186,11 @@ export class EventLog implements Log {
     setInterval(() => { void this.trim() }, DAY_MS)
   }
 }
+
+/** @returns the id of who has to do with an entry, or undefined if a script on the server did it */
+const personBehind = ({ actorId, subjectId }: LoggedEvent): string | undefined =>
+  // If nobody can tell who it was, as with a wrong password, whom it is about.
+  actorId === null ? subjectId : actorId
 
 /** @param entries has one more than are listed if there are more */
 export const partOf = (entries: LogEntry[]): LogPart =>

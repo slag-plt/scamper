@@ -92,6 +92,8 @@ export function authOptions(
     database: { dialect: new MysqlDialect({ pool }), type: 'mysql' },
     secret,
     baseURL,
+    // The log would show the codes for them, which it lets nobody write: see clean-log.ts.
+    logger: { disableColors: true },
     // A browser takes a cookie of such a name only from this very site. Otherwise another one
     // of the same domain could give someone its own session, and have them work in the account
     // of somebody else (#995). It has to be `Secure`, so there is no such name without HTTPS.

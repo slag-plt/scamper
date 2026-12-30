@@ -244,7 +244,7 @@ describe.each([
       }
       const { startedAt, ...overview } = await ask<Overview>('GET', '/admin/overview')
       expect(overview).toMatchObject(
-        { version, accounts: 4, files: 2, versions: 3, people: 0 })
+        { version, accounts: 4, files: 2, versions: 5, people: 0 })
       expect(overview.database === null).toBe(!isMariaDb)
       expect(Date.parse(startedAt)).toBeLessThanOrEqual(Date.now())
 
@@ -444,7 +444,7 @@ describe.each([
       await makeProject('essay', 'ada', ['a.scm', 'b.scm'], ['ben'])
       await stores.documents.remove({ projectId: 'essay', name: 'b.scm' }, new Date(), 'ada')
       expect(await describeAccount('ada')).toMatchObject(
-        { name: 'ada', files: 1, projects: 1, size: 3, histories: 2, snapshots: 2, sessions: 0 })
+        { name: 'ada', files: 1, projects: 1, size: 3, histories: 2, snapshots: 4, sessions: 0 })
       expect(await describeAccount('ben')).toMatchObject(
         { files: 0, projects: 0, size: 0, histories: 0, snapshots: 0 })
     })

@@ -21,8 +21,10 @@ export async function startServer(
 ): Promise<ChildProcess> {
   const server = spawn(process.execPath, ['--import', 'tsx', 'server/src/index.ts'], {
     env: { ...process.env, ...env, PORT: port.toString() },
-    stdio: ['ignore', 'pipe', 'inherit'],
+    stdio: ['ignore', 'pipe', 'pipe'],
   })
+  // Which a test can read too.
+  server.stderr.pipe(process.stderr, { end: false })
   await new Promise<void>((resolve, reject) => {
     server.stdout.on('data', (output: Buffer) => {
       if (output.includes('listening')) resolve()

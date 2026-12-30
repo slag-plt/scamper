@@ -381,7 +381,8 @@ describe.each([
         expect(await filesIn(home)).toEqual({ 'labs/helper.scm': 'a helper', 'data.csv': '1,2' })
         const { snapshots } =
           (await send('GET', `/projects/${lab}/history/files/lab1.scm`)).body as HistoryIndex
-        expect(snapshots).toHaveLength(1)
+        // The one from when it was saved, and the one that was asked for.
+        expect(snapshots).toHaveLength(2)
       })
 
       test('is not made if a file is missing, or two would have one name', async () => {

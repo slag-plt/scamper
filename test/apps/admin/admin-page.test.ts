@@ -557,7 +557,7 @@ describe('the page of an account', () => {
     await openAccount('ben', 'Ben Ito')
     expect(facts()).toMatchObject({
       'Address': 'itoben@example.edu', 'Role': 'None', 'Signed in': 'Nowhere', 'Projects': '1',
-      'Files': '1 (1.5 KB)', 'Save history': '0 versions of 0 files', 'Id': 'ben',
+      'Files': '1 (1.5 KB)', 'Save history': '1 version of 1 file', 'Id': 'ben',
     })
     expect(facts()['Last active']).toContain('(21 days ago)')
     expect(document.title).toBe('Ben Ito · Scamper')

@@ -298,6 +298,9 @@ Of wrong passwords it has the first, the tenth, the hundredth and so on that com
 Nobody can tell who typed those, so the entry names only the account.
 What a script does is in it too, as done on the server.
 It never has what is in a file, nor a link or a password, also not a wrong one.
+If someone who is no administrator has 100 entries within an hour, there is one more of each kind from then on, which has the last of it.
+The same goes for the wrong passwords of one account.
+Nobody does that much by hand, so whoever has 100 entries in an hour used a script, and did more than what is there.
 `EventKind` in `src/fs/admin.ts` has everything that is noted, and `shares.ts`, `labs.ts`, `mariadb-accounts.ts`, `account-projects.ts` and `auth.ts` note it, once it is done, and a change only if it changed something.
 `admin-routes.ts` notes a copy of the database as it begins, since a part of one is enough to know much, and `server-dump` notes each dump.
 If an entry cannot be written, whatever was done still stands, and the server's output says so.

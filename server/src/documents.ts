@@ -130,6 +130,12 @@ interface Loaded extends FileName {
   /** The ids of who edited it since then. */
   authors: Set<string>
   /**
+   * What it held when it was loaded or got its name, and when that was, until that is known
+   * to be in the history. Text can get into a file without a version: a copy of another one
+   * has none, nor has what was typed right before the server ended.
+   */
+  beganWith?: { contents: string; at: Date }
+  /**
    * The last edit of each person that its lab was not told of (#904), by their ids. Always
    * empty for a file of a project that is in none.
    */
@@ -214,14 +220,14 @@ export class Documents {
     const open = await this.loadedOf(file)
     if (open === undefined) {
       const { files } = this.stores
-      // Asked only if there is someone to tell.
-      const isNew =
-        this.loadedIn(file.projectId).length > 0 &&
-        !(await files.exists(file.projectId, file.name))
+      const isNew = !(await files.exists(file.projectId, file.name))
       const isSaved = await files.write(file.projectId, file.name, bytes, expected)
-      if (isSaved) await this.note(file.projectId, author, { file: file.name, place: null })
-      if (isSaved && isNew) this.tellFilesChanged(file.projectId)
-      return isSaved
+      if (!isSaved) return false
+      await this.note(file.projectId, author, { file: file.name, place: null })
+      // Nobody has written anything yet if it is new and empty.
+      if (!isNew || bytes.length > 0) await this.recordClosed(file, bytes, author)
+      if (isNew) this.tellFilesChanged(file.projectId)
+      return true
     }
 
     const contents = decode(bytes, MAX_LENGTH)
@@ -251,6 +257,26 @@ export class Documents {
   }
 
   /**
+   * Adds what was just saved into a file that nobody has open to its history. Otherwise
+   * whoever edits it next would be named for all of it (#994).
+   */
+  private async recordClosed(
+    { projectId, name }: FileName,
+    bytes: Uint8Array,
+    author: string | undefined,
+  ): Promise<void> {
+    const contents = decode(bytes, MAX_LENGTH)
+    if (contents === undefined) return
+    try {
+      await this.stores.history.record(
+        projectId, name, normalise(contents), new Date(), true, author === undefined ? [] : [author])
+    } catch (error) {
+      // It is saved all the same, and whoever saved it would do that again.
+      console.error(`Could not add a version of ${name}:`, error)
+    }
+  }
+
+  /**
    * Adds a version of a file to its history, as `HistoryStore.record` does.
    * @param author the id of who asks for it
    */
@@ -262,12 +288,14 @@ export class Documents {
     author: string,
   ): Promise<RecordOutcome> {
     const { projectId, name } = file
+    // As those that are not asked for have it.
+    const text = normalise(contents)
     return this.turnToEdit(projectId, author, async () => {
       const open = await this.loadedOf(file)
       if (open === undefined) {
-        return this.stores.history.record(projectId, name, contents, now, isForced, [author])
+        return this.stores.history.record(projectId, name, text, now, isForced, [author])
       }
-      return this.recordOpen(open, contents, now, isForced, author)
+      return this.recordOpen(open, text, now, isForced, author)
     })
   }
 
@@ -281,8 +309,10 @@ export class Documents {
       const replaced = await this.loadedOf({ ...file, name: to })
       // The version stays only if `file` has no history to bring along.
       if (replaced !== undefined) await this.save(replaced, 'forced')
-      // Which `orAskAgain` lets go of if this fails.
-      if (open !== undefined) await this.save(open)
+      // Which `orAskAgain` lets go of if this fails, and with it of who has just edited it. One
+      // that nobody has edited gets no history by this, which would replace that of `to`.
+      if (open !== undefined) await this.save(open, open.edits > 0 ? 'forced' : 'none')
+      const contents = open === undefined ? '' : textIn(open.document).toJSON()
 
       const isRenamed = await this.orAskAgain(
         [open, replaced], this.stores.files.rename(file.projectId, file.name, to))
@@ -292,6 +322,8 @@ export class Documents {
       if (open !== undefined) {
         open.name = to
         open.head = null
+        // The history of `to` can be another one, whose newest version is another text.
+        open.beganWith = { contents, at: new Date() }
         open.watcher.onRenamed(to)
       }
       this.tellFilesChanged(file.projectId)
@@ -546,6 +578,7 @@ export class Documents {
         isTooLarge: false,
         head: null,
         authors: new Set(),
+        beganWith: { contents: textIn(document).toJSON(), at: new Date() },
         unnoted: new Map(),
       }
       const madeBy = (origin: unknown) =>
@@ -847,8 +880,25 @@ export class Documents {
   }
 
   /**
+   * Adds what a document began with to the history, if that is not its newest version.
+   * Nobody is named for it, or it would be whoever edits it next (#994).
+   */
+  private async recordBeginning(open: Loaded): Promise<void> {
+    const { projectId, name, beganWith } = open
+    if (beganWith === undefined) return
+    const { history } = this.stores
+    const { contents, at } = beganWith
+    // Nobody has written anything yet if it is new and empty.
+    if (contents !== '' || (await history.index(projectId, name)).snapshots.length > 0) {
+      await history.record(projectId, name, contents, at, true)
+    }
+    open.beganWith = undefined
+  }
+
+  /**
    * Adds `contents` to the history as a version by those who edited it since the last.
-   * @param asking the id of who asks for it, who did if nobody else is known to have
+   * @param asking the id of who asks for it. It is by them if nobody is known to have edited
+   *        it, or if `contents` are not what the document holds: they can be anything then.
    */
   private async recordOpen(
     open: Loaded,
@@ -862,10 +912,11 @@ export class Documents {
     // Whoever types from here on is for the next one.
     open.authors = new Set()
     let isKept = false
+    const isByAsking = asking !== undefined && (!isAll || authors.size === 0)
     try {
+      await this.recordBeginning(open)
       const outcome = await this.stores.history.record(
-        projectId, name, contents, now, isForced,
-        authors.size === 0 && asking !== undefined ? [asking] : authors)
+        projectId, name, contents, now, isForced, isByAsking ? [asking] : authors)
       open.head = outcome.head
       isKept = isAll && outcome.head?.contents === contents
       return outcome

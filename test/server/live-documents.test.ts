@@ -233,13 +233,14 @@ describe('pinning', () => {
     }
     page.type('two')
     await pin(1)
-    expect(record).toHaveBeenCalledOnce()
+    // The first time, also for what it held before.
+    expect(record).toHaveBeenCalledTimes(2)
     await pin(2)
     await pin(3)
-    expect(record).toHaveBeenCalledOnce()
+    expect(record).toHaveBeenCalledTimes(2)
     page.type('three')
     await pin(4)
-    expect(record).toHaveBeenCalledTimes(2)
+    expect(record).toHaveBeenCalledTimes(3)
   })
 
   test('that adds no version still says that the text is stored', async () => {
@@ -1132,8 +1133,9 @@ describe('the people who have a file open', () => {
       })
     }
     const { snapshots } = await stores.history.index(lab, 'a.scm')
+    // And the one from before, which nobody is known to have written.
     expect(snapshots.map(({ authors }) => authors)).toEqual(
-      [GRACE, ADA].map((id) => [{ id, name: id }]))
+      [...[GRACE, ADA].map((id) => [{ id, name: id }]), []])
   })
 
   test('are named there too if the server stops before that', async () => {
@@ -1145,8 +1147,8 @@ describe('the people who have a file open', () => {
     await stop()
     const { snapshots } = await stores.history.index(lab, 'a.scm')
     expect(await stores.history.read(lab, 'a.scm', snapshots[0].id)).toBe('by Ada too')
-    const byAda = [{ id: ADA, name: ADA }]
-    expect(snapshots.map(({ authors }) => authors)).toEqual([byAda, byAda])
+    // The other one is from before.
+    expect(snapshots.map(({ authors }) => authors)).toEqual([[{ id: ADA, name: ADA }], []])
   })
 
   test('cannot pass for someone else', async () => {

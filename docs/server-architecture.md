@@ -175,6 +175,11 @@ A page says where its own cursor is, and the server adds whose it is (`server/sr
 
 **A version in the history names who edited the file since the one before** (#903).
 `Documents` collects them as their edits arrive, by the page that each comes from, and `snapshot_authors` keeps them.
+A file that is saved as a whole while nobody has it open gets a version at once, by whoever saved it.
+A version that someone asks for with other text than the file holds is by them alone.
+Text can also get into a file without a version, as in a copy, or the files that a lab starts with.
+Before the first new version of a file that is opened or gets another name, what it held until then becomes one, by nobody who is known.
+So nobody is named for text that was there before they came.
 `FileHistoryModal.vue` shows them once anyone else has edited the file too.
 
 **A folder is a part of its files' names** (#570).

@@ -503,6 +503,9 @@ describe('where no live connection gets through', () => {
     await server.stores.history.record(SCRATCH, 'lab.scm', 'older', new Date(), true)
     await server.stores.documents.remove(fileNamed('lab.scm'), new Date())
     const history = await openHistory('lab.scm')
+    // Since the oldest, which that chose, is what the editor shows.
+    getByRole(history, 'option', { name: /newest/ }).click()
+    await flushPromises()
     getByRole(history, 'button', { name: /this version/ }).click()
     await shows('older')
     await isStored({ 'lab.scm': 'older' })
