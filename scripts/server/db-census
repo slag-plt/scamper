@@ -32,6 +32,18 @@ if [ -n "$(ask_database "SHOW TABLES LIKE 'events'")" ]; then
        (SELECT COUNT(*) FROM events) AS events;"
 fi
 
+# What belongs to an account: its projects, or before there were any, its files.
+IN_PROJECTS=""
+OWNER="user_id"
+DOCUMENTS=""
+if [ "${BY}" = project_id ]; then
+  IN_PROJECTS="JOIN projects ON projects.id = project_id"
+  OWNER="owner_id"
+  DOCUMENTS="UNION ALL
+    SELECT ${OWNER}, project_id, 0, 0, 0, LENGTH(state)
+      FROM documents JOIN files ON files.id = file_id ${IN_PROJECTS}"
+fi
+
 in_database sh -c 'exec mariadb -u root --table "${MARIADB_DATABASE:-scamper}"' <<SQL
 START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
 
@@ -55,6 +67,24 @@ SELECT IF(LOCATE('.', name) = 0, '', LOWER(SUBSTRING_INDEX(name, '.', -1))) AS k
        SUM(LENGTH(contents) > 1024 * 1024) AS over_1_mb,
        SUM(BINARY CONVERT(contents USING utf8mb4) <> contents) AS not_utf8
   FROM files GROUP BY kind ORDER BY files DESC;
+
+-- To choose limits by (#989). Without who it is.
+SELECT COUNT(DISTINCT place) AS projects_with_files,
+       SUM(is_file) AS files,
+       ROUND(SUM(size) / 1e6, 1) AS mb_of_files,
+       ROUND(SUM(versions) / 1e6, 1) AS mb_of_versions,
+       ROUND(SUM(document) / 1e6, 1) AS mb_of_documents
+  FROM (SELECT ${OWNER} AS owner, ${BY} AS place, 1 AS is_file, LENGTH(contents) AS size,
+               0 AS versions, 0 AS document
+          FROM files ${IN_PROJECTS}
+        UNION ALL
+        SELECT ${OWNER}, ${BY}, 0, 0, LENGTH(contents), 0
+          FROM snapshots JOIN histories ON histories.id = history_id ${IN_PROJECTS}
+        ${DOCUMENTS}) AS stored
+ GROUP BY owner ORDER BY SUM(size + versions + document) DESC LIMIT 10;
+
+SELECT MAX(files) AS most_files_in_one_${BY%_id}
+  FROM (SELECT COUNT(*) AS files FROM files GROUP BY ${BY}) AS each_one;
 
 SELECT versions, COUNT(*) AS histories
   FROM (SELECT COUNT(*) AS versions FROM snapshots GROUP BY history_id) AS each_history

@@ -239,6 +239,7 @@ The log goes back too, so it has no note of the dump itself, and the administrat
 If it fails halfway, it says how to go back, and neither `server-up` nor `server-sync` starts the server until that is done.
 
 `db-census` shows no names and no contents.
+It has how much the ten accounts store that store the most, to choose limits by (#989).
 Its last two counts are signs of damage: compare them with those from before a deployment.
 
 `doc-check` compares each file that is edited live with its document, and tries the others.
