@@ -95,7 +95,7 @@ export type EventKind =
   | 'own-name-changed' | 'password-reset' | 'own-password-changed' | 'signed-out'
   | 'instructor-made' | 'instructor-ended' | 'administrator-made' | 'administrator-ended'
   | 'looked-at-project' | 'took-files'
-  | 'signed-in'
+  | 'signed-in' | 'sign-in-failed'
   | 'database-dumped' | 'database-copied'
   | 'notice-set' | 'notice-removed'
 
@@ -108,7 +108,7 @@ export interface LogEntry {
   id: number
   at: string
   kind: EventKind
-  /** Who did it, or null if their account is deleted. */
+  /** Who did it, or null if their account is deleted, or if nobody can tell. */
   actor: LogPerson | 'script' | null
   /**
    * Whom it is about. An entry of some kinds has always one, and of others never, so null for

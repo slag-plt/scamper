@@ -3,13 +3,14 @@
 # Makes an account and prints its password.
 #
 # There is no sign-up (server/src/auth.ts explains why): an account is made with
-# this, or by an administrator at /admin. The password is shown once and cannot be
-# read back -- pass it on before closing the terminal.
+# this, or by an administrator at /admin. The password is shown once, unless this is to ask
+# for one, and cannot be read back -- pass it on before closing the terminal.
 #
-#   scripts/server/user-add ada@example.edu "Ada Lovelace" [password]
+#   scripts/server/user-add ada@example.edu "Ada Lovelace"
+#   scripts/server/user-add ada@example.edu "Ada Lovelace" --password   # asks for one
 
 source "$(dirname "$0")/lib.sh"
 
-[ $# -ge 2 ] || usage "$0 <email> <name> [password]"
+[ $# -eq 2 ] || [ "$#${3:-}" = 3--password ] || usage "$0 <email> <name> [--password]"
 
-admin create "$@"
+admin ${3:+--password} create "$1" "$2"

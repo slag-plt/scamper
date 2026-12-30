@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import type { Pool as SqlPool } from 'mysql2/promise'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { accountOf, createAccount } from '../../server/src/accounts'
+import { accountOf, createAccount, hasPassword } from '../../server/src/accounts'
 import { API_ROOT, route, type Stores } from '../../server/src/api'
 import type { Auth } from '../../server/src/auth'
 import { PART_LENGTH } from '../../server/src/event-log'
@@ -413,6 +413,17 @@ describe.each([
         return all.slice(all.findIndex(([kind]) => kind === 'signed-in') + 1)
       }
 
+      test('that someone typed a wrong password for it, and nobody knows who', async () => {
+        const wrong = { email: 'Cleo@example.edu', password: 'a guess' }
+        expect(await post('sign-in/email', wrong)).toBe(401)
+        await vi.waitFor(async () => {
+          expect(await since()).toEqual([['sign-in-failed', null, '1']])
+        })
+        if (!isMariaDb) return
+        const [{ kind, actor, subject }] = (await list()).entries
+        expect([kind, actor, subject?.name]).toEqual(['sign-in-failed', null, 'Cleo'])
+      })
+
       test('their name, with the one before', async () => {
         expect(await post('update-user', { name: ' Ada Lovelace ' })).toBe(200)
         expect(await post('update-user', { name: 'Ada Lovelace' })).toBe(200)
@@ -452,17 +463,25 @@ describe.skipIf(DATABASE_URL === undefined)('the log of the server', () => {
     const env = {
       ...process.env, DATABASE_URL: url, BETTER_AUTH_SECRET: SECRET, BETTER_AUTH_URL: ORIGIN,
     }
-    const admin = (...args: string[]) => execFileSync(
+    const adminWith = (input: string, ...args: string[]) => execFileSync(
       process.execPath, ['--import', 'tsx', 'server/src/admin.ts', ...args],
-      { env, encoding: 'utf-8' })
+      { env, encoding: 'utf-8', input, stdio: 'pipe' })
+    const admin = (...args: string[]) => adminWith('', ...args)
     const email = 'cleo@example.edu'
-    expect(admin('create', 'Cleo@Example.edu', ' Cleo ', 'a password')).toMatch(
-      /email: {4}cleo@example\.edu\n {2}password: a password\n/)
+    // Not as an argument, which others on the same machine could see (#1000).
+    expect(() => admin('create', email, 'Cleo', 'a password')).toThrow('and at most --password')
+    expect(() => admin('create', email, 'Cleo', '--password')).toThrow('There was no password.')
+    expect(adminWith('a password\n', '--password', 'create', 'Cleo@Example.edu', ' Cleo '))
+      .toBe('Whoever is cleo@example.edu signs in with the password that you typed.\n')
     const id = await accountOf(auth, email)
     expect(admin('rename', email, ' Cleo Marsh ')).toContain('is now shown as "Cleo Marsh".')
     expect(admin('chemail', email, 'cleo.marsh@example.edu')).toContain('from now on')
     admin('chemail', 'cleo.marsh@example.edu', email)
-    expect(admin('chpwd', email, 'another one')).toContain('password: another one\n')
+    expect(() => admin('chpwd', email, 'another one')).toThrow('and at most --password')
+    expect(await hasPassword(auth, id, 'a password')).toBe(true)
+    expect(adminWith('another one', '--password', 'chpwd', email)).not.toContain('another one')
+    expect(await hasPassword(auth, id, 'another one')).toBe(true)
+    expect(admin('chpwd', email)).toMatch(/password: \w{16}\n/)
     for (const role of ['instructor', 'administrator']) {
       admin(role, email, 'on')
       admin(role, email, 'off')
@@ -472,6 +491,7 @@ describe.skipIf(DATABASE_URL === undefined)('the log of the server', () => {
       ['script', 'account-renamed', id, 'Cleo Marsh', 'Cleo'],
       ['script', 'changed-address', id, null, email],
       ['script', 'changed-address', id, null, 'cleo.marsh@example.edu'],
+      ['script', 'password-reset', id, null, null],
       ['script', 'password-reset', id, null, null],
       ['script', 'instructor-made', id, null, null],
       ['script', 'instructor-ended', id, null, null],

@@ -11,8 +11,8 @@ import type { Owned } from './stores'
 /** What happened, for the log. Never what is in a file, nor a link. */
 export interface LoggedEvent {
   kind: EventKind
-  /** The id of who did it. Without one, it was a script on the server. */
-  actorId?: string
+  /** The id of who did it, or null if nobody can tell. Without, it was a script on the server. */
+  actorId?: string | null
   /** The id of whom it is about, which each kind has always or never. */
   subjectId?: string
   /** What the project, the lab or the person is called now, or an address that is gone. */
@@ -68,7 +68,7 @@ export class EventLog implements Log {
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [toSql(new Date()), kind, actorId, subjectId, actorId === undefined, name, detail])
     } catch (error) {
-      console.error(`Could not note "${kind}" of ${actorId ?? 'a script'} in the log:`, error)
+      console.error(`Could not note "${kind}" of ${actorId ?? (actorId === null ? 'someone' : 'a script')} in the log:`, error)
     }
   }
 

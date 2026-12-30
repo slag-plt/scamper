@@ -8,10 +8,13 @@
 // holds.
 import { createAuth } from './auth'
 import { connect } from './db'
-import { authBaseUrl, authSecret, databaseUrl } from './env'
+import { authBaseUrl, authSecret, databaseUrl, extraTrustedOrigins } from './env'
 
 export const auth = createAuth(
   connect(databaseUrl()).pool,
   authSecret(),
   authBaseUrl(),
+  // It makes no difference to the tables, but the server does not start with wrong ones. This
+  // runs before that is replaced, so that the old one goes on.
+  extraTrustedOrigins(),
 )

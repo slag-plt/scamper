@@ -263,7 +263,7 @@ CREATE TABLE IF NOT EXISTS events (
   -- One of the `EventKind`s in src/fs/admin.ts.
   kind       VARCHAR(40)  NOT NULL,
   -- Who did it, and whom it is about, which each kind has always or never. NULL once that
-  -- account is gone.
+  -- account is gone. Nobody can tell who did it if a sign-in failed.
   actor_id   VARCHAR(36)  NULL,
   subject_id VARCHAR(36)  NULL,
   -- Whether nobody did it who is signed in, but one of the scripts in scripts/server.

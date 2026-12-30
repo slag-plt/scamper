@@ -804,9 +804,47 @@ describe.skipIf(DATABASE_URL === undefined)('accounts with a password', () => {
     ['may not run labs any more', 'DELETE', '/instructor'],
     ['is deleted', 'DELETE', ''],
   ])('ends all sessions of whoever %s, and closes their pages', async (_, method, path) => {
+    await send('PUT', `/${id}/instructor`)
     await send(method, `/${id}${path}`)
     expect(signedOut).toEqual([`${id}: 0`])
     expect(await signIn(NEW.email, password)).toBe(path !== '')
+  })
+
+  test('ends them the next time, if that did not work at once', async () => {
+    await send('PUT', `/${id}/instructor`)
+    const { internalAdapter } = await auth.$context
+    vi.spyOn(internalAdapter, 'deleteUserSessions').mockRejectedValueOnce(new Error('No connection'))
+    const end = () => stores.accounts.setInstructor(id, false, 'root')
+    await expect(end()).rejects.toThrow('No connection')
+    await end()
+    expect(signedOut).toEqual([`${id}: 0`])
+    expect(await stores.accounts.describe(id)).toMatchObject({ isInstructor: false, sessions: 0 })
+  })
+
+  // Nor does anything else sign one out, except for a script (#996).
+  test.each([
+    ['an administrator', true],
+    ['someone who does not run labs anyway', false],
+  ])('ends no session of %s who may not run labs', async (_, isAdministrator) => {
+    if (isAdministrator) {
+      await run('INSERT INTO administrators (user_id) VALUES (?)', [id])
+      await send('PUT', `/${id}/instructor`)
+    }
+    await run('DELETE FROM events')
+    await send('DELETE', `/${id}/instructor`)
+    expect(await stores.accounts.describe(id)).toMatchObject({ isInstructor: false, sessions: 1 })
+    expect(signedOut).toEqual([])
+    const [events] = await sql.query<RowDataPacket[]>('SELECT kind FROM events')
+    expect(events).toEqual(isAdministrator ? [{ kind: 'instructor-ended' }] : [])
+  })
+
+  test('is compared with a few wrong ones, and then one has to wait', async () => {
+    for (let i = 0; i < 10; i++) {
+      expect(await stores.accounts.hasPassword(id, 'a guess')).toBe(false)
+    }
+    await expect(stores.accounts.hasPassword(id, password)).rejects.toThrow('Too many wrong')
+    // Whoever is not in their account does not have to.
+    expect(await stores.accounts.hasPassword('root', 'a guess')).toBe(false)
   })
 })
 

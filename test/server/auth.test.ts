@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { inspect } from 'node:util'
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { accountOf, createAccount, resetPassword } from '../../server/src/accounts'
 import { authHandlerOf } from '../../server/src/auth'
@@ -90,7 +91,7 @@ const HIDDEN = 'A name cannot have line breaks or hidden characters in it.'
   })
 })
 
-test('a sign-in is noted, but no other request, nor a wrong password', async () => {
+test('a sign-in is noted, also if it fails, but no other request', async () => {
   const note = vi.fn(() => Promise.resolve())
   const { auth, tables } = memoryAuth({ note })
   const ask = await signIn(auth)
@@ -100,7 +101,136 @@ test('a sign-in is noted, but no other request, nor a wrong password', async () 
     body: JSON.stringify({ email: 'ada@example.edu', password: 'wrong' }),
   })
   expect(status).toBe(401)
-  expect(note.mock.calls).toEqual([[{ kind: 'signed-in', actorId: tables.user[0].id }]])
+  const { id } = tables.user[0]
+  await vi.waitFor(() => {
+    expect(note.mock.calls).toEqual([
+      [{ kind: 'signed-in', actorId: id }],
+      [{ kind: 'sign-in-failed', actorId: null, subjectId: id, detail: '1' }],
+    ])
+  })
+})
+
+describe('guessing a password (#990)', () => {
+  const RIGHT = 'the right one'
+  const WAIT = 'Too many wrong passwords. Try again in a second.'
+
+  let auth: ReturnType<typeof memoryAuth>['auth']
+  const note = vi.fn<Log['note']>()
+
+  beforeEach(async () => {
+    note.mockReset().mockResolvedValue()
+    ;({ auth } = memoryAuth({ note }))
+    await createAccount(auth, 'ada@example.edu', 'Ada', RIGHT)
+    await createAccount(auth, 'ben@example.edu', 'Ben', RIGHT)
+  })
+
+  const post = async (path: string, body: object, headers: Record<string, string> = {}) => {
+    const response = await auth.handler(new Request(`${ORIGIN}/api/auth/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, ...headers },
+      body: JSON.stringify(body),
+    }))
+    const { message } = await response.clone().json() as { message?: string }
+    return { status: response.status, message, cookie: cookiesIn(response.headers) }
+  }
+
+  const signIn = async (password: string, who = 'ada', from = '203.0.113.1') => {
+    const { status, message } = await post('sign-in/email',
+      { email: `${who}@example.edu`, password }, { 'x-forwarded-for': from })
+    return [status, message]
+  }
+
+  const guess = (count: number, who?: string) =>
+    Promise.all(Array.from({ length: count }, () => signIn('a guess', who)))
+
+  const INVALID = [401, 'Invalid email or password']
+
+  test('has to wait after ten, also with the right one', async () => {
+    expect(await guess(10)).toEqual(Array(10).fill(INVALID))
+    expect(await signIn('a guess')).toEqual([429, WAIT])
+    expect(await signIn(RIGHT)).toEqual([429, WAIT])
+    // With other capitals it is the same account.
+    expect(await signIn(RIGHT, 'ADA')).toEqual([429, WAIT])
+    await new Promise((resolve) => { setTimeout(resolve, 1000) })
+    expect(await signIn(RIGHT)).toEqual([200, undefined])
+    expect(await signIn('a guess')).toEqual(INVALID)
+  })
+
+  test('is in the way of nobody at another address, or with another account', async () => {
+    await guess(10)
+    expect(await signIn(RIGHT, 'ada', '203.0.113.2')).toEqual([200, undefined])
+    expect(await signIn(RIGHT, 'ben')).toEqual([200, undefined])
+  })
+
+  // A website that someone visits can ask for anything with their address.
+  test.each(['https://elsewhere.example.com', 'null'])(
+    'is no try if a page of another site asks for it: %s', async (origin) => {
+      const body = { email: 'ada@example.edu', password: 'a guess' }
+      // BetterAuth also counts what one address asks for, in all of these tests together.
+      const from = '203.0.113.3'
+      for (let i = 0; i < 12; i++) {
+        expect(await post('sign-in/email', body, { origin, 'x-forwarded-for': from }))
+          .toMatchObject({ status: 403, message: 'Invalid origin' })
+      }
+      expect(await signIn(RIGHT, 'ada', from)).toEqual([200, undefined])
+      expect(note).toHaveBeenCalledOnce()
+    })
+
+  test('has to wait as well after many at once', async () => {
+    const answers = (await guess(30)).map(([status]) => status)
+    expect(answers.filter((status) => status === 401)).toHaveLength(10)
+    expect(answers.filter((status) => status === 429)).toHaveLength(20)
+  })
+
+  test('does not tell whether there is such an account', async () => {
+    expect(await guess(10, 'nobody')).toEqual(Array(10).fill(INVALID))
+    expect(await signIn('a guess', 'nobody')).toEqual([429, WAIT])
+    expect(note).not.toHaveBeenCalled()
+  })
+
+  test('is noted the first time and the tenth', async () => {
+    await guess(10)
+    await vi.waitFor(() => { expect(note).toHaveBeenCalledTimes(2) })
+    expect(note.mock.calls.map(([{ kind, detail }]) => [kind, detail]))
+      .toEqual([['sign-in-failed', '1'], ['sign-in-failed', '10']])
+  })
+
+  test('goes on if that cannot be noted', async () => {
+    const { internalAdapter } = await auth.$context
+    const logged = vi.spyOn(console, 'error').mockReturnValue()
+    const find = internalAdapter.findUserByEmail.bind(internalAdapter)
+    vi.spyOn(internalAdapter, 'findUserByEmail')
+      .mockImplementationOnce(find).mockRejectedValueOnce(new Error('No connection'))
+    expect(await signIn('a guess')).toEqual(INVALID)
+    await vi.waitFor(() => { expect(logged).toHaveBeenCalledOnce() })
+    expect(await signIn(RIGHT)).toEqual([200, undefined])
+  })
+
+  test('has to wait as well on a page that someone finds open', async () => {
+    const { cookie } = await post('sign-in/email', { email: 'ada@example.edu', password: RIGHT })
+    const change = async (currentPassword: string) => (await post(
+      'change-password', { currentPassword, newPassword: 'a new password' }, { cookie })).status
+    for (let i = 0; i < 10; i++) expect(await change('a guess')).toBe(400)
+    expect(await change(RIGHT)).toBe(429)
+    // Which is in the way of nobody who signs in.
+    expect(await signIn(RIGHT)).toEqual([200, undefined])
+  })
+})
+
+// Which another site of the same domain cannot set (#995).
+test.each([
+  ['https://scamper.example.edu', /^__Host-better-auth\.session_token=.*; Path=\/;.* Secure/],
+  ['http://localhost:8080', /^better-auth\.session_token=/],
+])('at %s the session is in a cookie of its own', async (origin, expected) => {
+  const { auth } = memoryAuth(undefined, origin)
+  const { email, password } = await createAccount(auth, 'ada@example.edu', 'Ada')
+  const { headers } = await auth.api.signInEmail({ body: { email, password }, returnHeaders: true })
+  const [cookie, ...others] = headers.getSetCookie()
+  expect(cookie).toMatch(expected)
+  expect(cookie).not.toMatch(/Domain/i)
+  expect(others).toEqual([])
+  const session = await auth.api.getSession({ headers: new Headers({ cookie: cookiesIn(headers) }) })
+  expect(session?.user.email).toBe(email)
 })
 
 // BetterAuth would let three through (#920).
@@ -182,6 +312,65 @@ describe('a new password (#920)', () => {
     expect(await signedIn()).toEqual([true, true, true])
     // The password has changed by then.
     expect((await change(OLD)).status).toBe(400)
+  })
+
+  // BetterAuth compares the present one, and then takes a while for the new one (#999).
+  test('does not take the place of one that it was reset to meanwhile', async () => {
+    const { password } = await auth.$context
+    const { hash } = password
+    const RESET = 'from the administrator'
+    note.mockClear()
+    vi.spyOn(password, 'hash').mockImplementationOnce(async (typed) => {
+      await resetPassword(auth, await accountOf(auth, 'ada@example.edu'), RESET)
+      return hash(typed)
+    })
+    expect((await change(OLD)).status).toBe(400)
+    expect(note).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'own-password-changed' }))
+    const signInWith = (typed: string) => auth.api
+      .signInEmail({ body: { email: 'ada@example.edu', password: typed } })
+      .then(() => true, () => false)
+    expect([await signInWith(NEW), await signInWith(OLD), await signInWith(RESET)])
+      .toEqual([false, false, true])
+  })
+
+  test('does not do so either if it is reset just before it is written', async () => {
+    const { password } = await auth.$context
+    const { verify } = password
+    const id = await accountOf(auth, 'ada@example.edu')
+    let start: () => void = () => undefined
+    // Not from within the request, or BetterAuth would take it for a part of that.
+    const reset = new Promise<void>((resolve) => { start = resolve })
+      .then(() => resetPassword(auth, id, 'from the administrator'))
+    vi.spyOn(password, 'verify').mockImplementationOnce(verify).mockImplementationOnce(async (typed) => {
+      const isRight = await verify(typed)
+      start()
+      await reset
+      return isRight
+    })
+    expect((await change(OLD)).status).toBe(400)
+    const signInWith = (typed: string) => auth.api
+      .signInEmail({ body: { email: 'ada@example.edu', password: typed } })
+      .then(() => true, () => false)
+    expect([await signInWith(NEW), await signInWith('from the administrator')])
+      .toEqual([false, true])
+  })
+
+  test('is not in what is logged if it cannot be written', async () => {
+    const { adapter } = await auth.$context
+    const logged = vi.spyOn(console, 'error').mockReturnValue()
+    vi.spyOn(adapter, 'updateMany').mockRejectedValueOnce(
+      Object.assign(new Error('No connection'), { sql: 'UPDATE account SET password = "the hash"' }))
+    expect((await change(OLD)).status).toBe(500)
+    expect(inspect(logged.mock.calls, { depth: 10 })).not.toContain('the hash')
+    expect(logged).toHaveBeenCalled()
+  })
+
+  test('is the one to sign in with from then on', async () => {
+    expect((await change(OLD)).status).toBe(200)
+    const signInWith = (typed: string) => auth.api
+      .signInEmail({ body: { email: 'ada@example.edu', password: typed } })
+      .then(() => true, () => false)
+    expect([await signInWith(OLD), await signInWith(NEW)]).toEqual([false, true])
   })
 
   test.each([

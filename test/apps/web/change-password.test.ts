@@ -59,6 +59,9 @@ async function newSession() {
 
 const isSignedIn = async (cookie: string) => (await (await ask('get-session', cookie)).json()) !== null
 
+/** What the page has asked the server for. */
+let asked: string[]
+
 beforeEach(async () => {
   ({ auth } = memoryAuth())
   await createAccount(auth, EMAIL, 'Ada', OLD)
@@ -66,8 +69,10 @@ beforeEach(async () => {
   there = await newSession()
   instead = {}
   isSignedOut = false
+  asked = []
   vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
     const path = String(input).split('/api/auth/')[1]
+    asked.push(path)
     const request = () => ask(path, here, init)
     const response = await (instead[path]?.(request, init?.signal) ?? request())
     // As the browser takes them.
@@ -147,6 +152,8 @@ describe('nothing changes, and it says why,', () => {
   test('if the new one is too short', async () => {
     submit(OLD, 'seven77')
     await isRefused('The new password needs at least 8 characters.', /^New password \(/)
+    // Which the server would count as a wrong one.
+    expect(asked).not.toContain('change-password')
   })
 
   // The server does not say which.
@@ -163,7 +170,7 @@ describe('nothing changes, and it says why,', () => {
     instead['change-password'] = () =>
       Promise.resolve(Response.json({ message: 'Too many requests.' }, { status: 429 }))
     submit(OLD, NEW)
-    await isRefused('That was too many tries at once. Wait ten seconds and try again.')
+    await isRefused('That was too many tries. Wait a minute and try again.')
   })
 })
 

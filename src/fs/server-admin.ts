@@ -76,7 +76,7 @@ export class ServerAdmin {
     return (await json<{ password: string }>(response)).password
   }
 
-  /** Says whether someone may run labs, and signs them out if not. */
+  /** Says whether someone may run labs, and signs them out if not, unless they administer too. */
   async setInstructor(id: string, isOne: boolean): Promise<void> {
     await done(await this.ask(isOne ? 'PUT' : 'DELETE', `${pathOf(id)}/instructor`))
   }

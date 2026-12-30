@@ -1,10 +1,18 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth'
-import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api'
+import {
+  APIError,
+  createAuthMiddleware,
+  getIP,
+  getSessionFromCtx,
+  isAPIError,
+} from 'better-auth/api'
 import { MysqlDialect } from 'kysely'
 import type { Pool } from 'mysql2'
 
-import { AccountProblem, goodName } from './accounts'
+import { AccountProblem, goodName, MAX_ADDRESS_LENGTH, withoutQuery } from './accounts'
+import { isHttps } from './env'
 import type { Log } from './event-log'
+import { PasswordTries } from './password-tries'
 import { readAll } from './request-body'
 
 /** Longer than a sign-in can take. */
@@ -56,7 +64,7 @@ export function createAuth(...settings: Parameters<typeof authOptions>) {
 }
 
 /**
- * @param log notes who signs in, and who changes their name or password. Those wait for it.
+ * @param log notes who signs in or fails to, and who changes their name or password
  * @returns how BetterAuth is set up here, for `createAuth` and the tests
  */
 export function authOptions(
@@ -66,6 +74,7 @@ export function authOptions(
   extraOrigins: string[] = [],
   log: Pick<Log, 'note'> = { note: () => Promise.resolve() },
 ) {
+  const tries = new PasswordTries()
   return {
     // Which origins may create a session. BetterAuth defaults this to
     // `[baseURL]`, and refuses anything else with "Invalid origin" -- correct,
@@ -83,6 +92,29 @@ export function authOptions(
     database: { dialect: new MysqlDialect({ pool }), type: 'mysql' },
     secret,
     baseURL,
+    // A browser takes a cookie of such a name only from this very site. Otherwise another one
+    // of the same domain could give someone its own session, and have them work in the account
+    // of somebody else (#995). It has to be `Secure`, so there is no such name without HTTPS.
+    // BetterAuth's own prefix for `Secure` cookies would come before this one.
+    ...(isHttps(baseURL) && {
+      advanced: {
+        cookiePrefix: '__Host-better-auth',
+        useSecureCookies: false,
+        defaultCookieAttributes: { secure: true },
+      },
+    }),
+    databaseHooks: {
+      account: {
+        update: {
+          before: async ({ password }, ctx) => {
+            if (ctx?.path !== '/change-password') return undefined
+            await replacePassword(ctx, password)
+            // Or BetterAuth would do it as well.
+            return false
+          },
+        },
+      },
+    },
     emailAndPassword: {
       enabled: true,
       // Nobody may create their own account. This is the sign-up gate: with it
@@ -93,13 +125,32 @@ export function authOptions(
       requireEmailVerification: false,
     },
     hooks: {
-      // One may change one's name. `/update-user` takes any text for that, and a picture too.
-      before: createAuthMiddleware(({ path, body }) => Promise.resolve(
-        path === '/update-user' ? { context: { body: { name: nameIn(body) } } } : undefined,
-      )),
-      after: createAuthMiddleware(async ({ path, body, context }) => {
+      before: createAuthMiddleware(async (ctx) => {
+        // One may change one's name, for which this takes any text, and a picture too.
+        if (ctx.path === '/update-user') return { context: { body: { name: nameIn(ctx.body) } } }
+        const who = await whoTries(ctx)
+        if (who === undefined) return undefined
+        // BetterAuth looks at that too, but only after this. Any website could use up the tries
+        // of whoever visits it.
+        const origin = ctx.headers?.get('origin') ?? null
+        if (origin !== null && !ctx.context.isTrustedOrigin(origin)) {
+          throw new APIError('FORBIDDEN', { code: 'INVALID_ORIGIN', message: 'Invalid origin' })
+        }
+        orRefuse('TOO_MANY_REQUESTS', () => { tries.begin(who) })
+        return undefined
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const { path, context } = ctx
+        const body: unknown = ctx.body
         const { returned, session, newSession, adapter, internalAdapter, password } = context
-        if (isAPIError(returned)) return
+        const who = await whoTries(ctx)
+        if (isAPIError(returned)) {
+          if (path === '/sign-in/email' && returned.statusCode === 401 && who !== undefined) {
+            // It does not wait for that, or this would show which addresses have an account.
+            void noteWrong(internalAdapter, log, body as { email: string }, tries.wasWrong(who))
+          }
+          return
+        }
 
         // `session` still has the name from before.
         if (path === '/update-user' && session !== null && newSession !== null) {
@@ -141,17 +192,19 @@ export function authOptions(
           // The session itself is deleted when it ends, and tells nothing after that.
           await log.note({ kind: 'signed-in', actorId: userId })
         }
+        if (who !== undefined) tries.wasRight(who)
       }),
     },
     // Requests are limited by address, which a whole class can share: a campus
     // network often has a single public one.
     rateLimit: {
+      // Which BetterAuth does by itself only if NODE_ENV is `production`.
+      enabled: true,
       customRules: {
         // As many as BetterAuth allows of anything else, rather than three. The
         // count starts again after ten seconds without a sign-in.
         '/sign-in/email': { window: 10, max: 100 },
         // Three here too, by default, and a class may be told to do this together.
-        // It is no help in guessing a password: signing in allows more tries.
         '/change-password': { window: 10, max: 30 },
         // The IDE asks this on every page load, and takes a refusal for being
         // signed out. The file routes look up the same session, with no limit.
@@ -195,10 +248,82 @@ function nameIn(body: unknown): string {
   if (typeof name !== 'string' || Object.keys(others).length > 0) {
     throw new APIError('BAD_REQUEST', { message: 'You can only change your name.' })
   }
+  return orRefuse('BAD_REQUEST', () => goodName(name))
+}
+
+/**
+ * @returns what `work` does
+ * @throws APIError with `status` if that is an {@link AccountProblem}
+ */
+function orRefuse<T>(status: 'BAD_REQUEST' | 'TOO_MANY_REQUESTS', work: () => T): T {
   try {
-    return goodName(name)
+    return work()
   } catch (error) {
     if (!(error instanceof AccountProblem)) throw error
-    throw new APIError('BAD_REQUEST', { message: error.message })
+    throw new APIError(status, { message: error.message })
+  }
+}
+
+type Asked = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0]
+
+/** @returns who types a password with what is asked, for {@link PasswordTries}, if anyone */
+async function whoTries(ctx: Asked): Promise<string | undefined> {
+  if (ctx.path === '/sign-in/email') {
+    const { email, password } = (ctx.body ?? {}) as { email?: unknown; password?: unknown }
+    // There is no account with a longer one, nor is there a reason to remember it.
+    if (typeof email !== 'string' || email.length > MAX_ADDRESS_LENGTH) return undefined
+    if (typeof password !== 'string') return undefined
+    const address = ctx.headers === undefined ? null : getIP(ctx.headers, ctx.context.options)
+    return `${email.toLowerCase()} at ${address ?? 'an unknown address'}`
+  }
+  // Someone else can have found their page open.
+  if (ctx.path === '/change-password') return (await getSessionFromCtx(ctx))?.user.id
+  return undefined
+}
+
+/**
+ * Has the new password of someone who changes it, whose hash is `hash`, take the place of the
+ * one that they typed. BetterAuth has compared that some time ago, and would also overwrite
+ * one that was set since then, by a reset (#999).
+ * @throws APIError if theirs is another one by now
+ */
+async function replacePassword(
+  { body, context }: Pick<Asked, 'body' | 'context'>,
+  hash: string | null | undefined,
+): Promise<void> {
+  const { adapter, internalAdapter, session, password } = context
+  const { currentPassword } = body as { currentPassword: string }
+  const credential = await internalAdapter.findCredentialAccount(session?.user.id ?? '')
+  const current = credential?.password ?? ''
+  const isRight = await password.verify({ hash: current, password: currentPassword })
+  const replaced = isRight && await withoutQuery(() => adapter.updateMany({
+    model: 'account',
+    where: [
+      { field: 'id', value: credential?.id ?? '' },
+      { field: 'password', value: current },
+    ],
+    update: { password: hash, updatedAt: new Date() },
+  }))
+  if (!replaced) {
+    throw new APIError('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: 'Invalid password' })
+  }
+}
+
+/** Has the log say that a sign-in failed, the first time in a row, the tenth, and so on. */
+async function noteWrong(
+  accounts: Asked['context']['internalAdapter'],
+  log: Pick<Log, 'note'>,
+  { email }: { email: string },
+  count: number,
+): Promise<void> {
+  if (!/^10*$/.test(count.toString())) return
+  try {
+    const found = await accounts.findUserByEmail(email.toLowerCase())
+    if (found === null) return
+    await log.note({
+      kind: 'sign-in-failed', actorId: null, subjectId: found.user.id, detail: count.toString(),
+    })
+  } catch (error) {
+    console.error('Could not note a wrong password:', error)
   }
 }

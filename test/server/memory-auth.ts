@@ -13,10 +13,11 @@ export const SECRET = 'a-secret-that-only-the-tests-use'
 
 /**
  * @returns the server's own sign-in, keeping its tables in memory rather than
- *          in MariaDB, and with limits on requests, as in production
+ *          in MariaDB
  * @param log as for `authOptions`
+ * @param origin where it says it is, which decides how it makes its cookies
  */
-export function memoryAuth(log?: Pick<Log, 'note'>) {
+export function memoryAuth(log?: Pick<Log, 'note'>, origin = ORIGIN) {
   const tables = {
     user: [] as Record<string, unknown>[],
     session: [],
@@ -28,14 +29,11 @@ export function memoryAuth(log?: Pick<Log, 'note'>) {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
     {} as Pool,
     SECRET,
-    ORIGIN,
+    origin,
     [],
     log,
   )
-  const auth: Auth = betterAuth({
-    ...options,
-    database: memoryAdapter(tables),
-    rateLimit: { ...options.rateLimit, enabled: true },
-  }) as unknown as Auth
+  const auth: Auth =
+    betterAuth({ ...options, database: memoryAdapter(tables) }) as unknown as Auth
   return { auth, tables }
 }

@@ -73,6 +73,7 @@ services:
       DATABASE_URL: mysql://${MARIADB_USER:-scamper}:${MARIADB_PASSWORD}@db:3306/${MARIADB_DATABASE:-scamper}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL in .env}
+      SCAMPER_TRUSTED_ORIGINS: ${SCAMPER_TRUSTED_ORIGINS:-}
 
   server:
     image: ghcr.io/slag-plt/scamper-server:${SCAMPER_TAG:-latest}
@@ -129,6 +130,9 @@ services:
       # `/api` until the server is up, which is exactly what the IDE's offline
       # state is for.
       - server
+    environment:
+      # Who is believed when they say from which address a request comes.
+      SCAMPER_TRUSTED_PROXIES: ${SCAMPER_TRUSTED_PROXIES:-private_ranges}
     ports:
       # Published on every interface, unlike `server`: this is the public face,
       # and the platform in front of it (the Reclaim Cloud endpoint, say)

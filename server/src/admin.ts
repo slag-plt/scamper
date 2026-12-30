@@ -14,6 +14,9 @@
 // to be signed in. That makes the first administrator, who can do the rest on a page
 // (#920, admin-routes.ts).
 
+import { createInterface } from 'node:readline'
+import { Writable } from 'node:stream'
+
 import { createAuth } from './auth'
 import { connect } from './db'
 import { authBaseUrl, authSecret, databaseUrl } from './env'
@@ -22,8 +25,8 @@ import { EventLog } from './event-log'
 import { MariaDbAccounts } from './mariadb-accounts'
 
 const USAGE = `Usage:
-  account create <email> <name> [password]   make an account
-  account reset  <email> [password]          set a new password, ending sessions
+  account create <email> <name> [--password] make an account
+  account reset  <email> [--password]        set a new password, ending sessions
   account rename <email> <name>              change the name shown for an account
   account chemail <email> <new email>        change the address they sign in with
   account list                               every account
@@ -34,11 +37,45 @@ const USAGE = `Usage:
 
 \`chpwd\` is accepted for \`reset\`, matching scripts/server/user-chpwd.
 
-A password is generated when not given. It is shown once and cannot be read
-back afterwards -- only replaced -- so pass it on before closing the terminal.`
+A password is generated, unless --password has this ask for one, or read it from
+stdin. A generated one is shown once and cannot be read back afterwards -- only
+replaced -- so pass it on before closing the terminal.`
 
-/** Prints the credential an administrator has to hand over, set apart. */
-function announce(email: string, password: string): void {
+/** Has a command ask for a password. As an argument, others on the machine could see it. */
+const ASK = '--password'
+
+/**
+ * @returns the password that someone types, without showing it, or the first line of stdin
+ * @throws if there is none
+ */
+async function typedPassword(): Promise<string> {
+  const isTyped = process.stdin.isTTY
+  if (isTyped) process.stderr.write('Password: ')
+  const lines = createInterface({
+    input: process.stdin,
+    // Where it would show what is typed.
+    output: new Writable({ write: (_text, _encoding, done) => { done() } }),
+    terminal: isTyped,
+  })
+  let password = ''
+  for await (const line of lines) {
+    password = line
+    break
+  }
+  if (isTyped) process.stderr.write('\n')
+  if (password === '') throw new Error('There was no password.')
+  return password
+}
+
+/**
+ * Prints the credential an administrator has to hand over, set apart. Not a password that
+ * they typed, which was not shown then either.
+ */
+function announce(email: string, password: string, isTyped: boolean): void {
+  if (isTyped) {
+    console.log(`Whoever is ${email} signs in with the password that you typed.`)
+    return
+  }
   console.log('')
   console.log(`  email:    ${email}`)
   console.log(`  password: ${password}`)
@@ -52,7 +89,7 @@ async function main(): Promise<number> {
   // off, so without this TypeScript reads every argument as a definite string
   // and calls the checks below dead code.
   const argv: (string | undefined)[] = process.argv.slice(2)
-  const [command, ...args] = argv
+  const [command, ...args] = argv.filter((each) => each !== ASK)
 
   if (command === undefined || command === 'help' || command === '--help') {
     console.log(USAGE)
@@ -84,26 +121,29 @@ async function main(): Promise<number> {
   try {
     switch (command) {
       case 'create': {
-        const [email, name, password] = args
-        if (email === undefined || name === undefined) {
-          console.error('create needs an email address and a name.')
+        const [email, name, ...others] = args
+        if (email === undefined || name === undefined || others.length > 0) {
+          console.error(`create needs an email address and a name, and at most ${ASK}.`)
           return 1
         }
         const person = tidied({ name, email })
-        announce(person.email, await accounts.create(person, by, password))
+        const chosen = argv.includes(ASK) ? await typedPassword() : undefined
+        announce(person.email, await accounts.create(person, by, chosen), chosen !== undefined)
         return 0
       }
 
       case 'reset':
       case 'chpwd': {
-        const [email, password] = args
-        if (email === undefined) {
-          console.error('reset needs an email address.')
+        const [email, ...others] = args
+        if (email === undefined || others.length > 0) {
+          console.error(`reset needs an email address, and at most ${ASK}.`)
           return 1
         }
-        const reset = await accounts.resetPassword(await accountOf(auth, email), by, password)
+        const id = await accountOf(auth, email)
+        const chosen = argv.includes(ASK) ? await typedPassword() : undefined
+        const reset = await accounts.resetPassword(id, by, chosen)
         console.log(`Signed out every session for ${email}.`)
-        announce(email, reset)
+        announce(email, reset, chosen !== undefined)
         return 0
       }
 
@@ -188,12 +228,13 @@ async function main(): Promise<number> {
           console.error(`${command} needs an email address, and then on or off.`)
           return 1
         }
-        await accounts.setRole(await accountOf(auth, email), command, is === 'on', by)
+        const isSignedOut =
+          await accounts.setRole(await accountOf(auth, email), command, is === 'on', by)
         const what = command === 'instructor' ? 'run labs' : 'administer this server'
         console.log(
           is === 'on'
             ? `${email} may ${what}.`
-            : `${email} may not ${what} any more, and is signed out everywhere.`,
+            : `${email} may not ${what}${isSignedOut ? ' any more, and is signed out everywhere' : ''}.`,
         )
         return 0
       }

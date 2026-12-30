@@ -354,6 +354,10 @@ test.each([
     'Ada removed someone whose account is deleted from "New"'],
   [entry('account-deleted', { actor: 'script', subject: null, name: 'cleo@example.edu' }),
     'Someone on the server deleted the account "cleo@example.edu"'],
+  [entry('sign-in-failed', { actor: null, name: null, detail: '1' }),
+    'Someone typed a wrong password for Ben'],
+  [entry('sign-in-failed', { actor: null, name: null, detail: '100' }),
+    'Someone typed 100 wrong passwords in a row for Ben'],
   [entry('from-the-future' as EventKind), 'Ada from-the-future'],
 ])('an entry %# is a sentence', (each, sentence) => {
   expect(wordsOf(each)).toBe(sentence)

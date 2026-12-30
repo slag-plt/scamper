@@ -156,11 +156,14 @@ export interface PasswordProblem {
   isUnsure?: boolean
 }
 
+/** The fewest characters that a password can have, by BetterAuth. */
+const MIN_PASSWORD_LENGTH = 8
+
 /** What to say for the codes that BetterAuth refuses a password with. */
 const PASSWORD_PROBLEMS: Partial<Record<string, PasswordProblem>> = {
   INVALID_PASSWORD: { field: 'current', message: 'That is not your current password.' },
   PASSWORD_TOO_SHORT: {
-    field: 'new', message: 'The new password needs at least 8 characters.',
+    field: 'new', message: `The new password needs at least ${MIN_PASSWORD_LENGTH} characters.`,
   },
   // Either of the two.
   PASSWORD_TOO_LONG: { message: 'A password can have at most 128 characters.' },
@@ -178,6 +181,9 @@ export async function changePassword(
   currentPassword: string,
   newPassword: string,
 ): Promise<'changed' | 'signed-out' | PasswordProblem> {
+  // The server would count that as a wrong password, and have them wait after some.
+  const tooShort = PASSWORD_PROBLEMS.PASSWORD_TOO_SHORT
+  if (newPassword.length < MIN_PASSWORD_LENGTH && tooShort !== undefined) return tooShort
   const answer = await client.changePassword({
     currentPassword,
     newPassword,
@@ -187,7 +193,7 @@ export async function changePassword(
   const { status = 0, code = '' } = answer?.error ?? {}
   if (status === 401) return 'signed-out'
   if (status === 429) {
-    return { message: 'That was too many tries at once. Wait ten seconds and try again.' }
+    return { message: 'That was too many tries. Wait a minute and try again.' }
   }
   if (status >= 400 && status < 500) {
     return PASSWORD_PROBLEMS[code] ?? { message: 'Scamper could not change your password.' }

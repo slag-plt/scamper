@@ -171,11 +171,12 @@ export function useAccountActions(
     `${name} may run labs now.`,
   )
 
-  async function endInstructor({ id, name }: AccountEntry) {
+  async function endInstructor({ id, name, isAdministrator }: AccountEntry) {
     const isWanted = await modalConfirm({
       title: `Should ${name} not run labs any more?`,
       message:
-        'They do not see the projects of any lab then, and are signed out everywhere. Their ' +
+        'They do not see the projects of any lab then' +
+        `${isAdministrator ? '' : ', and are signed out everywhere'}. Their ` +
         'labs stay as they are, and are there again if you make them an instructor later.',
       confirmLabel: 'End Running Labs',
       danger: true,
@@ -185,7 +186,7 @@ export function useAccountActions(
     await change(
       `Changing ${name}`,
       (admin) => admin.setInstructor(id, false),
-      `${name} may not run labs any more, and is signed out.`,
+      `${name} may not run labs any more${isAdministrator ? '' : ', and is signed out'}.`,
     )
   }
 
