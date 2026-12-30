@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { acquireLock, releaseLock, takeLock, waitForLock } from '../single-instance'
+import * as SingleInstance from '../single-instance'
 
 /*
  * Only one tab at a time works with the files in this browser (see single-instance.ts).
@@ -119,7 +119,7 @@ export function useOneTab(hooks: OneTabHooks) {
   /** Goes on by itself once no other tab has the files. */
   function wait() {
     waiting = new AbortController()
-    void waitForLock(waiting.signal, lose).then((isHeld) => { if (isHeld) goOn() })
+    void SingleInstance.waitForLock(waiting.signal, lose).then((isHeld) => { if (isHeld) goOn() })
   }
 
   function goOn() {
@@ -136,16 +136,16 @@ export function useOneTab(hooks: OneTabHooks) {
 
   /** @returns whether this tab has the files now. If not, the other one cannot save. */
   async function takeOver(): Promise<boolean> {
-    if (await acquireLock(lose)) return true
+    if (await SingleInstance.acquireLock(lose)) return true
     unsaved.value = await askOtherTab()
     if (unsaved.value !== null) return false
-    await takeLock(lose)
+    await SingleInstance.takeLock(lose)
     return true
   }
 
   /** @returns whether this tab has the files, which it gets if no other one does */
   async function isFree(): Promise<boolean> {
-    if (!(await acquireLock(lose))) return false
+    if (!(await SingleInstance.acquireLock(lose))) return false
     listen()
     return true
   }
@@ -185,7 +185,7 @@ export function useOneTab(hooks: OneTabHooks) {
   /** Leaves the files to other tabs, as when this page goes away. */
   function release() {
     stopListening()
-    releaseLock()
+    SingleInstance.releaseLock()
   }
 
   return { elsewhere, unsaved, isAsking, claim, isFree, lose, useHere, release }

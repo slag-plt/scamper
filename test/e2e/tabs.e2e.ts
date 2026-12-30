@@ -66,6 +66,11 @@ test('the second tab goes on with what was typed in the first, and back', () =>
 test('nothing behind the dialog can be reached with the keyboard', () =>
   onComputerWithDisk(async (computer) => {
     const [, second] = await openTwo(computer)
+    await second.evaluate(() => {
+      document.querySelector('dialog[open]')?.addEventListener('close', () => {
+        Object.assign(window, { wasShut: true })
+      })
+    })
     for (let i = 0; i < 4; i++) {
       await second.keyboard.press('Escape')
       await second.keyboard.press('Tab')
@@ -74,6 +79,8 @@ test('nothing behind the dialog can be reached with the keyboard', () =>
         document.activeElement?.closest('dialog') !== null)).toBe(true)
     }
     await dialog(second, OPEN).waitFor()
+    // Not even for a moment, as by a browser after a few times Esc.
+    expect(await second.evaluate(() => 'wasShut' in window)).toBe(false)
   }))
 
 test('it goes on by itself once the first tab is closed', () =>

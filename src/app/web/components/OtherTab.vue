@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
 import AppModal from './AppModal.vue'
 import type { Elsewhere } from '../composables/use-one-tab'
 
@@ -11,6 +12,15 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{ use: [] }>()
+
+// After a few times Esc, a browser shuts any dialog. It would open again at once, but a key
+// pressed before that would reach what is behind it.
+function keepOpen(e: KeyboardEvent) {
+  if (e.key === 'Escape') e.preventDefault()
+}
+
+onMounted(() => { window.addEventListener('keydown', keepOpen, { capture: true }) })
+onUnmounted(() => { window.removeEventListener('keydown', keepOpen, { capture: true }) })
 </script>
 
 <template>
