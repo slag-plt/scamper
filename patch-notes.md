@@ -56,6 +56,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - You can now share a file from Scratch: click Share at the top right while it is open, and Scamper moves it into a project of its own, with copies of the files that it imports.
 - You can now work on a project together: click Share at the top right of any project but Scratch to make a link, and whoever follows it and signs in sees your changes as you type, and you see theirs.
 - When you sign in, Scamper now offers to copy the projects that you made in this browser into your account, and Copy to Project in the File menu puts a copy of the open file into another project.
+- A new project is no longer lost if you press Create while the page with your projects is still loading.
 - Your files can now be in projects, such as one for each lab: click Projects at the top right to make one, and find your files from before in the project Scratch.
 - Export All as Zip now keeps files in other text encodings, such as one saved by an older spreadsheet, exactly as they are.
 - If you are signed in and the server does not answer when you reload Scamper, it now says so and keeps trying, instead of showing the files that are only in your browser.
