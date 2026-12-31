@@ -344,6 +344,9 @@ describe('other ways to leave a file', () => {
     await ask()
     const goOnline = await goOffline()
     await answer(dialog, button)
+    // An uploaded file is read first, which takes a while on a busy computer.
+    await vi.waitFor(() => { expect(fetch).toHaveBeenCalled() })
+    await flushPromises()
     expect(editor().value).toBe('lab, edited')
     await goOnline()
     type('lab, edited more')

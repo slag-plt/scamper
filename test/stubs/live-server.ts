@@ -148,7 +148,7 @@ export class LiveServer {
    */
   async unplug(): Promise<() => Promise<void>> {
     const real = globalThis.fetch
-    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
     await this.stop()
     return async () => {
       vi.stubGlobal('fetch', real)
