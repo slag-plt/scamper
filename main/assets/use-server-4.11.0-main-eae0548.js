@@ -1,0 +1,1 @@
+import{Y as e,q as t}from"./theme-4.11.0-main-eae0548.js";import{l as n,u as r,v as i}from"./unsaved-edits-4.11.0-main-eae0548.js";function a(a,o){let s=e(null),c=t(!1),l=!1;async function u(){if(s.value!==null)return;let e=await n();a.session=r(),e instanceof i?s.value=e:a.canSignIn&&!l&&(l=!0,a.askToSignIn(o)),c.value=!0}return{server:s,isKnown:c,find:u}}export{a as t};

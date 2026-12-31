@@ -1,0 +1,1 @@
+var e=null,t=`Scamper-Account`;function n(t){e=t}function r(){return e}export{r as n,n as r,t};

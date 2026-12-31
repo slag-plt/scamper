@@ -1,0 +1,1 @@
+function e(e,t=`file`){return e.includes(`/`)?`A ${t} name cannot have a slash (/) in it.`:e===`.`||e===`..`?`A ${t} cannot be called ${e}`:null}function t(e){let t=e.lastIndexOf(`.`);return t<=0?[e,``]:[e.slice(0,t),e.slice(t)]}function n(e,t){return e===``||e.includes(`.`)?e:e+t}export{t as n,n as r,e as t};

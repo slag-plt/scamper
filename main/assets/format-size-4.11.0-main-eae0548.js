@@ -1,0 +1,1 @@
+var e=[`B`,`KB`,`MB`,`GB`,`TB`];function t(t){if(!Number.isFinite(t)||t<0)return`—`;let n=t,r=0;for(;n>=1024&&r<e.length-1;)n/=1024,r++;return`${r===0?Math.round(n).toString():n<10?n.toFixed(1):Math.round(n).toString()} ${e[r]}`}export{t};

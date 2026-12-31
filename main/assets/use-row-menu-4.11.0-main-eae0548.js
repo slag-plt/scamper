@@ -1,0 +1,1 @@
+import{T as e,Y as t,q as n}from"./theme-4.11.0-main-eae0548.js";function r(){let r=t(null),i=n({x:0,y:0});async function a(t,n){let a=n.currentTarget,o=r.value?.id===t.id;if(r.value=null,o)return;await e(),a.focus();let{left:s,bottom:c}=a.getBoundingClientRect();i.value={x:s,y:c+2},r.value=t}return{menuFor:r,menuPos:i,toggleMenu:a}}export{r as t};
