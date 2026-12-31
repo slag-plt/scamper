@@ -15,6 +15,7 @@ import {
   parseNumberLiteral,
   parseStringLiteral,
 } from './literals.js'
+import { readForms, whatIsWrong, type Part } from './malformed.js'
 import { repairBrackets, type Stretch } from './repair.js'
 import { reservedWords } from './reserved-words.js'
 import { pairs } from './util.js'
@@ -111,6 +112,15 @@ class Ctx {
     return L.mkRange(locOf(begin, this.lineStarts), locOf(end, this.lineStarts))
   }
 
+  // Read at most once, as there can be many that are malformed, and mostly there are none.
+  private forms?: Map<number, Part>
+
+  /** The parts of the form that starts where `node` does. */
+  formAt(node: SyntaxNode): Part | undefined {
+    this.forms ??= readForms(this.parsed.text)
+    return this.forms.get(node.from)
+  }
+
   /** `node` as it was parsed. */
   text(node: SyntaxNode): string {
     return this.parsed.text.slice(node.from, node.to)
@@ -170,11 +180,8 @@ function withGroupedChildren(cs: SyntaxNode[]): SyntaxNode[] {
 // conversions below only have to read past them: they keep every part of a form
 // that is there, and put an Unknown where one is not (#804).
 //
-// Each node type gets a short, human-readable description of what it's
-// supposed to look like -- not as precise as the old hand-written parser's
-// per-arity messages (Lezer's tree doesn't expose *why* a span failed to
-// parse the way explicit arity checks did), but a meaningful step up from a
-// single generic message for every malformed form.
+// What is wrong with a form is said by malformed.ts, if it can tell. Otherwise
+// there is a short description of what the form is supposed to look like.
 const formDescriptions: Record<string, string> = {
   Lambda: 'lambda expression (a list of parameters and a body)',
   If: 'if expression (a guard, an if-branch, and an else-branch)',
@@ -205,7 +212,9 @@ function reportSyntaxError(ctx: Ctx, node: SyntaxNode): void {
   }
   const desc =
     formDescriptions[node.type.name] ?? `${node.type.name.toLowerCase()} expression`
-  ctx.report(node, `Malformed ${desc}.`)
+  const form = ctx.formAt(node)
+  const problem = form && whatIsWrong(form, node.type.name === 'Application')
+  ctx.report(node, problem ?? `Malformed ${desc}.`)
 }
 
 /**

@@ -39,7 +39,8 @@ export interface Stretch {
 /** One change to the source at `at`: text put before it, or a character blanked. */
 type Edit = { at: number; insert: string } | { at: number; insert?: undefined }
 
-const tokenParser = parser.configure({ top: 'Tokens' })
+/** Parses a program as the flat list of its tokens. */
+export const tokenParser = parser.configure({ top: 'Tokens' })
 
 const closerOf: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
 

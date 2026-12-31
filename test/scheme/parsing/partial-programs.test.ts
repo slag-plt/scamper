@@ -156,13 +156,13 @@ describe('what is reported', () => {
     ['(define f (lambda (n) (* n n))', ['This "(" is never closed.']],
     ['(f 1))', ['This ")" does not close anything.']],
     ['(f "a)', ['This string is never closed.', 'This "(" is never closed.']],
-    ['(lambda (x) a b)', ['Malformed lambda expression (a list of parameters and a body).']],
+    ['(lambda (x) a b)', ['A lambda needs a list of parameters and a body, but this one has 2 bodies. Put them in a begin.']],
     // Once, for the lambda that has two bodies, and not for the define around it.
     // Nor for a form that is known to be unfinished.
     ['(define f (if 1', ['This "(" is never closed: 2 closing brackets are missing.']],
     [
       '(define f (lambda (x) (f x) (g x)))',
-      ['Malformed lambda expression (a list of parameters and a body).'],
+      ['A lambda needs a list of parameters and a body, but this one has 2 bodies. Put them in a begin.'],
     ],
   ])('%s', (src, messages) => {
     expect(partial(src).messages.sort()).toEqual(messages.sort())
