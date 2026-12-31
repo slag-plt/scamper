@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import * as SingleInstance from '../../../src/app/web/single-instance'
 import { FakeLocks } from '../../stubs/locks'
 
@@ -60,6 +60,43 @@ describe('single-instance guard', () => {
     // reason for using Web Locks over a timestamped file -- no stale lock.
     locks.hold(LOCK_NAME)()
     expect(locks.isHeld(LOCK_NAME)).toBe(false)
+  })
+
+  test('is told if another tab takes it', async () => {
+    const locks = FakeLocks.install()
+    const onLost = vi.fn()
+    await SingleInstance.acquireLock(onLost)
+    void locks.request(LOCK_NAME, { steal: true }, () => new Promise(() => undefined))
+    await vi.waitFor(() => { expect(onLost).toHaveBeenCalledOnce() })
+    expect(SingleInstance.holdsLock()).toBe(false)
+  })
+
+  test('is not told once it has given it back itself', async () => {
+    const locks = FakeLocks.install()
+    const onLost = vi.fn()
+    await SingleInstance.acquireLock(onLost)
+    SingleInstance.releaseLock()
+    void locks.request(LOCK_NAME, { steal: true }, () => new Promise(() => undefined))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(onLost).not.toHaveBeenCalled()
+  })
+
+  test('waits until the other tab is closed, unless that is no longer wanted', async () => {
+    const locks = FakeLocks.install()
+    const close = locks.hold(LOCK_NAME)
+    const [kept, ended] = [new AbortController(), new AbortController()]
+    const waits = [kept, ended].map(({ signal }) => SingleInstance.waitForLock(signal, vi.fn()))
+    ended.abort()
+    close()
+    expect(await Promise.all(waits)).toEqual([true, false])
+    expect(SingleInstance.holdsLock()).toBe(true)
+  })
+
+  test('takes it from another tab', async () => {
+    const locks = FakeLocks.install()
+    locks.hold(LOCK_NAME)
+    await SingleInstance.takeLock(vi.fn())
+    expect(SingleInstance.holdsLock()).toBe(true)
   })
 
   test('runs anyway where Web Locks is unavailable', async () => {

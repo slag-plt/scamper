@@ -9,7 +9,6 @@ import {
   shallowRef,
   watch,
 } from 'vue'
-import * as SingleInstance from '../single-instance'
 import { announceAccountChange, onAccountChange } from '../account-change'
 import {
   firstConfig,
@@ -43,6 +42,7 @@ import NoticeBar from '../../shared/NoticeBar.vue'
 import ResultsPane from './ResultsPane.vue'
 import CodeMirrorEditor from './CodeMirrorEditor.vue'
 import IdeStatusBar from './IdeStatusBar.vue'
+import OtherTab from './OtherTab.vue'
 import StartHere from './StartHere.vue'
 import example from '../example.scm?raw'
 import type { CursorStatus } from '../codemirror/enclosing-form'
@@ -54,6 +54,7 @@ import {
   type LiveStatus,
 } from '../composables/use-live-evaluation'
 import { useExampleChecks } from '../composables/use-example-checks'
+import { useOneTab } from '../composables/use-one-tab'
 import { canStepEntry, useRepl, type ReplEntry } from '../composables/use-repl'
 import { useSyntaxTree } from '../composables/use-syntax-tree'
 import { useValues } from '../composables/use-values'
@@ -161,9 +162,6 @@ import {
 } from '../patch-notes'
 
 // ---------- config ----------
-
-const OTHER_INSTANCE_MESSAGE =
-  'Another instance of Scamper is open. Please close that instance and try again.'
 
 const DEFAULT_CONFIG: Config = {
   lastOpenedFilename: null,
@@ -3024,33 +3022,67 @@ async function handlePageHide() {
   releaseTab()
 }
 
+// Only one tab at a time works with files that are in this browser.
+const oneTab = useOneTab({
+  async handOver() {
+    // Which can open a file, or make one.
+    await starting?.catch(() => undefined)
+    stopPrograms()
+    const name = currentFile.value
+    try {
+      await fileSession?.finishOpenFile()
+    } catch {
+      return name ?? 'your file'
+    }
+    letGoOfFiles()
+    return null
+  },
+  letGo: letGoOfFiles,
+  reload: () => { window.location.reload() },
+})
+
+/** Stops everything that could change a file, or that shows what one held. */
+function stopPrograms() {
+  stopRuns()
+  session.stopEverything()
+  repl.close()
+}
+
+function letGoOfFiles() {
+  stopPrograms()
+  discardOpenFile()
+}
+
 /**
- * Takes the lock that tells other tabs about this one.
- * @returns false if there can only be one, and another tab is open
+ * @returns whether other tabs have to leave the files alone that this one works with. No
+ *          other has files that are only in the page, and there the browser may refuse the
+ *          lock as well (#915).
  */
-function claimTab(): Promise<boolean> {
-  // No other tab has these files. The browser may refuse the lock as well (#915).
-  if (isInMemory.value) return Promise.resolve(true)
-  if (unsavedEdits === null) return SingleInstance.acquireLock()
-  unsavedEdits.hold()
-  return Promise.resolve(true)
+const isOnlyTab = () => !isInMemory.value && unsavedEdits === null
+
+/** Waits until this tab may work with the files, and tells other tabs about it. */
+async function claimTab(): Promise<void> {
+  unsavedEdits?.hold()
+  if (isOnlyTab()) await oneTab.claim()
 }
 
 function releaseTab() {
-  SingleInstance.releaseLock()
+  oneTab.release()
   unsavedEdits?.release()
 }
 
 async function handlePageShow(e: PageTransitionEvent) {
   isPageHidden = false
   // Only a bfcache restore needs this; a fresh load acquires in onMounted.
-  if (!e.persisted) return
-  if (!(await claimTab())) {
-    displayError(OTHER_INSTANCE_MESSAGE)
-    // Or its old text could go into the history on top of what the other tab saves.
-    if (fileSession?.getOpenFile()?.state === 'saved') discardOpenFile()
+  if (!e.persisted || oneTab.elsewhere.value !== null) return
+  // Its old text could go into the history on top of what another tab saves, so it is
+  // closed then, unless it has edits that are stored nowhere else.
+  const isStored = (fileSession?.getOpenFile()?.state ?? 'saved') === 'saved'
+  if (isStored && isOnlyTab() && !(await oneTab.isFree())) {
+    oneTab.lose()
     return
   }
+  await claimTab()
   // Another tab can have edited the files in this browser meanwhile.
   void takeNewerVersion()
 }
@@ -3126,7 +3158,12 @@ const focusWrapper = () => {
 
 // ---------- lifecycle ----------
 
-onMounted(async () => {
+/** Everything until there is something to work with. */
+let starting: Promise<void> | null = null
+
+onMounted(() => { starting = start() })
+
+async function start() {
   if (fileServer !== null) {
     stopWatchingAccount = onAccountChange(() => {
       // Which would lose the files of this page, and they are nobody else's.
@@ -3205,10 +3242,7 @@ onMounted(async () => {
       .then(takeNewerVersion)
   })
 
-  if (!(await claimTab())) {
-    loadingContent.value = OTHER_INSTANCE_MESSAGE
-    return
-  }
+  await claimTab()
 
   // visibilitychange is a document event; pagehide/pageshow fire at the window
   // and never reach a document listener.
@@ -3258,7 +3292,7 @@ onMounted(async () => {
   await openOnArrival()
   await offerLocalFiles()
   await shareOnArrival()
-})
+}
 
 let paneObserver: ResizeObserver | null = null
 
@@ -3559,8 +3593,17 @@ onUnmounted(() => {
     </main>
   </div>
   <div v-show="isLoading" class="loading">
-    <div class="loading-content">{{ loadingContent }}</div>
+    <div v-if="oneTab.elsewhere.value === null" class="loading-content">
+      {{ loadingContent }}
+    </div>
   </div>
+  <OtherTab
+    v-if="oneTab.elsewhere.value !== null"
+    :elsewhere="oneTab.elsewhere.value"
+    :unsaved="oneTab.unsaved.value"
+    :is-asking="oneTab.isAsking.value"
+    @use="oneTab.useHere"
+  />
   <SignInModal
     :open="showSignIn"
     :methods="signInMethods"

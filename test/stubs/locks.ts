@@ -1,13 +1,23 @@
 /** The subset of `LockGrantedCallback` that is used here. */
 type Granted<T> = (lock: Lock | null) => T | PromiseLike<T>
 
+/** Someone who has a lock. */
+interface Holder {
+  /** Settles once they give it back, or lose it. */
+  done: Promise<unknown>
+  /** Tells them that it was taken from them. */
+  onStolen: () => void
+}
+
+const aborted = () => new DOMException('The lock request is aborted', 'AbortError')
+
 /**
  * A stand-in for `navigator.locks`: the holder keeps a name until the promise it
- * returns settles. Whoever asks for it meanwhile waits, or gets nothing with
- * `ifAvailable`.
+ * returns settles, or until someone steals it. Whoever asks for it meanwhile waits, or
+ * gets nothing with `ifAvailable`.
  */
 export class FakeLocks {
-  private readonly held = new Map<string, Promise<unknown>>()
+  private readonly held = new Map<string, Holder>()
 
   /** Installs one as this page's, for the tabs that a test opens in it. */
   static install(): FakeLocks {
@@ -23,8 +33,14 @@ export class FakeLocks {
 
   /** Has another tab hold `name`, until the returned function is called. */
   hold(name: string): () => void {
-    this.held.set(name, new Promise(() => undefined))
-    return () => this.held.delete(name)
+    let giveBack!: () => void
+    const done = new Promise<void>((resolve) => { giveBack = resolve })
+    const holder = { done, onStolen: giveBack }
+    this.held.set(name, holder)
+    return () => {
+      if (this.held.get(name) === holder) this.held.delete(name)
+      giveBack()
+    }
   }
 
   isHeld(name: string): boolean {
@@ -41,12 +57,28 @@ export class FakeLocks {
     ...rest: [Granted<T>] | [LockOptions, Granted<T>]
   ): Promise<T> {
     const [options, callback] = rest.length === 1 ? [{}, rest[0]] : rest
-    while (this.held.has(name)) {
-      if (options.ifAvailable === true) return callback(null)
-      await this.held.get(name)
+    const { ifAvailable, signal, steal } = options
+    if (steal === true) {
+      const holder = this.held.get(name)
+      this.held.delete(name)
+      holder?.onStolen()
+    }
+    for (let holder; (holder = this.held.get(name)) !== undefined;) {
+      if (ifAvailable === true) return callback(null)
+      await holder.done
+      if (signal?.aborted === true) throw aborted()
     }
     const result = Promise.resolve(callback({ name, mode: 'exclusive' }))
-    this.held.set(name, result)
-    return result.finally(() => { this.held.delete(name) })
+    return new Promise<T>((resolve, reject) => {
+      const giveBack = this.hold(name)
+      const holder = this.held.get(name)
+      if (holder !== undefined) {
+        holder.onStolen = () => {
+          giveBack()
+          reject(aborted())
+        }
+      }
+      result.finally(giveBack).then(resolve, reject)
+    })
   }
 }
