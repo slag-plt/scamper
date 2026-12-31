@@ -141,7 +141,7 @@ describe('scope checking (strict exports)', () => {
     mockFS({ 'm.scm': '(define foo 1)\n(define bar 2)\n(export foo)' })
     expect(await scopeErrors('(import "m.scm")\nfoo')).toEqual([])
     expect(await scopeErrors('(import "m.scm")\nbar')).toEqual([
-      "Undefined variable 'bar'",
+      'bar is not defined.',
     ])
   })
 
@@ -153,7 +153,7 @@ describe('scope checking (strict exports)', () => {
   test('a module with no export statement exports nothing', async () => {
     mockFS({ 'm.scm': '(define foo 1)' })
     expect(await scopeErrors('(import "m.scm")\nfoo')).toEqual([
-      "Undefined variable 'foo'",
+      'foo is not defined.',
     ])
   })
 
@@ -217,13 +217,13 @@ describe('a module exported function can call its private helpers (regression)',
     const out = await withImportedModule(MOD, undefined, 'helper')
     expect(out.length).toBe(1)
     expect(out[0]).toContain('helper')
-    expect(out[0]).toContain('not found')
+    expect(out[0]).toContain('helper is not defined')
   })
 
   test('the private helper is NOT reachable as a qualified member', async () => {
     const out = await withImportedModule(MOD, 'm', 'm.helper')
     expect(out.length).toBe(1)
-    expect(out[0]).toContain('not found')
+    expect(out[0]).toContain('helper is not defined')
   })
 
   test('a private helper calling another private helper also resolves', async () => {

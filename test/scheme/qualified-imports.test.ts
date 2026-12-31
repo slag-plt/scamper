@@ -48,7 +48,7 @@ describe('qualified imports: scope checking', () => {
 
   test("a qualified import does NOT inject the module's names unqualified", async () => {
     expect(await scopeErrors('(import image img)\nrgb-red')).toEqual([
-      "Undefined variable 'rgb-red'",
+      'rgb-red is not defined. Write img.rgb-red to use it.',
     ])
   })
 
@@ -109,7 +109,7 @@ describe('qualified imports: scope checking', () => {
       [],
     )
     expect(await scopeErrors('(import "utils.scm" u)\nhelper')).toEqual([
-      "Undefined variable 'helper'",
+      'helper is not defined. Write u.helper to use it.',
     ])
     expect(await scopeErrors('(import "utils.scm" u)\nu.missing')).toEqual([
       "Module 'u' (utils.scm) has no exported binding 'missing'",
@@ -146,7 +146,7 @@ describe('qualified imports: runtime', () => {
     })
     expect(out.length).toBe(1)
     expect(out[0]).toContain('rgb-red')
-    expect(out[0]).toContain('not found')
+    expect(out[0]).toContain('rgb-red is not defined. Write img.rgb-red to use it.')
   })
 
   test('a user define does not shadow a qualified module internal name', async () => {

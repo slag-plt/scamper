@@ -1,7 +1,7 @@
 import * as L from '../lpm'
 import { Fiber } from '../lpm/fiber.js'
 import { runFiberOnScheduler } from '../lpm/run.js'
-import { builtinLibs } from '../lpm/builtin-registry.js'
+import { builtinLibs, libraryIncludes } from '../lpm/builtin-registry.js'
 import * as A from '../scheme/ast.js'
 import { tokenizeAndParse } from '../scheme/index.js'
 import { jsVar } from '../js/index.js'
@@ -13,15 +13,6 @@ import { ModuleDoc, moduleDocOf } from '../scheme/docstring/module-doc.js'
 
 import { librarySources } from './generated/sources.js'
 import { compileLibrary } from './precompile.js'
-
-/**
- * The libraries a library includes, so that importing `image` alone also
- * provides colors, drawings and scenes (#845). It is written here because an
- * `export` lists each name, and `image` passes on all of them.
- */
-export const libraryIncludes: ReadonlyMap<string, readonly string[]> = new Map([
-  ['image', ['scene', 'drawing', 'color']],
-])
 
 /**
  * Runs a standard library module, given as its compiled program in the
@@ -233,5 +224,5 @@ export async function initializeLibs(): Promise<void> {
   initialized = true
 }
 
-export { builtinLibs }
+export { builtinLibs, libraryIncludes }
 export default builtinLibs

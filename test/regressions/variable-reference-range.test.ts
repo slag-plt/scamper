@@ -8,10 +8,10 @@ import { runProgram } from '../harness.js'
 // `VarHandler`'s two errors were raised with no range at all, so a misspelled
 // name -- the most common mistake a student makes -- arrived unlocated:
 //
-//   Runtime error: Variable not found: nosuchvar
+//   Runtime error: nosuchvar is not defined.
 //
 // The scope check does warn about an unbound name before the program runs
-// (src/scheme/scope.ts:135-144 pushes `Undefined variable '<name>'` at the
+// (src/scheme/scope.ts pushes the same `<name> is not defined.` at the
 // reference's own range, and the IDE squiggles it), so this error is not the
 // student's only signal. It is the only one that says which reference the run
 // actually *reached*, picking out one of two identical typos.
@@ -31,13 +31,13 @@ afterEach(() => {
 describe('an unresolved variable reports where it is (#753)', () => {
   test('the range covers the name alone, not the form holding it', async () => {
     expect(await runProgram('(+ 1 nosuchvar)')).toEqual([
-      'Runtime error [1:6-1:14]: Variable not found: nosuchvar',
+      'Runtime error [1:6-1:14]: nosuchvar is not defined.',
     ])
   })
 
   test('a bare reference reports itself', async () => {
     expect(await runProgram('nosuchvar')).toEqual([
-      'Runtime error [1:1-1:9]: Variable not found: nosuchvar',
+      'Runtime error [1:1-1:9]: nosuchvar is not defined.',
     ])
   })
 
@@ -48,7 +48,7 @@ describe('an unresolved variable reports where it is (#753)', () => {
     expect(
       await runProgram(`(define ok 1)
 (+ ok nosuchvar)`),
-    ).toEqual(['Runtime error [2:7-2:15]: Variable not found: nosuchvar'])
+    ).toEqual(['Runtime error [2:7-2:15]: nosuchvar is not defined.'])
   })
 
   // As with `let` and `if`, the frame's `origin` decides this and its `hidden`
@@ -57,7 +57,7 @@ describe('an unresolved variable reports where it is (#753)', () => {
   test("a reference inside a library call reports the student's own name", async () => {
     expect(
       await runProgram('(map (lambda (x) nosuchvar) (list 1))'),
-    ).toEqual(['Runtime error [1:18-1:26]: Variable not found: nosuchvar'])
+    ).toEqual(['Runtime error [1:18-1:26]: nosuchvar is not defined.'])
   })
 
   // An imported file is 'import', not 'builtin', so it keeps its own range and
@@ -72,7 +72,7 @@ describe('an unresolved variable reports where it is (#753)', () => {
     expect(
       await runProgram(`(import "m.scm")
 (twice 2)`),
-    ).toEqual(['Runtime error [m.scm 2:20-2:28]: Variable not found: nosuchvar'])
+    ).toEqual(['Runtime error [m.scm 2:20-2:28]: nosuchvar is not defined.'])
   })
 })
 
@@ -94,7 +94,7 @@ describe('a variable used before it is defined reports where it is (#753)', () =
       await runProgram(`(define a b)
 (define b 1)`),
     ).toEqual([
-      'Runtime error [1:11-1:11]: Variable not found: b',
+      'Runtime error [1:11-1:11]: b is not defined.',
     ])
   })
 })

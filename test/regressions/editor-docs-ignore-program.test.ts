@@ -137,25 +137,24 @@ describe('hovering over a name whose library is not imported', () => {
   test('shows its documentation and the import that is missing', async () => {
     const text = await hover('(circle 1)')
     expect(text).toContain(LIBRARY)
-    expect(text).toContain(
-      '**Missing import:** add `(import drawing)` or `(import image)` to use this name.')
+    expect(text).toContain('Add (import image) to use it.')
   })
 
-  test('names only libraries that document it the same way', async () => {
-    // lab and reactive have an html? too, with documentation of their own.
-    expect(await hover('(html? 1)')).toContain('add `(import image)` to use')
+  test('names every library that has it, but not what another one includes', async () => {
+    expect(await hover('(html? 1)'))
+      .toContain('Add (import image) or (import lab) or (import reactive) to use it.')
   })
 
   test('gives the name to write if its library has an alias', async () => {
     const text = await hover('(import image img)\n(circle 1)')
-    expect(text).toContain('**Imported as `img`:** write `img.circle` to use this name.')
-    expect(text).not.toContain('Missing import')
+    expect(text).toContain('Write img.circle to use it.')
+    expect(text).not.toContain('Add')
   })
 
   test('there is no such note for a name that the program has', async () => {
     for (const src of ['(import image)\n(circle 1)', '(map 1)', `${DOC}(define circle 1)\n(circle 1)`]) {
       expect(await hover(src), src).toBeDefined()
-      expect(await hover(src), src).not.toContain('Missing import')
+      expect(await hover(src), src).not.toContain('to use it.')
     }
   })
 })

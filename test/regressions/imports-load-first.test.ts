@@ -74,7 +74,7 @@ describe('imports come first', () => {
     expect(await messages('(import \n(import image)')).not.toContain(LATE)
     // It is only in the wrong place, so what it brings is still known.
     expect(await messages('(define x 1)\n(import image)\n(circle nope)'))
-      .toEqual([LATE, "Undefined variable 'nope'"])
+      .toEqual([LATE, 'nope is not defined.'])
   })
 })
 

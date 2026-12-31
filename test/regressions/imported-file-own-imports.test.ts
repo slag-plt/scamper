@@ -6,7 +6,7 @@ import { reductionTrace, runProgram } from '../harness.js'
 //
 // A function that an imported file exports saw the definitions of its own file,
 // but the imports of the file that called it. So a library that only the helper
-// imported was "Variable not found", and one that both files had a different
+// imported was "... is not defined", and one that both files had a different
 // version of was silently the wrong one.
 
 /** Runs `src` with `how`, its imports read from `files`, by name. */
@@ -99,7 +99,7 @@ describe("an imported file's functions use nothing of the program's (#859)", () 
   test('not a library that the file itself does not import', async () => {
     const files = { 'helper.scm': '(define-export g (lambda () (pitch? "A")))' }
     expect(await run(files, '(import music)\n(import "helper.scm")\n(g)')).toEqual([
-      expect.stringContaining('Variable not found: pitch?'),
+      expect.stringContaining('pitch? is not defined.'),
     ])
   })
 

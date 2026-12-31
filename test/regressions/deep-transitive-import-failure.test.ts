@@ -10,7 +10,7 @@ import { ScamperDiagnostic } from '../../src/scheme/diagnostic'
 // failure is reported. Scope checking only re-derived diagnostics for the
 // top-level program's own imports, so a failure below the first level produced
 // no error at all -- names a deep module should export went missing with no
-// explanation, surfacing later only as confusing "Undefined variable" errors.
+// explanation, surfacing later only as confusing "... is not defined" errors.
 //
 // The fix has loadTransitiveImports collect below-top-level failures and
 // scopeCheckProgram surface them, pointing at the top-level import that pulled

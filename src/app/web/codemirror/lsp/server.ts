@@ -302,7 +302,8 @@ export class ScamperLanguageServer {
     }
     const f = frame(doc)
     const offset = positionToOffset(params.position, doc.lineStarts, doc.text.length)
-    const result = await hoverAt(f.src, f.in(offset), f.folder)
+    const isLinted = !this.contexts.has(params.textDocument.uri)
+    const result = await hoverAt(f.src, f.in(offset), f.folder, isLinted)
     if (result === null) {
       return null
     }

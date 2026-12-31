@@ -11,7 +11,7 @@ describe('color', () => {
   // arity behavior is `rgb`'s, covered by the `rgb` test below.
   test('color is no longer bound', async () => {
     expect(await runProgram('(import image)\n(color 255 0 0 255)')).toEqual([
-      'Runtime error: Variable not found: color',
+      'Runtime error: color is not defined.',
     ])
   })
 

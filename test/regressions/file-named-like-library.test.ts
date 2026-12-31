@@ -53,7 +53,7 @@ describe('a file with the name of a library is another module (#878)', () => {
 
   test('the file has only its own names', async () => {
     expect(await warnings(`(import "image")\n${CIRCLE}`))
-      .toEqual(["Undefined variable 'circle'"])
+      .toEqual(['circle is not defined. Add (import image) to use it.'])
   })
 
   test('other programs still see the library', async () => {

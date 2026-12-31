@@ -1,5 +1,6 @@
 import * as L from '../lpm'
 import { ICE } from '../lpm'
+import { notDefinedMsg } from '../lpm/not-defined.js'
 import { ScamperDiagnostic, isPlaceable, mkDiagnostic } from './diagnostic.js'
 import * as A from './ast.js'
 import { astChildNodes } from './comments.js'
@@ -126,6 +127,10 @@ function checkPatternNames(
  */
 type QualifiedModules = Map<string, { source: SymbolDB.Source; exports: Set<string> }>
 
+/** @returns the names, such as `img.circle`, that a program with `modules` has `name` under */
+const qualifiedNamesOf = (name: string, modules: QualifiedModules): string[] =>
+  [...modules].filter(([, { exports }]) => exports.has(name)).map(([alias]) => `${alias}.${name}`)
+
 /** The names that are, or for all that can be told may be, bound at top level. */
 interface Names {
   includes: (name: string) => boolean
@@ -178,7 +183,7 @@ function scopeCheckExp(
         mkDiagnostic(
           'Scope',
           'warning',
-          `Undefined variable '${e.name}'`,
+          notDefinedMsg(e.name, qualifiedNamesOf(e.name, qualified)),
           e.range,
         ),
       )

@@ -10,7 +10,7 @@ import { patchSchedulerYieldForTests } from '../util'
 // Regression test for #329: a file module was loaded by running its program in
 // an *empty* environment, so the standard library was unavailable while the
 // module loaded. Any top-level statement needing a prelude/runtime binding
-// failed at load time with "Variable not found" -- which broke `struct`
+// failed at load time with "... is not defined" -- which broke `struct`
 // entirely (it expands to calls to `##mkCtorFn##` and friends, which live in
 // the `runtime` library).
 //

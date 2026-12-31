@@ -164,31 +164,31 @@ describe('scope checking', () => {
 
   describe('undefined variables', () => {
     test('a bare reference', async () => {
-      expect(await scopeErrors('foo')).toEqual(["Undefined variable 'foo'"])
+      expect(await scopeErrors('foo')).toEqual(['foo is not defined.'])
     })
     test('the head of an application', async () => {
       expect(await scopeErrors('(nope 1 2)')).toEqual([
-        "Undefined variable 'nope'",
+        'nope is not defined.',
       ])
     })
     test('an argument of an application', async () => {
       expect(await scopeErrors('(+ 1 bar)')).toEqual([
-        "Undefined variable 'bar'",
+        'bar is not defined.',
       ])
     })
     test('inside a lambda body', async () => {
       expect(await scopeErrors('(lambda (x) y)')).toEqual([
-        "Undefined variable 'y'",
+        'y is not defined.',
       ])
     })
     test('a lambda parameter is not visible outside the lambda', async () => {
       expect(await scopeErrors('(define f (lambda (x) x))\nx')).toEqual([
-        "Undefined variable 'x'",
+        'x is not defined.',
       ])
     })
     test('a let binding is not visible outside the let', async () => {
       expect(await scopeErrors('(let ([x 1]) 0)\nx')).toEqual([
-        "Undefined variable 'x'",
+        'x is not defined.',
       ])
     })
     test('letrec: a binder is in scope in sibling binding values (not a scope error)', async () => {
@@ -198,23 +198,23 @@ describe('scope checking', () => {
     })
     test('inside an if branch', async () => {
       expect(await scopeErrors('(if #t x 2)')).toEqual([
-        "Undefined variable 'x'",
+        'x is not defined.',
       ])
     })
     test('inside a match scrutinee', async () => {
       expect(await scopeErrors('(match x [_ 0])')).toEqual([
-        "Undefined variable 'x'",
+        'x is not defined.',
       ])
     })
     test('inside a match branch body', async () => {
       expect(await scopeErrors('(match 5 [x y])')).toEqual([
-        "Undefined variable 'y'",
+        'y is not defined.',
       ])
     })
     test('a match pattern variable is not visible in a sibling branch', async () => {
       expect(
         await scopeErrors('(match (cons 1 2) [(cons a b) 0] [_ a])'),
-      ).toEqual(["Undefined variable 'a'"])
+      ).toEqual(['a is not defined.'])
     })
   })
 
@@ -238,7 +238,7 @@ describe('scope checking', () => {
     })
     test('a genuinely undefined name is still flagged', async () => {
       expect(await scopeErrors('(define f (lambda (n) (nope n)))')).toEqual([
-        "Undefined variable 'nope'",
+        'nope is not defined.',
       ])
     })
   })
@@ -317,7 +317,7 @@ describe('scope checking', () => {
     test('only names the module actually defines are imported', async () => {
       mockFS({ 'utils.scm': '(define-export helper 1)' })
       expect(await scopeErrors('(import "utils.scm")\nmissing')).toEqual([
-        "Undefined variable 'missing'",
+        'missing is not defined.',
       ])
     })
     test('a missing file is reported as a diagnostic', async () => {
@@ -336,7 +336,7 @@ describe('scope checking', () => {
       mockFS({ 'bad.scm': '(define-export f (if))\n(define-export g (lambda (n) n)' })
       expect(await scopeErrors('(import "bad.scm")\n(f g h)')).toEqual([
         expect.stringContaining("The file 'bad.scm' has an error on line 1: "),
-        "Undefined variable 'h'",
+        'h is not defined.',
       ])
       // Until it is mended.
       mockFS({ 'bad.scm': '(define-export f 1)' })
@@ -358,7 +358,7 @@ describe('scope checking', () => {
       })
       expect(await scopeErrors('(import "a.scm")\nfromA')).toEqual([])
       expect(await scopeErrors('(import "a.scm")\nfromB')).toEqual([
-        "Undefined variable 'fromB'",
+        'fromB is not defined.',
       ])
     })
     test('imports resolve through several layers, exposing only direct names', async () => {
@@ -369,10 +369,10 @@ describe('scope checking', () => {
       })
       expect(await scopeErrors('(import "a.scm")\nfromA')).toEqual([])
       expect(await scopeErrors('(import "a.scm")\nfromB')).toEqual([
-        "Undefined variable 'fromB'",
+        'fromB is not defined.',
       ])
       expect(await scopeErrors('(import "a.scm")\nfromC')).toEqual([
-        "Undefined variable 'fromC'",
+        'fromC is not defined.',
       ])
     })
     test('defining a name already brought in by an import is disallowed', async () => {
@@ -631,7 +631,7 @@ test('letrec: a forward reference is in scope (a runtime, not a scope, concern)'
 })
 
 test('an undefined variable is reported by the scope-check pass', async () => {
-  expect(await scopeErrors('(+ x 1)')).toEqual(["Undefined variable 'x'"])
+  expect(await scopeErrors('(+ x 1)')).toEqual(['x is not defined.'])
 })
 
 test('duplicate binders in a lambda and a struct', async () => {
@@ -693,7 +693,7 @@ describe('scope-checking a program that does not parse', () => {
 
   test('what is wrong in the rest of it is still reported', async () => {
     expect(await warnings('(define f (if))\n(f zzz)')).toEqual([
-      "Undefined variable 'zzz'",
+      'zzz is not defined.',
     ])
   })
 

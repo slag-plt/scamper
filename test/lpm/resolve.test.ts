@@ -300,7 +300,7 @@ describe('walking out of nested scopes', () => {
     await expectCorner(
       '(define f (lambda (x) (list (let ([y 1]) y) y)))\n(f 1)',
       ['list@-1:-1', 'y@0:0', 'y@-1:-1', 'f@-1:-1'],
-      ['Runtime error [1:45-1:45]: Variable not found: y'],
+      ['Runtime error [1:45-1:45]: y is not defined.'],
     )
   })
 

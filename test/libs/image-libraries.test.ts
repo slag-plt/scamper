@@ -98,7 +98,7 @@ describe('what each library provides', () => {
   test('a retired name is not found', async () => {
     for (const name of [...RETIRED, ...RETIRED_CANVAS]) {
       expect(await runProgram(`(import image)\n${name}`)).toEqual([
-        `Runtime error: Variable not found: ${name}`,
+        `Runtime error: ${name} is not defined.`,
       ])
     }
   })
@@ -107,7 +107,7 @@ describe('what each library provides', () => {
     expect(await runProgram('(import canvas)')).toEqual([expect.stringContaining('canvas')])
     for (const name of ['reactive-canvas', 'animate-with', 'canvas-onclick!', 'make-canvas']) {
       expect(await runProgram(`(import image)\n(import reactive)\n${name}`)).toEqual([
-        `Runtime error: Variable not found: ${name}`,
+        `Runtime error: ${name} is not defined.`,
       ])
     }
   })

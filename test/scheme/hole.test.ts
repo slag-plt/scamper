@@ -98,7 +98,7 @@ describe('hole evaluation', () => {
     // one and names no hole. It is located at the name since #753, as every
     // unresolved reference now is.
     expect(await runProgram('???')).toEqual([
-      'Runtime error [1:1-1:3]: Variable not found: ???',
+      'Runtime error [1:1-1:3]: ??? is not defined.',
     ])
   })
 

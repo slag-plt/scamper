@@ -250,7 +250,7 @@ describe('the folder also counts', () => {
     const src = '(import "shapes/parts.scm")\npart\npart'
     expect(await analyze(src, 'labs')).toEqual([])
     expect((await analyze(src)).map((d) => d.message))
-      .toContain("Undefined variable 'part'")
+      .toContain('part is not defined. Add (import lab) to use it.')
     expect((await completionsFor(src, src.length, undefined, 'labs')).map((c) => c.label))
       .toContain('part')
     expect(await referencesAt(src, src.length - 1, 'labs')).toHaveLength(2)
@@ -297,7 +297,7 @@ describe('the folder also counts', () => {
       method: 'textDocument/didOpen',
       params: { textDocument: { uri, languageId: 'scheme', version: 1, text: '(import "shapes/parts.scm")\npart' } },
     }))
-    await expect.poll(() => sent.at(-1)).toContain("Undefined variable 'part'")
+    await expect.poll(() => sent.at(-1)).toContain('part is not defined.')
     server.setFolder(uri, 'labs')
     await expect.poll(() => sent.at(-1)).toContain('"diagnostics":[]')
   })
