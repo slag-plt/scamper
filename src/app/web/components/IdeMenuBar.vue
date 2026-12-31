@@ -350,16 +350,9 @@ const runMenu = computed<MenuItem[]>(() => [
   // wrong for most people reading it. Mod+Enter is the same on all of them.
   { label: 'Run', kbd: appShortcut.run, disabled: isRunning.value, run: () => session.execute() },
   { label: 'Stop', disabled: !isRunning.value, run: () => { session.stopRun() } },
-  // Stop-then-run: what a student means by "restart" is a clean run of the
-  // code as it stands, not a resumption of the one in flight.
-  {
-    label: 'Restart',
-    disabled: !isRunning.value,
-    run: () => {
-      session.stopRun()
-      return session.execute()
-    },
-  },
+  // What a student means by "restart" is a clean run of the code as it stands, not
+  // a resumption of the one in flight, which this stops.
+  { label: 'Restart', disabled: !isRunning.value, run: () => session.execute() },
   { separator: true },
   // A toggle rather than a command, and it belongs here rather than in View:
   // it decides *when* the program runs, not how anything is displayed.

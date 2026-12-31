@@ -10,6 +10,7 @@ import { folderOf } from '../../../fs/fs'
 import type { ScamperError } from '../../../lpm/error'
 import type { ProgramRenderers } from '../../../lpm/program-renderers'
 import { snapshot } from '../../../lpm/util'
+import { stoppedByHand } from '../stopped-run'
 
 /**
  * The REPL window's transcript and the session behind it (#399).
@@ -332,7 +333,10 @@ export function useRepl(debug?: DebugOutput): Repl {
     open,
     submit,
     interrupt: () => {
+      if (!isBusy.value) return
       session.value?.interrupt()
+      // An entry is one statement, so there is no need to say which.
+      record(stoppedByHand())
     },
     noteEdit: () => {
       // Only with a session open: an edit made before one is opened is part of

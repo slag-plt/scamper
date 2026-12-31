@@ -69,7 +69,7 @@ import { useOffPage } from '../composables/use-off-page'
 import { providePanels } from '../composables/use-panels'
 import type { PanelId } from '../panel-layout'
 import Scamper from '../../../scamper'
-import { ScamperError, type Range, type Value } from '../../../lpm'
+import type { Range, Value } from '../../../lpm'
 import { SimpleErrorChannel } from '../../../lpm/output/simple-error'
 import type { OpenFile } from '../../../live/open-file'
 import type { LiveDocument } from '../live-document'
@@ -108,7 +108,6 @@ import { download } from '../../shared/download'
 import { findText } from '../file-search'
 import { FileSession, UnsavedEditsError } from '../file-session'
 import { withOpenFile } from '../with-open-file'
-import { appShortcut } from '../edit-commands'
 import { archiveFilename, buildArchive } from '../archive'
 import ModalHost from './ModalHost.vue'
 import {
@@ -362,7 +361,7 @@ const session = provideScamperSession(resultsRef, {
   },
   onError: (src, e) => {
     announcer.noteError(e)
-    // Closing the IDE stops the program, which is an error too.
+    // What the program left running, such as a timer, can fail once the IDE has closed.
     if (isEditorLoaded()) editor().addRuntimeError(src, e)
   },
   onProbe: debugConsole.print,
@@ -371,6 +370,7 @@ const session = provideScamperSession(resultsRef, {
     editor().clearRuntimeErrors()
     debugConsole.clear()
   },
+  onStopped: () => { announcer.say('Stopped') },
 })
 
 // ---------- what the compiler says ----------
@@ -441,7 +441,6 @@ const live = useLiveEvaluation({
       isLiveRunStarting = false
     }
   },
-  stopRun: () => { session.stopRun() },
   currentRunId: () => session.currentRun.value,
   // A run of its own would tear down the one the trace is collecting, and
   // there is nothing to run before a file is open or while one is loading.
@@ -455,15 +454,9 @@ const live = useLiveEvaluation({
     !isLoadingFile &&
     !isCollectingTrace.value &&
     isEditorLoaded(),
-  reportTimeout: (limitMs) => {
+  timeOut: (limitMs) => {
+    session.timeOutRun(limitMs)
     announcer.say(`Stopped after ${(limitMs / 1000).toString()} seconds`)
-    resultsRef.value?.display?.report(
-      new ScamperError(
-        'Runtime',
-        `This program was still running after ${(limitMs / 1000).toString()} seconds, so Autorun stopped it. ` +
-          `Press ${appShortcut.run} to run it without a time limit.`,
-      ),
-    )
   },
 })
 
@@ -1709,7 +1702,7 @@ async function openBinaryFile(filename: string) {
  * is saved for that, as a program that keeps changing it would never let it be.
  */
 function stopRuns() {
-  session.stopRun()
+  session.abandonRun()
   // One scheduled by the last keystroke, and the ones behind the example marks.
   live.cancel()
   examples.cancel()
@@ -3363,7 +3356,7 @@ onUnmounted(() => {
   stopWatchingConnection?.()
   stopWatchingAccount?.()
   Connectivity.stop()
-  session.stopRun()
+  session.abandonRun()
   // The REPL's handlers outlive its entries by design -- a timer an entry
   // started keeps firing -- so the window going away has to be what ends them.
   repl.close()

@@ -279,5 +279,5 @@ test('stopping an import entry of a REPL leaves the session usable', async () =>
   finish('(display "too late")')
   await session.evaluate('x')
   session.end()
-  expect(out.log).toEqual([expect.stringContaining('cancelled'), '7'])
+  expect(out.log).toEqual(['7'])
 })

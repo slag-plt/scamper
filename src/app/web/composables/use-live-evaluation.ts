@@ -51,8 +51,6 @@ export type LiveStatus = 'off' | 'idle' | 'pending' | 'running'
 export interface LiveEvaluationHooks {
   /** Starts a run of the current file. Resolves once it has been scheduled. */
   run: () => Promise<void> | void
-  /** Stops the run in flight, if any. */
-  stopRun: () => void
   /** The id of the run in flight, or null if nothing is running. */
   currentRunId: () => string | null
   /**
@@ -60,8 +58,8 @@ export interface LiveEvaluationHooks {
    * wants them at all, which is {@link liveEvaluation} and checked here.
    */
   canRun: () => boolean
-  /** Says that a live run was stopped for taking longer than `limitMs`. */
-  reportTimeout: (limitMs: number) => void
+  /** Stops the live run in flight, which has taken longer than `limitMs`, and says so. */
+  timeOut: (limitMs: number) => void
 }
 
 export interface LiveEvaluationOptions {
@@ -128,8 +126,7 @@ export function useLiveEvaluation(
   function watchdogFired(id: string) {
     watchdogId = null
     if (hooks.currentRunId() !== id) return
-    hooks.stopRun()
-    hooks.reportTimeout(runLimitMs)
+    hooks.timeOut(runLimitMs)
   }
 
   /**

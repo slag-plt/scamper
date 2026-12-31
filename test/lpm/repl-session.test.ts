@@ -171,7 +171,7 @@ describe('interrupting a REPL entry', () => {
     // The point of the test: a cancelled task never reaches onComplete, so
     // without the session settling it here this await would never return.
     await pending
-    expect(out.text).toContain('cancelled')
+    expect(out.lines).toEqual([])
     await session.evaluate('(+ 1 2)')
     expect(out.lines.at(-1)).toBe('3')
     session.end()
@@ -239,7 +239,7 @@ test('an entry stopped while it waited does not disturb the next', async () => {
     waiting.get('a.txt')?.('too late')
     waiting.get('b.txt')?.('in time')
     await second
-    expect(out.lines).toEqual([expect.stringContaining('cancelled'), '"in time"'])
+    expect(out.lines).toEqual(['"in time"'])
     session.end()
   } finally {
     vi.restoreAllMocks()

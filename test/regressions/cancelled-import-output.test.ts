@@ -20,7 +20,7 @@ patchSchedulerYieldForTests()
  * requeue it -- but the action itself cannot be called off. Work already in
  * flight ran all the way to that chokepoint, reporting into the cancelled run's
  * channels on the way, so a student pressing stop during an import saw
- * "Evaluation cancelled" followed by the import's failure message or the
+ * that it was stopped, followed by the import's failure message or the
  * imported file's compile diagnostics. The run really was stopped; the extra
  * lines were noise from an action nobody was waiting on any more.
  *
@@ -75,8 +75,6 @@ describe('a cancelled async action reports nothing (#577)', () => {
       await sleep(QUANTUM_WAIT_MS)
 
       sched.cancelTask(task.id)
-      expect(task.ch.errLog).toHaveLength(1)
-      expect(task.ch.errLog[0]).toContain('cancelled')
 
       // The read fails once the student has already stopped the run.
       load.reject(new Error('gone'))
@@ -84,8 +82,7 @@ describe('a cancelled async action reports nothing (#577)', () => {
       sched.pauseExecution()
       await sleep(QUANTUM_WAIT_MS)
 
-      // 'Evaluation cancelled' is the whole of what the student is told.
-      expect(task.ch.errLog).toHaveLength(1)
+      expect(task.ch.errLog).toEqual([])
       expect(task.ch.log).toEqual([])
     })
   })
@@ -98,7 +95,6 @@ describe('a cancelled async action reports nothing (#577)', () => {
       await sleep(QUANTUM_WAIT_MS)
 
       sched.cancelTask(task.id)
-      expect(task.ch.errLog).toHaveLength(1)
 
       // The load succeeds after the cancel, but the file is broken: its
       // diagnostics belong to a run that is over.
@@ -107,8 +103,7 @@ describe('a cancelled async action reports nothing (#577)', () => {
       sched.pauseExecution()
       await sleep(QUANTUM_WAIT_MS)
 
-      expect(task.ch.errLog).toHaveLength(1)
-      expect(task.ch.errLog[0]).toContain('cancelled')
+      expect(task.ch.errLog).toEqual([])
     })
   })
 
@@ -130,8 +125,7 @@ describe('a cancelled async action reports nothing (#577)', () => {
       sched.pauseExecution()
       await sleep(QUANTUM_WAIT_MS)
 
-      expect(task.ch.errLog).toHaveLength(1)
-      expect(task.ch.errLog[0]).toContain('cancelled')
+      expect(task.ch.errLog).toEqual([])
       expect(task.ch.log).toEqual([])
     })
   })
@@ -163,8 +157,7 @@ describe('a cancelled async action reports nothing (#577)', () => {
     await sleep(QUANTUM_WAIT_MS)
     expect(task.ch.log).toEqual([])
 
-    sched.cancelTask(task.id)
-    expect(task.ch.errLog).toHaveLength(1)
+    expect(sched.cancelTask(task.id)).toBeDefined()
 
     // The fetch or read the primitive was waiting on fails after the stop.
     rejectAction(new Error('the fetch failed'))
@@ -172,8 +165,7 @@ describe('a cancelled async action reports nothing (#577)', () => {
     sched.pauseExecution()
     await sleep(QUANTUM_WAIT_MS)
 
-    expect(task.ch.errLog).toHaveLength(1)
-    expect(task.ch.errLog[0]).toContain('cancelled')
+    expect(task.ch.errLog).toEqual([])
     expect(task.ch.log).toEqual([])
   })
 })

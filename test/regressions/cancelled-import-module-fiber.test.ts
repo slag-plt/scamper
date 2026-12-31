@@ -121,10 +121,7 @@ describe('a cancel reaches the module fiber an import spawned (#578)', () => {
       loadOf('mod.scm').resolve('(display "printed") (error "the module ran")')
       await settle(sched)
 
-      // 'Evaluation cancelled' is the whole of what the student is told.
-      expect(task.ch.errLog).toEqual([
-        expect.stringContaining('cancelled') as unknown as string,
-      ])
+      expect(task.ch.errLog).toEqual([])
       expect(task.ch.log).toEqual([])
     })
   })
@@ -142,14 +139,11 @@ describe('a cancel reaches the module fiber an import spawned (#578)', () => {
       await sleep(QUANTUM_WAIT_MS)
 
       sched.cancelTask(task.id)
-      expect(task.ch.errLog).toHaveLength(1)
 
       loadOf('inner.scm').resolve('(error "the nested module ran")')
       await settle(sched)
 
-      expect(task.ch.errLog).toEqual([
-        expect.stringContaining('cancelled') as unknown as string,
-      ])
+      expect(task.ch.errLog).toEqual([])
       expect(task.ch.log).toEqual([])
     })
   })
@@ -170,9 +164,7 @@ describe('a cancel reaches the module fiber an import spawned (#578)', () => {
       loadOf('inner.scm').resolve('(error "the nested module ran")')
       await settle(sched)
 
-      expect(task.ch.errLog).toEqual([
-        expect.stringContaining('cancelled') as unknown as string,
-      ])
+      expect(task.ch.errLog).toEqual([])
       expect(task.ch.log).toEqual([])
     })
   })

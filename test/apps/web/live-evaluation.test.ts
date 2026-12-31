@@ -21,7 +21,6 @@ import {
 function mockHooks(overrides: Partial<LiveEvaluationHooks> = {}) {
   const state = {
     runs: 0,
-    stops: 0,
     timeouts: [] as number[],
     /** What `currentRunId` reports; null stands for "nothing is running". */
     runId: null as string | null,
@@ -32,13 +31,12 @@ function mockHooks(overrides: Partial<LiveEvaluationHooks> = {}) {
       state.runs += 1
       state.runId = `run-${state.runs.toString()}`
     },
-    stopRun: () => {
-      state.stops += 1
-      state.runId = null
-    },
     currentRunId: () => state.runId,
     canRun: () => state.allowed,
-    reportTimeout: (limitMs) => state.timeouts.push(limitMs),
+    timeOut: (limitMs) => {
+      state.timeouts.push(limitMs)
+      state.runId = null
+    },
     ...overrides,
   }
   return { state, hooks }
@@ -190,7 +188,6 @@ describe('live evaluation', () => {
     expect(state.runs).toBe(1)
     expect(live.liveRunId.value).toBe(null)
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_LIMIT_MS * 2)
-    expect(state.stops).toBe(0)
     expect(state.timeouts).toEqual([])
   })
 
@@ -229,10 +226,9 @@ describe('live evaluation', () => {
 
     // The program is still going one tick short of the limit...
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_LIMIT_MS - 1)
-    expect(state.stops).toBe(0)
+    expect(state.timeouts).toEqual([])
 
     await vi.advanceTimersByTimeAsync(1)
-    expect(state.stops).toBe(1)
     expect(state.timeouts).toEqual([DEFAULT_RUN_LIMIT_MS])
   })
 
@@ -245,7 +241,6 @@ describe('live evaluation', () => {
     state.runId = null // the run finished by itself
 
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_LIMIT_MS * 2)
-    expect(state.stops).toBe(0)
     expect(state.timeouts).toEqual([])
   })
 
@@ -264,7 +259,7 @@ describe('live evaluation', () => {
     state.runId = 'manual-run'
 
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_LIMIT_MS * 2)
-    expect(state.stops).toBe(0)
+    expect(state.timeouts).toEqual([])
     expect(state.runId).toBe('manual-run')
   })
 
@@ -277,7 +272,6 @@ describe('live evaluation', () => {
     live.noteEdit()
     await idle()
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_LIMIT_MS * 2)
-    expect(state.stops).toBe(0)
     expect(state.timeouts).toEqual([])
   })
 
@@ -297,11 +291,11 @@ describe('live evaluation', () => {
     // Past where run 1's watchdog would have fired, so it did not outlive the
     // run it belonged to.
     await vi.advanceTimersByTimeAsync(200)
-    expect(state.stops).toBe(0)
+    expect(state.timeouts).toEqual([])
 
     // Run 2 is stopped a full limit after *it* started, not after run 1 did.
     await vi.advanceTimersByTimeAsync(800)
-    expect(state.stops).toBe(1)
+    expect(state.timeouts).toHaveLength(1)
   })
 
   /**
@@ -318,7 +312,7 @@ describe('live evaluation', () => {
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_LIMIT_MS - 100)
     live.noteEdit()
     await vi.advanceTimersByTimeAsync(100)
-    expect(state.stops).toBe(1)
+    expect(state.timeouts).toHaveLength(1)
   })
 
   test('honours the delays it is given', async () => {
@@ -330,7 +324,6 @@ describe('live evaluation', () => {
     expect(state.runs).toBe(1)
 
     await vi.advanceTimersByTimeAsync(50)
-    expect(state.stops).toBe(1)
     expect(state.timeouts).toEqual([50])
   })
 })

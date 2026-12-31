@@ -157,8 +157,7 @@ describe('a blocking primitive that completes a frame takes a trace step (#758)'
     const beforeStop = [...ch.log]
 
     sched.cancelTask(task.id)
-    expect(ch.errLog).toHaveLength(1)
-    expect(ch.errLog[0]).toContain('cancelled')
+    expect(ch.errLog).toEqual([])
 
     // The read cannot be called off, so it lands anyway -- onto a run that is
     // over. Without the guard its frame completion is traced here.

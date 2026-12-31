@@ -196,7 +196,7 @@ describe('Stop', () => {
     )
     await sleep(50)
     expect(fiber.stepCallCount).toBe(atCancel)
-    expect(task.ch.errLog).toEqual([expect.stringContaining('Evaluation cancelled')])
+    expect(task.ch.errLog).toEqual([])
   })
 })
 

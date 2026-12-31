@@ -776,7 +776,7 @@ describe('Scheduler', () => {
   })
 
   describe('cancelTask', () => {
-    test('reports Evaluation cancelled and removes the task from the queue', async () => {
+    test('says nothing, and removes the task from the queue', async () => {
       const sched = new Scheduler()
       const fiber = trackFiberSteps(makeNeverCompletingFiber())
       const task = makeTask(fiber)
@@ -794,8 +794,7 @@ describe('Scheduler', () => {
       sched.pauseExecution()
       await sleep(QUANTUM_WAIT_MS)
 
-      expect(task.ch.errLog).toHaveLength(1)
-      expect(task.ch.errLog[0]).toContain('Evaluation cancelled')
+      expect(task.ch.errLog).toEqual([])
 
       const stepsAfterCancel = fiber.stepCallCount
       await sleep(QUANTUM_WAIT_MS)
@@ -817,8 +816,7 @@ describe('Scheduler', () => {
       sched.pauseExecution()
       await sleep(QUANTUM_WAIT_MS)
 
-      expect(cancelledTask.ch.errLog).toHaveLength(1)
-      expect(cancelledTask.ch.errLog[0]).toContain('Evaluation cancelled')
+      expect(cancelledTask.ch.errLog).toEqual([])
 
       const cancelledSteps = cancelled.stepCallCount
       await sleep(QUANTUM_WAIT_MS)
@@ -827,7 +825,7 @@ describe('Scheduler', () => {
       expect(sibling.stepCallCount).toBeGreaterThan(0)
     })
 
-    test('cancels a query task via its error channel', async () => {
+    test('cancels a query task', async () => {
       const sched = new Scheduler()
       const fiber = trackFiberSteps(makeNeverCompletingFiber())
       const queryTask = makeQueryTask(fiber)
@@ -838,8 +836,7 @@ describe('Scheduler', () => {
       await sleep(QUANTUM_WAIT_MS)
       sched.pauseExecution()
 
-      expect(queryTask.err.errors).toHaveLength(1)
-      expect(queryTask.err.errors[0].message).toContain('Evaluation cancelled')
+      expect(queryTask.err.errors).toEqual([])
     })
 
     test('does not pause execution when the task id is unknown', async () => {
@@ -869,7 +866,6 @@ describe('Scheduler', () => {
       sched.cancelTask(task.id)
       await sleep(QUANTUM_WAIT_MS)
 
-      expect(task.ch.errLog).toHaveLength(1)
       expect(fiber.stepCallCount).toBe(pausedCount)
     })
 

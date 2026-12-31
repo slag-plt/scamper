@@ -170,17 +170,14 @@ describe('abort and cancel', () => {
     expect(run.steps).toEqual(FACTORIAL_TRACE)
   })
 
-  test('cancelling a parked run reports cancellation and frees the gate', async () => {
+  test('cancelling a parked run says where it was and frees the gate', async () => {
     const run = await startStepping(FACTORIAL)
     await run.step() // park after the first reduction
     expect(run.steps).toEqual(FACTORIAL_TRACE.slice(0, 1))
-    run.sched.cancelTask(run.id)
-    expect(run.steps).toContain('ERR:Evaluation cancelled')
+    expect(run.sched.cancelTask(run.id)).toBeDefined()
     // the gate is gone: a further resume is a no-op and emits nothing more
     await run.resume('step')
-    expect(run.steps.filter((s) => !s.startsWith('ERR:'))).toEqual(
-      FACTORIAL_TRACE.slice(0, 1),
-    )
+    expect(run.steps).toEqual(FACTORIAL_TRACE.slice(0, 1))
   })
 })
 

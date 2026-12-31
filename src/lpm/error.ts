@@ -3,8 +3,11 @@ import type { Call } from './calls'
 import type { Fiber } from './fiber'
 import type { Value } from './lang'
 
-/** Phases of scamper execution, used for the purposes of error reporting. */
-type Phase = 'Parser' | 'Runtime' | 'Docstring'
+/**
+ * Phases of scamper execution, used for the purposes of error reporting. `Stopped`
+ * is not an error: it says in the output that someone stopped the run.
+ */
+type Phase = 'Parser' | 'Runtime' | 'Docstring' | 'Stopped'
 
 /** Errors that arise during Scamper compilation and execution. */
 export class ScamperError extends Error {
@@ -43,7 +46,8 @@ export class ScamperError extends Error {
     // it, `m.scm` and `1:40-1:49` run together into `m.scm1:40-1:49`.
     const detail = [this.modName ?? '', loc].filter((p) => p.length > 0).join(' ')
     const src = this.source ? `(${this.source}) ` : ''
-    return `${this.phase} error${detail.length > 0 ? ' [' + detail + ']' : ''}: ${src}${this.unnamedMessage()}`
+    const kind = this.phase === 'Stopped' ? this.phase : `${this.phase} error`
+    return `${kind}${detail.length > 0 ? ' [' + detail + ']' : ''}: ${src}${this.unnamedMessage()}`
   }
 
   /**
