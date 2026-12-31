@@ -1,4 +1,4 @@
-import type { CompletionItem } from 'vscode-languageserver-protocol'
+import type { CompletionItem, Range } from 'vscode-languageserver-protocol'
 import { functionDocSignature } from '../../../../scheme/docstring/render'
 import { makeScopeTreeFromProgram } from '../../../../scheme/scope-tree'
 import * as A from '../../../../scheme/ast'
@@ -19,8 +19,10 @@ const KIND_VARIABLE = 6
 const KIND_MODULE = 9
 
 // The run of identifier characters ending at the cursor (its delimiters mirror
-// syntax.grammar's Identifier token). Used to detect a qualified `alias.member`
-// context mid-word, since a half-typed `alias.` doesn't parse into a program.
+// syntax.grammar's Identifier token). It is what a completion replaces: left to itself,
+// the editor takes only the letters after the last hyphen for the word. It also tells a
+// qualified `alias.member` mid-word, since a half-typed `alias.` doesn't parse into a
+// program.
 const TRAILING_TOKEN = /[^\s()[\]{}'";&]*$/
 
 /**
@@ -49,7 +51,11 @@ export async function completionsFor(
 
   // Typing `alias.` (a qualified name) offers that module's members instead of
   // the flat scope -- nothing else is in scope after the dot.
-  const qualified = qualifiedMemberCompletions(src, offset, program, toRange)
+  const token = TRAILING_TOKEN.exec(src.slice(0, offset))?.[0] ?? ''
+  // Through the caller's mapper: where an edit lands is a fact about the
+  // document, which is not always the source being analysed.
+  const range = toRange(offset - token.length, offset)
+  const qualified = qualifiedMemberCompletions(token, range, program)
   if (qualified !== undefined) {
     return qualified
   }
@@ -69,33 +75,36 @@ export async function completionsFor(
       continue
     }
     seen.add(id.name)
-    items.push({ label: id.name, ...describe(docOf(program, id)) })
+    items.push({ ...named(id.name, range), ...describe(docOf(program, id)) })
   }
   // Surface qualified-import aliases so the user can discover `alias.member`.
   for (const alias of A.qualifiedImportMap(program).keys()) {
     if (!seen.has(alias)) {
       seen.add(alias)
-      items.push({ label: alias, kind: KIND_MODULE })
+      items.push({ ...named(alias, range), kind: KIND_MODULE })
     }
   }
   return items
 }
 
+/** @returns the completion that puts `label` in place of `range` */
+function named(label: string, range: Range): CompletionItem {
+  return { label, filterText: label, textEdit: { range, newText: label } }
+}
+
 /**
  * When the cursor sits in a qualified name `alias.partial` for a known
  * qualified-import alias, the completion candidates are that module's exported
- * members (as `alias.member`), each with a textEdit spanning the whole dotted
- * token so insertion is correct regardless of the editor's word boundaries
- * (`.` isn't a word character). Returns undefined when not in a qualified
+ * members (as `alias.member`). Returns undefined when not in a qualified
  * context, so the caller falls back to ordinary scope completion.
+ *
+ * @param token the name so far, which is at `range`
  */
 function qualifiedMemberCompletions(
-  src: string,
-  offset: number,
+  token: string,
+  range: Range,
   program: Prog,
-  toRange: RangeMapper,
 ): CompletionItem[] | undefined {
-  const token = TRAILING_TOKEN.exec(src.slice(0, offset))?.[0] ?? ''
   if (!A.isQualifiedName(token)) {
     return undefined
   }
@@ -104,9 +113,6 @@ function qualifiedMemberCompletions(
   if (imp === undefined) {
     return undefined
   }
-  // Through the caller's mapper: where an edit lands is a fact about the
-  // document, which is not always the source being analysed.
-  const range = toRange(offset - token.length, offset)
   const items: CompletionItem[] = []
   const seen = new Set<string>()
   for (const member of SymbolDB.namesFrom(imp)) {
@@ -114,11 +120,8 @@ function qualifiedMemberCompletions(
       continue
     }
     seen.add(member.name)
-    const label = `${qualifier}.${member.name}`
     items.push({
-      label,
-      filterText: label,
-      textEdit: { range, newText: label },
+      ...named(`${qualifier}.${member.name}`, range),
       ...describe(docOf(program, member)),
     })
   }

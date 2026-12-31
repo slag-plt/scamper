@@ -4,7 +4,9 @@ import type * as Y from 'yjs'
 import { useEditorRegistration } from '../../src/app/web/composables/editor-context'
 import { makeMockCodeMirrorEditorAdapter } from './mock-code-mirror-editor-adapter'
 import { mockEditorHandle } from './mock-editor-handle'
+import type { CursorStatus } from '../../src/app/web/codemirror/enclosing-form'
 import { fileKindOf } from '../../src/fs/fs'
+import { mkLoc } from '../../src/lpm'
 import { editTo } from '../../src/live/text'
 
 const props = defineProps<{
@@ -13,7 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   dirty: [isFromElsewhere: boolean]
-  cursorChange: [status: { line: number; column: number; path: string[] }]
+  cursorChange: [status: CursorStatus]
 }>()
 
 /** Reports where the cursor is, as the real editor does on every load and move. */
@@ -22,6 +24,7 @@ function reportCursor() {
     line: 1,
     column: 1,
     path: [...mockEditorHandle.cursorPath],
+    statement: mockEditorHandle.cursorPath.length > 0 ? mkLoc(1, 0, 0) : null,
   })
 }
 

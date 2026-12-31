@@ -11,7 +11,7 @@ import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { findReferences, jumpToDefinition } from '@codemirror/lsp-client'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
-import { mkLoc, type Range, type ScamperError } from '../../../lpm'
+import type { Range, ScamperError } from '../../../lpm'
 import {
   mkFreshEditorState,
   mkNoFileEditorState,
@@ -23,7 +23,7 @@ import {
   removeCommentLayer,
 } from '../codemirror/extensions/comment'
 import { formatScamperDocument } from '../codemirror/extensions/reformat'
-import { lineColumnAt, type CursorStatus } from '../codemirror/enclosing-form'
+import { cursorStatus, type CursorStatus } from '../codemirror/enclosing-form'
 import { errorMark } from '../codemirror/extensions/error-mark'
 import { queriedMark, queriedRange } from '../codemirror/extensions/query'
 import { folderOf } from '../../../fs/fs'
@@ -32,9 +32,6 @@ import { setExampleDecorations } from '../codemirror/extensions/examples'
 import type { ExampleOutcome } from '../../../scheme/examples'
 import { identifierAt } from '../../../scheme/token'
 import { editTo } from '../../../live/text'
-
-/** Cursor status reported when no code is under the cursor (top of document). */
-const TOP_LEVEL: CursorStatus = { line: 1, column: 1, path: [] }
 
 export function createCodeMirrorEditorAdapter(
   view: EditorView,
@@ -96,9 +93,8 @@ export function createCodeMirrorEditorAdapter(
           mode,
         }, opts.awareness),
       )
-      // setState doesn't fire update listeners; the cursor resets to the top of
-      // the document, so report the top-level status.
-      onCursorChange?.(TOP_LEVEL)
+      // setState doesn't fire update listeners.
+      onCursorChange?.(cursorStatus(view.state))
       if (opts.isAgain) {
         this.selectRange(anchor, head)
         view.dispatch({ effects: place })
@@ -110,7 +106,7 @@ export function createCodeMirrorEditorAdapter(
       openText = null
       mode = scamperMode
       view.setState(mkNoFileEditorState(onCursorChange))
-      onCursorChange?.(TOP_LEVEL)
+      onCursorChange?.(cursorStatus(view.state))
     },
 
     /**
@@ -135,12 +131,6 @@ export function createCodeMirrorEditorAdapter(
         selection: { anchor: clamp(from), head: clamp(to) },
         scrollIntoView: true,
       })
-    },
-
-    getCursorLoc() {
-      const idx = view.state.selection.main.from
-      const { line, columnOffset } = lineColumnAt(view.state.doc, idx)
-      return mkLoc(line, columnOffset, idx)
     },
 
     /** What the Values panel is being asked about; see `queriedRange`. */

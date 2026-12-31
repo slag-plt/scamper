@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { EditorState, Text } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { parser } from '../../../src/scheme/generated/parser.js'
 import { ScamperSupport } from '../../../src/app/web/codemirror/extensions/language'
@@ -9,6 +10,7 @@ import {
   cursorStatus,
   dedupeCursorStatus,
   formPathAt,
+  statementAt,
   type CursorStatus,
 } from '../../../src/app/web/codemirror/enclosing-form'
 import { newText } from '../../../src/live/document'
@@ -83,6 +85,45 @@ describe('formPathAt', () => {
   })
 })
 
+describe('statementAt', () => {
+  /** The first line of the statement meant by a cursor at the `|`, or null. */
+  function meantBy(marked: string): string | null {
+    const pos = marked.indexOf('|')
+    const src = marked.replace('|', '')
+    const at = statementAt(parser.parse(src), Text.of(src.split('\n')), pos)
+    return at === null ? null : src.slice(at.idx).split('\n')[0]
+  }
+
+  test.each([
+    ['inside', '(a)\n(b (c| 1))\n(d)', '(b (c 1))'],
+    ['right before it', '(a)\n|(b)\n(d)', '(b)'],
+    ['right after it', '(a)\n(b)|\n(d)', '(b)'],
+    ['at the end of the program', '(a)\n(b)|', '(b)'],
+    ['between two that touch', '(a)|(b)', '(b)'],
+    ['right after the first of two', '(a)| (b)', '(a) (b)'],
+    ['right before the second of two', '(a) |(b)', '(b)'],
+    ['nearer to the second of two', '(a)    | (b)', '(b)'],
+    ['in the comment behind it', '(a)\n(b) ; n|ote\n(d)', '(b) ; note'],
+    ['before an indented one', '(a)\n|    (b)\n(d)', '(b)'],
+    ['on an empty line within it', '(a)\n(b\n|\n  1)\n(d)', '(b'],
+    ['in a comment within it', '(b\n  ; n|ote\n  1)\n(d)', '(b'],
+    ['behind the last line of a longer one', '(b\n  1)  |\n(d)', '(b'],
+    ['on a name by itself', 'x|\ny', 'x'],
+  ])('is the one %s', (_, marked, statement) => {
+    expect(meantBy(marked)).toBe(statement)
+  })
+
+  test.each([
+    ['an empty line', '(a)\n|\n(b)'],
+    ['a line with only a comment', '(a)\n; n|ote\n(b)'],
+    ['the empty line at the end', '(a)\n|'],
+    ['an empty program', '|'],
+    ['a stray bracket', '(a)\n)|\n(b)'],
+  ])('there is none on %s', (_, marked) => {
+    expect(meantBy(marked)).toBeNull()
+  })
+})
+
 describe('cursorStatus', () => {
   // Exercises the production path: status read off a real CodeMirror state
   // configured with ScamperSupport, at state.selection.head. In the app the
@@ -113,6 +154,11 @@ describe('cursorStatus', () => {
     expect(status.line).toBe(2)
     expect(status.column).toBe(4)
     expect(status.path).toEqual(['define', 'number'])
+    expect(status.statement).toEqual({ line: 1, col: 0, idx: 0 })
+  })
+
+  test('has no statement in a file that is not a program', () => {
+    expect(cursorStatus(EditorState.create({ doc: 'words' })).statement).toBeNull()
   })
 })
 
@@ -120,24 +166,24 @@ describe('dedupeCursorStatus', () => {
   test('notifies only when the status key changes', () => {
     const seen: CursorStatus[] = []
     const notify = dedupeCursorStatus((s) => seen.push(s))
-    notify({ line: 1, column: 1, path: [] })
-    notify({ line: 1, column: 1, path: [] }) // identical -> skipped
-    notify({ line: 1, column: 2, path: [] }) // column changed
-    notify({ line: 1, column: 2, path: ['define'] }) // path changed
-    notify({ line: 2, column: 2, path: ['define'] }) // line changed
+    notify({ line: 1, column: 1, path: [], statement: null })
+    notify({ line: 1, column: 1, path: [], statement: null }) // identical -> skipped
+    notify({ line: 1, column: 2, path: [], statement: null }) // column changed
+    notify({ line: 1, column: 2, path: ['define'], statement: null }) // path changed
+    notify({ line: 2, column: 2, path: ['define'], statement: null }) // line changed
     expect(seen).toEqual([
-      { line: 1, column: 1, path: [] },
-      { line: 1, column: 2, path: [] },
-      { line: 1, column: 2, path: ['define'] },
-      { line: 2, column: 2, path: ['define'] },
+      { line: 1, column: 1, path: [], statement: null },
+      { line: 1, column: 2, path: [], statement: null },
+      { line: 1, column: 2, path: ['define'], statement: null },
+      { line: 2, column: 2, path: ['define'], statement: null },
     ])
   })
 
   test('a longer path at the same line/column still notifies', () => {
     const seen: CursorStatus[] = []
     const notify = dedupeCursorStatus((s) => seen.push(s))
-    notify({ line: 1, column: 2, path: ['a'] })
-    notify({ line: 1, column: 2, path: ['a', 'b'] })
+    notify({ line: 1, column: 2, path: ['a'], statement: null })
+    notify({ line: 1, column: 2, path: ['a', 'b'], statement: null })
     expect(seen).toHaveLength(2)
   })
 
@@ -146,8 +192,8 @@ describe('dedupeCursorStatus', () => {
     const b: CursorStatus[] = []
     const na = dedupeCursorStatus((s) => a.push(s))
     const nb = dedupeCursorStatus((s) => b.push(s))
-    na({ line: 1, column: 1, path: [] })
-    nb({ line: 1, column: 1, path: [] })
+    na({ line: 1, column: 1, path: [], statement: null })
+    nb({ line: 1, column: 1, path: [], statement: null })
     expect(a).toHaveLength(1)
     expect(b).toHaveLength(1)
   })

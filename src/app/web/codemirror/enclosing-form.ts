@@ -1,6 +1,7 @@
 import { syntaxTree } from '@codemirror/language'
 import type { EditorState, Text } from '@codemirror/state'
 import type { SyntaxNode, Tree } from '@lezer/common'
+import { mkLoc, type Loc } from '../../../lpm/range'
 
 // Lezer node names -> the short labels shown in the status-bar breadcrumb.
 // Covers special forms, top-level statements, patterns, and leaf atoms. Node
@@ -62,6 +63,36 @@ export function formPathAt(tree: Tree, pos: number): string[] {
 }
 
 /**
+ * Decides which statement someone means by where the cursor is: the nearest one that is at
+ * least partly on the cursor's line, which is the one around it if there is one.
+ * @param tree a Lezer parse tree of a Scamper program
+ * @returns where that statement begins, or null on a line without one
+ */
+export function statementAt(tree: Tree, doc: Text, pos: number): Loc | null {
+  if (tree.type.name !== 'Program') return null
+  const line = doc.lineAt(pos)
+  let nearest: number | null = null
+  let shortest = Infinity
+  // Back from the end of the line, until one ends before the line begins.
+  for (
+    let node = tree.topNode.childBefore(line.to + 1);
+    node !== null && node.to > line.from;
+    node = node.prevSibling
+  ) {
+    if (node.type.isError || node.name === 'LineComment') continue
+    // Right after its last character is one away, as is right before its first.
+    const distance = pos < node.from ? node.from - pos : Math.max(0, pos - node.to + 1)
+    if (distance <= shortest) {
+      nearest = node.from
+      shortest = distance
+    }
+  }
+  if (nearest === null) return null
+  const { line: number, columnOffset } = lineColumnAt(doc, nearest)
+  return mkLoc(number, columnOffset, nearest)
+}
+
+/**
  * The 1-based line and 0-based column offset of `offset` within `doc`. The
  * 0-based column matches Loc's convention; callers that display it (the status
  * bar) add 1.
@@ -82,11 +113,13 @@ export interface CursorStatus {
   column: number
   /** Enclosing-form breadcrumb, outermost first (see {@link formPathAt}). */
   path: string[]
+  /** Where the statement begins that would be stepped (see {@link statementAt}). */
+  statement: Loc | null
 }
 
 /**
- * Reads the cursor's line/column and enclosing-form breadcrumb off the editor's
- * live (incrementally-maintained) syntax tree.
+ * Reads the cursor's line/column, enclosing-form breadcrumb and statement off the
+ * editor's live (incrementally-maintained) syntax tree.
  */
 export function cursorStatus(state: EditorState): CursorStatus {
   const head = state.selection.main.head
@@ -95,6 +128,7 @@ export function cursorStatus(state: EditorState): CursorStatus {
     line,
     column: columnOffset + 1,
     path: formPathAt(syntaxTree(state), head),
+    statement: statementAt(syntaxTree(state), state.doc, head),
   }
 }
 
@@ -108,7 +142,9 @@ export function dedupeCursorStatus(
 ): (status: CursorStatus) => void {
   let lastKey: string | null = null
   return (status) => {
-    const key = [status.line, status.column, ...status.path].join('|')
+    const key = [
+      status.line, status.column, status.statement?.idx, ...status.path,
+    ].join('|')
     if (key !== lastKey) {
       lastKey = key
       notify(status)

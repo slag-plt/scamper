@@ -79,6 +79,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - Colors now appear as small squares, so a list of them fits on one line; rest the pointer on a square to see the color's components.
 - An error about a function that never stops calling itself now names the function and shows where that happens, and one about the wrong number of arguments is shorter.
 - In a trace, pointing at or clicking the name of a function you wrote now shows its definition.
+- Names with a hyphen, such as string-append, are now suggested by all that you have typed of them, and Step now also works right after a statement and in a comment behind it.
 - An rgb color now prints as a call to rgb, so you can paste it back into your program, and a struct of your own named hsv is no longer mistaken for a color.
 - The View menu can now show values as text, so a drawing in the output, the REPL or the Values panel is written as code instead of drawn; the output already there changes without running again.
 - map, andmap, ormap and string-map now run four to five times faster on long lists.

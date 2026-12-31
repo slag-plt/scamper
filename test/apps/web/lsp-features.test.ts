@@ -47,6 +47,30 @@ describe('completionsFor', () => {
   })
 })
 
+describe('completionsFor: what is replaced', () => {
+  test.each([
+    ['(string-|', 'string-'],
+    ['(string-app|', 'string-app'],
+    ['(define zero-one 1)\n(+ zero-|', 'zero-'],
+    ['(even?|', 'even?'],
+    ['(|', ''],
+    ['(map string->|', 'string->'],
+  ])('in %j is the whole name so far', async (marked, name) => {
+    const offset = marked.indexOf('|')
+    const items = await completionsFor(marked.replace('|', ''), offset)
+    const line = marked.slice(0, offset).split('\n').length - 1
+    const character = offset - (marked.lastIndexOf('\n') + 1)
+    const range = {
+      start: { line, character: character - name.length },
+      end: { line, character },
+    }
+    // All of them, since the editor goes by the first one.
+    expect(items.map(({ textEdit }) => textEdit)).toEqual(
+      items.map(({ label }) => ({ range, newText: label })),
+    )
+  })
+})
+
 describe('completionsFor: a program that does not parse', () => {
   /** The labels offered at the `|` in `src`. */
   const labelsAt = async (src: string) => {
