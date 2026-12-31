@@ -385,7 +385,7 @@ describe('the call-stack-depth preference', () => {
     setMaxCallStackDepth(20_000)
     expect(
       await runProgram(`(set-maximum-recursion-depth! 100)${deepSum(500)}`),
-    ).toEqual(['void', 'Runtime error: Max call stack depth 100 exceeded!'])
+    ).toEqual(['void', expect.stringContaining('sum kept calling itself until 100 calls')])
   })
 
   // A REPL entry inherits the depth the session is working at, which is what
@@ -398,7 +398,7 @@ describe('the call-stack-depth preference', () => {
     await repl.open('lab.scm', deepSum(0))
     try {
       await repl.submit('(sum 1500)')
-      expect(printed(repl)).toContain('Max call stack depth')
+      expect(printed(repl)).toContain('sum kept calling itself')
 
       setMaxCallStackDepth(20_000)
       await repl.submit('(sum 1500)')
@@ -416,7 +416,7 @@ describe('the call-stack-depth preference', () => {
       await repl.submit('(set-maximum-recursion-depth! 200)')
       setMaxCallStackDepth(20_000)
       await repl.submit('(sum 1500)')
-      expect(printed(repl)).toContain('Max call stack depth 200 exceeded')
+      expect(printed(repl)).toContain('until 200 calls')
     } finally {
       repl.close()
     }

@@ -139,7 +139,7 @@ describe('mistakes', () => {
     ['(bt/l 5)', '(bt/l) expected a node as the first argument, received 5'],
     ['(bt/tl (leaf 5))', '(node-value) Accessor function expects a node, received (leaf)'],
     ['(bt/tlr (leaf 5))', '(node-left) Accessor function expects a node, received (leaf)'],
-    ['(leaf 1 2)', 'expected at most 1 argument, got 2'],
+    ['(leaf 1 2)', 'expected at most 1 argument, received 2'],
   ])('%s', async (call, message) => {
     const [error] = await run(call)
     expect(error).toContain(message)

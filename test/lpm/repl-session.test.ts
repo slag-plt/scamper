@@ -76,9 +76,7 @@ describe('a REPL session', () => {
     await session.evaluate('(set-maximum-recursion-depth! 100)')
     await session.evaluate('(define sum (lambda (n) (if (= n 0) 0 (+ n (sum (- n 1))))))')
     await session.evaluate('(sum 500)')
-    expect(out.lines.at(-1)).toBe(
-      'Runtime error: Max call stack depth 100 exceeded!',
-    )
+    expect(out.lines.at(-1)).toContain('sum kept calling itself until 100 calls')
     session.end()
   })
 

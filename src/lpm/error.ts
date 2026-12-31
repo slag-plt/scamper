@@ -99,7 +99,16 @@ export function arityMismatchMsg (
   given: number,
 ): string {
   const qualifier = bound === 'exactly' ? '' : `${bound} `
-  return `Arity mismatch in function call: expected ${qualifier}${expected} ${argumentNoun(expected)}, got ${given}`
+  return `expected ${qualifier}${expected} ${argumentNoun(expected)}, received ${given}`
+}
+
+/**
+ * @param name the function with the most calls waiting, if it has a name
+ * @param limit how many calls can wait
+ */
+export function tooManyCallsMsg (name: string | undefined, limit: number): string {
+  return `${name ?? 'A function'} kept calling itself until ${limit.toLocaleString('en-US')} ` +
+    'calls were generated. Check whether the function has an infinite loop.'
 }
 
 /** Internal compiler errors arise due to bugs in Scamper. */

@@ -707,7 +707,7 @@ describe('Rest parameters', () => {
     expect(await runProgram(`
     ((lambda (x y & z) z) 1)
     `)).toEqual([
-      'Runtime error [1:1-1:24]: Arity mismatch in function call: expected at least 2 arguments, got 1',
+      'Runtime error [1:1-1:24]: expected at least 2 arguments, received 1',
     ])
   })
 
@@ -715,7 +715,7 @@ describe('Rest parameters', () => {
     expect(await runProgram(`
     ((lambda (x & y) y))
     `)).toEqual([
-      'Runtime error [1:1-1:20]: Arity mismatch in function call: expected at least 1 argument, got 0',
+      'Runtime error [1:1-1:20]: expected at least 1 argument, received 0',
     ])
   })
 
@@ -723,7 +723,7 @@ describe('Rest parameters', () => {
     expect(await runProgram(`
     ((lambda (x y) (+ x y)) 1 2 3)
     `)).toEqual([
-      'Runtime error [1:1-1:30]: Arity mismatch in function call: expected 2 arguments, got 3',
+      'Runtime error [1:1-1:30]: expected 2 arguments, received 3',
     ])
   })
 
@@ -1047,6 +1047,6 @@ describe('Anonymous functions #(...)', () => {
 
   test('calling a #(...) with the wrong arity is a runtime error', async () => {
     await checkMachineOutput('(#(+ %1 %2) 1)',
-      ['Runtime error: Arity mismatch in function call: expected 2 arguments, got 1'], true)
+      ['Runtime error: expected 2 arguments, received 1'], true)
   })
 })

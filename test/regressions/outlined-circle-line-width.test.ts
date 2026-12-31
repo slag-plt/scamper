@@ -40,7 +40,7 @@ test('a line width that is given is still checked (#460)', async () => {
   ).toEqual([
     'Runtime error: (outlined-circle) expected a number as the third argument, received "wide"',
     'Runtime error: (outlined-circle) expected a string as the fourth argument, received 2',
-    'Runtime error: (outlined-circle) Arity mismatch in function call: expected at most 4 arguments, got 5',
+    'Runtime error: (outlined-circle) expected at most 4 arguments, received 5',
   ])
 })
 

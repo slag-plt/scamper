@@ -11,7 +11,7 @@ import { runProgram } from '../harness.js'
 // range, which inside library source is a line of prelude.scm.
 //
 //   (fold (lambda (x) x) 0 (list 1 2))
-//   Runtime error [944:17-944:29]: Arity mismatch in function call: ...
+//   Runtime error [944:17-944:29]: expected 1 argument, received 2
 //
 // for a one-line program -- 944 is `fold`'s own `(f v (car l))`. Passing a
 // wrong-arity lambda to `map`, `fold`, `filter` or `reduce` is one of the most
@@ -26,25 +26,25 @@ import { runProgram } from '../harness.js'
 describe("#554: a closure's arity error points at the call, not the library", () => {
   test('fold blames the call the student wrote', async () => {
     expect(await runProgram('(fold (lambda (x) x) 0 (list 1 2))')).toEqual([
-      'Runtime error [1:1-1:34]: Arity mismatch in function call: expected 1 argument, got 2',
+      'Runtime error [1:1-1:34]: expected 1 argument, received 2',
     ])
   })
 
   test('so do filter and reduce', async () => {
     expect(await runProgram('(filter (lambda (x y) x) (list 1 2))')).toEqual([
-      'Runtime error [1:1-1:36]: Arity mismatch in function call: expected 2 arguments, got 1',
+      'Runtime error [1:1-1:36]: expected 2 arguments, received 1',
     ])
     expect(await runProgram('(reduce (lambda (x) x) (list 1 2))')).toEqual([
-      'Runtime error [1:1-1:34]: Arity mismatch in function call: expected 1 argument, got 2',
+      'Runtime error [1:1-1:34]: expected 1 argument, received 2',
     ])
   })
 
   test('map and apply report a range at all', async () => {
     expect(await runProgram('(map (lambda (x y) x) (list 1 2))')).toEqual([
-      'Runtime error [1:1-1:33]: Arity mismatch in function call: expected 2 arguments, got 1',
+      'Runtime error [1:1-1:33]: expected 2 arguments, received 1',
     ])
     expect(await runProgram('(apply (lambda (x) x) (list 1 2))')).toEqual([
-      'Runtime error [1:1-1:33]: Arity mismatch in function call: expected 1 argument, got 2',
+      'Runtime error [1:1-1:33]: expected 1 argument, received 2',
     ])
   })
 
@@ -61,7 +61,7 @@ describe("#554: a closure's arity error points at the call, not the library", ()
       ),
     ).toEqual([
       '3',
-      'Runtime error [2:1-2:34]: Arity mismatch in function call: expected 1 argument, got 2',
+      'Runtime error [2:1-2:34]: expected 1 argument, received 2',
     ])
   })
 
@@ -74,13 +74,13 @@ describe("#554: a closure's arity error points at the call, not the library", ()
         '(define apply-twice (lambda (f x) (f x x)))\n(apply-twice (lambda (y) y) 1)',
       ),
     ).toEqual([
-      'Runtime error [1:35-1:41]: Arity mismatch in function call: expected 1 argument, got 2',
+      'Runtime error [1:35-1:41]: expected 1 argument, received 2',
     ])
   })
 
   test('a direct wrong-arity call is unaffected', async () => {
     expect(await runProgram('(define f (lambda (x) x))\n(f 1 2)')).toEqual([
-      'Runtime error [2:1-2:7]: (f) Arity mismatch in function call: expected 1 argument, got 2',
+      'Runtime error [2:1-2:7]: (f) expected 1 argument, received 2',
     ])
   })
 
@@ -93,7 +93,7 @@ describe("#554: a closure's arity error points at the call, not the library", ()
     expect(await runProgram(
       '(with-handler (lambda () 1) (lambda () (error "boom")))',
     )).toEqual([
-      'Runtime error [1:1-1:55]: Arity mismatch in function call: expected 0 arguments, got 1',
+      'Runtime error [1:1-1:55]: expected 0 arguments, received 1',
     ])
   })
 })

@@ -33,6 +33,6 @@ describe('set-maximum-recursion-depth! (#477)', () => {
     // the test above. The error also reports the limit it was given.
     expect(
       await runProgram(`(set-maximum-recursion-depth! 100)${deepSum(500)}`),
-    ).toEqual(['void', 'Runtime error: Max call stack depth 100 exceeded!'])
+    ).toEqual(['void', expect.stringContaining('sum kept calling itself until 100 calls')])
   })
 })

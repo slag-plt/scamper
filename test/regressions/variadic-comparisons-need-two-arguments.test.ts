@@ -21,7 +21,7 @@ import { runProgram } from '../harness.js'
 // floor (#670), so the expected line is a function of the procedure called
 // rather than one string the whole family shares.
 const arity = (name: string, got: number): string =>
-  `Runtime error: (${name}) Arity mismatch in function call: expected at least 2 arguments, got ${got}`
+  `Runtime error: (${name}) expected at least 2 arguments, received ${got}`
 const ARITY_1 = (name: string): string => arity(name, 1)
 const ARITY_0 = (name: string): string => arity(name, 0)
 

@@ -151,7 +151,7 @@ describe('the message as the IDE words it names the procedure', () => {
     ['expected a list', 'car', 'car: expected a list'],
     ['car: expected a pair', 'cadr', 'car: expected a pair'],
     ['if: expected a boolean guard', undefined, 'if: expected a boolean guard'],
-    ['Arity mismatch in function call', 'f', 'f: Arity mismatch in function call'],
+    ['expected 1 argument, received 2', 'f', 'f: expected 1 argument, received 2'],
     ['No name given: try again', 'error', 'No name given: try again'],
   ])('%s, from %s', (message, source, expected) => {
     expect(namedMessage({ message, source })).toBe(expected)

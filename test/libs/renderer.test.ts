@@ -579,7 +579,7 @@ test('a renderer has the recursion depth that the program set', async () => {
     (define count (lambda (n) (if (zero? n) 0 (+ 1 (count (- n 1))))))
     (set-renderer! fraction? (lambda (f) (number->string (count 20000))))
     half`)
-  expect((await deep(''))[0]).toContain('Max call stack depth')
+  expect((await deep(''))[0]).toContain('count kept calling itself')
   expect(await deep('(set-maximum-recursion-depth! 100000)')).toEqual(['20000'])
 })
 

@@ -74,7 +74,7 @@ describe('a natively checked call behaves as the wrapper did (#734)', () => {
     expect(await runProgram(src)).toEqual([
       'void',
       '5',
-      'Runtime error: Max call stack depth 20 exceeded!',
+      expect.stringContaining('f kept calling itself until 20 calls'),
     ])
   })
 

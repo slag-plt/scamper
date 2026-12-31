@@ -363,7 +363,7 @@ The one-argument `(make-string k)` is absent for the same reason -- "having an '
 > (make-string 3 #\a)
 "aaa"
 > (make-string 3)
-Runtime error [1:1-1:15]: (make-string) Arity mismatch in function call: expected 2 arguments, got 1
+Runtime error [1:1-1:15]: (make-string) expected 2 arguments, received 1
 ~~~
 
 **By design.**
@@ -434,7 +434,7 @@ A runtime error from the library arrives the same way:
 > (error "bad")
 Runtime error [1:1-1:13]: (error) bad
 > (error "bad" 1 2)
-Runtime error [1:1-1:17]: (error) Arity mismatch in function call: expected 1 argument, got 3
+Runtime error [1:1-1:17]: (error) expected 1 argument, received 3
 ~~~
 
 The one-argument contract is deliberate, and its docstring gives the reason: the message is all that is shown, "so accepting more would silently drop them" (`src/lib/prelude.scm`).
@@ -455,7 +455,7 @@ The default limit is 10,000 frames (`src/lpm/limits.ts:10`), enforced in `Fiber.
 > (sum 9995)
 49955010
 > (sum 9999)
-Runtime error: Max call stack depth 10000 exceeded!
+Runtime error [1:46-1:58]: sum kept calling itself until 10,000 calls were generated. Check whether the function has an infinite loop.
 ~~~
 
 This has no R7RS counterpart: R7RS bounds only tail recursion (by requiring it to be unbounded) and says nothing about the rest.

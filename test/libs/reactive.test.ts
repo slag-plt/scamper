@@ -30,7 +30,7 @@ describe('button? resolves with only reactive imported', () => {
 // documentation says "a number of subscriptions" -- but their declared
 // signatures named a single `sub1` with no `&`, and the arity check is taken
 // from the signature. Subscribing to more than one event therefore failed with
-// "expected 6 arguments, got 8", which is what the reading in samples/ does
+// "expected 6 arguments, received 8", which is what the reading in samples/ does
 // (timer, mouse and keyboard at once) and what every reactive program of any
 // size does. No timer here: a subscription that outlives the test would keep
 // firing into a torn-down environment.
@@ -45,7 +45,7 @@ describe('a reactive component takes as many subscriptions as it is given', () =
     (html? (reactive-scene 0 ${view} ${update}
                            (on-mouse-click) (on-key-up) (on-mouse-hover)))
     `)).join('\n')
-    expect(out).not.toContain('Arity mismatch')
+    expect(out).not.toMatch(/arguments?, received/)
     expect(out).toContain('#t')
   })
 
@@ -67,7 +67,7 @@ describe('a reactive component takes as many subscriptions as it is given', () =
       ${update}
       (on-mouse-click) (on-key-up))
     `)).join('\n')
-    expect(out).not.toContain('Arity mismatch')
+    expect(out).not.toMatch(/arguments?, received/)
     expect(out).not.toContain('error')
   })
 })

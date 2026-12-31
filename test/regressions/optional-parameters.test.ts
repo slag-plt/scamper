@@ -41,7 +41,7 @@ test('an optional argument is still checked against its predicate (#435)', async
     ),
   ).toEqual([
     'Runtime error: (substring) expected an integer as the third argument, received "x"',
-    'Runtime error: (substring) Arity mismatch in function call: expected at most 3 arguments, got 4',
+    'Runtime error: (substring) expected at most 3 arguments, received 4',
   ])
 })
 
@@ -70,7 +70,7 @@ test('a documented definition can declare optional parameters (#435)', async () 
     '"Hello, Ada"',
     '"Howdy, Ada"',
     'Runtime error: (greet) expected a string as the second argument, received 3',
-    'Runtime error: (greet) Arity mismatch in function call: expected at least 1 argument, got 0',
+    'Runtime error: (greet) expected at least 1 argument, received 0',
   ])
 })
 

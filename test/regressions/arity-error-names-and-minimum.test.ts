@@ -9,8 +9,7 @@ import { runProgram } from '../harness.js'
 // a floor:
 //
 //   (max)
-//   -> Runtime error [1:1-1:5]: Arity mismatch in function call: expected 1
-//      arguments, got 0
+//   -> Runtime error [1:1-1:5]: expected 1 arguments, received 0
 //
 // which reads as though `max` takes exactly one argument -- the opposite of
 // what a student calling it is trying to learn -- and as though the bare "1
@@ -31,7 +30,7 @@ import { runProgram } from '../harness.js'
 describe('#670/#669: an arity error names its procedure and says "at least"', () => {
   test('a fixed-arity procedure names itself, with one argument in the singular', async () => {
     expect(await runProgram('(abs 1 2)', { stripRanges: true })).toEqual([
-      'Runtime error: (abs) Arity mismatch in function call: expected 1 argument, got 2',
+      'Runtime error: (abs) expected 1 argument, received 2',
     ])
   })
 
@@ -39,10 +38,10 @@ describe('#670/#669: an arity error names its procedure and says "at least"', ()
   // number; the comparisons require two (#648).
   test('a rest parameter makes the count a floor, not an exact arity', async () => {
     expect(await runProgram('(max)', { stripRanges: true })).toEqual([
-      'Runtime error: (max) Arity mismatch in function call: expected at least 1 argument, got 0',
+      'Runtime error: (max) expected at least 1 argument, received 0',
     ])
     expect(await runProgram('(< 1)', { stripRanges: true })).toEqual([
-      'Runtime error: (<) Arity mismatch in function call: expected at least 2 arguments, got 1',
+      'Runtime error: (<) expected at least 2 arguments, received 1',
     ])
   })
 
@@ -53,13 +52,13 @@ describe('#670/#669: an arity error names its procedure and says "at least"', ()
   // message has to say which one it means.
   test('a nested call is both located at and named for the inner form', async () => {
     expect(await runProgram('(+ (abs 1 2) (string-length "a" "b"))')).toEqual([
-      'Runtime error [1:4-1:12]: (abs) Arity mismatch in function call: expected 1 argument, got 2',
+      'Runtime error [1:4-1:12]: (abs) expected 1 argument, received 2',
     ])
   })
 
   test('a procedure with optional parameters reports its required count as a floor', async () => {
     expect(await runProgram('(substring "hello")', { stripRanges: true })).toEqual([
-      'Runtime error: (substring) Arity mismatch in function call: expected at least 2 arguments, got 1',
+      'Runtime error: (substring) expected at least 2 arguments, received 1',
     ])
   })
 
@@ -69,7 +68,7 @@ describe('#670/#669: an arity error names its procedure and says "at least"', ()
         stripRanges: true,
       }),
     ).toEqual([
-      'Runtime error: (f) Arity mismatch in function call: expected at least 2 arguments, got 1',
+      'Runtime error: (f) expected at least 2 arguments, received 1',
     ])
   })
 
@@ -80,7 +79,7 @@ describe('#670/#669: an arity error names its procedure and says "at least"', ()
   test('an anonymous lambda is reported with no name, and no internal spelling', async () => {
     const out = await runProgram('((lambda (x) x) 1 2)', { stripRanges: true })
     expect(out).toEqual([
-      'Runtime error: Arity mismatch in function call: expected 1 argument, got 2',
+      'Runtime error: expected 1 argument, received 2',
     ])
     expect(out[0]).not.toContain('##')
   })

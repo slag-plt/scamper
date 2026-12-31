@@ -1006,9 +1006,9 @@ describe('eq-eqv', () => {
 (eq? 1 2 3)
 `),
     ).toEqual([
-      'Runtime error: (eq?) Arity mismatch in function call: expected 2 arguments, got 1',
-      'Runtime error: (eqv?) Arity mismatch in function call: expected 2 arguments, got 1',
-      'Runtime error: (eq?) Arity mismatch in function call: expected 2 arguments, got 3',
+      'Runtime error: (eq?) expected 2 arguments, received 1',
+      'Runtime error: (eqv?) expected 2 arguments, received 1',
+      'Runtime error: (eq?) expected 2 arguments, received 3',
     ])
   })
 })
@@ -1296,7 +1296,7 @@ test('l-s-r-s section only a two-argument procedure', async () => {
 ((${name} f 1) 2)
 `),
     ).toEqual([
-      'Runtime error: (f) Arity mismatch in function call: expected 3 arguments, got 2',
+      'Runtime error: (f) expected 3 arguments, received 2',
     ])
   }
 })
@@ -1350,10 +1350,10 @@ test('id', async () => {
 // thing its contract can report is the arity.
 test('id takes exactly one argument', async () => {
   expect(await runProgram('(id)')).toEqual([
-    'Runtime error: (id) Arity mismatch in function call: expected 1 argument, got 0',
+    'Runtime error: (id) expected 1 argument, received 0',
   ])
   expect(await runProgram('(id 1 2)')).toEqual([
-    'Runtime error: (id) Arity mismatch in function call: expected 1 argument, got 2',
+    'Runtime error: (id) expected 1 argument, received 2',
   ])
 })
 
@@ -1732,7 +1732,7 @@ test('consQ-arity', async () => {
 (cons? (list 1) (list 2))
 `),
   ).toEqual([
-    'Runtime error: (cons?) Arity mismatch in function call: expected 1 argument, got 2',
+    'Runtime error: (cons?) expected 1 argument, received 2',
   ])
 })
 
@@ -2267,7 +2267,7 @@ test('string-to-number-radix-errors', async () => {
     'Runtime error: (string->number) radix 1 is not between 2 and 36',
     'Runtime error: (string->number) radix 37 is not between 2 and 36',
     'Runtime error: (string->number) expected an integer as the second argument, received 2.5',
-    'Runtime error: (string->number) Arity mismatch in function call: expected at most 2 arguments, got 3',
+    'Runtime error: (string->number) expected at most 2 arguments, received 3',
   ])
 })
 
@@ -2410,7 +2410,7 @@ test('string-titlecase rejects a non-string', async () => {
     'Runtime error: (string-titlecase) expected a string as the first argument, received 5',
   ])
   expect(await runProgram('(string-titlecase)')).toEqual([
-    'Runtime error: (string-titlecase) Arity mismatch in function call: expected 1 argument, got 0',
+    'Runtime error: (string-titlecase) expected 1 argument, received 0',
   ])
 })
 
@@ -3195,8 +3195,8 @@ test('charQ-arity', async () => {
 (char? #\\a #\\b)
 `),
   ).toEqual([
-    'Runtime error: (char?) Arity mismatch in function call: expected 1 argument, got 0',
-    'Runtime error: (char?) Arity mismatch in function call: expected 1 argument, got 2',
+    'Runtime error: (char?) expected 1 argument, received 0',
+    'Runtime error: (char?) expected 1 argument, received 2',
   ])
 })
 
@@ -3297,8 +3297,8 @@ test('vectorQ', async () => {
     '#f',
     '#f',
     '#f',
-    'Runtime error: (vector?) Arity mismatch in function call: expected 1 argument, got 0',
-    'Runtime error: (vector?) Arity mismatch in function call: expected 1 argument, got 2',
+    'Runtime error: (vector?) expected 1 argument, received 0',
+    'Runtime error: (vector?) expected 1 argument, received 2',
   ])
 })
 
@@ -3437,7 +3437,7 @@ test('voidQ', async () => {
   ).toEqual([
     '#t',
     '#f',
-    'Runtime error: (void?) Arity mismatch in function call: expected 1 argument, got 0',
+    'Runtime error: (void?) expected 1 argument, received 0',
   ])
 })
 
@@ -3452,7 +3452,7 @@ test('ignore', async () => {
     // job, not the value's (#596). The text renderer has no way to hide, so it
     // still names it here, as it does for any other void-valued call.
     'void',
-    'Runtime error: (ignore) Arity mismatch in function call: expected 1 argument, got 0',
+    'Runtime error: (ignore) expected 1 argument, received 0',
   ])
 })
 
@@ -3470,7 +3470,7 @@ test('set-maximum-recursion-depth', async () => {
     'Runtime error: (set-maximum-recursion-depth!) expects a whole number between 1 and 200000, but was given -1',
     'Runtime error: (set-maximum-recursion-depth!) expects a whole number between 1 and 200000, but was given 1000000',
     'Runtime error: (set-maximum-recursion-depth!) expected an integer as the first argument, received "lots"',
-    'Runtime error: (set-maximum-recursion-depth!) Arity mismatch in function call: expected 1 argument, got 0',
+    'Runtime error: (set-maximum-recursion-depth!) expected 1 argument, received 0',
   ])
 })
 
@@ -3512,8 +3512,8 @@ r
     '5',
     'void',
     '10',
-    'Runtime error: (ref) Arity mismatch in function call: expected 1 argument, got 0',
-    'Runtime error: (ref?) Arity mismatch in function call: expected 1 argument, got 0',
+    'Runtime error: (ref) expected 1 argument, received 0',
+    'Runtime error: (ref?) expected 1 argument, received 0',
     'Runtime error: (deref) expected a ref as the first argument, received 5',
     'Runtime error: (ref-set!) expected a ref as the first argument, received 5',
   ])
@@ -3656,7 +3656,7 @@ test('char-compare-single-arg', async () => {
   // `(char=? a)` for `(char=? a b)` got a silent `#t`, so the arity floor is
   // now two and the vacuous branch is unreachable from a program.
   expect(await runProgram('(char=? #\\a)')).toEqual([
-    'Runtime error: (char=?) Arity mismatch in function call: expected at least 2 arguments, got 1',
+    'Runtime error: (char=?) expected at least 2 arguments, received 1',
   ])
 })
 
@@ -3668,7 +3668,7 @@ test('list->string-non-char', async () => {
 
 test('vector-range-errors', async () => {
   expect(await runProgram('(vector-range)')).toEqual([
-    'Runtime error: (vector-range) Arity mismatch in function call: expected at least 1 argument, got 0',
+    'Runtime error: (vector-range) expected at least 1 argument, received 0',
   ])
   expect(await runProgram('(vector-range 0 10 0)')).toEqual([
     'Runtime error: (vector-range) "step" argument must be non-zero',
@@ -3677,7 +3677,7 @@ test('vector-range-errors', async () => {
 
 test('range-errors', async () => {
   expect(await runProgram('(range)')).toEqual([
-    'Runtime error: (range) Arity mismatch in function call: expected at least 1 argument, got 0',
+    'Runtime error: (range) expected at least 1 argument, received 0',
   ])
   expect(await runProgram('(range 0 10 0)')).toEqual([
     'Runtime error: (range) "step" argument must be non-zero',
@@ -4310,7 +4310,7 @@ test('vector-copy-errors', async () => {
     'Runtime error: (vector-copy) expected an integer as the second argument, received 1.5',
     'Runtime error: (vector-copy) expected an integer as the third argument, received "2"',
     // the optionals raise the ceiling, they do not remove it
-    'Runtime error: (vector-copy) Arity mismatch in function call: expected at most 3 arguments, got 4',
+    'Runtime error: (vector-copy) expected at most 3 arguments, received 4',
   ])
 })
 
