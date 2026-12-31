@@ -131,8 +131,7 @@ describe('a cancel during an import probe is not erased', () => {
       await held.probeStarted
 
       sched.cancelTask(task.id)
-      expect(task.ch.errLog).toHaveLength(1)
-      expect(task.ch.errLog[0]).toContain('cancelled')
+      expect(task.ch.errLog).toEqual([])
 
       // The probe answers after the stop, as a real one does when the student
       // presses stop while the file system is still being asked.
@@ -144,11 +143,9 @@ describe('a cancel during an import probe is not erased', () => {
       // did not run, and a cancelled run is never reported as completed.
       expect(task.ch.log).toEqual([])
       expect(completed).not.toHaveBeenCalled()
-      // And 'Evaluation cancelled' is the whole of what the student is told --
-      // the module was never loaded, let alone run.
-      expect(task.ch.errLog).toEqual([
-        expect.stringContaining('cancelled') as unknown as string,
-      ])
+      // And nothing more is reported: the module was never loaded, let alone
+      // run.
+      expect(task.ch.errLog).toEqual([])
     })
   })
 
@@ -164,9 +161,7 @@ describe('a cancel during an import probe is not erased', () => {
       held.exists.resolve(false)
       await settle(sched)
 
-      expect(task.ch.errLog).toEqual([
-        expect.stringContaining('cancelled') as unknown as string,
-      ])
+      expect(task.ch.errLog).toEqual([])
       expect(task.ch.log).toEqual([])
     })
   })
@@ -183,9 +178,7 @@ describe('a cancel during an import probe is not erased', () => {
       held.exists.reject(new Error('the file system is gone'))
       await settle(sched)
 
-      expect(task.ch.errLog).toEqual([
-        expect.stringContaining('cancelled') as unknown as string,
-      ])
+      expect(task.ch.errLog).toEqual([])
       expect(task.ch.log).toEqual([])
     })
   })

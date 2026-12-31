@@ -37,6 +37,9 @@ const parts = computed<ErrorParts>(() => props.value as Error & ErrorParts)
 const str = (v: unknown): string | null =>
   typeof v === 'string' && v.length > 0 ? v : null
 
+/** Whether this says that someone stopped the run, which is no error. */
+const isStop = computed(() => parts.value.phase === 'Stopped')
+
 /** The problem itself, which is what the reader needs first. */
 const message = computed(() =>
   namedMessage({ message: props.value.message, source: parts.value.source }),
@@ -64,7 +67,7 @@ const where = computed(() => {
     return file === null ? null : `in ${file}`
   }
   const at =
-    typeof col === 'number' && col >= 0
+    typeof col === 'number' && col >= 0 && !isStop.value
       ? `line ${String(line)}, column ${String(col)}`
       : `line ${String(line)}`
   return file === null ? at : `in ${file}, ${at}`
@@ -73,7 +76,7 @@ const where = computed(() => {
 /** What kind of error it is. */
 const kind = computed(() => {
   const phase = str(parts.value.phase)
-  return phase === null ? null : `${phase} error`
+  return phase === null || isStop.value ? null : `${phase} error`
 })
 
 const locator = inject(ErrorLocatorKey, null)
@@ -127,7 +130,7 @@ function goToCode(e: MouseEvent) {
   <div
     ref="rootEl"
     class="error"
-    :class="{ 'has-code': code !== null }"
+    :class="{ 'has-code': code !== null, 'is-stop': isStop }"
     tabindex="0"
     @mouseenter="mark"
     @mouseleave="unmark"
@@ -135,7 +138,7 @@ function goToCode(e: MouseEvent) {
     @focusout="unmark"
     @click="goToCode"
   >
-    <span class="error-mark" aria-hidden="true">&#9888;</span>
+    <span class="error-mark" aria-hidden="true">{{ isStop ? '■' : '⚠' }}</span>
     <div class="error-body">
       <strong class="error-message">{{ message }}</strong>
       <span v-if="calls !== null" class="error-calls">{{ calls }}</span>
@@ -201,6 +204,35 @@ function goToCode(e: MouseEvent) {
   color: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* One line, in grey. */
+.error.is-stop {
+  align-items: baseline;
+  background: none;
+  border-left-color: var(--test-border);
+}
+
+.is-stop .error-mark {
+  color: inherit;
+  font-size: var(--text-xs);
+  opacity: 0.7;
+}
+
+.is-stop .error-body {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 1ch;
+}
+
+.is-stop .error-calls + .error-origin::before {
+  content: '· ';
+}
+
+.is-stop .error-message {
+  font-weight: 400;
+  opacity: 0.8;
 }
 
 .error-calls,

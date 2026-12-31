@@ -54,7 +54,7 @@ describe('cancelling a task suspended on an async action (#534)', () => {
     return makeTask(fiber)
   }
 
-  test('a task suspended in block-on is told it was cancelled', async () => {
+  test('a task suspended in block-on is stopped', async () => {
     const sched = new Scheduler()
     let resolveAction!: (v: Value) => void
     const action = new Promise<Value>((r) => {
@@ -67,13 +67,11 @@ describe('cancelling a task suspended on an async action (#534)', () => {
     // Suspended: out of the run queue, nothing emitted yet.
     expect(task.ch.log).toEqual([])
 
-    sched.cancelTask(task.id)
+    // It says where the run was, exactly as it does for a queued task, and
+    // leaves telling the student to whoever asked.
+    expect(sched.cancelTask(task.id)).toBeDefined()
     sched.pauseExecution()
-
-    // The owner's error channel is how a cancelled run is reported, exactly as
-    // it is for a queued task.
-    expect(task.ch.errLog).toHaveLength(1)
-    expect(task.ch.errLog[0]).toContain('cancelled')
+    expect(task.ch.errLog).toEqual([])
 
     resolveAction(5)
     await sleep(QUANTUM_WAIT_MS)
@@ -112,7 +110,7 @@ describe('cancelling a task suspended on an async action (#534)', () => {
     const action = new Promise<Value>((r) => {
       resolveAction = r
     })
-    // A step-mode run *does* have a gate, so `cancelTask` finds it and reports.
+    // A step-mode run *does* have a gate, so `cancelTask` finds it.
     // Only the second half of the defect shows here -- which is exactly why the
     // cancelled mark has to be set whichever branch cancelTask takes.
     const task = {
@@ -126,8 +124,7 @@ describe('cancelling a task suspended on an async action (#534)', () => {
     await sleep(QUANTUM_WAIT_MS)
     expect(task.ch.log).toEqual([])
 
-    sched.cancelTask(task.id)
-    expect(task.ch.errLog).toHaveLength(1)
+    expect(sched.cancelTask(task.id)).toBeDefined()
     await settled
 
     resolveAction(5)
@@ -164,8 +161,7 @@ describe('cancelling a task suspended on an async action (#534)', () => {
       expect(task.ch.log).toEqual([])
 
       sched.cancelTask(task.id)
-      expect(task.ch.errLog).toHaveLength(1)
-      expect(task.ch.errLog[0]).toContain('cancelled')
+      expect(task.ch.errLog).toEqual([])
 
       resolveLoad('(define x 1)')
       await sleep(QUANTUM_WAIT_MS)
@@ -180,7 +176,7 @@ describe('cancelling a task suspended on an async action (#534)', () => {
     }
   })
 
-  test('a second cancel of a suspended task says nothing more', async () => {
+  test('a second cancel of a suspended task finds nothing more', async () => {
     const sched = new Scheduler()
     let resolveAction!: (v: Value) => void
     const action = new Promise<Value>((r) => {
@@ -193,18 +189,16 @@ describe('cancelling a task suspended on an async action (#534)', () => {
     // The entry outlives the first cancel -- only the action's settle path can
     // clear it -- so a second cancel can still find it. A queued task is
     // idempotent for free, the first cancel having dequeued it, and a suspended
-    // one must read the same to the student: one 'Evaluation cancelled'.
-    sched.cancelTask(task.id)
-    sched.cancelTask(task.id)
+    // one must be too, so that the student is told once.
+    expect(sched.cancelTask(task.id)).toBeDefined()
+    expect(sched.cancelTask(task.id)).toBeUndefined()
     sched.pauseExecution()
-
-    expect(task.ch.errLog).toHaveLength(1)
 
     resolveAction(5)
     await sleep(QUANTUM_WAIT_MS)
   })
 
-  test('a cancel after the suspension settled is not reported', async () => {
+  test('a cancel after the suspension settled finds nothing', async () => {
     const sched = new Scheduler()
     const completed = vi.fn()
     let resolveAction!: (v: Value) => void
@@ -222,10 +216,8 @@ describe('cancelling a task suspended on an async action (#534)', () => {
     expect(completed).toHaveBeenCalled()
 
     // Pressing stop once a run has finished has always been a no-op; an entry
-    // left behind by the settle would make this report against it.
-    sched.cancelTask(task.id)
+    // left behind by the settle would make this stop it a second time.
+    expect(sched.cancelTask(task.id)).toBeUndefined()
     sched.pauseExecution()
-
-    expect(task.ch.errLog).toEqual([])
   })
 })

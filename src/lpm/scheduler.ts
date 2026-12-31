@@ -1,4 +1,4 @@
-import { ErrorChannel, FiberSignal, ICE, OutputChannel, rangesEqual, ReportError, ScamperError, SuspendSignal, Value } from '.'
+import { ErrorChannel, FiberSignal, ICE, OutputChannel, Range, rangesEqual, ReportError, ScamperError, SuspendSignal, Value } from '.'
 import { noteCalls } from './calls'
 import {
   blockOnStep,
@@ -76,6 +76,15 @@ export interface DisplayTask extends BaseSchedulerTask {
 export type QueryTask = BaseSchedulerTask
 
 export type SchedulerTask = DisplayTask | QueryTask
+
+/** Where a run was when it was stopped: the statement that was running. */
+export interface StopPlace {
+  range: Range
+  /** The statement as it was written, if the run has its source. */
+  source?: string
+  /** The file that the statement is in, if it is one that the program imports. */
+  modName?: string
+}
 
 // A parked step-mode task, keyed by SchedulerId in `steppingGates`: it is NOT in
 // the run queue while parked (mirrors how block-on pulls a task out). `resolve`
@@ -241,14 +250,55 @@ export class Scheduler {
 
   /**
    * Stops the run `id` names, along with every task it spawned -- an import's
-   * module fiber, and whatever that module imported in turn.
+   * module fiber, and whatever that module imported in turn. The statement that
+   * was running still gets its caption.
+   *
+   * Nothing is reported: a stop is not an error, and only whoever asks for it
+   * knows what there is to say.
+   *
+   * @returns where the run was, or undefined if there is none, or nothing of it
+   *          has run yet
    */
-  cancelTask(id: SchedulerId): void {
+  cancelTask(id: SchedulerId): StopPlace | undefined {
     const wasPaused = this.wasPaused()
     this.pauseExecution()
-    this.cancelOne(id, true)
+    const place = this.placeOf(id)
+    const task = this.findTask(id)
+    if (task !== undefined && isDisplayTask(task) && task.fiber.hasStarted) {
+      this.captionUpTo(task, task.fiber.stmtIndex)
+    }
+    this.cancelOne(id)
     if (!wasPaused) {
       this.resumeExecution()
+    }
+    return place
+  }
+
+  /**
+   * @returns the task `id` names, wherever it is: parked in a gate, suspended on
+   *          an async action, or on the run queue
+   */
+  private findTask(id: SchedulerId): SchedulerTask | undefined {
+    return (
+      this.steppingGates.get(id)?.task ??
+      this.suspensions.get(id) ??
+      this.tasks.find((t) => t.id === id)
+    )
+  }
+
+  /** @returns the statement that the run `id` is in, if any has started */
+  private placeOf(id: SchedulerId): StopPlace | undefined {
+    const task = this.findTask(id)
+    if (task === undefined) return undefined
+    // Before a program starts, the files that it imports run.
+    const imported = this.childrenOf(id).at(0)
+    if (imported !== undefined) return this.placeOf(imported)
+    const { fiber } = task
+    const stmt = fiber.hasStarted ? fiber.statementAt(fiber.stmtIndex) : undefined
+    return stmt && {
+      range: stmt.range,
+      source: isDisplayTask(task) ? sourceOf(task, stmt.range) : undefined,
+      modName: fiber.modName,
     }
   }
 
@@ -256,12 +306,8 @@ export class Scheduler {
    * One task's share of a cancel, then each task it spawned. The whole subtree
    * is stopped together: a spawned task runs on its parent's channels, so one
    * left behind goes on reporting into a run the student has stopped (#578).
-   *
-   * @param report whether to tell the task's owner. True for the run the stop
-   *        named and false for everything below it, which shares that run's
-   *        error channel and would otherwise say "cancelled" once per task.
    */
-  private cancelOne(id: SchedulerId, report: boolean): void {
+  private cancelOne(id: SchedulerId): void {
     // A step-mode task may be parked in a gate (not in `tasks`), running a burst
     // (in both), suspended on an async action (in `suspensions`, possibly with a
     // gate as well), or a plain task may be in `tasks` only. Handle all cases.
@@ -270,12 +316,6 @@ export class Scheduler {
     const taskI = this.tasks.findIndex((t) => t.id === id)
     if (gate === undefined && susp === undefined && taskI === -1) {
       return
-    }
-    if (report) {
-      // Every lookup names the same task object, so the order says only which
-      // place happened to hold it.
-      const errCh = gate?.task.err ?? susp?.err ?? this.tasks[taskI].err
-      errCh.report(new ScamperError('Runtime', 'Evaluation cancelled'))
     }
     // Read before the recursion, which empties the very collections it searches.
     const children = this.childrenOf(id)
@@ -290,7 +330,7 @@ export class Scheduler {
     this.tracesStarted.delete(id)
     this.nextCaption.delete(id)
     children.forEach((childId) => {
-      this.cancelOne(childId, false)
+      this.cancelOne(childId)
     })
   }
 
@@ -612,9 +652,8 @@ export class Scheduler {
    *        the fiber past itself, while a mid-statement reduction has not.
    */
   private captionUpTo(task: DisplayTask, stmtIdx: number): void {
-    const src = task.src
     const beginStatement = task.out.beginStatement
-    if (src === undefined || beginStatement === undefined) return
+    if (task.src === undefined || beginStatement === undefined) return
 
     let next = this.nextCaption.get(task.id) ?? 0
     // Where the last caption was cut from, so the statements one source form
@@ -628,16 +667,11 @@ export class Scheduler {
     for (; next <= stmtIdx; next++) {
       const stmt = task.fiber.statementAt(next)
       if (stmt === undefined) break
-      // Macro expansion can leave a statement pointing into a library rather
-      // than into this source (see the contract-error ranges), so a range that
-      // does not land inside `src` is skipped rather than shown as a slice of
-      // the wrong file.
-      const { begin, end } = stmt.range
-      if (begin.idx < 0 || end.idx < begin.idx || end.idx >= src.length) continue
+      const text = sourceOf(task, stmt.range)
+      if (text === undefined) continue
       // Same range as the caption before it: the same piece of source, which
       // the student wrote once and should see once.
       if (captioned !== undefined && rangesEqual(captioned, stmt.range)) continue
-      const text = src.slice(begin.idx, end.idx + 1).trim()
       if (text.length > 0) {
         beginStatement.call(task.out, text, next)
         captioned = stmt.range
@@ -962,8 +996,7 @@ export class Scheduler {
   private endCurrFiber(task: SchedulerTask) {
     if (!this.removeTaskFromQueue(task)) {
       // Already gone: cancelled out from under this iteration. `cancelTask` has
-      // reported to its owner and settled its gate, and completing it here
-      // would be a second, contradictory signal.
+      // settled its gate, and whoever called that knows that the run is over.
       return
     }
     // A completed step-mode run: drop its gate and wake any pending
@@ -989,8 +1022,7 @@ export class Scheduler {
    * run silently (#341). The task is already out of the queue at this point, so
    * completion is signaled directly rather than through endCurrFiber.
    *
-   * A task that was stopped meanwhile is left alone: cancelTask has already told
-   * its owner (#534).
+   * A task that was stopped meanwhile is left alone (#534).
    */
   private resumeOrComplete(task: SchedulerTask) {
     if (!this.isSuspended(task)) return
@@ -1102,6 +1134,18 @@ function isStepping(t: SchedulerTask): boolean {
 
 function isDisplayTask(t: SchedulerTask): t is DisplayTask {
   return typeof t === 'object' && 'out' in t && 'isTracing' in t
+}
+
+/**
+ * @returns what `range` spans in the source of `task`. Undefined if it is not in
+ *          there: macro expansion can leave a statement pointing into a library
+ *          (see the contract-error ranges), which would be a slice of the wrong file.
+ */
+function sourceOf({ src }: DisplayTask, { begin, end }: Range): string | undefined {
+  if (src === undefined || begin.idx < 0 || end.idx < begin.idx || end.idx >= src.length) {
+    return undefined
+  }
+  return src.slice(begin.idx, end.idx + 1).trim()
 }
 
 function isReportTask(t: SchedulerTask): t is QueryTask {

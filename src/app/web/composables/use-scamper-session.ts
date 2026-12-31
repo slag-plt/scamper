@@ -3,14 +3,15 @@ import {
   inject,
   type InjectionKey,
   provide,
-  ref,
   shallowRef,
   type ShallowRef,
 } from 'vue'
 import Scamper, { type DisplayRequest } from '../../../scamper'
 import type { ScamperError } from '../../../lpm'
+import type { StopPlace } from '../../../lpm/scheduler'
 import type { Env } from '../../../lpm/lang'
 import type { ResultsPaneType } from './use-results-pane'
+import { stoppedByAutorun, stoppedByEdit, stoppedByHand } from '../stopped-run'
 import type { EditorAccessor } from './editor-context'
 
 export interface ScamperSessionOptions {
@@ -35,6 +36,17 @@ export interface ScamperSessionOptions {
   onProbe?: (text: string) => void
   /** Called when the output, errors included, is taken away. */
   onReset?: () => void
+  /** Called when someone has stopped a run. */
+  onStopped?: () => void
+}
+
+/** A run that is going on. */
+interface ActiveRun {
+  request: DisplayRequest
+  /** Whether the output is that of this run: it is not while its imports load. */
+  isShown: () => boolean
+  /** Makes it so. */
+  show: () => void
 }
 
 /** What became of code that does not compile. */
@@ -48,13 +60,13 @@ export interface CompileFailure {
 /** @param pane where a run's output goes; null until the pane has mounted. */
 function createScamperSession(
   pane: ShallowRef<ResultsPaneType | null>,
-  { editor, folder, onRunScheduled, onRunSettled, onError, onProbe, onReset }: ScamperSessionOptions,
+  { editor, folder, onRunScheduled, onRunSettled, onError, onProbe, onReset, onStopped }: ScamperSessionOptions,
 ) {
-  const activeRun = ref<DisplayRequest | null>(null)
+  const activeRun = shallowRef<ActiveRun | null>(null)
   const scamper = Scamper.getInstance()
 
-  const currentRun = computed(() => activeRun.value?.id ?? null)
-  const isTracing = computed(() => activeRun.value?.tracing ?? false)
+  const currentRun = computed(() => activeRun.value?.request.id ?? null)
+  const isTracing = computed(() => activeRun.value?.request.tracing ?? false)
 
   function display() {
     return pane.value?.display
@@ -72,12 +84,17 @@ function createScamperSession(
   // Whether the output is that of a program, rather than empty for want of one.
   let hasRun = false
 
+  // What to say of a run that was stopped for newer code, if that does not compile and
+  // so the output stays as it was then.
+  let unsaid: ScamperError | null = null
+
   /** Set while the code does not compile. The output stays as it was then. */
   const failure = shallowRef<CompileFailure | null>(null)
 
   /** @param options.keepsPlace whether the output stays scrolled, as the same file runs again */
   function clearOutput(options?: { keepsPlace?: boolean }) {
     resets++
+    unsaid = null
     hasRun = false
     failure.value = null
     pane.value?.reset(options)
@@ -90,24 +107,46 @@ function createScamperSession(
     clearOutput()
   }
 
-  const cancelRun = () => {
+  /** @returns where the run was, if there is one */
+  const cancelRun = (): StopPlace | undefined => {
     attempts++
     const run = activeRun.value
-    if (!run) return
-    scamper.cancel(run.id)
+    if (!run) return undefined
     activeRun.value = null
+    return scamper.cancel(run.request.id)
   }
 
-  const stopRun = () => {
+  /** Stops the run without a word, as when its file is about to be left. */
+  const abandonRun = () => {
     cancelRun()
     pane.value?.settle()
+  }
+
+  /** Stops the run, if there is one, and has the output say so. */
+  const stopRunSaying = (say: (place: StopPlace | undefined) => ScamperError) => {
+    const run = activeRun.value
+    run?.show()
+    const place = cancelRun()
+    if (run !== null) display()?.report(say(place))
+    pane.value?.settle()
+  }
+
+  /** Stops the run as someone has asked for. */
+  const stopRun = () => {
+    if (activeRun.value !== null) onStopped?.()
+    stopRunSaying(stoppedByHand)
+  }
+
+  /** Stops the run as it took longer than Autorun gives it. */
+  const timeOutRun = (limitMs: number) => {
+    stopRunSaying((place) => stoppedByAutorun(place, limitMs / 1000))
   }
 
   let lastRun: DisplayRequest | null = null
 
   /** Stops the run, and what it left listening if it has ended by itself. */
   const stopEverything = () => {
-    stopRun()
+    abandonRun()
     if (lastRun !== null) scamper.cancel(lastRun.id)
   }
 
@@ -124,7 +163,9 @@ function createScamperSession(
     const ch = display()
     if (!ch) return
 
-    cancelRun()
+    const wasShown = activeRun.value?.isShown() ?? false
+    const place = cancelRun()
+    if (wasShown) unsaid = stoppedByEdit(place)
 
     const src = editor().getDoc()
     const attempt = attempts
@@ -147,7 +188,8 @@ function createScamperSession(
         isAsked: !isAutomatic || (failure.value?.isAsked ?? false),
         hasRun,
       }
-      // One that was still running has been stopped for this one.
+      if (unsaid !== null) ch.report(unsaid)
+      unsaid = null
       pane.value?.settle()
       onRunSettled?.(src)
     }
@@ -186,13 +228,13 @@ function createScamperSession(
       return
     }
 
-    activeRun.value = run
+    activeRun.value = { request: run, isShown: () => startedAt !== null, show: start }
     lastRun = run
     const runId = run.id
     void run.done.then((env) => {
       // Guarded so a run that a newer one superseded says nothing: what
       // listens is about the file as it is now.
-      if (activeRun.value?.id !== runId) return
+      if (currentRun.value !== runId) return
       activeRun.value = null
       if (startedAt === null) {
         fail()
@@ -231,6 +273,8 @@ function createScamperSession(
     failure,
     resetOutput,
     stopRun,
+    timeOutRun,
+    abandonRun,
     stopEverything,
     execute,
     step,

@@ -26,7 +26,7 @@ import {
   DEFAULT_TRACE_STEP_LIMIT,
   TraceCollector,
 } from './lpm/output/trace-collector'
-import { newSchedulerId, Scheduler, SchedulerId, StepMode } from './lpm/scheduler'
+import { newSchedulerId, Scheduler, SchedulerId, StepMode, StopPlace } from './lpm/scheduler'
 import { compile, countStatements } from './scheme'
 import { makeTraceStepper } from './scheme/trace'
 import { diagnosticToError } from './scheme/diagnostic'
@@ -451,8 +451,8 @@ export default class Scamper {
       // invalidates (#515).
       //
       // `resolve` here rather than relying on onComplete, because a cancelled
-      // task never reaches it -- cancelTask reports and unschedules, and that
-      // is the end of it.
+      // task never reaches it -- cancelTask unschedules it, and that is the end
+      // of it.
       queueMicrotask(() => {
         this.scheduler.cancelTask(id)
         resolve()
@@ -943,9 +943,9 @@ export default class Scamper {
       },
       interrupt: () => {
         this.scheduler.cancelTask(id)
-        // cancelTask reports and unschedules, and that is the end of it: the
-        // task never reaches onComplete, so the entry's promise is settled
-        // here or not at all.
+        // cancelTask unschedules it, and that is the end of it: the task never
+        // reaches onComplete, so the entry's promise is settled here or not at
+        // all.
         settle?.()
         settle = null
       },
@@ -960,11 +960,12 @@ export default class Scamper {
   }
 
   /*  =====  scheduler  =====  */
-  public cancel(id: SchedulerId) {
+  /** Stops a run. @returns where it was, if it was still going (see Scheduler.cancelTask) */
+  public cancel(id: SchedulerId): StopPlace | undefined {
     // Stopping a run also tears down its background handlers -- whichever run
     // it is, since an embedded one has handlers of its own (#375).
     this.endRun(id)
-    this.scheduler.cancelTask(id)
+    return this.scheduler.cancelTask(id)
   }
 
   /* =====  step mode  ===== */
