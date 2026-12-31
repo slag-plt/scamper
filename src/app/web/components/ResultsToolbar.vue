@@ -70,7 +70,8 @@ defineProps<{
   color: var(--fg);
   overflow: hidden;
   white-space: nowrap;
-  /* As in the title bar of a window. */
+  /* As in the title bar of a window, and as Code Problems. */
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -80,7 +81,7 @@ defineProps<{
 
 .note {
   min-width: 0;
-  font-size: 0.85em;
+  font-size: var(--text-sm);
   font-weight: normal;
   overflow: hidden;
   text-overflow: ellipsis;
