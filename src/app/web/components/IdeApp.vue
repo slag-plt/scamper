@@ -40,6 +40,7 @@ import EnvironmentWindow from './EnvironmentWindow.vue'
 import IdeHeader from './IdeHeader.vue'
 import NoticeBar from '../../shared/NoticeBar.vue'
 import ResultsPane from './ResultsPane.vue'
+import CodeProblems from './CodeProblems.vue'
 import CodeMirrorEditor from './CodeMirrorEditor.vue'
 import IdeStatusBar from './IdeStatusBar.vue'
 import OtherTab from './OtherTab.vue'
@@ -60,7 +61,9 @@ import { useSyntaxTree } from '../composables/use-syntax-tree'
 import { useValues } from '../composables/use-values'
 import { useDebugConsole } from '../composables/use-debug-console'
 import { useEnvironment } from '../composables/use-environment'
-import { useRunAnnouncer } from '../composables/use-run-announcer'
+import { describeProblems, useRunAnnouncer } from '../composables/use-run-announcer'
+import { useCodeProblems } from '../composables/use-code-problems'
+import { codeProblems } from '../code-problems'
 import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
 import { useOffPage } from '../composables/use-off-page'
 import { providePanels } from '../composables/use-panels'
@@ -351,8 +354,11 @@ const session = provideScamperSession(resultsRef, {
     void examples.runChecks(src, openFolder())
     // A program that does not compile leaves the last drawing up: mid-edit,
     // live evaluation meets one at almost every keystroke.
-    if (env !== undefined) environment.record(env)
-    announcer.end(env !== undefined, isRunAutomatic)
+    if (env !== undefined) {
+      environment.record(env)
+      announcer.end(isRunAutomatic)
+    }
+    if (!isRunAutomatic) void updateProblems(env === undefined)
   },
   onError: (src, e) => {
     announcer.noteError(e)
@@ -360,12 +366,39 @@ const session = provideScamperSession(resultsRef, {
     if (isEditorLoaded()) editor().addRuntimeError(src, e)
   },
   onProbe: debugConsole.print,
-  onReset: debugConsole.clear,
-  onErrorsReset: () => {
+  onReset: () => {
     announcer.begin()
     editor().clearRuntimeErrors()
+    debugConsole.clear()
   },
 })
+
+// ---------- what the compiler says ----------
+
+const problemsPane = useCodeProblems({
+  cursorLine: computed(() => cursorStatus.value.line),
+  resize: (change) => {
+    void editor().keepCursorInView(() => {
+      change()
+      return nextTick()
+    })
+  },
+  onShown: (problems) => { announcer.say(describeProblems(problems)) },
+})
+
+/**
+ * Has the open file checked again for someone who has run it, since a file that it
+ * imports can have changed.
+ * @param isShown whether to show what is wrong, as nothing could run
+ */
+async function updateProblems(isShown: boolean) {
+  if (!isEditorLoaded()) return
+  await editor().updateCodeProblems()
+  if (!isShown || session.failure.value === null) return
+  // On a small screen, the output may be in front of it.
+  panels.reveal('editor')
+  problemsPane.showForRun()
+}
 
 // The marks are drawn from whatever the last sweep found; an empty list is how
 // they are cleared.
@@ -400,7 +433,7 @@ const live = useLiveEvaluation({
   run: async () => {
     isLiveRunStarting = true
     try {
-      await session.execute({ keepsOutput: true })
+      await session.execute({ isAutomatic: true })
       // Held until the reveal watcher has seen this run, since that is what
       // the flag is there to tell it.
       await nextTick()
@@ -1379,6 +1412,7 @@ function writeToOpenFile(contents: string) {
  */
 function makeDirty(isFromElsewhere = false) {
   isDirty.value = true
+  problemsPane.noteEdit()
   showFileStatus()
   // A program that changes the file it is in would otherwise run on and on.
   if (!isProgramWriting && !isFromElsewhere) {
@@ -3469,6 +3503,14 @@ onUnmounted(() => {
                 @cursor-change="handleCursorChange"
                 @save="handleSave"
               />
+              <CodeProblems
+                v-if="isRunnableFile"
+                :problems="codeProblems"
+                :is-open="problemsPane.isOpen.value"
+                @toggle="problemsPane.toggle()"
+                @mark="handleMarkError"
+                @go-to="handleGoToCode"
+              />
               <StartHere
                 v-if="currentFile === null"
                 :has-files="files.length > 0"
@@ -3484,7 +3526,7 @@ onUnmounted(() => {
                 ref="resultsRef"
                 :is-dirty="isDirty"
                 :is-run-coming="liveStatus === 'pending'"
-                :problems="session.problems.value"
+                :failure="session.failure.value"
                 :has-title="!isNamed"
                 @mark-error="handleMarkError"
                 @go-to-error="handleGoToCode"

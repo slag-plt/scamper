@@ -505,10 +505,30 @@ async function resolveImport(
   const mod = SymbolDB.get(s)
   if (mod === undefined || SymbolDB.isBroken(s.module)) {
     diagnostics.push(
-      mkDiagnostic('Scope', 'warning', `Could not load module '${s.module}'`, s.range),
+      brokenImport(`'${s.module}'`, SymbolDB.syntaxErrorIn(s.module), s.range),
     )
   }
   return mod
+}
+
+/**
+ * @param file the name of a file that cannot be loaded, in quotes
+ * @param syntaxError the first thing in it that does not parse, if that is why.
+ *        Then the program cannot run, and nothing else would say where to look.
+ * @param range the import that needs it
+ */
+function brokenImport(
+  file: string,
+  syntaxError: ScamperDiagnostic | undefined,
+  range: L.Range,
+): ScamperDiagnostic {
+  if (syntaxError === undefined) {
+    return mkDiagnostic('Scope', 'warning', `Could not load module ${file}`, range)
+  }
+  const line = syntaxError.range === undefined
+    ? '' : ` on line ${syntaxError.range.begin.line.toString()}`
+  return mkDiagnostic(
+    'Scope', 'error', `The file ${file} has an error${line}: ${syntaxError.message}`, range)
 }
 
 /**
@@ -799,14 +819,8 @@ export async function scopeCheckProgram(
   // failure is reported when it is resolved in collectTopLevelBindings).
   const { failures, structs: ownStructs } = await SymbolDB.loadTransitiveImports(prog)
   for (const f of failures) {
-    diagnostics.push(
-      mkDiagnostic(
-        'Scope',
-        'warning',
-        `Could not load module '${f.filename}' (imported by '${f.importer}')`,
-        f.range,
-      ),
-    )
+    const file = `'${f.filename}' (imported by '${f.importer}')`
+    diagnostics.push(brokenImport(file, f.syntaxError, f.range))
   }
   const globals = SymbolDB.alwaysImported.flatMap((s) =>
     (SymbolDB.get(s) ?? []).map((id) => id.name))

@@ -3,8 +3,7 @@ import * as fs from '../../src/fs'
 import { useRepl } from '../../src/app/web/composables/use-repl'
 import { transcriptText } from '../../src/app/web/repl-transcript'
 import { EMBED_CLASS, runEmbeds } from '../../src/app/web/embed/embed'
-import { computeDiagnostics } from '../../src/app/web/codemirror/lsp/diagnostics'
-import { computeLineStarts } from '../../src/app/web/codemirror/lsp/positions'
+import { analyze } from '../../src/app/web/codemirror/lsp/diagnostics'
 import { LoggingChannel, mkLoc } from '../../src/lpm'
 import TextRenderer from '../../src/lpm/renderers/text'
 import Scamper, { initialize } from '../../src/scamper'
@@ -70,7 +69,7 @@ describe('imports come first', () => {
 
   test('the editor says so too, but not of one after a form that is not finished', async () => {
     const messages = async (src: string) =>
-      (await computeDiagnostics(src, computeLineStarts(src))).map((d) => d.message)
+      (await analyze(src)).map((d) => d.message)
     expect(await messages('(define x 1)\n(import image)')).toEqual([LATE])
     expect(await messages('(import \n(import image)')).not.toContain(LATE)
     // It is only in the wrong place, so what it brings is still known.

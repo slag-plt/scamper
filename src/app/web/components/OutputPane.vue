@@ -1,36 +1,25 @@
 <script setup lang="ts">
-import { computed, inject, provide, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useOutputPane } from '../composables/use-output-pane'
 import { provideColumns } from '../composables/use-columns'
 import { provideRenderOptions } from '../composables/use-render-options'
 import ColumnRuler from '../../../scheme/ast-components/ColumnRuler.vue'
 import FormattedValue from '../../../scheme/ast-components/FormattedValue.vue'
-import { ErrorLocatorKey } from '../../../lpm/renderers/vue/error-locator'
 import SourceCaption from './SourceCaption.vue'
 import { showSourceWithOutput } from '../output-prefs'
 import { formatMode } from '../editor-prefs'
 
-const props = defineProps<{
-  /** Whether this is of an earlier program, as the code does not compile now. */
-  isKept?: boolean
+defineProps<{
+  /** What to say while there is nothing in it. */
+  emptyText: string
 }>()
 
 const scrollEl = ref<HTMLDivElement | null>(null)
-const {
-  reset, settle, height, hasValues, blocks, virtualizer, display, scrollToBottom, scrollBy,
-} = useOutputPane(scrollEl)
+const { reset, settle, height, hasValues, blocks, virtualizer, display, scrollToBottom } =
+  useOutputPane(scrollEl)
 
 const isEmpty = computed(() =>
   !hasValues.value && !(showSourceWithOutput.value && blocks.value.length > 0))
-
-// The places of errors that were kept are those of code that has changed since.
-const locator = inject(ErrorLocatorKey, null)
-if (locator !== null) {
-  provide(ErrorLocatorKey, {
-    ...locator,
-    isCurrent: computed(() => locator.isCurrent.value && !props.isKept),
-  })
-}
 
 provideRenderOptions()
 const setColumns = provideColumns()
@@ -57,12 +46,12 @@ watch(
   { flush: 'post' },
 )
 
-defineExpose({ display, reset, settle, scrollToBottom, scrollBy })
+defineExpose({ display, reset, settle, scrollToBottom })
 </script>
 
 <template>
-  <div ref="scrollEl" class="output-scroll" :class="{ kept: isKept }">
-    <p v-if="isEmpty" class="output-empty"><em>(Program output)</em></p>
+  <div ref="scrollEl" class="output-scroll">
+    <p v-if="isEmpty" class="output-empty"><em>{{ emptyText }}</em></p>
     <div
       :style="{
         position: 'relative',
@@ -109,24 +98,6 @@ defineExpose({ display, reset, settle, scrollToBottom, scrollBy })
   height: 100%;
   white-space: pre-wrap;
   content-visibility: auto;
-}
-
-/* What is kept of an earlier program looks asleep, but can still be read: at 5.3:1 or
-   more, which none of the colors of code would be. */
-.kept {
-  opacity: 0.7;
-  --syntax-keyword: var(--fg);
-  --syntax-definition: var(--fg);
-  --syntax-string: var(--fg);
-  --syntax-number: var(--fg);
-  --syntax-comment: var(--fg);
-  --syntax-punctuation: var(--fg);
-  --syntax-variable: var(--fg);
-}
-
-.kept :deep(.error-calls),
-.kept :deep(.error-origin) {
-  opacity: 1;
 }
 
 .output-empty {

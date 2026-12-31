@@ -48,11 +48,10 @@ interface DisplayExecutionConfig extends ExecutionConfig {
   /** Where `probe` prints; nowhere if omitted. */
   debug?: DebugOutput
   /**
-   * Called once it is known whether `src` compiles, before anything goes to `out` or
-   * `err`, so that what they showed until now can make room, or stay.
-   * @returns whether to go on. If not, nothing runs and nothing is reported.
+   * Called once every file that the program imports has loaded, before its first
+   * statement runs, so that what `out` showed until now can make room.
    */
-  onCompiled?: (isProgram: boolean) => boolean
+  onStart?: () => void
 }
 
 /**
@@ -546,9 +545,8 @@ export default class Scamper {
    * Compiles and runs `src` as this Scamper instance's main program.
    *
    * @returns the scheduled run, or null when a fatal parse error left no
-   *          program (its diagnostics go to `err`), or `onCompiled` did not want
-   *          it. A program with no statements is a no-op, and comes back already
-   *          finished.
+   *          program (its diagnostics go to `err`). A program with no
+   *          statements is a no-op, and comes back already finished.
    */
   public async execute({
     src,
@@ -558,11 +556,10 @@ export default class Scamper {
     isTracing,
     stepping,
     debug,
-    onCompiled,
+    onStart,
   }: DisplayExecutionConfig): Promise<DisplayRequest | null> {
     // compile src to LPM ops
     const { prog, diagnostics } = await compile(src, { folder })
-    if (onCompiled?.(prog !== undefined) === false) return null
     diagnostics.forEach((d) => {
       err.report(diagnosticToError(d))
     })
@@ -592,6 +589,7 @@ export default class Scamper {
     // the run as already over rather than relaxing the scheduler's invariant.
     // Mirrors the same guard in runFiberOnScheduler.
     if (fiber.isDone()) {
+      onStart?.()
       this.endRun(id)
       return { id, tracing: traced, done: Promise.resolve(fiber.topLevelEnv) }
     }
@@ -607,6 +605,7 @@ export default class Scamper {
       isTracing: traced,
       stepping: isStepping,
       stepper: traced ? makeTraceStepper() : undefined,
+      onStart,
       onComplete: () => {
         resolve()
       },

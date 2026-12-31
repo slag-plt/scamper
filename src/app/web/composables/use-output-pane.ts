@@ -124,11 +124,6 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
     }
   }
 
-  /** Scrolls by `distance`, unless the output is at its top, where it is to stay. */
-  function scrollBy(distance: number): void {
-    if (scrollEl.value && scrollEl.value.scrollTop > 0) scrollEl.value.scrollTop += distance
-  }
-
   const display = new VueDisplay(displayInput)
 
   return {
@@ -141,11 +136,10 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
     blocks,
     display,
     scrollToBottom,
-    scrollBy,
   }
 }
 
 export type OutputPaneType = Pick<
   ReturnType<typeof useOutputPane>,
-  'display' | 'reset' | 'settle' | 'scrollToBottom' | 'scrollBy'
+  'display' | 'reset' | 'settle' | 'scrollToBottom'
 >

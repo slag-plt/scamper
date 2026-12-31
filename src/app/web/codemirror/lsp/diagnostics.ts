@@ -1,6 +1,6 @@
 import type { Diagnostic } from 'vscode-languageserver-protocol'
 import * as LPM from '../../../../lpm'
-import { ScamperDiagnostic, isPlaceable, mkDiagnostic } from '../../../../scheme/diagnostic'
+import { ScamperDiagnostic, isPlaceable, messageOf, mkDiagnostic } from '../../../../scheme/diagnostic'
 import { expandProgram } from '../../../../scheme/expansion'
 import { scopeCheckProgram } from '../../../../scheme/scope'
 import { parseProgramFromSource } from '../../../../scheme/lezer-bridge'
@@ -12,17 +12,12 @@ const SEVERITY_ERROR = 1
 const SEVERITY_WARNING = 2
 
 /**
- * Runs the standard analysis (parse -> expand -> scope-check) and returns the
- * results as LSP diagnostics, pushed to the editor via publishDiagnostics.
- * This is the sole diagnostics source (it replaced the CodeMirror linter). A
- * syntax error does not hide what is wrong with the rest of the program.
+ * Runs the standard analysis (parse -> expand -> scope-check). What it finds is
+ * what the editor marks and the Code Problems pane lists. A syntax error does
+ * not hide what is wrong with the rest of the program.
  * @param folder the folder that the program is in
  */
-export async function computeDiagnostics(
-  src: string,
-  lineStarts: number[],
-  folder = '',
-): Promise<Diagnostic[]> {
+export async function analyze(src: string, folder = ''): Promise<ScamperDiagnostic[]> {
   const diagnostics: ScamperDiagnostic[] = []
   try {
     const program = parseProgramFromSource(diagnostics, src, { folder })
@@ -39,7 +34,7 @@ export async function computeDiagnostics(
       )
     }
   }
-  return diagnostics.map((d) => toLspDiagnostic(d, src, lineStarts))
+  return diagnostics
 }
 
 /** An error from running `src`, at a place in it, as an LSP diagnostic. */
@@ -63,7 +58,8 @@ function toLspRange(range: LPM.Range, src: string, lineStarts: number[]) {
   return rangeFromOffsets(range.begin.idx, to, lineStarts)
 }
 
-function toLspDiagnostic(
+/** What the analysis of `src` found, as an LSP diagnostic. */
+export function toLspDiagnostic(
   d: ScamperDiagnostic,
   src: string,
   lineStarts: number[],
@@ -78,7 +74,6 @@ function toLspDiagnostic(
       : rangeFromOffsets(0, 0, lineStarts),
     severity: d.severity === 'error' ? SEVERITY_ERROR : SEVERITY_WARNING,
     source: 'scamper',
-    message:
-      d.modName === undefined ? d.message : `in ${d.modName}: ${d.message}`,
+    message: messageOf(d),
   }
 }

@@ -175,7 +175,7 @@ describe('IDE Values panel', () => {
     await showValues('(zero? n)')
     expect(said()).toEqual([])
     const output = document.querySelector('[data-panel="output"]')
-    expect(output?.textContent).toContain('(from previous changes)')
+    expect(output?.textContent).toContain('Your code has changed since this run')
   })
 
   test('closes when another file is opened', async () => {

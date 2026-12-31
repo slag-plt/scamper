@@ -46,6 +46,8 @@ export function makeMockCodeMirrorEditorAdapter(
     clearRuntimeErrors: () => {
       /* noop; a test that cares overrides this */
     },
+    updateCodeProblems: () => Promise.resolve(),
+    keepCursorInView: (change) => change(),
     coordsAtIdx: () => null,
     focus: record('focus'),
     status: () => ({

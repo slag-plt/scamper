@@ -1,9 +1,11 @@
 import { ref } from 'vue'
 import type { ScamperError } from '../../../lpm'
 import { isNoRange } from '../../../lpm/range'
+import { isPlaceable, type ScamperDiagnostic } from '../../../scheme/diagnostic'
+import { countProblems } from '../code-problems'
 
 /** @returns `count` of what is called `noun`, such as "2 results" */
-const counted = (count: number, noun: string) =>
+export const counted = (count: number, noun: string) =>
   `${count.toString()} ${noun}${count === 1 ? '' : 's'}`
 
 /** @returns where `error` is, as the end of a sentence, or nothing if that is not known */
@@ -13,20 +15,27 @@ function placeOf({ modName, range }: ScamperError): string {
   return ` on line ${range.begin.line.toString()}`
 }
 
-/**
- * @param isRun whether the program ran, rather than failing to compile
- * @returns what became of a run, such as "Ran: 5 results, 1 error on line 7"
- */
-export function describeRun(
-  isRun: boolean, results: number, errors: readonly ScamperError[],
-): string {
+/** @returns what became of a run, such as "Ran: 5 results, 1 error on line 7" */
+export function describeRun(results: number, errors: readonly ScamperError[]): string {
   const parts = [
     ...(results > 0 ? [counted(results, 'result')] : []),
     ...(errors.length > 0
       ? [`${counted(errors.length, 'error')}${errors.length > 1 ? ', the first' : ''}${placeOf(errors[0])}`]
       : []),
   ]
-  return `${isRun ? 'Ran' : 'Not run'}: ${parts.join(', ') || 'no results'}`
+  return `Ran: ${parts.join(', ') || 'no results'}`
+}
+
+/** @returns what the Code Problems pane shows, such as "Code Problems: 2 errors, the first on line 3" */
+export function describeProblems(problems: readonly ScamperDiagnostic[]): string {
+  const { errors, warnings } = countProblems(problems)
+  const parts = [
+    ...(errors > 0 ? [counted(errors, 'error')] : []),
+    ...(warnings > 0 ? [counted(warnings, 'warning')] : []),
+  ]
+  const [first] = problems
+  const place = isPlaceable(first) ? ` on line ${first.range.begin.line.toString()}` : ''
+  return `Code Problems: ${parts.join(', ')}${problems.length > 1 && place !== '' ? ', the first' : ''}${place}`
 }
 
 /**
@@ -47,7 +56,7 @@ export function useRunAnnouncer(totalSends: () => number) {
   return {
     said,
     say,
-    /** To be called as a run begins, before its first result or error. */
+    /** To be called as the output is taken away for a run. */
     begin() {
       sendsBefore = totalSends()
       errors = []
@@ -59,8 +68,8 @@ export function useRunAnnouncer(totalSends: () => number) {
      * To be called once a run is over.
      * @param isAutomatic whether nobody asked for it. Then only a change is worth saying.
      */
-    end(isRun: boolean, isAutomatic: boolean) {
-      const text = describeRun(isRun, totalSends() - sendsBefore, errors)
+    end(isAutomatic: boolean) {
+      const text = describeRun(totalSends() - sendsBefore, errors)
       if (!isAutomatic || text !== said.value.text) say(text)
     },
     /** To be called as another file opens, whose outcome is news in any case. */

@@ -46,6 +46,8 @@ interface BaseSchedulerTask {
   run?: SchedulerId
   fiber: Fiber
   err: ErrorChannel
+  // Called once its imports have loaded, before its first statement runs.
+  onStart?: () => void
   onComplete?: () => void
   // Called when the run dies of a non-Scamper failure -- an ICE, or a genuine
   // bug in the runtime. The scheduler loop runs detached, so without this such
@@ -189,6 +191,7 @@ export class Scheduler {
       })
     }
     if (task.fiber.imports().length === 0) {
+      task.onStart?.()
       this.enqueue(task)
       return
     }
@@ -199,9 +202,11 @@ export class Scheduler {
       run: (module) => this.runModule(module, task),
     }).then(
       (loaded) => {
+        if (!this.isSuspended(task)) return
         if (loaded) {
+          task.onStart?.()
           this.resumeOrComplete(task)
-        } else if (this.isSuspended(task)) {
+        } else {
           this.dropTask(task)
           task.onComplete?.()
         }

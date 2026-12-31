@@ -15,8 +15,8 @@ import {
 defineProps<{
   /** Whether to say that this is the output, which a tab or a title bar can do too. */
   hasTitle?: boolean
-  /** Whether the output is that of the code as it was before. */
-  isStale: boolean
+  /** What to say of the output, if it is not of the code as it is now. */
+  note?: string
 }>()
 </script>
 
@@ -24,7 +24,7 @@ defineProps<{
   <div class="results-toolbar">
     <div class="results-title">
       <span v-if="hasTitle">Output</span>
-      <em v-if="isStale">(from previous changes)</em>
+      <span v-if="note" class="note">{{ note }}</span>
     </div>
     <div>
       <button
@@ -46,12 +46,17 @@ defineProps<{
 </template>
 
 <style scoped>
+/* A strip, like the trace window's controls: it has to hold its height in the
+   window's flex column and read as chrome rather than as the first result. */
 .results-toolbar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5em;
   padding: 0.25em 0.5em;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
 }
 
 .results-toolbar > div {
@@ -65,16 +70,18 @@ defineProps<{
   color: var(--fg);
   overflow: hidden;
   white-space: nowrap;
-}
-
-/* As in the title bar of a window. */
-.results-title > span {
+  /* As in the title bar of a window. */
   font-weight: 600;
 }
 
-.results-title > em {
+.results-toolbar > .results-title {
+  gap: var(--space-md);
+}
+
+.note {
   min-width: 0;
   font-size: 0.85em;
+  font-weight: normal;
   overflow: hidden;
   text-overflow: ellipsis;
 }

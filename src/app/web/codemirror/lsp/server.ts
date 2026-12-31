@@ -19,14 +19,14 @@ import type {
   TextDocumentContentChangeEvent,
 } from 'vscode-languageserver-protocol'
 import { rangeToString, type Range, type ScamperError } from '../../../../lpm'
-import { isPlaceable } from '../../../../scheme/diagnostic'
+import { isPlaceable, type ScamperDiagnostic } from '../../../../scheme/diagnostic'
 import { hoverAt } from './hover'
 import { completionsFor } from './completion'
 import { signatureHelpAt } from './signature'
 import { definitionAt } from './definition'
 import { referencesAt } from './references'
 import { documentHighlightsAt } from './highlight'
-import { computeDiagnostics, runtimeDiagnostic } from './diagnostics'
+import { analyze, runtimeDiagnostic, toLspDiagnostic } from './diagnostics'
 import {
   computeLineStarts,
   positionToOffset,
@@ -50,7 +50,7 @@ interface TrackedDoc {
   /** The folder that the program is in, where its imports are looked up (#570). */
   folder: string
   /** What analysing the text found, once it has been asked for. */
-  found?: Promise<Diagnostic[]>
+  found?: Promise<ScamperDiagnostic[]>
 }
 
 /**
@@ -68,6 +68,11 @@ export interface ScamperLanguageServerConfig {
    * keeping an open tooltip up to date, are answered regardless.
    */
   automaticSignatureHelp?: () => boolean
+  /**
+   * Called with what the analysis of a document found, each time that it is done,
+   * and with nothing once the document closes. What running it reported is left out.
+   */
+  onAnalysis?: (uri: string, found: readonly ScamperDiagnostic[]) => void
 }
 
 /** JSON-RPC error codes. */
@@ -110,8 +115,11 @@ export class ScamperLanguageServer {
   /** Whether an unprompted signature-help request is answered -- see the config. */
   private readonly automaticSignatureHelp: () => boolean
 
+  private readonly onAnalysis: ScamperLanguageServerConfig['onAnalysis']
+
   constructor(config: ScamperLanguageServerConfig = {}) {
     this.automaticSignatureHelp = config.automaticSignatureHelp ?? (() => true)
+    this.onAnalysis = config.onAnalysis
   }
 
   /**
@@ -150,6 +158,18 @@ export class ScamperLanguageServer {
     if (doc === undefined || doc.folder === folder) return
     this.docs.set(uri, { ...doc, folder, found: undefined })
     this.publishDiagnostics(uri)
+  }
+
+  /**
+   * Analyses `uri` again, as the files that it imports can have changed.
+   * @returns a promise that is fulfilled once `onAnalysis` has been called
+   */
+  async analyzeAgain(uri: string): Promise<void> {
+    const doc = this.docs.get(uri)
+    if (doc === undefined) return
+    doc.found = this.analyze(uri, doc)
+    this.publishDiagnostics(uri)
+    await doc.found
   }
 
   /**
@@ -400,6 +420,15 @@ export class ScamperLanguageServer {
     this.publishDiagnostics(params.textDocument.uri)
   }
 
+  /** Analyses `doc`, and passes on what that found if it is still the newest. */
+  private analyze(uri: string, doc: TrackedDoc): Promise<ScamperDiagnostic[]> {
+    const analysis = analyze(doc.text, doc.folder).then((found) => {
+      if (this.docs.get(uri)?.found === analysis) this.onAnalysis?.(uri, found)
+      return found
+    })
+    return analysis
+  }
+
   /** Computes diagnostics for a document and pushes them to the client. */
   private publishDiagnostics(uri: string): void {
     const doc = this.docs.get(uri)
@@ -418,9 +447,10 @@ export class ScamperLanguageServer {
     if (this.contexts.has(uri)) {
       return
     }
-    const { text, lineStarts, version, folder } = doc
-    doc.found ??= computeDiagnostics(text, lineStarts, folder)
-    void doc.found.then((found) => {
+    const { text, lineStarts, version } = doc
+    doc.found ??= this.analyze(uri, doc)
+    void doc.found.then((problems) => {
+      const found = problems.map((d) => toLspDiagnostic(d, text, lineStarts))
       // Read here rather than above, so that the last to be sent is up to date.
       const run = this.runs.get(uri)
       const errors = run?.src === text ? [...run.errors.values()] : []
@@ -442,6 +472,7 @@ export class ScamperLanguageServer {
 
   private didClose(params: DidCloseTextDocumentParams): void {
     this.docs.delete(params.textDocument.uri)
+    this.onAnalysis?.(params.textDocument.uri, [])
   }
 
   private respond(id: number | string, result: unknown): void {

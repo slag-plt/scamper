@@ -329,13 +329,13 @@ describe('scope checking', () => {
     test('an unparseable file is reported as a diagnostic', async () => {
       mockFS({ 'bad.scm': '(1 2' })
       expect(await scopeErrors('(import "bad.scm")')).toEqual([
-        "Could not load module 'bad.scm'",
+        "The file 'bad.scm' has an error on line 1: This \"(\" is never closed.",
       ])
     })
     test('an unparseable file still offers the names that can be read', async () => {
       mockFS({ 'bad.scm': '(define-export f (if))\n(define-export g (lambda (n) n)' })
       expect(await scopeErrors('(import "bad.scm")\n(f g h)')).toEqual([
-        "Could not load module 'bad.scm'",
+        expect.stringContaining("The file 'bad.scm' has an error on line 1: "),
         "Undefined variable 'h'",
       ])
       // Until it is mended.
@@ -348,7 +348,7 @@ describe('scope checking', () => {
         await scopeErrors('(import "gone.scm")\n(import "bad.scm")'),
       ).toEqual([
         "File 'gone.scm' does not exist",
-        "Could not load module 'bad.scm'",
+        expect.stringContaining("The file 'bad.scm' has an error"),
       ])
     })
     test('transitively-imported names are not directly visible', async () => {
@@ -405,7 +405,7 @@ describe('scope checking', () => {
       // that pulled it in.
       mockFS({ 'a.scm': '(import "c.scm")\n(define-export fromA 1)', 'c.scm': '(1 2' })
       expect(await scopeErrors('(import "a.scm")\nfromA')).toEqual([
-        "Could not load module 'c.scm' (imported by 'a.scm')",
+        expect.stringContaining("The file 'c.scm' (imported by 'a.scm') has an error"),
       ])
     })
   })

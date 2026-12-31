@@ -1,22 +1,22 @@
 <script setup lang="ts">
-import { computed, provide, ref, shallowRef, watch } from 'vue'
-import CompileProblem from './CompileProblem.vue'
+import { computed, provide, shallowRef } from 'vue'
 import ResultsToolbar from './ResultsToolbar.vue'
 import OutputPane from './OutputPane.vue'
 import type { OutputPaneType } from '../composables/use-output-pane'
 import { ErrorLocatorKey } from '../../../lpm/renderers/vue/error-locator'
-import type { Range, ScamperError } from '../../../lpm'
+import type { CompileFailure } from '../composables/use-scamper-session'
+import type { Range } from '../../../lpm'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   /** Whether the code has changed since it was last run, or found not to compile. */
   isDirty: boolean
   /** Whether it is about to run by itself. */
   isRunComing?: boolean
-  /** Why it does not compile, if what is shown is of an earlier program. */
-  problems?: readonly ScamperError[]
+  /** Set while the code does not compile. */
+  failure?: CompileFailure | null
   /** Whether nothing else on the page names this pane. */
   hasTitle?: boolean
-}>(), { problems: () => [] })
+}>()
 
 const emit = defineEmits<{
   /** An error is being pointed at, about this code; null once it no longer is. */
@@ -26,7 +26,7 @@ const emit = defineEmits<{
 }>()
 
 provide(ErrorLocatorKey, {
-  isCurrent: computed(() => !props.isDirty),
+  isCurrent: computed(() => !props.isDirty && !props.failure),
   mark: (range) => { emit('markError', range) },
   goTo: (range) => { emit('goToError', range) },
 })
@@ -35,16 +35,21 @@ const outputPaneRef = shallowRef<OutputPaneType | null>(null)
 
 const display = computed(() => outputPaneRef.value?.display)
 
-const isKept = computed(() => props.problems.length > 0)
+/**
+ * What to say of an output that is not of the code as it is now. Someone who is typing is
+ * not told that it has yet to compile, as the Code Problems pane is there for that.
+ */
+const note = computed(() => {
+  if (props.failure) {
+    return props.failure.isAsked && props.failure.hasRun ? 'Last working run' : undefined
+  }
+  return props.isDirty && !props.isRunComing
+    ? 'Your code has changed since this run' : undefined
+})
 
-// An error in the header pushes the output down. Whoever has scrolled goes on seeing the same.
-const problemArea = ref<HTMLElement | null>(null)
-let problemHeight = 0
-watch(() => props.problems, () => {
-  const height = problemArea.value?.offsetHeight ?? 0
-  outputPaneRef.value?.scrollBy(height - problemHeight)
-  problemHeight = height
-}, { flush: 'post' })
+const emptyText = computed(() =>
+  props.failure && !props.failure.hasRun
+    ? 'Nothing ran, because the code has problems.' : '(Program output)')
 
 defineExpose({
   reset: (options?: { keepsPlace?: boolean }) => outputPaneRef.value?.reset(options),
@@ -55,26 +60,13 @@ defineExpose({
 </script>
 
 <template>
-  <div class="header">
-    <ResultsToolbar :has-title="hasTitle" :is-stale="isKept || (isDirty && !isRunComing)" />
-    <div ref="problemArea">
-      <CompileProblem v-if="isKept" :problems="problems" />
-    </div>
-  </div>
+  <ResultsToolbar :has-title="hasTitle" :note="note" />
   <div class="output-container">
-    <OutputPane ref="outputPaneRef" :is-kept="isKept" />
+    <OutputPane ref="outputPaneRef" :empty-text="emptyText" />
   </div>
 </template>
 
 <style scoped>
-/* Stays at the top as the output scrolls, and reads as chrome rather than as the first
-   result. */
-.header {
-  flex-shrink: 0;
-  background: var(--surface-muted);
-  border-bottom: 1px solid var(--border);
-}
-
 .output-container {
   flex: 1;
   min-height: 0;
