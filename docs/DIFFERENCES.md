@@ -53,8 +53,8 @@ Three consequences bite immediately.
 
 ~~~
 > (define f (lambda (x) (display x) x))
-Parser error [1:11-1:36]: Malformed lambda expression (a list of parameters and a body).
-Parser error [1:23-1:33]: Malformed function application.
+Parser error [1:11-1:36]: A lambda needs a list of parameters and a body, but this one has 2 bodies.
+Parser error [1:23-1:33]: A display can't be inside another form.
 ~~~
 
 `begin` (`reference.html#begin`) is how a sequence is written, and it is sugar for nested `let`, not a primitive: `(begin e1 ... ek)` expands to `(let ([_ e1]) ... ek)` (`src/scheme/expansion.ts:128-147`).
@@ -65,8 +65,8 @@ A `define` is a statement, and statements appear only at the top level.
 
 ~~~
 > (define f (lambda (x) (let ([y 1]) (define z 2) z)))
-Parser error [1:23-1:50]: Malformed let expression (a list of bindings and a body).
-Parser error [1:36-1:47]: Malformed function application.
+Parser error [1:23-1:50]: A let needs a list of bindings and a body, but this one has 2 bodies.
+Parser error [1:36-1:47]: A define can't be inside another form. Use a let there, as in (let ([x 1]) ...).
 ~~~
 
 **By design.**
@@ -76,7 +76,7 @@ A procedure is defined by binding a `lambda`.
 
 ~~~
 > (define (f x) (+ x 1))
-Parser error [1:1-1:7]: Malformed define statement (a name and a value).
+Parser error [1:1-1:7]: A define needs a name first. To define a function, write (define f (lambda (x) ...)).
 ~~~
 
 **By design.**
@@ -137,7 +137,7 @@ Parser error [1:1-1:4]: Malformed let expression (a list of bindings and a body)
 
 ~~~
 > (if #t 1)
-Parser error [1:1-1:9]: Malformed if expression (a guard, an if-branch, and an else-branch).
+Parser error [1:1-1:9]: An if needs a guard, an if-branch and an else-branch, but this one has no else-branch.
 > (if 1 2 3)
 Runtime error [1:1-1:10]: if: expected a boolean guard, received 1
 ~~~
@@ -476,7 +476,7 @@ R7RS's `define-library`, its `(scheme base)`-style library names, and its `impor
 
 ~~~
 > (import (scheme base))
-Parser error [1:1-1:7]: Malformed import statement (a built-in library name, or a quoted file name).
+Parser error [1:1-1:7]: An import needs one library or one file, as in (import image) or (import "shapes.scm").
 ~~~
 
 Scamper's module system is five statement forms (`reference.html#import`, `src/scheme/syntax.grammar:98`): `(import name)`, `(import "file.scm")`, `(import name alias)`, `(import "file.scm" alias)`, and `export` / `define-export`.

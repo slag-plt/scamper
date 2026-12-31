@@ -105,7 +105,7 @@ describe('a pattern that can match does not (#870)', () => {
     for (const half of ['(struct point (x', '(struct point)', '(struct point (x 1 y))']) {
       const messages = await warnings(`${half}\n${use}`)
       expect(messages, half).toHaveLength(1)
-      expect(messages[0], half).toMatch(/is never closed|Malformed struct/)
+      expect(messages[0], half).toMatch(/is never closed|A struct needs/)
     }
   })
 
