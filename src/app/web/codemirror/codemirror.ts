@@ -33,6 +33,8 @@ import {
   historyKeymap,
   indentLess,
   indentSelection,
+  simplifySelection,
+  temporarilySetTabFocusMode,
 } from '@codemirror/commands'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import {
@@ -118,6 +120,23 @@ export function vimExtension(on: boolean): Extension {
   return on ? [vim({ status: true }), cutSetsCaret] : []
 }
 
+/**
+ * The elements with the name of the editor and how to leave it, for a screen
+ * reader. They are in CodeMirrorEditor.vue, which keeps them up to date.
+ */
+export const EDITOR_NAME_ID = 'editor-name'
+export const EDITOR_KEYS_ID = 'editor-keys'
+
+/**
+ * After Escape, Tab leaves the editor, for two seconds. CodeMirror sees to that,
+ * unless the key had something else to do, such as closing a popup. Dropping a
+ * selection should not count as that.
+ */
+const escapeThenTab = keymap.of([{
+  key: 'Escape',
+  run: (view) => simplifySelection(view) && temporarilySetTabFocusMode(view),
+}])
+
 export interface EditorStateConfig {
   /** Told of each edit, and whether it was made in this editor or elsewhere. */
   dirtyAction: (isFromElsewhere: boolean) => void
@@ -156,6 +175,7 @@ function mkExtensions(config: EditorStateConfig): Extension {
     crosshairCursor(),
     highlightActiveLine(),
     highlightSelectionMatches(),
+    escapeThenTab,
     keymap.of([
       ...closeBracketsKeymap,
       ...defaultKeymap,
@@ -171,6 +191,11 @@ function mkExtensions(config: EditorStateConfig): Extension {
     // file needs no special case.
     CommentExtension,
     config.isReadOnly ? viewOnly : [],
+    EditorView.contentAttributes.of({
+      'aria-labelledby': EDITOR_NAME_ID,
+      // In other files Tab always moves on, so there is nothing to say.
+      ...(isScamper ? { 'aria-describedby': EDITOR_KEYS_ID } : {}),
+    }),
     // Highlighting for whatever this file is -- Scheme, Markdown, CSV, or
     // nothing at all for a text file we have no grammar for (#385).
     config.mode.language,

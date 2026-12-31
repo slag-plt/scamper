@@ -82,7 +82,7 @@ function mountDock(withEditor = false, withTrace = true): Harness {
             () => [
               h(PanelFrame, { id: 'editor', title: 'Source' }, () =>
                 withEditor
-                  ? h(CodeMirrorEditor)
+                  ? h(CodeMirrorEditor, { filename: null })
                   : h('p', { style: 'margin:0' }, 'the code'),
               ),
               h(PanelFrame, { id: 'output', title: 'Output' }, () =>

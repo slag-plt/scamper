@@ -10,6 +10,7 @@ import { mkLoc } from '../../src/lpm'
 import { editTo } from '../../src/live/text'
 
 const props = defineProps<{
+  filename?: string | null
   binaryFile?: { name: string; url: string | null } | null
 }>()
 

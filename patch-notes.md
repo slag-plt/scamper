@@ -96,6 +96,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - hsv->rgb now rounds to the nearest color rather than down, the new procedure value->string gives any value as text, and the image library has new procedures for colors, such as rgb->hex, hex->rgb, color-red and color-equal?.
 - The REPL button now reloads a REPL that is already in view, and a new file starts out with the .scm suffix.
 - The main button of a message, such as OK, stays readable when the mouse is on it.
+- The list of keyboard shortcuts now says how to leave the editor without a mouse: press Esc and then Tab, or Ctrl+M to have Tab always move on, and a screen reader now also says which file you are in.
 - If you use Scamper with the keyboard, answering a message no longer takes you to the top of the page: you are back where you were, or at the file you renamed or moved.
 - A whole class can now sign in at the same moment, and nobody who is signed in is shown as signed out because many others opened Scamper just then.
 - In a Gradescope autograder, (gradescope-test-suite tests 0.99) now scores a submission by the fraction of tests passed, up to the limit given.

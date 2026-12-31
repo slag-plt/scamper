@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { isMac, mod } from '../edit-commands'
+import { vimBindings } from '../editor-prefs'
 import { shortcutsHelpOpen as open } from '../shortcuts-help'
 
 // A (?) button that reveals a cheat-sheet of the editor's keyboard shortcuts.
 // The Help menu opens the same panel, hence the shared `open` above.
 const root = ref<HTMLElement | null>(null)
+const button = ref<HTMLButtonElement | null>(null)
 
 // A few bindings differ per platform beyond the "Mod" key itself.
 const foldPrefix = isMac ? ['Cmd', 'Alt'] : ['Ctrl', 'Shift']
@@ -32,7 +34,7 @@ interface Group {
   items: Shortcut[]
 }
 
-const groups: Group[] = [
+const groups = computed((): Group[] => [
   {
     title: 'Code',
     items: [
@@ -53,6 +55,16 @@ const groups: Group[] = [
       { label: 'Reindent file', keys: ['Ctrl', 'I'], note: promptNote },
       { label: 'Reindent selection', keys: ['Tab'] },
       { label: 'Outdent', keys: ['Shift', 'Tab'] },
+      {
+        label: 'Leave the editor',
+        keys: ['Esc'],
+        // Vim takes the first one, to go back to its normal mode.
+        note: vimBindings.value ? 'twice, then Tab' : 'then Tab',
+      },
+      {
+        label: 'Tab moves on, or indents',
+        keys: isMac ? ['Shift', 'Alt', 'M'] : ['Ctrl', 'M'],
+      },
       { label: 'Reformat file', keys: [mod, 'Shift', 'I'], note: promptNote },
       { label: 'Toggle comment', keys: [mod, '/'] },
       { label: 'Add comment', keys: [mod, ';'] },
@@ -82,7 +94,7 @@ const groups: Group[] = [
       { label: 'Preferences', keys: [mod, ','] },
     ],
   },
-]
+])
 
 function onDocMouseDown(e: MouseEvent) {
   if (open.value && root.value && !root.value.contains(e.target as Node)) {
@@ -92,6 +104,8 @@ function onDocMouseDown(e: MouseEvent) {
 
 function onKeyDown(e: KeyboardEvent) {
   if (open.value && e.key === 'Escape') {
+    // Otherwise the focus would go with the panel.
+    if (root.value?.contains(document.activeElement)) button.value?.focus()
     open.value = false
   }
 }
@@ -109,6 +123,7 @@ onUnmounted(() => {
 <template>
   <span ref="root" class="shortcuts-help">
     <button
+      ref="button"
       type="button"
       class="icon-button fa-solid fa-circle-question"
       aria-label="Keyboard shortcuts"
@@ -116,7 +131,8 @@ onUnmounted(() => {
       :aria-expanded="open"
       @click="open = !open"
     ></button>
-    <div v-if="open" class="panel" role="dialog" aria-label="Keyboard shortcuts">
+    <!-- Takes the focus so that the arrow keys can scroll it. -->
+    <div v-if="open" class="panel" role="dialog" aria-label="Keyboard shortcuts" tabindex="0">
       <div class="panel-title">Keyboard shortcuts</div>
       <div v-for="group in groups" :key="group.title" class="group">
         <div class="group-title">{{ group.title }}</div>
@@ -148,6 +164,9 @@ onUnmounted(() => {
   z-index: var(--z-popover);
   min-width: 250px;
   max-width: 320px;
+  /* Below the toolbar, on a screen too low for all of it. */
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
   padding: 0.6em 0.75em 0.75em;
   background: var(--surface);
   color: var(--fg);
