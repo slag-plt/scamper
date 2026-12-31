@@ -34,6 +34,7 @@ provide(ErrorLocatorKey, {
 const outputPaneRef = shallowRef<OutputPaneType | null>(null)
 
 const display = computed(() => outputPaneRef.value?.display)
+const results = computed(() => outputPaneRef.value?.results)
 
 /**
  * What to say of an output that is not of the code as it is now. Someone who is typing is
@@ -56,11 +57,17 @@ defineExpose({
   settle: () => outputPaneRef.value?.settle(),
   scrollToBottom: () => outputPaneRef.value?.scrollToBottom(),
   display,
+  results,
 })
 </script>
 
 <template>
-  <ResultsToolbar :has-title="hasTitle" :note="note" />
+  <ResultsToolbar
+    :has-title="hasTitle"
+    :note="note"
+    :errors="results?.errors"
+    @go-to-error="outputPaneRef?.goToFirstError()"
+  />
   <div class="output-container">
     <OutputPane ref="outputPaneRef" :empty-text="emptyText" />
   </div>
@@ -68,6 +75,7 @@ defineExpose({
 
 <style scoped>
 .output-container {
+  position: relative;
   flex: 1;
   min-height: 0;
   background: var(--surface);

@@ -82,6 +82,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - If you are signed in, Scamper now notices that a name is taken by a file you just made on another computer, and no longer replaces that file with a new one.
 - Colors now appear as small squares, so a list of them fits on one line; rest the pointer on a square to see the color's components.
 - An error about a function that never stops calling itself now names the function and shows where that happens, and one about the wrong number of arguments is shorter.
+- Output that you cannot see leaves a sign: its tab shows a dot or the number of errors, the errors are counted beside the title Output, and a button takes you to new output below.
 - In a trace, pointing at or clicking the name of a function you wrote now shows its definition.
 - Names with a hyphen, such as string-append, are now suggested by all that you have typed of them, and Step now also works right after a statement and in a comment behind it.
 - When a part of an if, define, lambda, let, cond or other form is missing or left over, the message now says which one, such as that an if has no else-branch.

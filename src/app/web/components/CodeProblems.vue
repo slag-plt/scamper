@@ -88,9 +88,6 @@ const rows = computed(() => props.problems.map((d) => ({
 
 <style scoped>
 .code-problems {
-  --error: light-dark(oklch(50% 0.16 27), oklch(75% 0.13 27));
-  --warning: light-dark(oklch(48% 0.1 75), oklch(80% 0.13 85));
-
   display: flex;
   flex-direction: column;
   flex-shrink: 0;

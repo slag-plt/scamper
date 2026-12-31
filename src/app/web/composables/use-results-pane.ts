@@ -1,4 +1,5 @@
 import { ErrorChannel, OutputChannel } from '../../../lpm'
+import type { OutputResults } from './use-output-pane'
 
 /**
  * Public interface of ResultsPane.vue exposed via defineExpose.
@@ -18,4 +19,6 @@ export interface ResultsPaneType {
   settle(): void
   scrollToBottom(): void
   readonly display: (OutputChannel & ErrorChannel) | undefined
+  /** What the last run printed. */
+  readonly results: OutputResults | undefined
 }
