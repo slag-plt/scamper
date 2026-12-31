@@ -6,6 +6,7 @@ import IdeApp from '../../../src/app/web/components/IdeApp.vue'
 import * as FS from '../../../src/fs'
 import { setAccount } from '../../../src/fs/account'
 import type { SnapshotRef } from '../../../src/history'
+import { query } from '../../dom'
 import { MockFileSystem } from '../../stubs/mock-file-system'
 import {
   FlatFileHistory,
@@ -232,6 +233,34 @@ describe('IDE file history', () => {
       ).toBeDisabled()
       // Merely looking at the history recorded nothing.
       expect(await fs.fileExists(historyFilename('hello.scm'))).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  test.each([
+    ['has a version', 'seen.scm', true],
+    ['is open, and gets one as it is deleted', 'open.scm', true],
+    ['was only uploaded', 'cat.png', false],
+  ])('promises a way back from deleting a file that %s: %j', async (_, name, hasOne) => {
+    await fs.saveFile('open.scm', '1')
+    await fs.saveFile('seen.scm', '2')
+    await fs.saveBytes('cat.png', new Uint8Array([1, 2, 3]))
+    await seedHistory('seen.scm', ['2'])
+    const wrapper = await mountIdeWith('open.scm')
+    try {
+      await fileMenu(name, 'Delete')
+      const confirm = await findByRole(document.body, 'dialog', { name: 'Delete file' })
+      const hint = hasOne ? ' (You can retrieve it from File History.)' : ''
+      expect(query(confirm, 'p').textContent.trim()).toBe(
+        `Are you sure you want to delete ${name}?${hint}`,
+      )
+      getByRole(confirm, 'button', { name: 'Delete' }).click()
+      await flushPromises()
+      await flushPromises()
+      expect(await fs.fileExists(name)).toBe(false)
+      // As was said.
+      expect((await loadHistory(fs, name)).snapshots.length > 0).toBe(hasOne)
     } finally {
       wrapper.unmount()
     }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
 import { SampleNode, audio_getCtx, audio_sampleSourceNode } from '../index'
 import { drawOscilloscope } from './html'
 
@@ -16,6 +16,8 @@ function play() {
   const dataArray = new Uint8Array(bufferLength)
   analyser.getByteTimeDomainData(dataArray)
 
+  // One sound at a time, or stopping would only end the last one.
+  stop()
   // A fresh source per press: one can only be started once.
   source = audio_sampleSourceNode(ctx, props.value)
   source.connect(ctx.destination)
@@ -33,6 +35,8 @@ function stop() {
     source = undefined
   }
 }
+
+onUnmounted(stop)
 </script>
 
 <template>

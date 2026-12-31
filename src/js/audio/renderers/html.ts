@@ -84,7 +84,13 @@ export function sampleRenderer(sample: SampleNode): HTMLElement {
   analyser.getByteTimeDomainData(dataArray)
 
   let source: AudioBufferSourceNode | undefined
+  const stop = () => {
+    source?.stop()
+    source = undefined
+  }
   playButton.onclick = () => {
+    // One sound at a time, or stopping would only end the last one.
+    stop()
     // A fresh source per press: one can only be started once.
     source = audio_sampleSourceNode(ctx, sample)
     source.connect(ctx.destination)
@@ -92,11 +98,7 @@ export function sampleRenderer(sample: SampleNode): HTMLElement {
     source.start()
     drawOscilloscope(dataArray, visualizer, analyser)
   }
-  stopButton.onclick = () => {
-    if (source !== undefined) {
-      source.stop()
-    }
-  }
+  stopButton.onclick = stop
 
   ret.appendChild(playButton)
   ret.appendChild(stopButton)

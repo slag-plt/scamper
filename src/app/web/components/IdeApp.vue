@@ -430,7 +430,7 @@ const live = useLiveEvaluation({
     resultsRef.value?.display?.report(
       new ScamperError(
         'Runtime',
-        `This program was still running after ${(limitMs / 1000).toString()} seconds, so live evaluation stopped it. ` +
+        `This program was still running after ${(limitMs / 1000).toString()} seconds, so Autorun stopped it. ` +
           `Press ${appShortcut.run} to run it without a time limit.`,
       ),
     )
@@ -2504,12 +2504,24 @@ async function handleDeleteFolder(folder: string) {
   isChangingFolder.value = false
 }
 
+/** @returns whether File History will have a version of `filename` once it is deleted */
+async function isRetrievable(filename: string): Promise<boolean> {
+  // An open text gets one as it is deleted.
+  if (fileSession?.getOpenFile()?.name === filename) return true
+  try {
+    return ((await fileHistory?.index(filename))?.snapshots.length ?? 0) > 0
+  } catch {
+    return false
+  }
+}
+
 async function handleDelete(target: string) {
   if (!fileSession) return
   if (!(await requireServer('Deleting a file'))) return
+  const hint = (await isRetrievable(target)) ? ' (You can retrieve it from File History.)' : ''
   const ok = await modalConfirm({
     title: 'Delete file',
-    message: `Are you sure you want to delete ${target}?`,
+    message: `Are you sure you want to delete ${target}?${hint}`,
     confirmLabel: 'Delete',
     danger: true,
   })

@@ -163,16 +163,16 @@ describe('IDE run control', () => {
     try {
       let menu = await openControlMenu()
       expect(
-        getByRole(menu, 'menuitemcheckbox', { name: 'Live Evaluation' }),
+        getByRole(menu, 'menuitemcheckbox', { name: 'Autorun' }),
       ).toHaveAttribute('aria-checked', 'true')
 
-      getByRole(menu, 'menuitemcheckbox', { name: 'Live Evaluation' }).click()
+      getByRole(menu, 'menuitemcheckbox', { name: 'Autorun' }).click()
       await flushPromises()
       expect(liveEvaluation.value).toBe(false)
       expect(control().textContent).not.toContain('Autorun')
 
       menu = await openControlMenu()
-      getByRole(menu, 'menuitemcheckbox', { name: 'Live Evaluation' }).click()
+      getByRole(menu, 'menuitemcheckbox', { name: 'Autorun' }).click()
       await flushPromises()
       expect(liveEvaluation.value).toBe(true)
       expect(control().textContent).toContain('Autorun')

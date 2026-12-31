@@ -364,7 +364,7 @@ const runMenu = computed<MenuItem[]>(() => [
   // A toggle rather than a command, and it belongs here rather than in View:
   // it decides *when* the program runs, not how anything is displayed.
   {
-    label: 'Live Evaluation',
+    label: 'Autorun',
     checked: liveEvaluation.value,
     run: () => { toggleLiveEvaluation() },
   },

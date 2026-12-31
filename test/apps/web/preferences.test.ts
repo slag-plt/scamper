@@ -190,7 +190,7 @@ describe('preferences pane', () => {
     const wrapper = await mountIde()
     try {
       const box = getByRole(await openPane(), 'checkbox', {
-        name: 'Live evaluation',
+        name: 'Autorun',
       })
       expect((box as HTMLInputElement).checked).toBe(true)
 
@@ -334,7 +334,7 @@ describe('preferences pane', () => {
     const wrapper = await mountIde()
     try {
       const box = getByRole(await openPane(), 'checkbox', {
-        name: 'Live evaluation',
+        name: 'Autorun',
       })
       expect((box as HTMLInputElement).checked).toBe(true)
 

@@ -224,21 +224,21 @@ describe('IDE live evaluation', () => {
     }
   })
 
-  test('Run > Live Evaluation ticks the setting, and flips it', async () => {
+  test('Run > Autorun ticks the setting, and flips it', async () => {
     const wrapper = await mountIde()
     try {
       let menu = await openRunMenu()
       expect(
-        getByRole(menu, 'menuitemcheckbox', { name: 'Live Evaluation' }),
+        getByRole(menu, 'menuitemcheckbox', { name: 'Autorun' }),
       ).toHaveAttribute('aria-checked', 'true')
 
-      getByRole(menu, 'menuitemcheckbox', { name: 'Live Evaluation' }).click()
+      getByRole(menu, 'menuitemcheckbox', { name: 'Autorun' }).click()
       await flushPromises()
       expect(liveEvaluation.value).toBe(false)
 
       menu = await openRunMenu()
       expect(
-        getByRole(menu, 'menuitemcheckbox', { name: 'Live Evaluation' }),
+        getByRole(menu, 'menuitemcheckbox', { name: 'Autorun' }),
       ).toHaveAttribute('aria-checked', 'false')
     } finally {
       wrapper.unmount()
@@ -362,7 +362,7 @@ describe('IDE live evaluation', () => {
       expect(cancel).toHaveBeenCalledWith('runaway')
 
       const results = getByRole(document.body, 'status', { name: 'Results' })
-      expect(results.textContent).toContain('live evaluation stopped it')
+      expect(results.textContent).toContain('Autorun stopped it')
       expect(results.textContent).toContain('to run it without a time limit')
     } finally {
       wrapper.unmount()
