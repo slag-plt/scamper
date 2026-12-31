@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 
 import type { Projects } from '../../fs'
 import { setAccount } from '../../fs/account'
@@ -279,6 +279,14 @@ const newButton = ref<HTMLButtonElement | null>(null)
 const { notice, change: changeList, reportChange } =
   useChanges(account, turns, refresh, () => newButton.value)
 
+/** Waits until it is known where the projects are, as one can ask for a new one before. */
+async function whereTheyAre(): Promise<Projects> {
+  while (projects.value === null) {
+    await new Promise((resolve) => { watch(projects, resolve, { once: true }) })
+  }
+  return projects.value
+}
+
 /**
  * Does something to the projects, and lists them again.
  * @param doing what that is, as in "Deleting lab 3"
@@ -289,9 +297,8 @@ async function change(
   action: (projects: Projects) => Promise<void>,
   done = '',
 ) {
-  const all = projects.value
-  if (all === null) return
   await changeList(doing, async () => {
+    const all = await whereTheyAre()
     try {
       // A tab with the IDE could write back what is changed here. On the server, that
       // settles what several pages do.
@@ -306,12 +313,18 @@ async function change(
   }, done)
 }
 
+/** Leaves this page for the project `id`, but not while files are copied, as by the offer. */
+async function openProject(id: string) {
+  await turns.idle()
+  leaveFor(ideWith(id))
+}
+
 async function handleNew() {
   const name = await askForProjectName(NEW_PROJECT_PROMPT)
   if (name === null) return
   let id: string | undefined
   await change(`Creating ${name}`, async (all) => { id = await all.create(name) })
-  if (id !== undefined) leaveFor(ideWith(id))
+  if (id !== undefined) await openProject(id)
 }
 
 async function handleJoin() {
@@ -330,7 +343,7 @@ async function handleStart() {
   await change(`Starting ${lab.value.name}`, async (all) => {
     if (all instanceof ServerProjects) id = await all.labs.start(linkToLab)
   })
-  if (id !== undefined) leaveFor(ideWith(id))
+  if (id !== undefined) await openProject(id)
 }
 
 async function handleRename({ id, name }: ProjectEntry) {

@@ -180,6 +180,24 @@ describe.each([
     expect(locks.names()).toEqual([])
   })
 
+  test('get another one also before the page knows where they are', async () => {
+    const { fetch } = globalThis
+    let answerAll = () => { /* below */ }
+    const answers = new Promise<void>((resolve) => { answerAll = resolve })
+    vi.stubGlobal('fetch', async (...request: Parameters<typeof fetch>) => {
+      await answers
+      return fetch(...request)
+    })
+    openPage()
+    button('New Project…').click()
+    await answer('New project', 'Create', 'Lab 3')
+    await says('Creating Lab 3…')
+    expect(address.leaveFor).not.toHaveBeenCalled()
+    answerAll()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    expect(address.leaveFor.mock.calls).toEqual([[ideWith(await idOf(projects, 'Lab 3'))]])
+  })
+
   test('do not get one without a name', async () => {
     await start()
     button('New Project…').click()
@@ -1175,6 +1193,32 @@ describe('while the server is away', () => {
     expect(document.body.textContent).not.toContain('does not answer')
   })
 
+  test('a new project is made once the server is back', async () => {
+    openPage()
+    await says('The server does not answer at the moment.')
+    button('New Project…').click()
+    await answer('New project', 'Create', 'Lab 3')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(status()).toBe('Creating Lab 3…')
+    site.isAway = () => false
+    await vi.advanceTimersByTimeAsync(3000)
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    const id = await idOf(new ServerProjects(BASE_URL), 'Lab 3')
+    expect(address.leaveFor.mock.calls).toEqual([[ideWith(id)]])
+  })
+
+  test('or in this browser, for whoever goes on there', async () => {
+    openPage()
+    await says('The server does not answer at the moment.')
+    button('New Project…').click()
+    await answer('New project', 'Create', 'Lab 3')
+    await says('Creating Lab 3…')
+    button('Show the projects in this browser instead').click()
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
+    const id = await idOf(new BrowserProjects(), 'Lab 3')
+    expect(address.leaveFor.mock.calls).toEqual([[ideWith(id)]])
+  })
+
   test('one can have the projects in this browser, for good', async () => {
     await new BrowserProjects().create('Lab 3')
     openPage()
@@ -1355,6 +1399,22 @@ describe('signing in and out', () => {
     await isListed('Scratch', 'Lab 3')
     const there = new ServerProjects(BASE_URL)
     expect(await filesOf(there, await idOf(there, 'Lab 3'))).toEqual(['main.scm'])
+  })
+
+  test('the page is not left for a new project while that is copied', async () => {
+    const here = new BrowserProjects()
+    await write(here, await here.create('Lab 3'), { 'main.scm': '1' })
+    openPage()
+    button('New Project…').click()
+    await answer('New project', 'Create', 'Lab 4')
+    await answer('Copy your files into your account?', 'Copy')
+    const { calls, goOn } = holdBack(ServerProjects.prototype, 'create')
+    await vi.waitFor(() => { expect(calls.begun).toBe(1) })
+    await new Promise((resolve) => { setTimeout(resolve, 50) })
+    expect(address.leaveFor).not.toHaveBeenCalled()
+    goOn()
+    await answer('Copied your files', 'OK')
+    await vi.waitFor(() => { expect(address.leaveFor).toHaveBeenCalled() })
   })
 
   test('a copy that breaks off is reported, listed, and offered once for each visit', async () => {
