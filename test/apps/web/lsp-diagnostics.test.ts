@@ -19,8 +19,8 @@ describe('analyze', () => {
     const src = '(define f (g 1)\n(+ zzz 1)\n(define g 5)'
     const messages = (await analyze(src)).map((d) => d.message)
     expect(messages).toContain('This "(" is never closed.')
-    expect(messages).toContain("Undefined variable 'zzz'")
-    expect(messages).not.toContain("Undefined variable 'g'")
+    expect(messages).toContain('zzz is not defined.')
+    expect(messages).not.toContain('g is not defined.')
   })
 
   test('keeps every range in the document', async () => {
@@ -121,7 +121,7 @@ describe('runtime errors as diagnostics', () => {
   const carF = mkRange(mkLoc(2, 1, 13), mkLoc(2, 7, 19))
   const mkError = (range = carF, modName?: string, phase: 'Runtime' | 'Parser' = 'Runtime') =>
     new ScamperError(phase, 'expected a pair', modName, range, 'car')
-  const UNDEFINED = "Undefined variable 'zzz'"
+  const UNDEFINED = 'zzz is not defined.'
 
   test('underlines the code, and says what the output says', async () => {
     const doc = open()

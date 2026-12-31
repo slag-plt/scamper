@@ -5,6 +5,7 @@ import { Closure, HOLE, JsFunction, Let, Ops, Provenance, Scope, UNBOUND, Value 
 import { Frame } from '../frame'
 import { Range } from '../range'
 import { compileContract, resolveNative } from '../native-contract'
+import { notDefinedMsg } from '../not-defined'
 import MessageRenderer from '../renderers/message'
 import { isClosure, isJsFunction, isList, letScopeNames, listToVector, mkClosure, pMatch, popRequired, reportable, vectorToList } from '../util'
 
@@ -42,16 +43,16 @@ export const VarHandler: OpHandler<'var'> = (op, currFrame) => {
     local = true
   }
   // A name that does not resolve is reported where it was *written*, `op.range`.
-  // The scope check already warns at that same spot before the program runs
-  // (scope.ts's `Undefined variable`, which the IDE squiggles), so this is not
-  // the student's only signal. What only this error can say is which reference
-  // the run actually *reached* -- which of two identical typos. A builtin frame
-  // falls back to its call site, as `match`, `let` and `if` do: a library naming
-  // a name it cannot see is not something the student can open.
+  // The scope check already warns at that same spot before the program runs, in
+  // the same words, so this is not the student's only signal. What only this
+  // error can say is which reference the run actually *reached* -- which of two
+  // identical typos. A builtin frame falls back to its call site, as `match`,
+  // `let` and `if` do: a library naming a name it cannot see is not something
+  // the student can open.
   if (slot === UNBOUND) {
     throw new ScamperError(
       'Runtime',
-      `Variable not found: ${op.name}`,
+      notDefinedMsg(op.name, env.qualifiedNamesOf(op.name)),
       currFrame.modName,
       currFrame.origin === 'builtin' ? currFrame.callRange : op.range,
     )

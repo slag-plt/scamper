@@ -453,7 +453,7 @@ exports[`derived > its reduction trace 1`] = `
 
 exports[`errors > its output and errors 1`] = `
 [
-  "Runtime error [1:28-1:42]: Variable not found: undefined-thing",
+  "Runtime error [1:28-1:42]: undefined-thing is not defined.",
   "Runtime error [3:33-3:42]: let: value did not match pattern (pair a b)",
   "Runtime error [4:1-4:10]: if: expected a boolean guard, received 3",
   "Runtime error [5:8-5:10]: cond: expected a boolean guard, received 5",
@@ -472,7 +472,7 @@ exports[`errors > its reduction trace 1`] = `
   (+ x undefined-thing))",
   "--> (f 1)",
   "--> (+ 1 undefined-thing)",
-  "Runtime error [1:28-1:42]: Variable not found: undefined-thing",
+  "Runtime error [1:28-1:42]: undefined-thing is not defined.",
   "--> (let ([p (cons 1 null)])
       (let ([(pair a b) p])
         a))",

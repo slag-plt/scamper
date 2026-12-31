@@ -63,9 +63,9 @@ describe('a file can export a name that it imported (#869)', () => {
   test('but only if it lists the name', async () => {
     const quiet = { 'a.scm': A, 'b.scm': '(import "a.scm")\n(define-export x 1)' }
     expect(await run(quiet, '(import "b.scm")\n(name)'))
-      .toEqual(['Runtime error [2:2-2:5]: Variable not found: name'])
+      .toEqual(['Runtime error [2:2-2:5]: name is not defined.'])
     expect(await warnings(quiet, '(import "b.scm")\n(name)'))
-      .toEqual(["Undefined variable 'name'"])
+      .toEqual(['name is not defined.'])
   })
 
   test('and it is the newest meaning that the name has in the file', async () => {
@@ -139,7 +139,7 @@ describe('exporting a name that is not defined is an error (#869)', () => {
     expect(await warnings(behind, behind['b.scm']))
       .toEqual(["Exporting undefined variable 'name'"])
     expect(await warnings(behind, '(import "b.scm")\nname'))
-      .toEqual(["Could not load module 'b.scm'", "Undefined variable 'name'"])
+      .toEqual(["Could not load module 'b.scm'", 'name is not defined.'])
   })
 
   test('but not when the file is run by itself, where the editor warns', async () => {

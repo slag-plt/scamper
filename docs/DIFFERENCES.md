@@ -22,7 +22,7 @@ $> npx tsx src/app/cli/index.ts file.scm
 ~~~
 
 A top-level expression prints its value, so a one-line file is a usable experiment.
-Errors print to standard error rather than to standard output, so on a terminal they interleave with the values, which is why "Variable not found: `quote`" below is a result rather than a failure.
+Errors print to standard error rather than to standard output, so on a terminal they interleave with the values, which is why "quote is not defined" below is a result rather than a failure.
 Transcripts are real runs, trimmed to the line that matters: a statement's `void`, the line under an error that shows the call it happened in, and the second error that a malformed form cascades into, are left out.
 
 Two conventions:
@@ -214,11 +214,11 @@ There is no `quote`, no `'` shorthand, no quasiquotation, and no symbol type.
 
 ~~~
 > (quote (1 2 3))
-Runtime error [1:2-1:6]: Variable not found: quote
+Runtime error [1:2-1:6]: quote is not defined.
 > '(1 2 3)
 Parser error [1:1-1:1]: Malformed syntax.
 > `(1 ,(+ 1 2))
-Runtime error [1:1-1:1]: Variable not found: `
+Runtime error [1:1-1:1]: ` is not defined.
 ~~~
 
 `'` is not even a character an identifier may contain -- the tokenizer treats it as a delimiter (`src/scheme/syntax.grammar:145`) -- so `'x` is a parse error rather than an unbound name.
@@ -321,7 +321,7 @@ By contrast `(eqv? (sqrt -1) (sqrt -1))` is `#f`: `NaN` is not `eqv?` to itself,
 
 ### Pairs, lists and mutation
 
-**A pair and a cons cell are different types**, following Clojure (`src/lpm/lang.ts:566-568`, `src/js/prelude/index.ts`).
+**A pair and a cons cell are different types**, following Clojure (`src/lpm/lang.ts:571-573`, `src/js/prelude/index.ts`).
 A cons cell's tail must be a list; a pair holds any two values.
 So `cons` does not build a pair:
 
@@ -524,7 +524,7 @@ Name collisions between two user-introduced bindings are reported symmetrically,
 | 6.1 Equivalence | all three present; `eq?` is a second name for `eqv?` | added in issue #641 once `ref`/`hash-set!` made identity worth asking about. Deviations: `2` is `eqv?` to `2.0`, and `0` to `-0` |
 | 6.2 Numbers | JS doubles; no exactness, rationals, complex, bignums, or radix syntax; division by zero raises; `square` is `sqr`; `string->number` takes a radix, `number->string` does not | design: "the Javascript numeric stack" (`index.ts`); `sqr` frees `square` for the image library (`prelude.scm`). `gcd`/`lcm` **not yet** (`index.ts`) |
 | 6.3 Booleans | `not`, `boolean?`; no `boolean=?` | unremarked. Extensions: `nand`, `nor`, `implies`, `xor`, `true?`, `false?` |
-| 6.4 Pairs and lists | pair and cons are distinct types; `null` not `'()`; immutable; no `member`/`assoc` family, but a boolean `member?` | design: Clojure's split (`lang.ts:566`); "the pure, functional subset" (`index.ts`) |
+| 6.4 Pairs and lists | pair and cons are distinct types; `null` not `'()`; immutable; no `member`/`assoc` family, but a boolean `member?` | design: Clojure's split (`lang.ts:571`); "the pure, functional subset" (`index.ts`) |
 | 6.5 Symbols | none | **not yet** by the label (`index.ts`), but the note itself doubts it |
 | 6.6 Characters | essentially complete | -- |
 | 6.7 Strings | immutable; no `string-set!`, `string-copy`, `string-fill!`, 1-arg `make-string` | design: "don't make sense in an immutable context" (`index.ts`); `string-set!` "since it is effectful" (`index.ts`) |
@@ -609,7 +609,7 @@ What is Clojure, each attributed in the source:
 + **The anonymous function `#(...)`** with `%`/`%1`/`%2`/`%&` -- "A Clojure-style anonymous function" (`:78`, `src/scheme/ast.ts:266`, `src/scheme/anon-tokens.ts:4`).
   Nesting is disallowed, matching Clojure (#605, settling issue #571).
 + **The `&` rest-parameter marker** -- "Clojure-style" (`src/scheme/syntax.grammar:147-153`).
-+ **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:566-568`), echoed at `src/js/prelude/index.ts`.
++ **The pair/cons split** -- "We follow Clojure's lead and distinguish between pairs and lists explicitly" (`src/lpm/lang.ts:571-573`), echoed at `src/js/prelude/index.ts`.
 + **`true?` and `false?`** (#772), which ask whether a value *is* `#t` or `#f` and accept any value, as Clojure's do (`src/js/prelude/index.ts`).
   Racket's `racket/bool` has `false?` but no `true?`.
   Without truthiness, `false?` differs from `not` only in accepting a non-boolean: `(false? 0)` is `#f` where `(not 0)` raises.

@@ -190,6 +190,11 @@ export class Env {
     return r.slot
   }
 
+  /** @returns the names, such as `img.circle`, that `name` was imported under. */
+  qualifiedNamesOf(name: string): string[] {
+    return [...this.imported.keys()].filter((key) => key.endsWith(`.${name}`))
+  }
+
   /** @returns the top-level bindings of this environment, in the order made. */
   getTopLevel(): [string, Value][] {
     return [...this.own]

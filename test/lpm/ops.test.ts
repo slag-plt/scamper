@@ -662,7 +662,7 @@ describe('basic ops', () => {
           U.mkVar('x'),
         ]),
       ])
-      expectFailedExec(fiber, /Variable not found/)
+      expectFailedExec(fiber, /is not defined/)
     })
   })
 
@@ -682,7 +682,7 @@ describe('basic ops', () => {
           U.mkVar('m'),
         ]),
       ])
-      expectFailedExec(fiber, /Variable not found/)
+      expectFailedExec(fiber, /is not defined/)
     })
   })
 

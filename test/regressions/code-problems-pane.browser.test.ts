@@ -145,7 +145,7 @@ test('a warning is there too, and what goes wrong while running is in the output
   await open('main.scm', 'hello')
   await typeAtEnd('{Enter}(hous 3){Enter}(car null){Enter}')
   await waitFor(() => { expect(isOpen()).toBe(true) }, PAUSE)
-  expect(rows()).toEqual([{ is: 'Warning', says: "Undefined variable 'hous'line 3" }])
+  expect(rows()).toEqual([{ is: 'Warning', says: 'hous is not defined.line 3' }])
   expect(count()).toBe('1 warning')
   await waitFor(() => { expect(output().textContent).toContain('car') }, PAUSE)
   expect(output().textContent).toContain('hous')

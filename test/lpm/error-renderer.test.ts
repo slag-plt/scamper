@@ -28,11 +28,11 @@ describe('error rendering', () => {
 
   test('it leads with the message, not the phase', () => {
     const wrapper = mount(ErrorRenderer, {
-      props: { value: new ScamperError('Runtime', 'Variable not found: x') },
+      props: { value: new ScamperError('Runtime', 'x is not defined.') },
     })
     try {
       // The problem is its own element, so it can be read first and on its own.
-      expect(wrapper.find('.error-message').text()).toBe('Variable not found: x')
+      expect(wrapper.find('.error-message').text()).toBe('x is not defined.')
       // The phase is still there, demoted to the second line.
       expect(wrapper.find('.error-origin').text()).toBe('Runtime error')
       // Not the monospace wrapper every other value uses.

@@ -35,6 +35,7 @@ Order does not matter within an entry. See docs/releasing.md.
 - With no file open, Scamper now offers to start a new program, open an example or upload a file, and it tells you when your files are saved only in this browser.
 - When you sign in, your program now stops and all panels are hidden until you are done, so that no program can see your password.
 - When your program runs again, the output now stays where you had scrolled to, and a screen reader says how many results and errors there were.
+- When your program uses a name that is not defined, the editor and the output now both say which import has it, such as (import image).
 - What is wrong with your code is now listed in a Code Problems pane under it, and the output of your last working run stays until your code can run again.
 - If Scamper cannot be loaded, as when your connection drops for a moment, it now says so and lets you reload, instead of staying blank.
 - If you open Scamper in a second tab, you can now go on there with everything you have typed in the first, instead of having to close that one.

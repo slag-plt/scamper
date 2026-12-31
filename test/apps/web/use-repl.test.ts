@@ -129,7 +129,7 @@ describe('the REPL transcript', () => {
       expect(repl.entries.value).toEqual([])
       // And the definitions made in the old session are gone with it.
       await repl.submit('y')
-      expect(shown(repl.entries.value[0])).toContain('not found')
+      expect(shown(repl.entries.value[0])).toContain('is not defined')
     } finally {
       repl.close()
     }
@@ -296,7 +296,7 @@ describe('the REPL transcript', () => {
       expect(shown(lastEntry(repl))).toBe('2')
       // And the session that was superseded took its definitions with it.
       await repl.submit('x')
-      expect(shown(lastEntry(repl))).toContain('not found')
+      expect(shown(lastEntry(repl))).toContain('is not defined')
     } finally {
       repl.close()
     }

@@ -210,7 +210,7 @@ test('the raw suite constructor is not exported', async () => {
     (gradescope-test-suite-output (list 1 2))
     `),
   ).toEqual([
-    'Runtime error: Variable not found: gradescope-test-suite-output',
+    'Runtime error: gradescope-test-suite-output is not defined.',
   ])
 })
 

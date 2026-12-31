@@ -58,7 +58,7 @@ describe('#283: top-level definitions are mutually recursive', () => {
 
   test('a still-undefined name is reported', async () => {
     expect(await scopeErrors('(define f (lambda () (ghost)))')).toEqual([
-      "Undefined variable 'ghost'",
+      'ghost is not defined.',
     ])
   })
 })

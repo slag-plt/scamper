@@ -43,7 +43,7 @@ describe('#287: scope-checking file imports outside the browser', () => {
       scopeCheck: true,
     })
     expect(diagnostics.map((d) => d.message)).toEqual([
-      "Undefined variable 'nope'",
+      'nope is not defined.',
     ])
   })
 })

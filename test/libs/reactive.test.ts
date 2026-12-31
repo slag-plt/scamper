@@ -5,7 +5,7 @@ import { runProgram } from './harness.js'
 
 // Regression: button? is used in reactive.scm's on-button-click contract but
 // defined in html.scm. reactive.scm must re-export it; otherwise on-button-click
-// runs `(button? ...)` against an unbound name and throws "Variable not found"
+// runs `(button? ...)` against an unbound name and throws "button? is not defined"
 // unless the user also imports html.
 describe('button? resolves with only reactive imported', () => {
   test('button? is in scope', async () => {
@@ -21,7 +21,7 @@ describe('button? resolves with only reactive imported', () => {
     (on-button-click 42)
     `)).join('\n')
     expect(out).toContain('expected a button')
-    expect(out).not.toContain('Variable not found')
+    expect(out).not.toContain('is not defined')
   })
 })
 

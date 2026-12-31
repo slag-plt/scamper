@@ -1,6 +1,7 @@
 import type { MarkupContent } from 'vscode-languageserver-protocol'
 import { parseProgramFromSource } from '../../../../scheme/lezer-bridge'
 import { docRegistry, moduleDocRegistry } from '../../../../lib'
+import { howToGet } from '../../../../lpm/not-defined'
 import * as A from '../../../../scheme/ast'
 import {
   FunctionDoc,
@@ -37,19 +38,11 @@ export function docOf(program: A.Prog, binder: Export): DocLookup | undefined {
   return doc && { doc }
 }
 
-/**
- * @returns how `program`, which does not have `name`, can get it from any of
- *   `libraries`
- */
-function howToGet(name: string, libraries: string[], program: A.Prog): string {
-  const alias = [...A.qualifiedImportMap(program)]
-    .find(([, imp]) => imp.kind === 'builtin' && libraries.includes(imp.module))?.[0]
-  if (alias !== undefined) {
-    return `**Imported as \`${alias}\`:** write \`${alias}.${name}\` to use this name.`
-  }
-  const imports = libraries.map((library) => `\`(import ${library})\``).join(' or ')
-  return `**Missing import:** add ${imports} to use this name.`
-}
+/** @returns the names, such as `img.circle`, that `program` has `name` under */
+const qualifiedNamesOf = (name: string, program: A.Prog): string[] =>
+  [...A.qualifiedImportMap(program)]
+    .filter(([, imp]) => SymbolDB.namesFrom(imp).some((n) => n.name === name))
+    .map(([alias]) => `${alias}.${name}`)
 
 /**
  * @returns the documentation of what `name` means at `offset` in `src`. If it
@@ -79,11 +72,8 @@ export async function lookupFunctionDoc(
   if (isDeclared) return undefined
   const binder = resolveBinder(tree, name, offset)
   if (binder !== undefined) return docOf(program, binder)
-  const libraries = [...docRegistry()]
-  const doc = libraries.find(([, docs]) => docs.has(name))?.[1].get(name)
-  // `image` has what `drawing` has, so either would do.
-  const same = libraries.filter(([, docs]) => docs.get(name) === doc).map(([module]) => module)
-  return doc && { doc, note: howToGet(name, same, program) }
+  const doc = [...docRegistry().values()].find((docs) => docs.has(name))?.get(name)
+  return doc && { doc, note: howToGet(name, qualifiedNamesOf(name, program)) }
 }
 
 /** A module's comment plus the module it belongs to. */
