@@ -15,8 +15,10 @@ defineProps<{
 }>()
 
 const scrollEl = ref<HTMLDivElement | null>(null)
-const { reset, settle, height, hasValues, blocks, virtualizer, display, scrollToBottom } =
-  useOutputPane(scrollEl)
+const {
+  reset, settle, height, hasValues, blocks, virtualizer, display, scrollToBottom,
+  results, hasNewBelow, goToLast, goToFirstError,
+} = useOutputPane(scrollEl)
 
 const isEmpty = computed(() =>
   !hasValues.value && !(showSourceWithOutput.value && blocks.value.length > 0))
@@ -46,10 +48,15 @@ watch(
   { flush: 'post' },
 )
 
-defineExpose({ display, reset, settle, scrollToBottom })
+defineExpose({ display, reset, settle, scrollToBottom, results, goToFirstError })
 </script>
 
 <template>
+  <!-- First, as Tab would otherwise reach it only after all that it is there to skip. -->
+  <button v-if="hasNewBelow" type="button" class="new-below" @click="goToLast">
+    <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
+    New output below
+  </button>
   <div ref="scrollEl" class="output-scroll">
     <p v-if="isEmpty" class="output-empty"><em>{{ emptyText }}</em></p>
     <div
@@ -98,6 +105,37 @@ defineExpose({ display, reset, settle, scrollToBottom })
   height: 100%;
   white-space: pre-wrap;
   content-visibility: auto;
+}
+
+.output-scroll:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* Over the end of what is in view, which goes on below it. */
+.new-below {
+  position: absolute;
+  z-index: 1;
+  bottom: var(--space-lg);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-lg);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+
+.new-below:hover {
+  background: var(--surface-hover);
 }
 
 .output-empty {

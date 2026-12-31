@@ -62,6 +62,7 @@ function open(src: string) {
         reset: () => { out.log.length = 0 },
         settle: () => undefined,
         scrollToBottom: () => undefined,
+        results: undefined,
       }
       session = provideScamperSession(shallowRef<ResultsPaneType | null>(pane), {
         editor: () => ({ ...makeMockCodeMirrorEditorAdapter(), getDoc: () => doc.src }),

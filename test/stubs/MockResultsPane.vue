@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 const values = ref<unknown[]>([])
 
@@ -25,7 +25,9 @@ function scrollToBottom(): void {
   /* no-op */
 }
 
-defineExpose({ display, reset, settle, scrollToBottom })
+const results = computed(() => ({ values: values.value, errors: 0, isComplete: true }))
+
+defineExpose({ display, reset, settle, scrollToBottom, results })
 </script>
 
 <template>

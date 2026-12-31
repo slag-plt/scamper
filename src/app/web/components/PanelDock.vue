@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import DockSplitter from './DockSplitter.vue'
 import PanelTabs from './PanelTabs.vue'
 import { usePanels } from '../composables/use-panels'
+import type { OutputNews } from '../composables/use-output-news'
 import type { PanelId, SlotId } from '../panel-layout'
 
 /**
@@ -20,6 +21,8 @@ import type { PanelId, SlotId } from '../panel-layout'
 const props = defineProps<{
   labels: Record<PanelId, string>
   closeable?: readonly PanelId[]
+  /** What the output has that nobody has seen, if anything. */
+  outputNews?: OutputNews | null
 }>()
 
 const emit = defineEmits<{ close: [id: PanelId] }>()
@@ -81,6 +84,7 @@ const rowAreas = computed(() => {
       slot-id="a"
       :labels="props.labels"
       :closeable="props.closeable"
+      :output-news="props.outputNews"
       @close="emit('close', $event)"
     />
     <PanelTabs
@@ -89,6 +93,7 @@ const rowAreas = computed(() => {
       slot-id="b"
       :labels="props.labels"
       :closeable="props.closeable"
+      :output-news="props.outputNews"
       @close="emit('close', $event)"
     />
     <DockSplitter v-if="isSplit" />

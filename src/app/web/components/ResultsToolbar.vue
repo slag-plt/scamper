@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { counted } from '../composables/use-run-announcer'
 import {
   showSourceWithOutput,
   toggleShowSourceWithOutput,
@@ -17,13 +18,28 @@ defineProps<{
   hasTitle?: boolean
   /** What to say of the output, if it is not of the code as it is now. */
   note?: string
+  /** How many errors there are in the output. */
+  errors?: number
 }>()
+
+defineEmits<{ goToError: [] }>()
 </script>
 
 <template>
   <div class="results-toolbar">
     <div class="results-title">
       <span v-if="hasTitle">Output</span>
+      <!-- Always here, also when the errors themselves are scrolled away. -->
+      <button
+        v-if="errors"
+        type="button"
+        class="errors"
+        :title="errors === 1 ? 'Go to the error' : 'Go to the first error'"
+        @click="$emit('goToError')"
+      >
+        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+        {{ counted(errors, 'error') }}
+      </button>
       <span v-if="note" class="note">{{ note }}</span>
     </div>
     <div>
@@ -77,6 +93,23 @@ defineProps<{
 
 .results-toolbar > .results-title {
   gap: var(--space-md);
+}
+
+.errors {
+  flex-shrink: 0;
+  padding: 0 var(--space-xs);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--error);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: normal;
+  cursor: pointer;
+}
+
+.errors:hover {
+  background: var(--surface-hover);
 }
 
 .note {

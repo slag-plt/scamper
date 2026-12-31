@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { usePanels } from '../composables/use-panels'
+import type { OutputNews } from '../composables/use-output-news'
 import type { PanelId, SlotId } from '../panel-layout'
+import NewsMark from './NewsMark.vue'
 
 /**
  * One dock slot's tab strip.
@@ -17,6 +19,8 @@ const props = defineProps<{
   /** Display names and close affordances, keyed by panel. */
   labels: Record<PanelId, string>
   closeable?: readonly PanelId[]
+  /** What the output has that nobody has seen, if anything. */
+  outputNews?: OutputNews | null
 }>()
 
 const emit = defineEmits<{ close: [id: PanelId] }>()
@@ -93,6 +97,7 @@ function onKey(event: KeyboardEvent) {
         @click="panels.reveal(id)"
       >
         {{ labels[id] }}
+        <NewsMark v-if="id === 'output' && outputNews" :news="outputNews" />
       </button>
       <button
         v-if="isCloseable(id)"

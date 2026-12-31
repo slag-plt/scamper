@@ -17,6 +17,7 @@ import {
   writeStoredConfig,
   type Config,
 } from '../ide-config'
+import NewsMark from './NewsMark.vue'
 import PanelDock from './PanelDock.vue'
 import PanelFrame from './PanelFrame.vue'
 import IdeSidebar from './IdeSidebar.vue'
@@ -66,6 +67,7 @@ import { useCodeProblems } from '../composables/use-code-problems'
 import { codeProblems } from '../code-problems'
 import { checkExamples, liveEvaluation, traceStepLimit } from '../run-prefs'
 import { useOffPage } from '../composables/use-off-page'
+import { useOutputNews } from '../composables/use-output-news'
 import { providePanels } from '../composables/use-panels'
 import type { PanelId } from '../panel-layout'
 import Scamper from '../../../scamper'
@@ -526,6 +528,11 @@ const presentPanels = computed<PanelId[]>(() => [
 ])
 
 const panels = providePanels({ isCompact, present: presentPanels })
+
+const outputNews = useOutputNews(
+  () => resultsRef.value?.results,
+  () => panels.isShown('output'),
+)
 
 /** True when the REPL is on screen, so that its button reloads it (#831). */
 const isReplInView = computed(
@@ -3487,6 +3494,7 @@ onUnmounted(() => {
             v-if="!arePanelsOff"
             :labels="panelLabels"
             :closeable="['values', 'debug', 'trace', 'repl', 'ast', 'env']"
+            :output-news="outputNews"
             @close="handlePanelClose"
           >
             <PanelFrame id="editor" title="Source">
@@ -3623,7 +3631,10 @@ onUnmounted(() => {
             @click="restoreWindow(window.id)"
           >
             <i class="fa-solid fa-window-maximize" aria-hidden="true"></i>
-            {{ window.label }}
+            <span>
+              {{ window.label }}
+              <NewsMark v-if="window.id === 'output' && outputNews" :news="outputNews" />
+            </span>
           </button>
         </div>
       </div>

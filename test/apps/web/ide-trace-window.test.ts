@@ -156,9 +156,10 @@ describe('IDE trace window', () => {
       // a narrow pane had no way to be shown.
       const wrapper = await mountIde()
       try {
+        // Without the mark that the output has while its results are out of sight.
         const tabs = () =>
           [...document.querySelectorAll('[role="tab"]')].map((t) =>
-            t.textContent.trim(),
+            t.firstChild?.textContent?.trim(),
           )
         expect(tabs()).toEqual(['Source', 'Output'])
 
@@ -186,7 +187,7 @@ describe('IDE trace window', () => {
         expect(editor?.style.display).not.toBe('none')
         expect(traceWindow()?.style.display).toBe('none')
 
-        getByRole(document.body, 'tab', { name: 'Output' }).click()
+        getByRole(document.body, 'tab', { name: /^Output/ }).click()
         await flushPromises()
         expect(traceWindow()?.style.display).toBe('none')
         expect(editor?.style.display).toBe('none')

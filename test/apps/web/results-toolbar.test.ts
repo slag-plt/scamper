@@ -63,4 +63,13 @@ describe('ResultsToolbar', () => {
   ])('its title for %o is "%s"', (props, title) => {
     expect(mount(ResultsToolbar, { props }).text()).toBe(title)
   })
+
+  test.each([[1, '1 error'], [12, '12 errors']])(
+    'with %i errors it says so, and offers to go there', async (errors, words) => {
+      const wrapper = mount(ResultsToolbar, { props: { errors } })
+      expect(wrapper.get('button.errors').text()).toBe(words)
+      await wrapper.get('button.errors').trigger('click')
+      expect(wrapper.emitted('goToError')).toHaveLength(1)
+    },
+  )
 })
