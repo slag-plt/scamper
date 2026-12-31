@@ -5,6 +5,8 @@ import { Vim } from '@replit/codemirror-vim'
 import {
   completionCompartment,
   completionExtension,
+  EDITOR_KEYS_ID,
+  EDITOR_NAME_ID,
   fontSizeCompartment,
   fontSizeExtension,
   mkNoFileEditorState,
@@ -27,6 +29,7 @@ import {
 } from '../composables/codemirror-editor-adapter'
 import { useEditorRegistration } from '../composables/editor-context'
 import type { CursorStatus } from '../codemirror/enclosing-form'
+import { modeFor } from '../codemirror/modes'
 import { editShortcut } from '../edit-commands'
 import type { MenuItem } from '../menu'
 import PopupMenu from './PopupMenu.vue'
@@ -40,6 +43,8 @@ const emit = defineEmits<{
 }>()
 
 const props = defineProps<{
+  /** The open file, if there is one. */
+  filename: string | null
   /**
    * The open file when it holds bytes rather than text (#385), with the object
    * URL of its picture if it is an image. Covers the editor while set: the
@@ -180,6 +185,16 @@ onUnmounted(() => {
     class="codemirror-editor"
     @contextmenu="onContextMenu"
   ></div>
+  <!-- What the editor points at for a screen reader, so that a new name or a
+       change of the keys counts at once. -->
+  <template v-if="props.filename !== null">
+    <span :id="EDITOR_NAME_ID" hidden>
+      {{ modeFor(props.filename).isScamper ? 'Code' : 'Text' }} of {{ props.filename }}
+    </span>
+    <span :id="EDITOR_KEYS_ID" hidden>
+      Tab indents. To leave the editor, press Escape{{ vimBindings ? ' twice' : '' }} and then Tab.
+    </span>
+  </template>
   <div v-if="props.binaryFile" class="binary-notice" role="note">
     <img
       v-if="props.binaryFile.url"

@@ -3498,6 +3498,7 @@ onUnmounted(() => {
           >
             <PanelFrame id="editor" title="Source">
               <CodeMirrorEditor
+                :filename="currentFile"
                 :binary-file="binaryFile"
                 @dirty="makeDirty"
                 @cursor-change="handleCursorChange"
