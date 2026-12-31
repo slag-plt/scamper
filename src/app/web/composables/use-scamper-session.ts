@@ -4,6 +4,7 @@ import {
   type InjectionKey,
   provide,
   ref,
+  shallowRef,
   type ShallowRef,
 } from 'vue'
 import Scamper, { type DisplayRequest } from '../../../scamper'
@@ -24,7 +25,8 @@ export interface ScamperSessionOptions {
    * file's `@example` lines hangs off it (issue #374).
    *
    * @param env the top level the run left, which the Environment panel draws;
-   *        undefined when the program did not compile, and so never ran.
+   *        undefined when it, or a file that it imports, did not compile, and so
+   *        nothing ran.
    */
   onRunSettled?: (src: string, env?: Env) => void
   /** Called with each error that running `src` puts in the output. */
@@ -33,6 +35,14 @@ export interface ScamperSessionOptions {
   onProbe?: (text: string) => void
   /** Called when the output, errors included, is taken away. */
   onReset?: () => void
+}
+
+/** What became of code that does not compile. */
+export interface CompileFailure {
+  /** Whether someone has pressed Run on it, rather than only Autorun. */
+  isAsked: boolean
+  /** Whether the output is still that of a program that ran before. */
+  hasRun: boolean
 }
 
 /** @param pane where a run's output goes; null until the pane has mounted. */
@@ -55,14 +65,33 @@ function createScamperSession(
   // what the output shows now.
   let resets = 0
 
+  // The newest attempt to run something. An older one can still be compiling, and is
+  // dropped then, as is one that was stopped or whose file is no longer open.
+  let attempts = 0
+
+  // Whether the output is that of a program, rather than empty for want of one.
+  let hasRun = false
+
+  /** Set while the code does not compile. The output stays as it was then. */
+  const failure = shallowRef<CompileFailure | null>(null)
+
   /** @param options.keepsPlace whether the output stays scrolled, as the same file runs again */
-  function resetOutput(options?: { keepsPlace?: boolean }) {
+  function clearOutput(options?: { keepsPlace?: boolean }) {
     resets++
+    hasRun = false
+    failure.value = null
     pane.value?.reset(options)
     onReset?.()
   }
 
+  /** Empties the output, as for another file. */
+  function resetOutput() {
+    attempts++
+    clearOutput()
+  }
+
   const cancelRun = () => {
+    attempts++
     const run = activeRun.value
     if (!run) return
     scamper.cancel(run.id)
@@ -82,25 +111,59 @@ function createScamperSession(
     if (lastRun !== null) scamper.cancel(lastRun.id)
   }
 
+  /**
+   * Runs the program in the editor. What the last one showed stays until this one
+   * starts, so for good if it does not compile. The Code Problems pane says why.
+   * @param options.isAutomatic whether nobody has asked for it
+   */
   const execute = async ({
     tracing = false,
     stepping = false,
-  }: { tracing?: boolean; stepping?: boolean } = {}) => {
+    isAutomatic = false,
+  }: { tracing?: boolean; stepping?: boolean; isAutomatic?: boolean } = {}) => {
     const ch = display()
     if (!ch) return
 
     cancelRun()
-    resetOutput({ keepsPlace: true })
 
     const src = editor().getDoc()
-    const startedAt = resets
+    const attempt = attempts
+    // The value of `resets` once the output is this run's.
+    let startedAt: number | null = null
+    const isCurrent = () =>
+      startedAt === null ? attempt === attempts : startedAt === resets
+
+    /** Makes room for what this run shows, if it has not yet. */
+    const start = () => {
+      if (startedAt !== null || !isCurrent()) return
+      clearOutput({ keepsPlace: true })
+      startedAt = resets
+      hasRun = true
+    }
+
+    /** Ends a run of which nothing ran, as it or a file that it imports does not compile. */
+    const fail = () => {
+      failure.value = {
+        isAsked: !isAutomatic || (failure.value?.isAsked ?? false),
+        hasRun,
+      }
+      // One that was still running has been stopped for this one.
+      pane.value?.settle()
+      onRunSettled?.(src)
+    }
+
     const run = await scamper.execute({
       src,
       folder: folder(),
       out: ch,
+      onStart: start,
       err: {
         report: (e) => {
-          if (resets !== startedAt) return
+          if (!isCurrent()) return
+          // What does not compile is for the Code Problems pane. An imported file can
+          // also fail as it runs, which is before the program itself starts.
+          if (startedAt === null && e.phase === 'Parser') return
+          start()
           ch.report(e)
           onError?.(src, e)
         },
@@ -108,16 +171,18 @@ function createScamperSession(
       isTracing: tracing,
       stepping,
       debug: (text) => {
-        if (resets === startedAt) onProbe?.(text)
+        if (!isCurrent()) return
+        start()
+        onProbe?.(text)
       },
     })
+    if (attempt !== attempts) {
+      if (run) scamper.cancel(run.id)
+      return
+    }
     if (!run) {
-      activeRun.value = null
-      pane.value?.settle()
       onRunScheduled?.(src)
-      // The program did not compile, so there is nothing left of the last run
-      // to keep on screen.
-      onRunSettled?.(src)
+      fail()
       return
     }
 
@@ -129,6 +194,10 @@ function createScamperSession(
       // listens is about the file as it is now.
       if (activeRun.value?.id !== runId) return
       activeRun.value = null
+      if (startedAt === null) {
+        fail()
+        return
+      }
       pane.value?.settle()
       onRunSettled?.(src, env)
     })
@@ -159,6 +228,7 @@ function createScamperSession(
   return {
     currentRun,
     isTracing,
+    failure,
     resetOutput,
     stopRun,
     stopEverything,

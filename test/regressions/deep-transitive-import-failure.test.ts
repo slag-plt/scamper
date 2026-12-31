@@ -43,7 +43,7 @@ describe('#285: deep transitive import failures are surfaced', () => {
   test('an unparseable module one level down is reported', async () => {
     mockFS({ 'a.scm': '(import "c.scm")\n(define-export fromA 1)', 'c.scm': '(1 2' })
     expect(await scopeErrors('(import "a.scm")\nfromA')).toEqual([
-      "Could not load module 'c.scm' (imported by 'a.scm')",
+      "The file 'c.scm' (imported by 'a.scm') has an error on line 1: This \"(\" is never closed.",
     ])
   })
 
@@ -63,7 +63,7 @@ describe('#285: deep transitive import failures are surfaced', () => {
       'c.scm': '(1 2',
     })
     expect(await scopeErrors('(import "a.scm")\nfromA')).toEqual([
-      "Could not load module 'c.scm' (imported by 'b.scm')",
+      "The file 'c.scm' (imported by 'b.scm') has an error on line 1: This \"(\" is never closed.",
     ])
   })
 

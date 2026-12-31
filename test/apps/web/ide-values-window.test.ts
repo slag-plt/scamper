@@ -15,6 +15,7 @@ import { MockFileSystem } from '../../stubs/mock-file-system'
 import { mockEditorHandle } from '../../stubs/mock-editor-handle'
 import { initialize } from '../../../src/scamper'
 import '../../../src/app/web/renderers'
+import { setLiveEvaluation } from '../../../src/app/web/run-prefs'
 
 vi.mock('../../../src/app/web/single-instance', () => ({
   acquireLock: vi.fn(() => Promise.resolve(true)),
@@ -52,6 +53,7 @@ describe('IDE Values panel', () => {
 
   afterEach(() => {
     unmount()
+    setLiveEvaluation(true)
     vi.restoreAllMocks()
     document.body.innerHTML = ''
   })
@@ -162,6 +164,7 @@ describe('IDE Values panel', () => {
   })
 
   test('an edit marks the values out of sync, and asking again does not touch the output', async () => {
+    setLiveEvaluation(false)
     await mountIde()
     await showValues('(zero? n)')
     await edit(`${FACTORIAL}\n`)
@@ -172,7 +175,7 @@ describe('IDE Values panel', () => {
     await showValues('(zero? n)')
     expect(said()).toEqual([])
     const output = document.querySelector('[data-panel="output"]')
-    expect(output?.textContent).toContain('out of sync')
+    expect(output?.textContent).toContain('Your code has changed since this run')
   })
 
   test('closes when another file is opened', async () => {

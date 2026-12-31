@@ -26,6 +26,9 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
   const heldHeight = ref(0)
   const height = computed(() => Math.max(heldHeight.value, virtualizer.value.getTotalSize()))
 
+  /** Whether there is anything but the source, which can be hidden. */
+  const hasValues = ref(false)
+
   /**
    * display / batching logic
    */
@@ -43,12 +46,16 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
           // and expensive spread operator usage
           for (const block of buffer) {
             blocks.value.push(block)
+            if (block.source === undefined) hasValues.value = true
           }
           buffer = []
           // manually trigger reactivity b/c we mutated shallow ref
           triggerRef(blocks)
         }
-        if (isSettled) heldHeight.value = 0
+        if (isSettled) {
+          heldHeight.value = 0
+          hasValues.value = blocks.value.some((block) => block.source === undefined)
+        }
         isFlushing = false
       })
     }
@@ -99,6 +106,7 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
     // The last run can have been stopped before it had shown everything again.
     heldHeight.value = keepsPlace ? height.value : 0
     isSettled = !keepsPlace
+    if (!keepsPlace) hasValues.value = false
     blocks.value = []
     sectionStack = []
     buffer = []
@@ -123,6 +131,7 @@ export function useOutputPane(scrollEl: Ref<HTMLDivElement | null>) {
     reset,
     settle,
     height,
+    hasValues,
     virtualizer,
     blocks,
     display,

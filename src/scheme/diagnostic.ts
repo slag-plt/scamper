@@ -39,6 +39,11 @@ export function isPlaceable<T extends Pick<ScamperDiagnostic, 'range' | 'modName
   return d.modName === undefined && d.range !== undefined && d.range.begin.idx >= 0
 }
 
+/** @returns the message of `d`, with the file that it is about if that is another one */
+export function messageOf({ message, modName }: ScamperDiagnostic): string {
+  return modName === undefined ? message : `in ${modName}: ${message}`
+}
+
 /**
  * Constructs a diagnostic.
  * @param range the source range the diagnostic refers to, if any

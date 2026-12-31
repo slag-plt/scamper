@@ -13,6 +13,7 @@ import {
 import type { ScamperError } from '../../../../lpm'
 import { ScamperLanguageServer } from './server'
 import { autoSuggest } from '../../editor-prefs'
+import { setCodeProblems } from '../../code-problems'
 import { createInProcessTransport } from './transport'
 import { occurrenceHighlighter } from './highlight-extension'
 
@@ -45,6 +46,9 @@ function getClient(): LSPClient {
   if (client === undefined) {
     server = new ScamperLanguageServer({
       automaticSignatureHelp: () => autoSuggest.value,
+      onAnalysis: (uri, found) => {
+        if (uri === SCAMPER_DOC_URI) setCodeProblems(found)
+      },
     })
     client = new LSPClient({
       // Editor features; each stays dormant until the server advertises the
@@ -110,4 +114,14 @@ export function addRuntimeError(src: string, e: ScamperError): void {
 
 export function clearRuntimeErrors(): void {
   server?.clearRuntimeErrors(SCAMPER_DOC_URI)
+}
+
+/**
+ * Has the file being edited analysed as it is now: an edit reaches the server only
+ * after a moment, and an edit of a file that it imports not at all.
+ * @returns a promise that is fulfilled once the code problems are up to date
+ */
+export async function updateCodeProblems(): Promise<void> {
+  client?.sync()
+  await server?.analyzeAgain(SCAMPER_DOC_URI)
 }

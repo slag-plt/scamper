@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useOutputPane } from '../composables/use-output-pane'
 import { provideColumns } from '../composables/use-columns'
 import { provideRenderOptions } from '../composables/use-render-options'
@@ -9,9 +9,18 @@ import SourceCaption from './SourceCaption.vue'
 import { showSourceWithOutput } from '../output-prefs'
 import { formatMode } from '../editor-prefs'
 
+defineProps<{
+  /** What to say while there is nothing in it. */
+  emptyText: string
+}>()
+
 const scrollEl = ref<HTMLDivElement | null>(null)
-const { reset, settle, height, blocks, virtualizer, display, scrollToBottom } =
+const { reset, settle, height, hasValues, blocks, virtualizer, display, scrollToBottom } =
   useOutputPane(scrollEl)
+
+const isEmpty = computed(() =>
+  !hasValues.value && !(showSourceWithOutput.value && blocks.value.length > 0))
+
 provideRenderOptions()
 const setColumns = provideColumns()
 
@@ -42,6 +51,7 @@ defineExpose({ display, reset, settle, scrollToBottom })
 
 <template>
   <div ref="scrollEl" class="output-scroll">
+    <p v-if="isEmpty" class="output-empty"><em>{{ emptyText }}</em></p>
     <div
       :style="{
         position: 'relative',
@@ -88,6 +98,12 @@ defineExpose({ display, reset, settle, scrollToBottom })
   height: 100%;
   white-space: pre-wrap;
   content-visibility: auto;
+}
+
+.output-empty {
+  margin: 0;
+  padding: var(--space-md);
+  opacity: 0.75;
 }
 
 /* Outer Trace Block */

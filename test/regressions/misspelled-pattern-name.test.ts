@@ -119,6 +119,6 @@ describe('a pattern that can match does not (#870)', () => {
   test('half a struct in an imported file', async () => {
     expect(await warnings('(import "half.scm")\n(match 1 [(point x y) x] [_ 0])', {
       'half.scm': '(struct point (x',
-    })).toEqual(["Could not load module 'half.scm'"])
+    })).toEqual([expect.stringContaining("The file 'half.scm' has an error")])
   })
 })

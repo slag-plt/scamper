@@ -7,11 +7,10 @@ import { useRepl } from '../../src/app/web/composables/use-repl'
 import { useValues } from '../../src/app/web/composables/use-values'
 import { transcriptText } from '../../src/app/web/repl-transcript'
 import { completionsFor } from '../../src/app/web/codemirror/lsp/completion'
-import { computeDiagnostics } from '../../src/app/web/codemirror/lsp/diagnostics'
+import { analyze } from '../../src/app/web/codemirror/lsp/diagnostics'
 import { referencesAt } from '../../src/app/web/codemirror/lsp/references'
 import { ScamperLanguageServer } from '../../src/app/web/codemirror/lsp/server'
 import { createInProcessTransport } from '../../src/app/web/codemirror/lsp/transport'
-import { computeLineStarts } from '../../src/app/web/codemirror/lsp/positions'
 import { LoggingChannel, mkLoc, mkRange } from '../../src/lpm'
 import TextRenderer from '../../src/lpm/renderers/text'
 import Scamper, { initialize } from '../../src/scamper'
@@ -81,7 +80,7 @@ describe('an import', () => {
       expect.stringContaining(message) as string,
     ])
     const src = `(import "${name}")\nwhere`
-    const found = await computeDiagnostics(src, computeLineStarts(src), 'labs')
+    const found = await analyze(src, 'labs')
     expect(found.map((d) => d.message)).toEqual([message])
   })
 
@@ -249,8 +248,8 @@ describe('the folder also counts', () => {
 
   test('in the editor', async () => {
     const src = '(import "shapes/parts.scm")\npart\npart'
-    expect(await computeDiagnostics(src, computeLineStarts(src), 'labs')).toEqual([])
-    expect((await computeDiagnostics(src, computeLineStarts(src))).map((d) => d.message))
+    expect(await analyze(src, 'labs')).toEqual([])
+    expect((await analyze(src)).map((d) => d.message))
       .toContain("Undefined variable 'part'")
     expect((await completionsFor(src, src.length, undefined, 'labs')).map((c) => c.label))
       .toContain('part')
@@ -260,7 +259,7 @@ describe('the folder also counts', () => {
   test('in the editor, for what an imported file imports', async () => {
     await fs.saveFile('labs/shapes/all.scm', '(import "parts.scm")\n(export part)')
     const src = '(import "shapes/all.scm")\npart'
-    expect(await computeDiagnostics(src, computeLineStarts(src), 'labs')).toEqual([])
+    expect(await analyze(src, 'labs')).toEqual([])
   })
 
   test('for everything that the editor asks the language server', async () => {

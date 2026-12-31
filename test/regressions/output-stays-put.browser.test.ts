@@ -122,3 +122,17 @@ test('an error is said with its line', async () => {
     expect(said()).toBe(`Ran: ${(LINES + 1).toString()} results, 1 error on line ${(LINES + 2).toString()}`)
   })
 })
+
+test('an output without anything in it says what it is', async () => {
+  const words = '(Program output)'
+  expect(output().textContent).not.toContain(words)
+  await userEvent.click(find('.cm-content'))
+  await userEvent.keyboard('{Control>}a{/Control}')
+  await userEvent.keyboard('(define x 1')
+  await waitFor(() => { expect(said()).toBe('Ran: no results') })
+  // The source is there, unless one hides it.
+  await waitFor(() => { expect(output().textContent).toContain('(define x 1)') })
+  expect(output().textContent).not.toContain(words)
+  await userEvent.click(getByRole(document.body, 'switch', { name: 'Show source with output' }))
+  await waitFor(() => { expect(output().textContent).toContain(words) })
+})

@@ -1,4 +1,4 @@
-import type { EditorView } from '@codemirror/view'
+import { EditorView } from '@codemirror/view'
 import {
   redo,
   redoDepth,
@@ -27,7 +27,12 @@ import { cursorStatus, type CursorStatus } from '../codemirror/enclosing-form'
 import { errorMark } from '../codemirror/extensions/error-mark'
 import { queriedMark, queriedRange } from '../codemirror/extensions/query'
 import { folderOf } from '../../../fs/fs'
-import { addRuntimeError, clearRuntimeErrors, setLspFolder } from '../codemirror/lsp'
+import {
+  addRuntimeError,
+  clearRuntimeErrors,
+  setLspFolder,
+  updateCodeProblems,
+} from '../codemirror/lsp'
 import { setExampleDecorations } from '../codemirror/extensions/examples'
 import type { ExampleOutcome } from '../../../scheme/examples'
 import { identifierAt } from '../../../scheme/token'
@@ -158,6 +163,26 @@ export function createCodeMirrorEditorAdapter(
 
     clearRuntimeErrors() {
       clearRuntimeErrors()
+    },
+
+    /** Brings `codeProblems` up to date with the text, and with the files that it imports. */
+    updateCodeProblems,
+
+    /**
+     * Has `change` make the editor larger or smaller, and scrolls it if the cursor
+     * would be out of sight only because of that.
+     */
+    async keepCursorInView(change: () => Promise<void>) {
+      const { head } = view.state.selection.main
+      const at = view.coordsAtPos(head)
+      const { top, bottom } = view.scrollDOM.getBoundingClientRect()
+      const isInView = at !== null && at.bottom > top && at.top < bottom
+      await change()
+      if (!isInView) return
+      view.dispatch({
+        effects: EditorView.scrollIntoView(
+          Math.min(head, view.state.doc.length), { y: 'nearest', yMargin: 24 }),
+      })
     },
 
     coordsAtIdx(idx: number) {

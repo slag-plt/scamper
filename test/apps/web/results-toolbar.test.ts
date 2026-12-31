@@ -8,8 +8,6 @@ import {
   showSourceWithOutput,
 } from '../../../src/app/web/output-prefs'
 
-const NOOP_PROPS = { isDirty: false }
-
 describe('ResultsToolbar', () => {
   afterEach(() => {
     setShowSourceWithOutput(false)
@@ -19,7 +17,6 @@ describe('ResultsToolbar', () => {
     // Stepping moved to its own window; the buttons that drove the old
     // in-place trace were left pointing at a mode nothing starts any more.
     const wrapper = mount(ResultsToolbar, {
-      props: NOOP_PROPS,
       attachTo: document.body,
     })
     try {
@@ -34,7 +31,6 @@ describe('ResultsToolbar', () => {
 
   test('its source switch is the same preference the View menu sets', async () => {
     const wrapper = mount(ResultsToolbar, {
-      props: NOOP_PROPS,
       attachTo: document.body,
     })
     try {
@@ -56,5 +52,15 @@ describe('ResultsToolbar', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  test.each([
+    [{ hasTitle: true }, 'Output'],
+    [{ hasTitle: true, note: 'Last working run' }, 'OutputLast working run'],
+    // A tab or a title bar has the name then.
+    [{ hasTitle: false }, ''],
+    [{ hasTitle: false, note: 'Last working run' }, 'Last working run'],
+  ])('its title for %o is "%s"', (props, title) => {
+    expect(mount(ResultsToolbar, { props }).text()).toBe(title)
   })
 })

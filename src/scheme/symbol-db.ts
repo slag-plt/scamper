@@ -29,6 +29,8 @@ interface FileExports {
   exports: Export[]
   /** Whether it cannot be imported: it does not parse, or exports a name that is not defined. */
   broken: boolean
+  /** The first thing in it that does not parse, if there is one. */
+  syntaxError?: ScamperDiagnostic
 }
 
 /** The modules whose names every program has without importing them. */
@@ -52,7 +54,9 @@ export function initialize(): void {
  * Reads and parses a file-system module to its AST, or as much of one as there
  * is if it does not parse.
  */
-async function parseFile(filename: string): Promise<{ prog: A.Prog; parses: boolean }> {
+async function parseFile(
+  filename: string,
+): Promise<{ prog: A.Prog; syntaxError?: ScamperDiagnostic }> {
   // N.B., load the file system lazily: importing '../fs' statically would pull
   // the OPFS implementation into this module's graph, and since the test
   // harness's global setup imports this module (for initialize()), that would
@@ -61,7 +65,7 @@ async function parseFile(filename: string): Promise<{ prog: A.Prog; parses: bool
   const src = await getFS().loadFile(filename)
   const diagnostics: ScamperDiagnostic[] = []
   const prog = parseProgramFromSource(diagnostics, src, { folder: folderOf(filename) })
-  return { prog, parses: diagnostics.length === 0 }
+  return { prog, syntaxError: diagnostics.at(0) }
 }
 
 /** @returns what the module exports, each name with the module that it is from */
@@ -152,6 +156,8 @@ export interface ImportFailure {
   filename: string
   /** The file whose import statement directly referenced it. */
   importer: string
+  /** The first thing in it that does not parse, if that is why. */
+  syntaxError?: ScamperDiagnostic
   /** The range of the top-level import that transitively pulled it in. */
   range: Range
 }
@@ -195,9 +201,9 @@ export async function loadTransitiveImports(
       // diagnostic points at the top-level import that pulled it in (a location
       // in the program being checked) and names the broken file and its direct
       // importer.
-      const fail = () => {
+      const fail = (syntaxError?: ScamperDiagnostic) => {
         if (importer !== undefined && origin !== undefined) {
-          failures.push({ filename, importer, range: origin.range })
+          failures.push({ filename, importer, syntaxError, range: origin.range })
         }
       }
       let file: Awaited<ReturnType<typeof parseFile>>
@@ -210,14 +216,15 @@ export async function loadTransitiveImports(
       // What it imports goes first, since it may pass that on.
       await visit(file.prog, filename, origin ?? stmt)
       const { exports, defined } = moduleExports(file.prog)
-      const broken = !file.parses || !defined
+      const { syntaxError } = file
+      const broken = syntaxError !== undefined || !defined
       // All at once, since another check may be reading it.
-      files.set(filename, { exports, broken })
+      files.set(filename, { exports, broken, syntaxError })
       // Half a struct may lack fields.
       structs.push(...structsIn(file.prog).map((s): Struct =>
-        file.parses ? s : { ...s, fields: 'any' }))
+        syntaxError === undefined ? s : { ...s, fields: 'any' }))
       if (broken) {
-        fail()
+        fail(syntaxError)
       }
     }
   }
@@ -262,6 +269,11 @@ export function exportSameBinding(a: string, b: string, name: string): boolean {
  */
 export function isBroken(filename: string): boolean {
   return files.get(filename)?.broken ?? false
+}
+
+/** @returns the first thing that does not parse in the file `filename`, if there is one */
+export function syntaxErrorIn(filename: string): ScamperDiagnostic | undefined {
+  return files.get(filename)?.syntaxError
 }
 
 /** @returns what the given module exports, or undefined if it is absent */

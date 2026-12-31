@@ -47,6 +47,11 @@ interface DisplayExecutionConfig extends ExecutionConfig {
   stepping?: boolean
   /** Where `probe` prints; nowhere if omitted. */
   debug?: DebugOutput
+  /**
+   * Called once every file that the program imports has loaded, before its first
+   * statement runs, so that what `out` showed until now can make room.
+   */
+  onStart?: () => void
 }
 
 /**
@@ -551,6 +556,7 @@ export default class Scamper {
     isTracing,
     stepping,
     debug,
+    onStart,
   }: DisplayExecutionConfig): Promise<DisplayRequest | null> {
     // compile src to LPM ops
     const { prog, diagnostics } = await compile(src, { folder })
@@ -583,6 +589,7 @@ export default class Scamper {
     // the run as already over rather than relaxing the scheduler's invariant.
     // Mirrors the same guard in runFiberOnScheduler.
     if (fiber.isDone()) {
+      onStart?.()
       this.endRun(id)
       return { id, tracing: traced, done: Promise.resolve(fiber.topLevelEnv) }
     }
@@ -598,6 +605,7 @@ export default class Scamper {
       isTracing: traced,
       stepping: isStepping,
       stepper: traced ? makeTraceStepper() : undefined,
+      onStart,
       onComplete: () => {
         resolve()
       },

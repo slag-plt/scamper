@@ -39,7 +39,8 @@ function makeMockRun(id: string, tracing = false): MockRun {
 
 /** Mimics Scamper.execute returning a DisplayRun handle. */
 function mockExecute(scamper: Scamper) {
-  return vi.spyOn(scamper, 'execute').mockImplementation(() => {
+  return vi.spyOn(scamper, 'execute').mockImplementation(({ onStart }) => {
+    onStart?.()
     return Promise.resolve(makeMockRun(crypto.randomUUID()))
   })
 }
@@ -57,9 +58,11 @@ function makePane(): ResultsPaneType {
 function mountSession(
   options: Omit<ScamperSessionOptions, 'editor' | 'folder'> = {},
   pane: ResultsPaneType | null = makePane(),
+  getDoc?: () => string,
 ): ScamperSession {
   let session!: ScamperSession
-  const editor: EditorAccessor = () => makeMockCodeMirrorEditorAdapter()
+  const editor: EditorAccessor = () =>
+    ({ ...makeMockCodeMirrorEditorAdapter(), ...(getDoc && { getDoc }) })
 
   const Host = defineComponent({
     setup() {
@@ -213,7 +216,8 @@ describe('useScamperSession', () => {
       pane,
     )
     const error = new ScamperError('Runtime', 'boom')
-    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err }) => {
+    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err, onStart }) => {
+      onStart?.()
       err.report(error)
       return Promise.resolve(makeMockRun('task-1'))
     })
@@ -228,7 +232,8 @@ describe('useScamperSession', () => {
     const report = vi.spyOn(required(pane.display, 'a display'), 'report')
     const session = mountSession({ onError }, pane)
     const channels: ErrorChannel[] = []
-    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err }) => {
+    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err, onStart }) => {
+      onStart?.()
       channels.push(err)
       return Promise.resolve(makeMockRun(crypto.randomUUID()))
     })
@@ -259,6 +264,121 @@ describe('useScamperSession', () => {
     session.resetOutput()
     debug?.('late')
     expect(onProbe).toHaveBeenCalledExactlyOnceWith('in time')
+  })
+
+  describe('code that does not compile', () => {
+    const SYNTAX_ERROR = new ScamperError('Parser', 'unfinished')
+
+    /**
+     * Stands in for `Scamper.execute`. Of what `code` gives, an 'unfinished import' is a
+     * program that compiles, and cannot run since a file that it imports does not.
+     */
+    function mountWith(code: () => 'program' | 'unfinished' | 'unfinished import') {
+      vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err, onStart }) => {
+        const run = makeMockRun(crypto.randomUUID())
+        if (code() === 'program') onStart?.()
+        else err.report(SYNTAX_ERROR)
+        run.resolve()
+        return Promise.resolve(code() === 'unfinished' ? null : run)
+      })
+      const pane = { ...makePane(), reset: vi.fn() }
+      const report = vi.spyOn(required(pane.display, 'a display'), 'report')
+      const onReset = vi.fn()
+      const onError = vi.fn()
+      const onRunSettled = vi.fn()
+      const session = mountSession({ onReset, onError, onRunSettled }, pane)
+      return { session, reset: pane.reset, report, onReset, onError, onRunSettled }
+    }
+
+    test.each(['unfinished', 'unfinished import'] as const)(
+      'leaves the output of the last program: %s', async (broken) => {
+        let code: 'program' | typeof broken = 'program'
+        const { session, reset, report, onReset, onError, onRunSettled } = mountWith(() => code)
+        const run = async (options?: { isAutomatic: boolean }) => {
+          await session.execute(options)
+          await flushPromises()
+        }
+        await run()
+        expect(session.failure.value).toBeNull()
+        expect(onRunSettled).toHaveBeenLastCalledWith('1', Env.empty)
+
+        code = broken
+        await run({ isAutomatic: true })
+        expect(session.failure.value).toEqual({ isAsked: false, hasRun: true })
+        await run()
+        expect(session.failure.value).toEqual({ isAsked: true, hasRun: true })
+        // It is still what they had asked for.
+        await run({ isAutomatic: true })
+        expect(session.failure.value).toEqual({ isAsked: true, hasRun: true })
+
+        expect(onRunSettled).toHaveBeenLastCalledWith('1')
+        expect(session.currentRun.value).toBeNull()
+        expect(reset).toHaveBeenCalledOnce()
+        expect(onReset).toHaveBeenCalledOnce()
+        // The Code Problems pane has it.
+        expect(report).not.toHaveBeenCalled()
+        expect(onError).not.toHaveBeenCalled()
+
+        code = 'program'
+        await run({ isAutomatic: true })
+        expect(reset).toHaveBeenCalledTimes(2)
+        expect(session.failure.value).toBeNull()
+      })
+
+    test('has no output to leave in a file that was just opened', async () => {
+      let code: 'program' | 'unfinished' = 'program'
+      const { session } = mountWith(() => code)
+      await session.execute()
+      session.resetOutput()
+      code = 'unfinished'
+      await session.execute({ isAutomatic: true })
+      expect(session.failure.value).toEqual({ isAsked: false, hasRun: false })
+      session.resetOutput()
+      expect(session.failure.value).toBeNull()
+    })
+
+    test('says nothing once the run is stopped, or its file left', async () => {
+      const { session, onRunSettled } = mountWith(() => 'unfinished')
+      for (const leave of [session.resetOutput, session.stopRun]) {
+        const run = session.execute()
+        leave()
+        await run
+      }
+      expect(session.failure.value).toBeNull()
+      expect(onRunSettled).not.toHaveBeenCalled()
+    })
+  })
+
+  test('an imported file that fails as it runs is an error in the output', async () => {
+    const pane = { ...makePane(), reset: vi.fn() }
+    const report = vi.spyOn(required(pane.display, 'a display'), 'report')
+    const session = mountSession({}, pane)
+    const error = new ScamperError('Runtime', 'boom', 'm.scm')
+    vi.spyOn(Scamper.getInstance(), 'execute').mockImplementation(({ err }) => {
+      err.report(error)
+      const run = makeMockRun('task-1')
+      run.resolve()
+      return Promise.resolve(run)
+    })
+    await session.execute()
+    await flushPromises()
+    expect(pane.reset).toHaveBeenCalledOnce()
+    expect(report).toHaveBeenCalledExactlyOnceWith(error)
+    expect(session.failure.value).toBeNull()
+  })
+
+  test('of two runs at once, only the newer one is shown', async () => {
+    const pane = makePane()
+    const send = vi.spyOn(required(pane.display, 'a display'), 'send')
+    const onRunScheduled = vi.fn()
+    let text = '"older"'
+    const session = mountSession({ onRunScheduled }, pane, () => text)
+    const older = session.execute({ isAutomatic: true })
+    text = '"newer"'
+    await Promise.all([older, session.execute()])
+    await vi.waitFor(() => { expect(session.currentRun.value).toBeNull() })
+    expect(send.mock.calls.map(([value]) => value)).toEqual(['newer'])
+    expect(onRunScheduled).toHaveBeenCalledExactlyOnceWith('"newer"')
   })
 
   test('execute sets currentRun from returned handle', async () => {

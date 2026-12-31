@@ -4,10 +4,18 @@ import ResultsToolbar from './ResultsToolbar.vue'
 import OutputPane from './OutputPane.vue'
 import type { OutputPaneType } from '../composables/use-output-pane'
 import { ErrorLocatorKey } from '../../../lpm/renderers/vue/error-locator'
+import type { CompileFailure } from '../composables/use-scamper-session'
 import type { Range } from '../../../lpm'
 
 const props = defineProps<{
+  /** Whether the code has changed since it was last run, or found not to compile. */
   isDirty: boolean
+  /** Whether it is about to run by itself. */
+  isRunComing?: boolean
+  /** Set while the code does not compile. */
+  failure?: CompileFailure | null
+  /** Whether nothing else on the page names this pane. */
+  hasTitle?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -18,7 +26,7 @@ const emit = defineEmits<{
 }>()
 
 provide(ErrorLocatorKey, {
-  isCurrent: computed(() => !props.isDirty),
+  isCurrent: computed(() => !props.isDirty && !props.failure),
   mark: (range) => { emit('markError', range) },
   goTo: (range) => { emit('goToError', range) },
 })
@@ -26,6 +34,22 @@ provide(ErrorLocatorKey, {
 const outputPaneRef = shallowRef<OutputPaneType | null>(null)
 
 const display = computed(() => outputPaneRef.value?.display)
+
+/**
+ * What to say of an output that is not of the code as it is now. Someone who is typing is
+ * not told that it has yet to compile, as the Code Problems pane is there for that.
+ */
+const note = computed(() => {
+  if (props.failure) {
+    return props.failure.isAsked && props.failure.hasRun ? 'Last working run' : undefined
+  }
+  return props.isDirty && !props.isRunComing
+    ? 'Your code has changed since this run' : undefined
+})
+
+const emptyText = computed(() =>
+  props.failure && !props.failure.hasRun
+    ? 'Nothing ran, because the code has problems.' : '(Program output)')
 
 defineExpose({
   reset: (options?: { keepsPlace?: boolean }) => outputPaneRef.value?.reset(options),
@@ -36,9 +60,9 @@ defineExpose({
 </script>
 
 <template>
-  <ResultsToolbar :is-dirty="isDirty" />
+  <ResultsToolbar :has-title="hasTitle" :note="note" />
   <div class="output-container">
-    <OutputPane ref="outputPaneRef" />
+    <OutputPane ref="outputPaneRef" :empty-text="emptyText" />
   </div>
 </template>
 
